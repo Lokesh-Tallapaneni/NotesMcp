@@ -316,11 +316,15 @@ def test_the_timing_spec_is_one_object_with_longer_time_for_a_toast_with_an_acti
 
 
 def test_toasts_stop_at_three_and_drop_the_oldest() -> None:
+    """The oldest leaves through its exit (still there, leaving), then is gone after the fade."""
     out = run_ds(
         "(() => { ['a', 'b', 'c', 'd'].forEach((m) => NM.toast(m));"
-        " return document.body.children[0].children.map((t) => t.children[0].textContent); })()"
+        " const stack = document.body.children[0];"
+        " const leaving = stack.children.filter((t) => t.nmLeaving).map((t) => t.children[0].textContent);"
+        " return new Promise((done) => setTimeout(() => done([leaving,"
+        " stack.children.map((t) => t.children[0].textContent)]), 250)); })()"
     )
-    assert out == ["b", "c", "d"]
+    assert out == [["a"], ["b", "c", "d"]]
 
 
 def test_a_toast_action_can_be_named() -> None:
@@ -753,8 +757,9 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
     assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
-    # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
-    assert '<form id="create" class="hstack wrap">' in page
+    # Wide screens keep the header form (it wraps); a phone opens the same fields in a sheet from +.
+    assert '<form id="create" class="hstack wrap phone-hide">' in page
+    assert '<form id="create-sheet" class="sheet-form">' in page
     assert "NM.server.projects.create(name, parent || null)" in admin
     assert "NM.server.projects.update(" in admin and "parent_id: to.value || null" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
@@ -794,7 +799,6 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
 @pytest.mark.parametrize(
     ("change", "name", "badge"),
     [
-        ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
         ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
         ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
         ({"actor_kind": "source", "actor": "Todoist"}, "Todoist", "TO"),
@@ -805,6 +809,29 @@ def test_a_change_is_labelled_by_the_kind_of_actor(
 ) -> None:
     out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
     assert out[0] == name and f">{badge}</span>" in out[1]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"actor_kind": "person", "actor": "my phone"},
+        {"actor": "local"},  # an older row without a kind is also yours
+    ],
+)
+def test_your_own_change_has_an_empty_badge_slot_not_yo(change: dict[str, str]) -> None:
+    # "YO" beside "You" said the same thing twice; the slot keeps the row's text in line.
+    out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
+    assert out[0] == "You"
+    assert out[1] == '<span class="who self" aria-hidden="true"></span>', out[1]
+
+
+def test_a_parent_change_reads_as_a_sentence_in_history_and_activity() -> None:
+    # set_parent had no sentence, so the item page fell back to "set parent" and Activity to "set parent".
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    ops = re.search(r"var OPS = (\{.*?\});", item)
+    assert ops, "item.js has no OPS table"
+    assert run_ds(f"({ops.group(1)}).set_parent") == "changed the parent"
+    assert run_ds('NM.verb("set_parent")') == "changed the parent of"
 
 
 def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
@@ -1287,9 +1314,9 @@ def test_only_ds_js_builds_a_date_key_by_hand() -> None:
 @pytest.mark.parametrize(
     ("created", "done", "text"),
     [
-        ({"a": 5, "b": 2}, {"a": 3}, "More is coming in than going out: 7 created and 3 done."),
-        ({"a": 2}, {"a": 4, "b": 1}, "2 created and 5 done."),
-        ({}, {}, "0 created and 0 done."),
+        ({"a": 5, "b": 2}, {"a": 3}, "7 created, 3 done"),
+        ({"a": 2}, {"a": 4, "b": 1}, "2 created, 5 done"),
+        ({}, {}, "0 created, 0 done"),
     ],
 )
 def test_the_created_versus_done_sentence_is_written_once(

@@ -21,14 +21,14 @@
   }
   function paintMcp(d) {
     mcpData = d;
-    var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
+    var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core (" + d.core_tools + " tools)", "Read, search, create and edit items and notes."], ["search", "Search", "Agents look tools up when they need them."]].map(function (c) {
       var on = d.toolset === c[0];
       // Fixed at server start, so these read as facts: no border or pressed look that invites a click.
-      return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
+      return '<div class="info-card"><dt><b>' + c[1] + "</b>" + (on ? '<span class="meta">In use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
     }).join("");
-    // Connect an AI tool is the same panel as in the first-run steps (reach.js), fed by the server's list of tools.
-    pane.innerHTML = '<div id="connect-ai" class="s-beb77d9"></div>' +
-      '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><label class="hstack u-mb-12"><input type="checkbox" id="phone-admin"> Let this phone run agents <span class="meta">(the app then always asks for your screen lock or an app PIN)</span></label><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
+    // Connect an AI tool is the same panel as in the first-run steps (reach.js), fed by the server's list of tools; the panel brings its own padding.
+    pane.innerHTML = '<div id="connect-ai" class="connect-ai-slot"></div>' +
+      '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><label class="hstack center"><input type="checkbox" id="phone-admin" aria-describedby="phone-admin-note"> Let this phone run agents</label><p class="meta check-note" id="phone-admin-note">The app then always asks for your screen lock or an app PIN</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with <span class="mono">NOTESMCP_MCP_TOOLSET</span> and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
       // Writing the client's config by hand, with a key made under API keys, is the advanced path.
       '<details class="u-mt-12" id="mcp-advanced"><summary>Advanced: write the config by hand</summary>' +
@@ -63,7 +63,12 @@
     if (needed.every(function (f) { return f.state !== "unset"; })) return { label: "Saved", shape: "done" };
     return { label: "Needs setup", shape: "placeholder" };
   }
+  // The 30-second refresh leaves the cards alone when nothing changed, so an open one keeps its fields and does not fade in again.
+  var sourcesShown = null;
   function paintSources(d) {
+    var seen = JSON.stringify(d);
+    if (seen === sourcesShown) return;
+    sourcesShown = seen;
     if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the <span class="mono">NOTESMCP_MASTER_KEY</span> setting or the <span class="mono">master.key</span> file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
     else pane.innerHTML = "";
     // A source with nothing to fill in (Local notes) is not drawn.
@@ -111,11 +116,11 @@
     pane.innerHTML =
       '<form class="panel u-pad-16" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>' +
       '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
-      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
+      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? Run <span class=\"mono cmd\">notesmcp --reset-password</span> on the computer that runs NotesMCP.</p>" +
       (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
       field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-      '<p class="meta" id="password-relogin">Saving signs out every browser, this one included, and every phone that signed in with the password. Sign in again with the new password.</p>' +
+      '<p class="meta" id="password-relogin">Saving signs out every browser and every phone that signed in with the password</p>' +
       '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>" +
       '<form id="codes-form" class="panel s-fa21ad4" aria-labelledby="h-codes"></form>';
     $("me-name").value = r[0].name;
@@ -129,7 +134,7 @@
       ? '<p class="meta s-c8ccf97">On: after the password, signing in asks for the code your authenticator app shows. ' + st.recovery_left + (st.recovery_left === 1 ? " recovery code" : " recovery codes") + " left.</p>" +
         field("Code from your app, or a recovery code", CODE_INPUT, "Turning codes off needs one, so someone at an open browser cannot.") +
         '<button class="btn danger" type="submit">Turn off sign-in codes</button>'
-      : '<p class="meta s-c8ccf97">Off. Turn them on and signing in, on the web and on a phone, also asks for a six-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), so a password alone is not enough.</p>' +
+      : '<p class="meta s-c8ccf97">Off. When on, signing in on the web or a phone also asks for a six-digit code from an authenticator app.</p>' +
         '<button class="btn" type="submit">Set up sign-in codes</button>');
   }
   function paintCodesSetup(f, s) {
@@ -174,15 +179,15 @@
     var gated = c.require_master_key_for_dashboard;
     pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
       '<fieldset class="s-5c9d879"><legend class="s-80affcc"><h2 class="h2">Who can open NotesMCP?</h2></legend>' +
-      '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
-      '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
+      '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><span class="u-weight-500">Only people who are signed in</span><br><span class="meta">Every page asks for your password, on this computer too. Programs here still reach the API and MCP without a key.</span></span></label>' +
+      '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><span class="u-weight-500">Anyone on this computer</span><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
       '<details class="s-87c136d"><summary class="s-ec5cc49">Advanced: limit by website or address</summary><div class="u-mt-12">' +
       field("Websites allowed to use the API (one per line)", '<textarea class="field s-1b6873a" name="origins" rows="3">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +
       field("Only these computers (one per line)", '<textarea class="field s-1b6873a" name="ips" rows="3">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Technical name: IP addresses or CIDR ranges. Leave empty to allow every address.") +
       '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
-      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key or the password, this one included, and every phone that signed in with the password. Use it after losing a device. The Sign out link in the sidebar ends only this browser. Other API keys keep working.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
+      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Sign every browser out after losing a device. API keys keep working.</p><button type="button" class="btn danger" data-sign-out-all aria-haspopup="dialog">Sign out every browser…</button></div>';
   }
 
   /* ---------------- keys ---------------- */
@@ -258,12 +263,19 @@
     var shown = showDead ? d.items : d.items.filter(function (k) { return !(k.revoked_at || k.expired); });
     var deadWord = dead.some(function (k) { return !k.revoked_at; }) ? "revoked and expired" : "revoked";
     var deadBtn = dead.length ? '<button type="button" class="btn quiet u-mt-8" data-show-dead aria-expanded="' + showDead + '">' + (showDead ? "Hide " + deadWord : "Show " + deadWord + " (" + dead.length + ")") + "</button>" : "";
-    html += shown.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>May do</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + shown.map(function (k) {
+    var rows = shown.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
-      return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
-    }).join("") + "</tbody></table></div>" + deadBtn : (dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>');
-    pane.innerHTML = html;
+      return '<tr data-key="' + NM.esc(k.prefix) + '"' + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
+    }).join("");
+    var table = function (body) { return '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>May do</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody data-key-rows>' + body + "</tbody></table></div>" + deadBtn; };
+    var rest = shown.length ? "" : dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>';
+    // A refresh keeps the rows that did not change: the pane is matched with the old rows in place, then the rows are.
+    var old = pane.querySelector("tbody[data-key-rows]");
+    if (!old || !shown.length) { pane.innerHTML = html + (shown.length ? table(rows) : rest); return; }
+    var kept = Array.prototype.filter.call(old.children, function (r) { return !r.classList.contains("row-out"); }).map(function (r) { return r.outerHTML; }).join("");
+    NM.reconcile(pane, html + table(kept));
+    NM.reconcile(pane.querySelector("tbody[data-key-rows]"), rows);
   }
 
   /* ---------------- master key ---------------- */
@@ -277,7 +289,9 @@
       pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">Read from the <span class="mono">NOTESMCP_MASTER_KEY</span> setting where NotesMCP starts.</p><p class="meta u-mt-8">To change it, change that setting, restart, and enter your source credentials again.</p></div>';
       return;
     }
-    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">' + (m.source === "auto" ? "Made by NotesMCP on its first start and kept in " : "Kept in ") + file + ".</p>" +
+    // A generated key is also what the phone's one-line notice points here for: the warning and its hide button.
+    var autoNote = m.source === "auto" ? '<p class="meta u-mt-8">Anyone who can read that file can open your saved sign-ins. <button type="button" class="link" data-auto-key-hide>Hide for a week</button></p>' : "";
+    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">' + (m.source === "auto" ? "Made by NotesMCP on its first start and kept in " : "Kept in ") + file + ".</p>" + autoNote +
       field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
       field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
       field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs every browser out, this one included.") +
@@ -303,7 +317,7 @@
       '<h2 class="h2 u-mb-8 palette-head">Palette</h2><div class="seg" id="palette-seg" role="group" aria-label="Palette">' +
       PALETTES.map(function (p) { return '<button type="button" data-palette-set="' + p[0] + '" aria-pressed="' + (pal === p[0]) + '">' + p[1] + "</button>"; }).join("") + "</div>" +
       '<p class="meta palette-note" id="palette-note" role="status">' + NM.esc(PALETTES.filter(function (p) { return p[0] === pal; })[0][2]) + " Saved for every device you sign in from.</p></div>" +
-      '<section class="panel s-7995b8d" aria-labelledby="h-tabs"><h2 class="h2 u-mb-8" id="h-tabs">Bottom bar</h2><p class="meta u-mb-12">The tabs along the bottom of the screen on a phone, here and in the Android app. On a phone you can also hold the bar to change them.</p><div id="tab-picker"></div></section>';
+      '<section class="panel s-7995b8d" aria-labelledby="h-tabs"><h2 class="h2 u-mb-8" id="h-tabs">Bottom bar</h2><div id="tab-picker"></div></section>';
     NM.wireTabPicker(document.getElementById("tab-picker"));
     NM.ink.sync(pane, true);
   }
@@ -322,7 +336,7 @@
       // Read-only: each is set where NotesMCP starts, so the list states them and says where.
       '<section class="panel u-pad-16 s-7995b8d" id="server-config" aria-labelledby="h-server-config"><h2 class="h2 u-mb-8" id="h-server-config">Server configuration</h2><dl class="config-list">' +
       '<dt>Time zone</dt><dd id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + (ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</dd>" +
-      '<dt>Database</dt><dd id="db-note">Your data is kept in <b>' + NM.esc(db.database) + '</b>. Set with <span class="mono">NOTESMCP_DATABASE_URL</span>; restart to apply.</dd>' +
+      '<dt>Database</dt><dd id="db-note">Your data is kept in <span class="mono">' + NM.esc(db.database) + '</span>. Set with <span class="mono">NOTESMCP_DATABASE_URL</span>; restart to apply.</dd>' +
       '<dt>Retention</dt><dd>' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</dd></dl></section>' +
       NM.appUpdate.panels(update);
     NM.appUpdate.wire(pane, update, load);
@@ -330,7 +344,7 @@
   function remindersTab() {
     var R = NM.reminders, s = R.settings(), perm = R.permission();
     var state = perm === "unsupported" ? "This browser cannot show notifications." : perm === "denied" ? "Notifications are blocked for this site. Allow them in your browser's site settings" + (s.on ? "; reminders show again once they are allowed." : ", then reload this page and turn this on.") : s.on ? "On. You will be told while NotesMCP is open in a tab." : "Off.";
-    pane.innerHTML = '<section class="panel u-pad-16" aria-labelledby="h-rem"><h2 class="h2 s-c81ce4b" id="h-rem">Reminders</h2><p class="meta u-mb-12">A notification when a task with a due time is about to be due. It works while NotesMCP is open in a browser tab. Add a time when you capture, like <span class="mono">Call Sam !14:00</span> or <span class="mono">Pay rent tomorrow !9am</span>. The Android app sets reminders on the phone.</p>' +
+    pane.innerHTML = '<section class="panel u-pad-16" aria-labelledby="h-rem"><h2 class="h2 s-c81ce4b" id="h-rem">Reminders</h2><p class="meta u-mb-12">Works while NotesMCP is open in a browser tab. Add a time when you capture, like <span class="mono">Call Sam !14:00</span>. The Android app sets its own reminders.</p>' +
       '<div class="s-009cb13"><label for="rem-lead">Tell me</label><select class="field s-30e741d" id="rem-lead">' + R.LEADS.map(function (l) { return '<option value="' + l[0] + '"' + (s.lead === l[0] ? " selected" : "") + ">" + l[1] + "</option>"; }).join("") + "</select>" +
       // A blocked browser answers "no" without asking again, so neither Turn on nor a test can work.
       (s.on ? '<button type="button" class="btn" id="rem-off">Turn off</button>' + (perm === "granted" ? '<button type="button" class="btn" id="rem-test">Send a test</button>' : "") : '<button type="button" class="btn primary" id="rem-on" aria-describedby="rem-state"' + (perm === "unsupported" || perm === "denied" ? " disabled" : "") + ">Turn on reminders</button>") +
@@ -341,9 +355,9 @@
   function fetchAgentLimits() { return NM.server.agentConversations.limits(); }
   function paintAgentLimits(l) {
     pane.innerHTML = '<form id="agent-limits-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Agent conversations</h2>' +
-      '<p class="meta u-mb-12">Each conversation with an agent runs its own copy of the agent, so it keeps its own memory. These limits apply to every agent at once, here and in the Android app.</p>' +
-      field("Conversations at once", '<input class="field" name="at_once" type="number" inputmode="numeric" min="1" max="10" required value="' + l.at_once + '">', "Per agent, 1 to 10. A message in another conversation waits until one finishes.") +
-      field("Stop an idle conversation after", '<span class="hstack"><input class="field" name="idle_minutes" type="number" inputmode="numeric" min="1" max="1440" required value="' + l.idle_minutes + '"><span>minutes</span></span>', "1 to 1440. It picks up where it left off on its next message.") +
+      '<p class="meta u-mb-12">Limits for every agent, here and in the Android app. Each conversation runs its own copy of the agent.</p>' +
+      field("Conversations at once", '<input class="field number-field" name="at_once" type="number" inputmode="numeric" min="1" max="10" required value="' + l.at_once + '">', "Per agent, 1 to 10. A message in another conversation waits until one finishes.") +
+      field("Stop an idle conversation after", '<span class="hstack center"><input class="field number-field" name="idle_minutes" type="number" inputmode="numeric" min="1" max="1440" required value="' + l.idle_minutes + '"><span>minutes</span></span>', "1 to 1440. It picks up where it left off on its next message.") +
       '<button class="btn primary" type="submit">Save</button></form>';
   }
   var refresh = NM.page({
@@ -359,7 +373,13 @@
   var PAINT = { agents: paintAgentLimits, profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
-    tab = t; clearMessages();
+    var order = Array.prototype.map.call(document.querySelectorAll("#tabs .tab"), function (b) { return b.getAttribute("data-tab"); });
+    // The phone strip runs sideways, so the pane enters from the chosen tab's side once it has drawn.
+    var step = pane.firstChild && tab !== t && !vertical.matches ? (order.indexOf(t) > order.indexOf(tab) ? 1 : -1) : 0;
+    tab = t; clearMessages(); sourcesShown = null;
+    // The Master key tab says what the generated-key banner says, so the banner steps aside there.
+    var autoKeyBanner = document.querySelector(".auto-key-banner");
+    if (autoKeyBanner) autoKeyBanner.hidden = t === "master";
     document.querySelectorAll("#tabs .tab").forEach(function (b) {
       var on = b.getAttribute("data-tab") === t;
       b.setAttribute("aria-selected", on ? "true" : "false");
@@ -376,12 +396,12 @@
     if (t !== "sources") url.searchParams.delete("source");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
-    NM.watchSkeleton(pane.firstChild);
-    return load();
+    if (!step) { NM.watchSkeleton(pane.firstChild); return load(); }
+    return load().then(function () { if (tab === t) NM.swapIn(pane, step); });
   }
   // The tab that is open reloads through the wrapper, so an answer for a tab you have left never draws over the one you are on.
   function mcp() { return load(); }
-  function sources() { return load(); }
+  function sources() { sourcesShown = null; return load(); }
   function keys() { return load(); }
 
   // With room for two panes the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
@@ -393,7 +413,10 @@
   // Limits are for agent keys below Everything; any other key reaches all its scope allows.
   document.addEventListener("change", function (e) {
     var form = (e.target.name === "kind" || e.target.name === "scope") && e.target.closest("#mint-form");
-    if (form) form.querySelector("[data-limits-more]").hidden = form.elements.kind.value !== "agent" || form.elements.scope.value === "admin";
+    if (!form) return;
+    var more = form.querySelector("[data-limits-more]"), hide = form.elements.kind.value !== "agent" || form.elements.scope.value === "admin";
+    if (more.hidden && !hide) NM.fillIn(more);
+    more.hidden = hide;
   });
 
   document.addEventListener("submit", function (e) {

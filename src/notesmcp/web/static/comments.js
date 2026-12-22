@@ -14,26 +14,37 @@
 
   function sectionHtml() {
     return '<section class="section" id="comments" aria-labelledby="h-cm"><div class="section-head"><h2 class="h2" id="h-cm">Comments</h2><span class="meta" id="cm-src"></span></div>' +
-      '<div id="cm-list"></div><form id="cm-form" class="u-mt-12"><label class="sr-only" for="cm-text">Comment</label><textarea class="field s-0466783" id="cm-text" rows="3" placeholder="Reply…"></textarea>' +
+      '<div id="cm-list"></div><form id="cm-form" class="u-mt-12"><label class="sr-only" for="cm-text">Comment</label><textarea class="field s-0466783" id="cm-text" rows="3" placeholder="Write a comment"></textarea>' +
       '<div class="s-71abb05"><button type="submit" class="btn primary" id="cm-send">Comment</button><span class="meta" id="cm-note"></span></div><p id="cm-err" class="due-over" role="alert"></p></form></section>';
   }
 
   /* o: { title(), list(), add(text), edit(id, text), remove(id), restore(id), people (for @), failed(err) -> html|null } */
   function mount(o) {
-    var shown = [];
+    var shown = [], loaded = false;
     function who(m) { return { actor_kind: m.author_kind, actor: m.author }; }
     function row(m) {
       var mine = m.id && m.editable;
-      return '<div class="row s-a5ce598" data-cm="' + NM.esc(m.id || "") + '">' + NM.actorBadge(who(m)) + '<div class="grow"><div class="meta"><b>' + NM.esc(NM.actorName(who(m))) + "</b> · " + NM.esc(NM.ago(m.created_at)) + (m.edited ? " · edited" : "") + "</div>" +
+      // A synced comment has no id here; its author and time tell it apart from the others.
+      var key = m.id || m.author + "@" + m.created_at;
+      return '<div class="row s-a5ce598" data-key="' + NM.esc(key) + '" data-cm="' + NM.esc(m.id || "") + '">' + NM.actorBadge(who(m)) + '<div class="grow"><div class="meta"><b>' + NM.esc(NM.actorName(who(m))) + "</b> · " + NM.esc(NM.ago(m.created_at)) + (m.edited ? " · edited" : "") + "</div>" +
         '<div class="s-a548ea7" data-cm-body>' + NM.linkify(NM.mentionNames(m.body)) + "</div></div>" +
         (mine ? '<div class="hstack"><button type="button" class="btn quiet" data-cm-edit>Edit</button><button type="button" class="btn quiet" data-cm-del aria-label="Delete comment">Delete</button></div>' : "") + "</div>";
     }
+    // An empty thread draws nothing (the box below is the empty state); aria-busy says when the list is in.
     function load() {
+      $("cm-list").setAttribute("aria-busy", "true");
       return o.list().then(function (c) {
+        var host = $("cm-list"), first = loaded && !host.querySelector("[data-key]");
         shown = c.items;
-        $("cm-list").innerHTML = shown.length ? shown.map(row).join("") : '<p class="muted">No comments yet.</p>';
+        // Rows are matched by key, so a new comment fades in and a deleted one fades out instead of the thread redrawing.
+        NM.reconcile(host, shown.map(row).join(""));
+        // NM.reconcile draws a list's first rows plainly; the first comment on a thread already shown still fades in.
+        if (first && !NM.reduceMotion()) Array.prototype.forEach.call(host.children, function (r) { r.classList.add("row-in"); });
+        loaded = true;
+        host.setAttribute("aria-busy", "false");
       }).catch(function (err) {
         var html = o.failed && o.failed(err);
+        $("cm-list").setAttribute("aria-busy", "false");
         $("cm-list").innerHTML = '<p class="muted">' + (html || "Could not load comments: " + NM.esc(err.message)) + "</p>";
       });
     }

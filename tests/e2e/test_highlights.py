@@ -45,7 +45,19 @@ def _settings(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "signin")
         expect(page.locator("#access-form .kind-card").first).to_be_visible()
-        out["tab_selected"] = page.evaluate(TINT, ["#tab-signin", ".settings-layout"])
+        # The chosen tab's tint is the sliding ink (NM.ink, vertical strip), not the tab itself.
+        ink = "[role=tablist] .tab-ink-v"
+        expect(page.locator(ink)).to_have_count(1)
+        page.wait_for_timeout(300)  # the ink settles on the chosen tab
+        out["tab_selected"] = page.evaluate(TINT, [ink, ".settings-layout"])
+        out["ink_on_tab"] = page.evaluate(
+            """([ink, tab]) => {
+              const a = document.querySelector(ink).getBoundingClientRect();
+              const b = document.querySelector(tab).getBoundingClientRect();
+              return Math.abs(a.top - b.top) < 2 && Math.abs(a.height - b.height) < 2;
+            }""",
+            [ink, "#tab-signin"],
+        )
         page.locator("#tab-keys").hover()
         page.wait_for_timeout(300)
         out["tab_hover"] = page.evaluate(TINT, ["#tab-keys", ".settings-layout"])
@@ -77,6 +89,7 @@ def _settings(server: Server) -> dict[str, Any]:
 async def test_settings_tabs_and_choice_cards_show_hover_and_choice(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _settings(unlocked))
     assert out["tab_selected"] >= 1.3 and out["tab_hover"] >= 1.3, out
+    assert out["ink_on_tab"], out
     assert out["card_checked"] >= 1.3 and out["card_hover"] >= 1.3, out
     assert out["card_border"] == out["accent"], out
 

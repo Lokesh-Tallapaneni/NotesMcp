@@ -133,11 +133,7 @@
         var hadSkeleton = Array.prototype.some.call(r.removedNodes, function (n) {
           return n.nodeType === 1 && (n.classList.contains("skeleton") || n.querySelector(".skeleton"));
         });
-        if (!hadSkeleton || calm.matches) return;
-        host.classList.remove("fill-in");
-        void host.offsetWidth;
-        host.classList.add("fill-in");
-        setTimeout(function () { host.classList.remove("fill-in"); }, 400);
+        if (hadSkeleton) NM.fillIn(host);
       });
       if (!box.querySelector(".skeleton")) { watch.disconnect(); box.nmSkeletonWatch = null; }
     });

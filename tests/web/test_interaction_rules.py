@@ -372,9 +372,137 @@ def test_first_paint_motion_plays_once_and_skips_reduced_motion() -> None:
 
 def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:
     tasks = (WEB / "templates" / "tasks.html").read_text(encoding="utf-8")
-    settings = (WEB / "templates" / "settingspage.html").read_text(encoding="utf-8")
     assert 'class="tabs ink' in tasks
-    assert 'class="tabs ink' not in settings  # Settings has vertical, highlighted tabs
+    # Settings slides its ink in both strips: an underline on a phone, the row tint when wide.
+    assert 'body[data-page="settings"] .settings-layout .tab-ink {\n    display: none;' not in CSS
+
+
+def test_a_vertical_strip_slides_a_highlight_instead_of_marking_the_tab() -> None:
+    """Settings when wide: NM.ink slides a thumb by transform; the tab's own mark is a fallback."""
+    chrome = (WEB / "static" / "chrome.js").read_text(encoding="utf-8")
+    assert 'host.getAttribute("aria-orientation") === "vertical"' in chrome
+    assert '"aria-orientation"] });' in chrome  # a strip that turns is placed again
+    ink = _rule(".tab-ink.tab-ink-v")
+    assert "background: var(--selected);" in ink and "inset 2px 0 0 var(--accent)" in ink
+    assert '.settings-layout .tabs:not(.has-ink) .tab[aria-selected="true"] {' in CSS
+    marked = {
+        s: body
+        for _, block in _forced_colours_blocks()
+        for sels, body in _rules(block)
+        for s in sels
+    }
+    assert "outline: 2px solid Highlight" in marked[".tab-ink.tab-ink-v"]
+
+
+def test_the_settings_tabs_keep_the_shared_press_transform() -> None:
+    """Settings' own tab transition lists its colours; it must still ease the :active scale."""
+    at = CSS.index('  body[data-page="settings"] .settings-layout .tab {\n    transition:')
+    rule = CSS[at : CSS.index("}", at)]
+    assert "transform var(--t-fast) var(--ease)" in rule
+
+
+def test_motion_helpers_load_with_ds_js_for_pages_without_the_shell() -> None:
+    """The first-run steps load ds.js without chrome.js; the helpers live in ds.js, once."""
+    ds = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
+    chrome = (WEB / "static" / "chrome.js").read_text(encoding="utf-8")
+    for helper in ("NM.reduceMotion = function", "NM.swapIn = function", "NM.fillIn = function"):
+        assert helper in ds and helper not in chrome, helper
+    steps = (WEB / "templates" / "setupsteps.html").read_text(encoding="utf-8")
+    assert "/static/ds.js" in steps and "/static/chrome.js" not in steps
+
+
+@pytest.mark.parametrize(
+    ("path", "call"),
+    [
+        ("static/item.js", 'NM.ink.sync($("page"), true);'),
+        ("static/item.js", 'NM.fillIn($("page"));'),
+        ("static/item.js", 'NM.swapIn($("hist"), direction);'),
+        ("static/settings.js", "NM.swapIn(pane, step);"),
+        (
+            "static/reach.js",
+            "NM.swapIn(el.querySelector('[data-setup-step=\"' + n + '\"]'), n > from ? 1 : -1);",
+        ),
+        ("static/reach.js", "NM.fillIn(internet);"),
+        ("static/reach.js", "NM.fillIn(el);"),
+        ("static/settings.js", "NM.fillIn(more);"),
+        ("static/webhooks.js", 'NM.fillIn(card.querySelector(".wh-log"));'),
+    ],
+)
+def test_a_switch_or_reveal_moves_through_the_shared_helpers(path: str, call: str) -> None:
+    assert call in (WEB / path).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("path", "call"),
+    [
+        ("static/comments.js", 'NM.reconcile(host, shown.map(row).join(""));'),
+        ("static/settings.js", 'NM.reconcile(pane.querySelector("tbody[data-key-rows]"), rows);'),
+        ("static/webhooks.js", "NM.reconcile(pane, html);"),
+        ("static/item.js", 'NM.reconcile($("tags"), v.tag_names.map('),
+        ("static/item.js", 'NM.reconcile(host, rows.join(""));'),
+        ("static/attachments.js", "NM.reconcile(grid, cards);"),
+    ],
+)
+def test_lists_that_change_in_place_update_their_rows_by_key(path: str, call: str) -> None:
+    """A row added or removed fades (row-in, row-out) instead of the whole list redrawing."""
+    assert call in (WEB / path).read_text(encoding="utf-8")
+
+
+# Every strip that switches between parts of one list, wherever it is drawn.
+INK_STRIPS = [
+    ("templates/adminpage.html", 'id="tabs" aria-label="Who"'),
+    ("templates/itempage.html", 'id="hist-tabs"'),
+    ("templates/settingspage.html", 'aria-label="Settings sections"'),
+    ("templates/agentspage.html", 'aria-label="Agents page"'),
+    ("static/records.js", 'role="tablist" aria-label="Who"'),
+    ("static/search.js", 'role="tablist" aria-label="Search in"'),
+]
+
+
+@pytest.mark.parametrize(("path", "marker"), INK_STRIPS)
+def test_every_tab_strip_that_switches_a_list_slides_its_ink(path: str, marker: str) -> None:
+    text = (WEB / path).read_text(encoding="utf-8")
+    at = text.index(marker)
+    tag = text[text.rindex("<div", 0, at) : at]
+    assert re.search(r'class="tabs ink[ "]', tag), (path, tag)
+
+
+@pytest.mark.parametrize(
+    ("path", "call"),
+    [
+        (
+            "static/records.js",
+            "NM.ink.sync(body.querySelector('[data-section=\"history\"]'), true);",
+        ),
+        ("static/search.js", "NM.ink.sync(host);"),
+        ("static/agents.js", "if (on) NM.ink.sync(strip, true);"),
+    ],
+)
+def test_a_strip_drawn_after_the_first_paint_places_its_ink(path: str, call: str) -> None:
+    """NM.ink places strips present at first paint; one drawn or shown later places its own."""
+    assert call in (WEB / path).read_text(encoding="utf-8")
+
+
+def test_the_phone_task_sheets_leave_with_their_own_exit() -> None:
+    """Their open rule out-specifies dialog.closing; without their own exit they just vanish."""
+    exits = re.findall(
+        r'body\[data-page="tasks"\] dialog\.sheet\.closing,\n\s*body\[data-page="tasks"\] '
+        r"dialog\.peek-sheet\.closing \{\n\s*animation: sheet-out var\(--t-fast\)",
+        CSS,
+    )
+    assert len(exits) == 2  # the phone sheet block and the peek-sheet block
+    assert "@keyframes sheet-out {\n  to {\n    transform: translateY(100%);" in CSS
+    reduced = CSS[CSS.index("@keyframes sheet-out") :]
+    reduced = reduced[reduced.index("@media (prefers-reduced-motion: reduce)") :]
+    assert "dialog.peek-sheet.closing {\n    animation: none;" in reduced[:600]
+
+
+def test_a_fourth_toast_sends_the_oldest_away_the_normal_way() -> None:
+    """The oldest toast leaves through its own exit, and toasts already leaving are not counted."""
+    ds = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
+    assert "return !t.nmLeaving;" in ds
+    assert "staying[k].nmRemove();" in ds
+    assert "toastStack.removeChild(toastStack.firstChild)" not in ds
 
 
 def _static_js() -> dict[str, str]:
@@ -490,3 +618,20 @@ def test_text_boxes_grow_through_css_where_it_can() -> None:
         assert 'style.height = "auto"' not in js, page
     chats = (WEB / "static" / "agentchats.js").read_text(encoding="utf-8")
     assert 'window.addEventListener("resize", fitPhone)' not in chats
+
+
+def _rule(selector: str) -> str:
+    """The body of the first top-level rule whose selector is exactly ``selector``."""
+    at = CSS.index("\n" + selector + " {\n") + 1
+    return CSS[at : CSS.index("\n}", at)]
+
+
+def test_chat_and_tag_details_match_android() -> None:
+    """Same patterns as Android: a small-cornered needs-you badge, an unread chat marked by its dot
+    alone, a search match tinted (not bold), a mention without weight, 4 px source tag sides."""
+    assert "border-radius: var(--r-sm);" in _rule(".ac-badge")
+    assert ".ac-row.unread .ac-row-title" not in CSS
+    assert "background: var(--accent-soft);" in _rule(".ac-hit-text mark")
+    assert "font-weight: var(--fw-medium);" in _rule(".ac-hit-text b")
+    assert "font-weight" not in _rule(".md .mention")
+    assert "padding: 1px 4px;" in _rule(".src-tag")

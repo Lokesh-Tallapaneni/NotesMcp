@@ -22,14 +22,18 @@
   function render() {
     NM.showAttachments();
     $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
-    $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
+    var cards = list.map(function (a, i) {
       var thumb = shows(a) ? '<img data-att-img="' + NM.esc(a.id) + '" src="' + NM.href(a.url) + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
       // Removing deletes the stored file, so it takes a second, named confirmation.
       var del = confirming === a.id
         ? '<button type="button" class="link due-over" data-att-del="' + NM.esc(a.id) + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
         : '<button type="button" class="link" data-att-ask="' + NM.esc(a.id) + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
-      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + NM.bytes(a.size_bytes) + " · " + del + "</div></div>";
-    }).join("") + "</div>" : '<p class="muted">No files attached. Drop, paste or add a screenshot, a PDF or any file up to 5 MB.</p>';
+      return '<div class="att" data-key="' + NM.esc(a.id) + '"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + NM.bytes(a.size_bytes) + " · " + del + "</div></div>";
+    }).join("");
+    // Files are matched by id inside the grid, so an added file fades in and a removed one fades out.
+    var grid = $("att-list").querySelector(".att-grid");
+    if (grid && list.length) NM.reconcile(grid, cards);
+    else $("att-list").innerHTML = list.length ? '<div class="att-grid">' + cards + "</div>" : '<p class="muted">No files attached. Drop, paste or add a screenshot, a PDF or any file up to 5 MB.</p>';
   }
 
   function load() {

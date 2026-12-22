@@ -38,12 +38,13 @@
     var box = ask.closest(".kept-key"), asking = ask.hasAttribute("data-kept-ask");
     box.querySelector("[data-kept-choices]").hidden = asking;
     box.querySelector("[data-kept-confirm]").hidden = !asking;
+    NM.fillIn(box.querySelector(asking ? "[data-kept-confirm]" : "[data-kept-choices]"));
     box.querySelector(asking ? "[data-kept-cancel]" : "[data-kept-ask]").focus();
   });
 
   // The internet's sub-choices sit inside a card already, so they are plain rows (no border of their own).
   function card(name, value, title, text, checked) {
-    return '<label class="' + (name === "via" ? "kind-card reach-via" : "panel kind-card") + '"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
+    return '<label class="' + (name === "via" ? "kind-card reach-via" : "panel kind-card") + '"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><span class="u-weight-500">' + NM.esc(title) + '</span><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
   }
 
   function internetBlock(d) {
@@ -174,7 +175,8 @@
       var restartError = new URLSearchParams(location.search).get("restart_error");
       var signIn = d.start_at_sign_in === null ? "" :
         '<section class="panel u-pad-16"><label class="hstack"><input type="checkbox" data-sign-in' + (d.start_at_sign_in || first ? " checked" : "") + '> Start NotesMCP when I sign in</label><p class="meta">It opens in the tray, so your AI tools and phone can reach it without opening a window.</p></section>';
-      var reach = '<section class="panel u-pad-16"><h2 class="h2 u-mb-8" tabindex="-1">Where can NotesMCP be reached from?</h2>' + reachForm(d, first) +
+      // The first-run steps sit in the setup card already, so there the choices are not boxed a second time.
+      var reach = '<section' + (first ? "" : ' class="panel u-pad-16"') + '><h2 class="h2 u-mb-8" tabindex="-1">Where can NotesMCP be reached from?</h2>' + reachForm(d, first) +
         '<div class="reach-out u-mt-12" aria-live="polite" data-reach-out>' + (result ? phoneBlock(result) : "") + (d.firewall_note ? '<p class="meta">' + NM.esc(d.firewall_note) + "</p>" : "") + httpsBlock(d) + restartBlock(d) + "</div></section>";
       el.innerHTML = (restartError ? '<p class="due-over" role="alert">NotesMCP could not start with the new choice, so it went back to the one before: ' + NM.esc(restartError) + "</p>" : "") +
         (first ? '<div data-setup-step="2">' + reach + signIn + '<div class="setup-step-actions"><button type="button" class="btn primary" data-reach-next>Continue</button></div></div>' +
@@ -183,9 +185,12 @@
     }
 
     // One step on screen; the counter above the card follows, and focus goes to the step's heading.
+    // A move to another step enters from its side (Continue from the right, Back from the left).
     function show(n, focus) {
+      var from = step;
       step = n;
       el.querySelectorAll("[data-setup-step]").forEach(function (box) { box.hidden = box.getAttribute("data-setup-step") !== String(n); });
+      if (n !== from) NM.swapIn(el.querySelector('[data-setup-step="' + n + '"]'), n > from ? 1 : -1);
       document.querySelectorAll(".setup-steps li").forEach(function (li, i) {
         if (i + 1 === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
       });
@@ -195,12 +200,19 @@
     function load() {
       return Promise.all([NM.server.settings.reach(), first ? NM.server.settings.connectAiClients() : null]).then(function (r) {
         if (r[1]) { clients = r[1].clients; groups = r[1].group_choices; }
+        var waiting = !!el.querySelector(".skeleton");
         paint(r[0]);
+        // The form replaces its loading skeleton with a fade (Settings' pane does the same through NM.watchSkeleton).
+        if (waiting) NM.fillIn(el);
       });
     }
 
     el.addEventListener("change", function (e) {
-      if (e.target.name === "mode") el.querySelector("[data-internet]").hidden = e.target.value !== "internet";
+      if (e.target.name === "mode") {
+        var internet = el.querySelector("[data-internet]"), hide = e.target.value !== "internet";
+        if (internet.hidden && !hide) NM.fillIn(internet);
+        internet.hidden = hide;
+      }
       if (e.target.matches("[data-sign-in]") && !first) {
         var on = e.target.checked;
         NM.server.settings.setStartAtSignIn(on).then(function () {
