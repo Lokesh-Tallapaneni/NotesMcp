@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
@@ -16,7 +17,7 @@ from notesmcp.services.pagination import (
 )
 from notesmcp.services.record_reader import RecordReader, is_reference
 from notesmcp.services.record_reads import record_view
-from notesmcp.services.record_types import summarize_types
+from notesmcp.services.record_types import summaries_of
 
 REFERRERS_SHOWN = 10
 
@@ -44,15 +45,24 @@ class RecordPage(TypedDict):
 
 async def overview(agg: AggregatorService) -> RecordOverview:
     """Each project that has record types, with its types in the short form and their mode."""
+    # Every project's types and counts in one read each, however many projects there are.
+    project_ids = await agg.cache.records.list_record_type_projects()
+    found = {str(p["id"]): p for p in await agg.cache.get_project_rows_by_ids(project_ids)}
+    live = [p for p in project_ids if p in found and not found[p]["archived"]]
+    all_types, counts, broken = await asyncio.gather(
+        agg.cache.records.list_record_types_of(live),
+        agg.cache.records.count_records_of(live),
+        agg.cache.records.count_violations_of(live),
+    )
+    by_project: dict[str, list[dict[str, Any]]] = {p: [] for p in live}
+    for row in all_types:
+        by_project[row["project_id"]].append(row)
     projects: list[dict[str, Any]] = []
-    for project_id in await agg.cache.records.list_record_type_projects():
-        project = await agg.cache.get_project_row(project_id)
-        if project is None or project["archived"]:
-            continue
-        rows = await agg.cache.records.list_record_types(project_id)
-        summaries = await summarize_types(agg, project_id, rows)
+    for project_id in live:
+        rows = by_project[project_id]
+        summaries = summaries_of(rows, counts, broken)
         types = [{**entry, "mode": row["mode"]} for entry, row in zip(summaries, rows, strict=True)]
-        projects.append({"id": project_id, "name": project["name"], "types": types})
+        projects.append({"id": project_id, "name": found[project_id]["name"], "types": types})
     projects.sort(key=lambda p: str(p["name"]).lower())
     return {"projects": projects}
 
@@ -67,43 +77,38 @@ async def search_records(
     start = read_offset_cursor(cursor, query)
     if not words:
         return {"total": 0, "limit": size, "next_cursor": None, "items": []}
+    # Projects in their listed order, each one's types in creation order: the order rows come in.
+    project_ids = await agg.cache.records.list_record_type_projects()
+    projects = {str(p["id"]): p for p in await agg.cache.get_project_rows_by_ids(project_ids)}
+    live = [p for p in project_ids if p in projects and not projects[p]["archived"]]
+    place = {p: n for n, p in enumerate(live)}
+    types = sorted(
+        await agg.cache.records.list_record_types_of(live), key=lambda t: place[t["project_id"]]
+    )
+    definitions = {t["id"]: RecordTypeDef.from_json(t["schema"]) for t in types}
+    searches = [
+        (t["id"], names)
+        for t in types
+        if (names := [f.name for f in definitions[t["id"]].fields if f.kind in TEXT_KINDS])
+    ]
+    # One search over every type with text fields, paged across them.
+    found, total = await agg.cache.records.search_records_of_types(
+        searches, words, limit=size, offset=start
+    )
+    by_id = {t["id"]: t for t in types}
+    reader = RecordReader(agg, definitions, {t["id"]: t["name"] for t in types})
     rows: list[dict[str, Any]] = []
-    total = 0
-    # Records before this page: whole types are skipped by their count, never read again.
-    skip = start
-    for project_id in await agg.cache.records.list_record_type_projects():
-        project = await agg.cache.get_project_row(project_id)
-        if project is None or project["archived"]:
-            continue
-        for type_row in await agg.cache.records.list_record_types(project_id):
-            definition = RecordTypeDef.from_json(type_row["schema"])
-            names = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
-            if not names:
-                continue
-            found, count = await agg.cache.records.list_records(
-                type_row["id"],
-                filters=[],
-                sort=None,
-                limit=max(size - len(rows), 0),
-                offset=skip,
-                include_archived=False,
-                search=(words, names),
-            )
-            total += count
-            skip = max(skip - count, 0)
-            reader = RecordReader(
-                agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]}
-            )
-            for record in found:
-                if len(rows) < size:
-                    rows.append(
-                        {
-                            "id": record["id"],
-                            "title": await reader.title(record),
-                            "type": type_row["name"],
-                            "project": {"id": project_id, "name": project["name"]},
-                        }
-                    )
+    for record in found:
+        kind = by_id[record["type_id"]]
+        project = projects[kind["project_id"]]
+        rows.append(
+            {
+                "id": record["id"],
+                "title": await reader.title(record),
+                "type": kind["name"],
+                "project": {"id": kind["project_id"], "name": project["name"]},
+            }
+        )
     end = start + len(rows)
     return {
         "total": total,

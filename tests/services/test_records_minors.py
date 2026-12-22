@@ -240,13 +240,13 @@ async def test_a_reference_repeated_in_a_list_is_looked_up_once(
     await _shortlist(agg, project)
     company = (await _write(agg, project, "Company", {"name": "G"})).record["id"]
     seen: list[str] = []
-    real = agg.cache.records.get_record
+    real = agg.cache.records.get_records_by_ids
 
-    async def counting(record_id: str) -> Any:
-        seen.append(record_id)
-        return await real(record_id)
+    async def counting(record_ids: Any) -> Any:
+        seen.extend(record_ids)
+        return await real(record_ids)
 
-    monkeypatch.setattr(agg.cache.records, "get_record", counting)
+    monkeypatch.setattr(agg.cache.records, "get_records_by_ids", counting)
     await _write(agg, project, "Shortlist", {"label": "x", "companies": [company] * 40})
     assert seen.count(company) == 1
 

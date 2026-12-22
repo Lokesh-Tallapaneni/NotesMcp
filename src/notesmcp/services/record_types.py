@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal, NoReturn, NotRequired, TypedDict
 
@@ -272,9 +273,7 @@ async def define_type(
     compile_record_model(type_def)
     async with agg.cache.transaction():
         # Counted inside the transaction so two concurrent defines cannot both pass the limit.
-        limit = limits.MAX_RECORD_TYPES_PER_PROJECT
-        if len(await agg.cache.records.list_record_types(project_id)) >= limit:
-            raise ConflictError(f"a project holds at most {limit} record types")
+        _check_type_limit(await agg.cache.records.list_record_types(project_id))
         created = await agg.cache.records.create_record_type(
             project_id=project_id,
             name=type_def.name.strip(),
@@ -289,10 +288,18 @@ async def define_type(
     return created
 
 
-async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+def _check_type_limit(active: list[Any]) -> None:
+    limit = limits.MAX_RECORD_TYPES_PER_PROJECT
+    if len(active) >= limit:
+        raise ConflictError(f"a project holds at most {limit} record types")
+
+
+async def _require_row(
+    agg: AggregatorService, type_id: str, *, archived_too: bool = False
+) -> dict[str, Any]:
     missing = f"record type not found: {type_id}"
     row = await agg.cache.records.get_record_type(type_id)
-    if row is None or row["archived"]:
+    if row is None or (row["archived"] and not archived_too):
         raise NotFoundError(missing)
     scope.require_project(row["project_id"], "write", missing=missing)
     return row
@@ -475,11 +482,7 @@ async def restore_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
 
     Refused while an active type has taken its name, or the project already holds its limit.
     """
-    missing = f"record type not found: {type_id}"
-    target = await agg.cache.records.get_record_type(type_id)
-    if target is None:
-        raise NotFoundError(missing)
-    scope.require_project(target["project_id"], "write", missing=missing)
+    target = await _require_row(agg, type_id, archived_too=True)
     if not target["archived"]:
         return _typed_row(target)
     async with agg.cache.transaction():
@@ -489,9 +492,7 @@ async def restore_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
                 f"another type is named {target['name']}; rename or archive it first",
                 details={"name": target["name"]},
             )
-        limit = limits.MAX_RECORD_TYPES_PER_PROJECT
-        if len(active) >= limit:
-            raise ConflictError(f"a project holds at most {limit} record types")
+        _check_type_limit(active)
         await agg.cache.records.set_record_type_archived(type_id, False)
     agg.announce_record_change(str(target["project_id"]))
     return await _stored_row(agg, type_id)
@@ -579,6 +580,13 @@ async def summarize_types(
     """:func:`describe_types` of type rows already read, in their order."""
     counts = await agg.cache.records.count_records(project_id)
     broken = await agg.cache.records.count_violations(project_id)
+    return summaries_of(rows, counts, broken)
+
+
+def summaries_of(
+    rows: list[dict[str, Any]], counts: Mapping[str, int], broken: Mapping[str, int]
+) -> list[TypeSummary]:
+    """One project's type rows as summaries, with record and violation counts by type id."""
     names = {r["name"].lower(): r["name"] for r in rows}
     types: list[TypeSummary] = []
     for row in rows:
