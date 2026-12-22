@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,10 +16,12 @@ from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
     parse_time,
+    project_chain,
     require_project,
     tag_names,
     task_row,
 )
+from notesmcp.services.item_queries import MAX_BATCH_IDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,15 @@ class ProjectWithTarget:
 async def get_project(agg: AggregatorService, project_id: str) -> ProjectWithTarget:
     project = await agg.get_project(ProjectId(project_id))
     return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
+
+
+async def projects_by_ids(agg: AggregatorService, ids: list[str]) -> list[ProjectWithTarget]:
+    """Projects in the order given, archived ones too; unknown ids are skipped. One query."""
+    if len(ids) > MAX_BATCH_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
+    found = await agg.projects_by_ids(list(dict.fromkeys(ids)))
+    targets = await project_updates.targets_by_project(agg)
+    return [ProjectWithTarget(p, targets.get(str(p.id))) for p in found]
 
 
 async def list_projects(
@@ -181,7 +191,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         for r in rows
     ]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
-    counts = await _counts(agg, project_id)
+    counts, burnup = await _figures(agg, project_id, now)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
     target_at = found.target_at
     target = parse_time(target_at)
@@ -213,7 +223,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         "health": health,
         "health_reported": reported is not None,
         "updates": updates,
-        "burnup": await _burnup(agg, project_id, counts, now),
+        "burnup": burnup,
         "blocking": sorted(
             (t for t in open_tasks if t["holds_up"]), key=lambda t: -int(t["holds_up"])
         )[:5],
@@ -227,55 +237,29 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
 
 def _ancestors(project_id: str, known: dict[str, Any]) -> list[dict[str, str]]:
     """The project's parents, outermost first, as far as the caller sees them; stops at a cycle."""
-    chain: list[dict[str, str]] = []
-    seen = {project_id}
-    parent = known[project_id]["parent_id"] if project_id in known else None
-    while parent and str(parent) in known and str(parent) not in seen:
-        at = str(parent)
-        seen.add(at)
-        chain.append({"id": at, "name": str(known[at]["name"])})
-        parent = known[at]["parent_id"]
-    return chain[::-1]
+    parents = project_chain(project_id, known)[1:]
+    return [{"id": at, "name": str(known[at]["name"])} for at in reversed(parents)]
 
 
-async def _counts(agg: AggregatorService, project_id: str) -> dict[str, int]:
-    """The project's task figures, counted in SQL so they hold past the row cap.
+async def _figures(
+    agg: AggregatorService, project_id: str, now: datetime, weeks: int = 4
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """The task counts and the weekly burnup (scope: tasks created by then; done: finished by
+    then), from one SQL read so they hold past the row cap and agree with each other.
 
     Same precedence as a row's status: an overdue task that also waits on a blocker is overdue.
-    """
-    start = agg.local_day.start_of(agg.local_day.today())
-    count = agg.cache.count_item_rows
-    tasks: dict[str, Any] = {"project_id": project_id, "is_task": True, "include_snoozed": True}
-    open_tasks = {**tasks, "done": False}
-    blocked = await count(**open_tasks, blocked=True)
-    return {
-        "done": await count(**tasks, done=True),
-        "total": await count(**tasks),
-        "overdue": await count(**open_tasks, overdue_before=start),
-        "waiting": blocked - await count(**open_tasks, blocked=True, overdue_before=start),
-    }
-
-
-async def _burnup(
-    agg: AggregatorService, project_id: str, counts: dict[str, int], now: datetime, weeks: int = 4
-) -> list[dict[str, Any]]:
-    """Scope (tasks created by then) and done (tasks finished by then) at the end of each week.
-
-    Counted in SQL from the totals in ``counts``, so the chart agrees with them at any size.
     ``now`` is ``LocalDay.now()``, so each point's date is a local date.
     """
-    tasks: dict[str, Any] = {"project_id": project_id, "is_task": True, "include_snoozed": True}
-    count = agg.cache.count_item_rows
+    start = agg.local_day.start_of(agg.local_day.today())
     ends = [now - timedelta(days=7 * back) for back in range(weeks - 1, -1, -1)]
-    later = await asyncio.gather(
-        *(count(**tasks, created_after=end) for end in ends),
-        *(count(**tasks, done=True, done_after=end) for end in ends),
-    )
-    return [
+    f = await agg.cache.get_project_task_figures(project_id, overdue_before=start, week_ends=ends)
+    counts = {"done": f.done, "total": f.total, "overdue": f.overdue, "waiting": f.waiting}
+    burnup = [
         {
             "at": end.date().isoformat(),
-            "scope": counts["total"] - later[i],
-            "done": counts["done"] - later[weeks + i],
+            "scope": f.total - f.created_after[i],
+            "done": f.done - f.done_after[i],
         }
         for i, end in enumerate(ends)
     ]
+    return counts, burnup

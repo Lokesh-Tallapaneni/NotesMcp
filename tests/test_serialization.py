@@ -73,6 +73,10 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "title": "GitHub",
         "short_code": "GH",
         "hide_ref": False,
+        "ratelimit_remaining": None,
+        "ratelimit_resets_at": None,
+        "next_retry_after": None,
+        "live": None,
     }
 
 

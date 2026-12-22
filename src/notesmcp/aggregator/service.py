@@ -433,6 +433,7 @@ class AggregatorService:
     get_item = Delegate("_views", ViewsCollaborator.get_item)
 
     list_projects = Delegate("_views", ViewsCollaborator.list_projects)
+    projects_by_ids = Delegate("_views", ViewsCollaborator.projects_by_ids)
 
     list_tags = Delegate("_views", ViewsCollaborator.list_tags)
 
@@ -489,6 +490,7 @@ class AggregatorService:
     archive_item = Delegate("_writes", WritesCollaborator.archive_item)
 
     rename_tag = Delegate("_writes", WritesCollaborator.rename_tag)
+    update_tag = Delegate("_writes", WritesCollaborator.update_tag)
 
     merge_tags = Delegate("_writes", WritesCollaborator.merge_tags)
 

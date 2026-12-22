@@ -323,6 +323,11 @@ class ViewsCollaborator(CallerCache):
             projects = [p for p in projects if not p.archived]
         return projects
 
+    async def projects_by_ids(self, ids: list[str]) -> list[Project]:
+        """Projects for ``ids`` in that order, archived ones too; unknown ids are skipped."""
+        rows = {str(r["id"]): r for r in await self._cache.get_project_rows_by_ids(ids)}
+        return [row_to_project(rows[i]) for i in ids if i in rows]
+
     async def list_tags(self) -> list[Tag]:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
@@ -415,10 +420,7 @@ class ViewsCollaborator(CallerCache):
         """One review bucket after the ``(sort_value, item_id)`` keyset ``after`` (in the order
         ``review`` shows it), and its size."""
         found = _review_filters(since)[bucket]
-        rows = await self._cache.find_item_rows(
-            **found, **_bucket_order(bucket), limit=limit, after=after
-        )
-        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
+        return await self._bucket(found, bucket, after=after, limit=limit)
 
     async def today_bucket(
         self, bucket: str, *, after: tuple[str, str] | None, limit: int
@@ -426,10 +428,17 @@ class ViewsCollaborator(CallerCache):
         """One of today's SQL-backed buckets (not planned_today) after the keyset ``after``, in
         the order ``BUCKET_ORDER`` gives it, and its size."""
         found = self._today_filters()[bucket]
-        rows = await self._cache.find_item_rows(
-            **found, **_bucket_order(bucket), limit=limit, after=after
+        return await self._bucket(found, bucket, after=after, limit=limit)
+
+    async def _bucket(
+        self, found: dict[str, Any], bucket: str, *, after: tuple[str, str] | None, limit: int
+    ) -> tuple[list[Item], int]:
+        """A bucket's page and its size, read side by side."""
+        rows, total = await asyncio.gather(
+            self._cache.find_item_rows(**found, **_bucket_order(bucket), limit=limit, after=after),
+            self._cache.count_item_rows(**found),
         )
-        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
+        return [row_to_item(r) for r in rows], total
 
     async def planned_today(self) -> list[Item]:
         """Open, awake tasks planned for today or an earlier day, not due today or overdue."""

@@ -140,24 +140,25 @@ async def tasks_view(
         if last is not None and len(fetched) > limit
         else None
     )
-    total = await agg.cache.count_item_rows(**filters)
-    graph = await agg.relationship_graph()
-    projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
-    tags = await tag_names(agg, [str(r["id"]) for r in rows])
-    priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
+    ids = [str(r["id"]) for r in rows]
+    # Independent reads, each on its own reader connection, run side by side.
+    counts, graph, project_rows, tags, priorities = await asyncio.gather(
+        _counts(agg, narrowed, filters),
+        agg.relationship_graph(),
+        agg.cache.list_project_rows(),
+        tag_names(agg, ids),
+        agg.cache.get_priorities(ids),
+    )
+    projects = {str(p["id"]): str(p["name"]) for p in project_rows}
     items = [
         task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
         for r in rows
     ]
-    # What "Show done" adds: the list's own filters (search, assignee, source), done only.
-    done_total = await agg.cache.count_item_rows(
-        **{"is_task": True, "done": True, "include_snoozed": True, **narrowed}
-    )
     return {
         "items": items,
-        "tab_counts": await _tab_counts(agg, narrowed),
-        "done_total": done_total,
-        "total": total,
+        "tab_counts": {tab: counts[tab] for tab in _COUNTED_TABS},
+        "done_total": counts[_DONE_TOTAL],
+        "total": counts[_TOTAL],
         "limit": limit,
         "next_cursor": next_cursor,
         "now": now.astimezone(UTC).isoformat(),
@@ -242,18 +243,28 @@ def _inbox_filters(agg: AggregatorService) -> dict[str, Any]:
     return {key: query[key] for key in ("no_project", "has_due", "include_snoozed")}
 
 
-async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
-    """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
+_TOTAL = "total"
+_DONE_TOTAL = "done_total"
 
-    Same filters as the list (snoozed tasks included); ``narrowed`` is the text search and
-    assignee (if any), so the counts follow them.
+
+async def _counts(
+    agg: AggregatorService, narrowed: dict[str, Any], filters: dict[str, Any]
+) -> dict[str, int]:
+    """Open tasks per Tasks tab, the list's total and the done total, in one pass over the rows.
+
+    Counted in SQL over every row, so they hold past the row cap. The tabs use the list's
+    filters (snoozed tasks included); ``narrowed`` is the text search, assignee and source, so
+    every count follows them. Each count picks a subset of ``within``, which is read once.
     """
-    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
-    # Each read borrows its own reader connection, so the counts run side by side.
-    counted = await asyncio.gather(
-        *(agg.cache.count_item_rows(**_both(base, _tab_filters(agg, tab))) for tab in _COUNTED_TABS)
-    )
-    return dict(zip(_COUNTED_TABS, counted, strict=True))
+    within: dict[str, Any] = {"is_task": True, "include_snoozed": True, **narrowed}
+    base = {**within, "done": False}
+    groups: dict[str, dict[str, Any]] = {
+        tab: _both(base, _tab_filters(agg, tab)) for tab in _COUNTED_TABS
+    }
+    groups[_TOTAL] = filters
+    # What "Show done" adds: the list's own filters (search, assignee, source), done only.
+    groups[_DONE_TOTAL] = {**within, "done": True}
+    return await agg.cache.count_item_rows_each(groups, within=within)
 
 
 async def tasks_by_project(agg: AggregatorService) -> TasksByProject:

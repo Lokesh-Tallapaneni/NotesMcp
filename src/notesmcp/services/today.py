@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator._row import row_ref
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain
@@ -15,7 +17,6 @@ from notesmcp.core.views import BUCKET_ORDER, REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     TaskRow,
-    item_ref,
     parse_time,
     project_path,
     tag_names,
@@ -126,7 +127,7 @@ def _position(bucket: str, item: Item) -> tuple[str, str]:
 
 def _ref(row: dict[str, Any] | None) -> str | None:
     """The id people quote for a chain task (#123), when its row is stored."""
-    return item_ref(str(row["source"]), row["external_id"], row.get("number")) if row else None
+    return row_ref(row) if row else None
 
 
 async def today_buckets(
@@ -139,16 +140,19 @@ async def today_buckets(
     """
     query = query_fingerprint("today", agg.local_day.today())
     after = read_bucket_cursor(cursor, bucket, TODAY_BUCKETS, query)
-    pages: dict[str, Sequence[Item]] = {}
-    totals: dict[str, int] = {}
-    for name in TODAY_BUCKETS if bucket is None else (bucket,):
+    names = TODAY_BUCKETS if bucket is None else (bucket,)
+
+    async def read(name: str) -> tuple[Sequence[Item], int]:
         if name == "planned_today":
             planned = await agg.planned_today()
-            pages[name] = rows_after(planned, after, *BUCKET_ORDER[name])[: cap + 1]
-            totals[name] = len(planned)
-        else:
-            # One row past the cap says whether the bucket goes on.
-            pages[name], totals[name] = await agg.today_bucket(name, after=after, limit=cap + 1)
+            return rows_after(planned, after, *BUCKET_ORDER[name])[: cap + 1], len(planned)
+        # One row past the cap says whether the bucket goes on.
+        return await agg.today_bucket(name, after=after, limit=cap + 1)
+
+    # The buckets do not depend on each other: each reads on its own connection, side by side.
+    read_all = await asyncio.gather(*(read(name) for name in names))
+    pages = {name: page for name, (page, _) in zip(names, read_all, strict=True)}
+    totals = {name: total for name, (_, total) in zip(names, read_all, strict=True)}
     return cap_buckets(pages, cap, query=query, totals=totals, position=_position)
 
 
@@ -166,11 +170,15 @@ async def review_buckets(
     """
     query = query_fingerprint("review", since.isoformat())
     after = read_bucket_cursor(cursor, bucket, REVIEW_BUCKETS, query)
-    pages: dict[str, Sequence[Item]] = {}
-    totals: dict[str, int] = {}
-    for name in REVIEW_BUCKETS if bucket is None else (bucket,):
-        # One row past the cap says whether the bucket goes on.
-        pages[name], totals[name] = await agg.review_bucket(since, name, after=after, limit=cap + 1)
+    names = REVIEW_BUCKETS if bucket is None else (bucket,)
+    # One row past the cap says whether the bucket goes on; the buckets are read side by side.
+    read_all = await asyncio.gather(
+        *(agg.review_bucket(since, name, after=after, limit=cap + 1) for name in names)
+    )
+    pages: dict[str, Sequence[Item]] = {
+        name: page for name, (page, _) in zip(names, read_all, strict=True)
+    }
+    totals = {name: total for name, (_, total) in zip(names, read_all, strict=True)}
     return cap_buckets(pages, cap, query=query, totals=totals, position=_position)
 
 
@@ -316,14 +324,13 @@ async def today_view(agg: AggregatorService) -> TodayView:
     stats = await agg.stats(days=14)
     last_week_start = day.start_of(monday - timedelta(days=7))
 
-    async def completed_between(lo: datetime, hi: datetime) -> int:
-        since_lo = await agg.cache.count_item_rows(
-            is_task=True, done_after=lo, include_archived=True
+    # Tasks done since each boundary; a week's count is the difference of two.
+    done_since_last_week, done_since_week, done_since_tomorrow = await asyncio.gather(
+        *(
+            agg.cache.count_item_rows(is_task=True, done_after=at, include_archived=True)
+            for at in (last_week_start, week_start, now + timedelta(days=1))
         )
-        since_hi = await agg.cache.count_item_rows(
-            is_task=True, done_after=hi, include_archived=True
-        )
-        return since_lo - since_hi
+    )
 
     # Totals count every open task in SQL; overdue wins over waiting, as in a row's status.
     by_project: dict[str | None, dict[str, int]] = defaultdict(
@@ -367,8 +374,8 @@ async def today_view(agg: AggregatorService) -> TodayView:
         "holding_up": holding_up,
         "rest_of_week": rest_of_week,
         "week": {
-            "done": await completed_between(week_start, now + timedelta(days=1)),
-            "done_last_week": await completed_between(last_week_start, week_start),
+            "done": done_since_week - done_since_tomorrow,
+            "done_last_week": done_since_last_week - done_since_week,
             "done_unreviewed": await agg.cache.count_unreviewed_completions(week_start),
             "overdue": overdue_total,
             "open": open_total,
