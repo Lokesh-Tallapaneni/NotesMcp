@@ -174,8 +174,7 @@ def _refused_scope(op: str) -> str | None:
     return parts[2] if parts[0] == "refused" and len(parts) == 3 else None
 
 
-def _entry(r: dict[str, Any], preview: ChangePreview | None) -> ChangeEntry:
-    diff = json.loads(r["diff"]) if r["diff"] else None
+def _entry(r: dict[str, Any], diff: Any, preview: ChangePreview | None) -> ChangeEntry:
     return {
         **_change_row(r),
         "request_id": r.get("request_id"),
@@ -234,13 +233,17 @@ async def list_changes(
     page = keyset_page(found, size, query, lambda r: int(r["id"]))
     rows = page.window
     previews = await _previews(agg, rows)
-    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows])
+    diffs = [json.loads(r["diff"]) if r["diff"] else None for r in rows]
+    names = await _names(agg, diffs)
     return {
         "next_cursor": page.next_cursor,
         "limit": page.limit,
         "total": await agg.cache.count_unreviewed_changes() if pending else None,
         "names": names,
-        "items": [_entry(r, previews.get(str(r["item_id"]))) for r in rows],
+        "items": [
+            _entry(r, diff, previews.get(str(r["item_id"])))
+            for r, diff in zip(rows, diffs, strict=True)
+        ],
     }
 
 

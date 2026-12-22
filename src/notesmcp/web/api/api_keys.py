@@ -6,12 +6,13 @@ admin key, and a CSRF token for a browser's writes; any key may end itself (``DE
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.security.actions import GROUP_LABELS, all_action_names
+from notesmcp.security.api_keys import APIKey
 from notesmcp.services import agents as service
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
@@ -65,22 +66,8 @@ async def settings_keys_list(
     return ApiKeysResponse.paged(
         page,
         fence_notice=key_service.fence_notice(keys),
-        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
-        items=[
-            ApiKeyRowResponse(
-                prefix=k.prefix,
-                label=k.label,
-                scope=k.scope,
-                kind=k.kind,
-                created_at=k.created_at,
-                last_used_at=k.last_used_at,
-                expires_at=k.expires_at,
-                revoked_at=k.revoked_at,
-                expired=k.is_expired,
-                **_limits_fields(limits[k.prefix]),
-            )
-            for k in page.window
-        ],
+        group_choices=_group_choices(),
+        items=[_key_row(k, limits[k.prefix]) for k in page.window],
     )
 
 
@@ -137,6 +124,15 @@ async def settings_keys_set_fence(
         known_actions=all_action_names(request.app),
     )
     limits = (await key_service.describe_limits(svc, [key]))[key.prefix]
+    return _key_row(key, limits)
+
+
+def _project_pairs(projects: list[KeyProjectRequest] | None) -> list[tuple[str, str]]:
+    return [(p.project_id, p.access) for p in projects or []]
+
+
+def _key_row(key: APIKey, limits: key_service.KeyLimitsView) -> ApiKeyRowResponse:
+    groups = limits["action_groups"]
     return ApiKeyRowResponse(
         prefix=key.prefix,
         label=key.label,
@@ -147,22 +143,16 @@ async def settings_keys_set_fence(
         expires_at=key.expires_at,
         revoked_at=key.revoked_at,
         expired=key.is_expired,
-        **_limits_fields(limits),
+        projects=[KeyProjectResponse(**p) for p in limits["projects"]],
+        action_groups=None
+        if groups is None
+        else [KeyActionGroupResponse.model_validate(g) for g in groups],
+        reach=limits["reach"],
     )
 
 
-def _project_pairs(projects: list[KeyProjectRequest] | None) -> list[tuple[str, str]]:
-    return [(p.project_id, p.access) for p in projects or []]
-
-
-def _limits_fields(limits: key_service.KeyLimitsView) -> dict[str, Any]:
-    return {
-        "projects": [KeyProjectResponse(**p) for p in limits["projects"]],
-        "action_groups": None
-        if limits["action_groups"] is None
-        else [KeyActionGroupResponse.model_validate(g) for g in limits["action_groups"]],
-        "reach": limits["reach"],
-    }
+def _group_choices() -> list[KeyGroupChoiceResponse]:
+    return [KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()]
 
 
 @router.delete("/current", status_code=204)
@@ -174,8 +164,6 @@ async def settings_keys_revoke_own(svc: Agg) -> None:
 @router.delete("/{prefix}", status_code=204)
 async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
     if not await key_service.revoke(svc, prefix=prefix):
-        from notesmcp.core.errors import NotFoundError
-
         raise NotFoundError(f"no key with prefix {prefix!r}")
 
 
@@ -190,7 +178,7 @@ async def settings_connect_ai_clients(svc: Agg) -> ConnectClientsResponse:
             )
             for c in connect.CLIENTS
         ],
-        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
+        group_choices=_group_choices(),
     )
 
 

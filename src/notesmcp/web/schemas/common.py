@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Protocol, Self
 
 from pydantic import Field
@@ -46,6 +47,12 @@ class PageFields(WireModel):
     def paged(cls, page: PageLike, **fields: Any) -> Self:
         """This response for one window of a list: ``page``'s cursor, limit and total."""
         return cls(next_cursor=page.next_cursor, limit=page.limit, total=page.total, **fields)
+
+    @classmethod
+    def whole(cls, items: Sequence[Any], **fields: Any) -> Self:
+        """This response for a list always answered in one page: ``items`` is all of it."""
+        fields["items"] = items
+        return cls(next_cursor=None, limit=len(items), total=len(items), **fields)
 
 
 class PageLike(Protocol):

@@ -189,9 +189,6 @@ async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> di
 
 
 __all__ = [
-    "CLIP_CHARS",
-    "PREVIEW_ITEMS",
-    "RELATED_SHOWN",
     "VERSION_FIELD",
     "RecordReader",
     "is_reference",

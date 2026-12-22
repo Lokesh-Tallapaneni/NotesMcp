@@ -7,12 +7,12 @@ from collections import defaultdict
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator._row import row_ref
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.core.wikilinks import plain_title
 from notesmcp.services._shared import (
     days_overdue,
-    item_ref,
     project_path,
     task_status,
 )
@@ -80,7 +80,7 @@ async def graph_view(
                 "due_at": r["due_at"],
                 "days_overdue": days_overdue(r, now),
                 "source": r["source"],
-                "ref": item_ref(str(r["source"]), r["external_id"], r.get("number")),
+                "ref": row_ref(r),
                 "parent_id": r["parent_item_id"],
                 "waiting_on": waiting,
                 "is_task": bool(r["is_task"]),
@@ -312,7 +312,7 @@ async def tree_level(
                 "due_at": r["due_at"],
                 "days_overdue": days_overdue(r, now),
                 "source": r["source"],
-                "ref": item_ref(str(r["source"]), r["external_id"], r.get("number")),
+                "ref": row_ref(r),
                 "children": sum(1 for c in kids.get(item_id, []) if kept(c)),
                 "done_below": done,
                 "total_below": total,

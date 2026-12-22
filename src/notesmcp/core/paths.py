@@ -31,6 +31,11 @@ def record_url(record_id: str) -> str:
     return f"{API_PREFIX}/records/{quote(record_id, safe='')}"
 
 
+def agent_group_url(group_id: str) -> str:
+    """Where one group of agents is read (the ``Location`` of a create)."""
+    return f"{API_PREFIX}/agent-groups/{quote(group_id, safe='')}"
+
+
 def attachment_file_url(attachment_id: str) -> str:
     """Where an attachment's bytes are served."""
     return f"{API_PREFIX}/attachments/{attachment_id}/file"
@@ -95,6 +100,7 @@ PAGES: Final[tuple[WebPage, ...]] = (
 __all__ = [
     "API_PREFIX",
     "UI_PREFIX",
+    "agent_group_url",
     "attachment_file_url",
     "item_url",
     "media_proxy_url",

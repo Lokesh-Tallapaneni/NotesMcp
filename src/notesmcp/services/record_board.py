@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.records import FieldKind
-from notesmcp.services.record_reads import RecordFilter, find_records
+from notesmcp.services.record_reads import RecordFilter, find_records_of
 from notesmcp.services.record_types import require_type
 
 # Columns past this many options are refused: a board is for a short list of states.
@@ -67,10 +67,9 @@ async def record_board(
     keys: list[str | None] = [*options, "", None]
 
     async def column(key: str | None) -> dict[str, Any]:
-        return await find_records(
+        return await find_records_of(
             agg,
-            project_id,
-            type_name,
+            handle,
             filters=[*filters, *column_filter(field, key, options)],
             order_by=order_by,
             order=order,

@@ -7,8 +7,7 @@ from datetime import date, datetime
 from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import iso_to_dt, row_assignee
-from notesmcp.aggregator._row import item_ref as item_ref  # graph reads refs through here
+from notesmcp.aggregator._row import iso_to_dt, row_assignee, row_ref
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 from notesmcp.security import scope
@@ -124,7 +123,7 @@ def task_row(
         "project_id": row["project_id"],
         "project_name": projects.get(str(row["project_id"])) if row["project_id"] else None,
         "source": row["source"],
-        "ref": item_ref(str(row["source"]), row["external_id"], row.get("number")),
+        "ref": row_ref(row),
         "external_url": row["external_url"] or None,
         "waiting_on": waiting,
         "holds_up": holds_up,
@@ -135,16 +134,21 @@ def task_row(
     }
 
 
+def project_chain(pid: str, projects: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The project's id and its ancestors' ids, innermost first, as far as ``projects`` holds
+    them; stops at a cycle."""
+    chain: list[str] = []
+    at: str | None = pid
+    while at and at in projects and at not in chain:
+        chain.append(at)
+        parent = projects[at]["parent_id"]
+        at = str(parent) if parent else None
+    return chain
+
+
 def project_path(
     pid: str, projects: Mapping[str, Mapping[str, Any]], separator: str = PATH_SEPARATOR
 ) -> str:
     """The project's name after its ancestors' names, as pickers show it; stops at a cycle."""
-    names: list[str] = []
-    seen: set[str] = set()
-    at: str | None = pid
-    while at and at in projects and at not in seen:
-        seen.add(at)
-        names.append(str(projects[at]["name"]))
-        parent = projects[at]["parent_id"]
-        at = str(parent) if parent else None
-    return separator.join(reversed(names))
+    chain = project_chain(pid, projects)
+    return separator.join(str(projects[at]["name"]) for at in reversed(chain))

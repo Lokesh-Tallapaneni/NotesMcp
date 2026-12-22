@@ -107,7 +107,7 @@ async def key_for_label(
             raise ValidationError(field="replaces", reason="name the key to replace")
         return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
     if existing == "keep":
-        in_use = [k for k in await _live_keys(agg, label) if k.last_used_at]
+        in_use = [k for k in await live_keys(agg, label) if k.last_used_at]
         kept = [k for k in in_use if fits is None or fits(k)]
         if kept:
             return LabelledKey(minted=None, kept=kept[0])
@@ -128,7 +128,7 @@ async def new_key_for_label(
 
     The new key comes first, so a failure leaves the old keys working.
     """
-    old = await _live_keys(agg, label)
+    old = await live_keys(agg, label)
     made = await make()
     for key in old:
         if key.last_used_at is None:
@@ -151,7 +151,7 @@ async def _replace_key(
 ) -> ak.MintedKey:
     """A new key for ``label`` that takes over key ``replaces`` (the one the person confirmed)
     when it is first used; until then the old key keeps its client working."""
-    if not any(k.prefix == replaces for k in await _live_keys(agg, label)):
+    if not any(k.prefix == replaces for k in await live_keys(agg, label)):
         raise ConflictError(
             "that key is no longer in use here; reload to see the current key",
             details={"replaces": replaces},
@@ -165,7 +165,7 @@ async def _replace_key(
     return made
 
 
-async def _live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
+async def live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
     """The keys with this label that still work, newest first."""
     keys = await ak.list_keys(agg.cache)
     return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
@@ -267,12 +267,10 @@ def _group_states(actions: frozenset[str]) -> list[dict[str, str]]:
 async def revoke_own(agg: AggregatorService) -> None:
     """End the key the current call was made with, of any kind: a phone or tool signing out."""
     actor = current_actor()
-    live = {k.prefix for k in await ak.list_keys(agg.cache) if k.revoked_at is None}
-    if actor is None or actor.prefix not in live:
+    if actor is None or not await ak.revoke(agg.cache, prefix=actor.prefix):
         raise ValidationError(
             field="key", reason="this call was not made with a key, so none is ended"
         )
-    await ak.revoke(agg.cache, prefix=actor.prefix)
 
 
 async def revoke(agg: AggregatorService, *, prefix: str) -> bool:

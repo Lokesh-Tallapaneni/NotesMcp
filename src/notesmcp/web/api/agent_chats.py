@@ -19,7 +19,6 @@ from notesmcp.services import agent_chat_export as chat_export
 from notesmcp.services import agent_chat_search as chat_search
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
-from notesmcp.services.agent_chat_views import ChatSummary
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
@@ -47,15 +46,12 @@ from notesmcp.web.schemas import (
     AgentHeldMessageResponse,
     OkResponse,
 )
+from notesmcp.web.serialization import serialize_chat_summary
 
 router = APIRouter(prefix="/agent-chats", tags=["agents"])
 ui_router = APIRouter(prefix="/agent-chats", tags=["agents"])
 
 _PERSON = needs_person("use agent chats")
-
-
-def _chat(summary: ChatSummary) -> AgentChatResponse:
-    return AgentChatResponse.model_validate(asdict(summary))
 
 
 @router.get("", dependencies=[needs_scope("admin"), _PERSON])
@@ -77,7 +73,10 @@ async def agent_chats_list(
         cursor=cursor,
     )
     return AgentChatsResponse(
-        items=[_chat(c) for c in chats], next_cursor=next_cursor, limit=size, total=None
+        items=[serialize_chat_summary(c) for c in chats],
+        next_cursor=next_cursor,
+        limit=size,
+        total=None,
     )
 
 
@@ -85,7 +84,7 @@ async def agent_chats_list(
 async def agent_chats_get(request: Request, chat_id: str) -> AgentChatResponse:
     """One chat as the list shows it."""
     cache, _wake = get_cache_and_wake(request)
-    return _chat(await views.get_chat_summary(cache, chat_id))
+    return serialize_chat_summary(await views.get_chat_summary(cache, chat_id))
 
 
 @router.patch("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
@@ -115,7 +114,7 @@ async def agent_chats_update(
         paused=paused,
         publish_event=publish,
     )
-    return _chat(await views.get_chat_summary(cache, chat_id))
+    return serialize_chat_summary(await views.get_chat_summary(cache, chat_id))
 
 
 @router.post("/{chat_id}/posts", dependencies=[needs_scope("admin"), _PERSON])
@@ -272,9 +271,9 @@ async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
     cache, _wake = get_cache_and_wake(request)
     found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
     return AgentChatListResponse(
-        recent=[_chat(c) for c in found.recent],
-        older=[_chat(c) for c in found.older],
-        archived=[_chat(c) for c in found.archived],
+        recent=[serialize_chat_summary(c) for c in found.recent],
+        older=[serialize_chat_summary(c) for c in found.older],
+        archived=[serialize_chat_summary(c) for c in found.archived],
         held=[AgentHeldMessageResponse(**asdict(h)) for h in found.held],
     )
 

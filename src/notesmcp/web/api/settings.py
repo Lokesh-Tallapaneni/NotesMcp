@@ -90,12 +90,8 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
                 "fields": fields,
             }
         )
-    return SettingsSourcesResponse(
-        locked=locked,
-        items=[SettingsSourceCardResponse.model_validate(c) for c in cards],
-        next_cursor=None,
-        limit=len(cards),
-        total=len(cards),
+    return SettingsSourcesResponse.whole(
+        [SettingsSourceCardResponse.model_validate(c) for c in cards], locked=locked
     )
 
 

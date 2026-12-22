@@ -7,15 +7,14 @@ of it, like the agents themselves. The Agents and Groups pages read the ``/api/u
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Annotated
-from urllib.parse import quote
+from typing import TYPE_CHECKING, Annotated
 
 from veloce import APIRouter, Body, Query, Request
 
 from notesmcp.agent_sessions import conversation_limits
 from notesmcp.agent_sessions.usage import usage_payload
 from notesmcp.core.models import require_text
-from notesmcp.core.paths import API_PREFIX
+from notesmcp.core.paths import agent_group_url
 from notesmcp.services import agent_chat_views as chat_views
 from notesmcp.services import agent_chats as chat_service
 from notesmcp.services import agent_conversation_views as views
@@ -31,7 +30,6 @@ from notesmcp.web.deps import (
     needs_scope,
 )
 from notesmcp.web.schemas import (
-    AgentChatResponse,
     AgentConversationLimitsResponse,
     AgentGroupCreatedResponse,
     AgentGroupPageResponse,
@@ -43,6 +41,10 @@ from notesmcp.web.schemas import (
     AgentsViewResponse,
     AgentUsageListResponse,
 )
+from notesmcp.web.serialization import serialize_chat_summary
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
 
 router = APIRouter(tags=["agents"])
 ui_router = APIRouter(tags=["agents"])
@@ -54,12 +56,11 @@ def _group(group: GroupView) -> AgentGroupResponse:
     return AgentGroupResponse.model_validate(asdict(group))
 
 
-async def _new(request: Request, made: NewConversation) -> AgentNewConversationResponse:
-    cache, _wake = get_cache_and_wake(request)
+async def _new(cache: UnifiedCache, made: NewConversation) -> AgentNewConversationResponse:
     summary = await chat_views.get_chat_summary(cache, made.chat.id)
     answer_created()
     return AgentNewConversationResponse(
-        chat=AgentChatResponse.model_validate(asdict(summary)), fresh=list(made.fresh)
+        chat=serialize_chat_summary(summary), fresh=list(made.fresh)
     )
 
 
@@ -70,7 +71,7 @@ async def agent_groups_list(
     """Every group of agents (or the archived ones), by name."""
     cache, _wake = get_cache_and_wake(request)
     groups = [_group(g) for g in await service.list_groups(cache, archived=archived)]
-    return AgentGroupsResponse(items=groups, next_cursor=None, limit=len(groups), total=len(groups))
+    return AgentGroupsResponse.whole(groups)
 
 
 @router.post("/agent-groups", dependencies=[needs_scope("admin"), _PERSON])
@@ -88,10 +89,8 @@ async def agent_groups_create(
     )
     group = await service.get_chat_group(cache, chat.id)
     summary = await chat_views.get_chat_summary(cache, chat.id)
-    answer_created(f"{API_PREFIX}/agent-groups/{quote(group.id, safe='')}")
-    return AgentGroupCreatedResponse(
-        group=_group(group), chat=AgentChatResponse.model_validate(asdict(summary))
-    )
+    answer_created(agent_group_url(group.id))
+    return AgentGroupCreatedResponse(group=_group(group), chat=serialize_chat_summary(summary))
 
 
 @router.patch("/agent-groups/{group_id}", dependencies=[needs_scope("admin"), _PERSON])
@@ -129,7 +128,7 @@ async def agent_groups_start_conversation(
     made = await service.start_group_conversation(
         cache, group_id, title=title, start=start, publish_event=get_event_publisher(request)
     )
-    return await _new(request, made)
+    return await _new(cache, made)
 
 
 @router.post(
@@ -147,7 +146,7 @@ async def agent_sessions_start_conversation(
     made = await service.start_agent_conversation(
         cache, agent_id, title=title, start=start, publish_event=get_event_publisher(request)
     )
-    return await _new(request, made)
+    return await _new(cache, made)
 
 
 @router.get("/agents/usage", dependencies=[needs_scope("admin"), _PERSON])

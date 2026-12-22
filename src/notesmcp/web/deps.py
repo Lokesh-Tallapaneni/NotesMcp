@@ -58,12 +58,17 @@ def is_local_caller(request: Request) -> bool:
     return is_loopback_peer(request.client, request.headers)
 
 
+def require_local(request: Request, action: str) -> None:
+    """Refuse a caller on another device; ``action`` completes "You can ..."."""
+    if not is_local_caller(request):
+        raise LocalOnlyError(action)
+
+
 def needs_local(action: str) -> Any:
-    """Route dependency: refuse a caller on another device; ``action`` completes "You can ..."."""
+    """Route dependency form of ``require_local``."""
 
     def check(request: Request) -> None:
-        if not is_local_caller(request):
-            raise LocalOnlyError(action)
+        require_local(request, action)
 
     return Depends(check)
 

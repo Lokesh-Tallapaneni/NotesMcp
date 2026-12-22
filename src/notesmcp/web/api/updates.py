@@ -14,11 +14,19 @@ from typing import Annotated, Final
 from veloce import APIRouter, Body, Request
 
 from notesmcp import __version__
-from notesmcp.core.errors import ConflictError, LocalOnlyError, NotFoundError
+from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.core.updates import UpdateChannel, UpdateStatus
 from notesmcp.desktop.uninstall import cleaned_folders
 from notesmcp.services import uninstall as uninstall_service
-from notesmcp.web.deps import Agg, Flag, is_local_caller, needs_person, needs_scope, read_flag
+from notesmcp.web.deps import (
+    Agg,
+    Flag,
+    is_local_caller,
+    needs_person,
+    needs_scope,
+    read_flag,
+    require_local,
+)
 from notesmcp.web.schemas import UpdateStatusResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -106,8 +114,8 @@ async def settings_uninstall(
     Deleting the data is only for a person at this computer: a phone key cannot erase it.
     """
     delete_data = read_flag(delete_data, "delete_data", default=False)
-    if delete_data and not is_local_caller(request):
-        raise LocalOnlyError("delete NotesMCP's data")
+    if delete_data:
+        require_local(request, "delete NotesMCP's data")
     uninstall = _uninstaller(request)
     if uninstall is None:
         raise NotFoundError("uninstalling from Settings is part of the NotesMCP desktop app")

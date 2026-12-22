@@ -43,7 +43,6 @@ from notesmcp.services.record_reader import (
 )
 from notesmcp.services.record_types import TypeHandle, require_type
 
-_REFERRER_SCAN = 50
 _FILTERABLE = frozenset(
     {
         FieldKind.TEXT,
@@ -341,8 +340,41 @@ async def find_records(
     response size cap is refused, unless ``fit`` asks for the leading rows that fit instead (with
     ``next_cursor`` at the first row left out); a single row over the cap is refused either way.
     """
+    return await find_records_of(
+        agg,
+        await require_type(agg, project_id, type_name),
+        record_id=record_id,
+        filters=filters,
+        order_by=order_by,
+        order=order,
+        fields=fields,
+        include=include,
+        limit=limit,
+        cursor=cursor,
+        include_archived=include_archived,
+        q=q,
+        fit=fit,
+    )
+
+
+async def find_records_of(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    *,
+    record_id: str | None = None,
+    filters: Sequence[RecordFilter] = (),
+    order_by: str | None = None,
+    order: str = "asc",
+    fields: Sequence[str] | None = None,
+    include: Sequence[str] = (),
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+    cursor: str | None = None,
+    include_archived: bool = False,
+    q: str | None = None,
+    fit: bool = False,
+) -> dict[str, Any]:
+    """:func:`find_records` for a type already resolved (a board reads many columns of one)."""
     cap = agg.settings.records_max_response_chars
-    handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
     reader = RecordReader(

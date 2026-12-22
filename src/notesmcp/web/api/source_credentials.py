@@ -6,7 +6,6 @@ sources and their fields (``GET /settings/sources``).
 
 from __future__ import annotations
 
-import logging
 from typing import Annotated
 
 from veloce import APIRouter, Body
@@ -22,8 +21,6 @@ from notesmcp.web.schemas import (
     EnvOverrideResponse,
     SaveSourceResponse,
 )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sources", tags=["sources"])
 

@@ -11,7 +11,6 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.core.errors import LocalOnlyError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.actions import all_action_names
 from notesmcp.services import agent_sessions as service
@@ -25,6 +24,7 @@ from notesmcp.web.deps import (
     needs_person,
     needs_scope,
     needs_sign_in,
+    require_local,
 )
 from notesmcp.web.schemas import (
     AgentModelResponse,
@@ -53,11 +53,8 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
     sup = app_state.agent_supervisor(request.app)
     local = is_local_caller(request)
     views = await service.list_agents(agg, sup, local=local)
-    return AgentSessionsResponse(
-        items=[_agent(v) for v in views],
-        next_cursor=None,
-        limit=len(views),
-        total=len(views),
+    return AgentSessionsResponse.whole(
+        [_agent(v) for v in views],
         runtimes=[AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()],
         running=sup is not None,
         can_manage=local,
@@ -72,7 +69,7 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
 async def agent_sessions_runtimes() -> AgentRuntimesResponse:
     """Claude Code, Codex and Hermes Agent, and whether each is installed here."""
     found = [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
-    return AgentRuntimesResponse(items=found, next_cursor=None, limit=len(found), total=len(found))
+    return AgentRuntimesResponse.whole(found)
 
 
 @router.post(
@@ -99,8 +96,8 @@ async def agent_sessions_create(
     A phone signed in with an admin key may add one too, but only this computer may give an agent
     full access (any command on it).
     """
-    if permission_mode == "full" and not is_local_caller(request):
-        raise LocalOnlyError("give an agent full access")
+    if permission_mode == "full":
+        require_local(request, "give an agent full access")
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")

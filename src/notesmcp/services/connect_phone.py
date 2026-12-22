@@ -67,8 +67,7 @@ async def revoke_signed_in_phones(agg: AggregatorService) -> int:
     A password change or "sign out everywhere" must end what the old credentials gave, and those
     keys never expire. Keys paired from the QR code were handed over on purpose and stay.
     """
-    keys = await ak.list_keys(agg.cache)
-    phones = [k for k in keys if k.label == SIGNED_IN_PHONE_LABEL and k.revoked_at is None]
+    phones = await key_service.live_keys(agg, SIGNED_IN_PHONE_LABEL)
     for key in phones:
         await ak.revoke(agg.cache, prefix=key.prefix)
     return len(phones)

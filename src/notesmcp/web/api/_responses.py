@@ -109,6 +109,8 @@ async def create_once(
 
     ``atomic=False`` is for work that cannot run in one transaction (see ``run_once_at_least``).
     """
+    if key is None:
+        return await create()
 
     async def run() -> tuple[str, str]:
         made = await create()
