@@ -87,7 +87,7 @@ private fun Gallery() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        AppText("Component gallery", style = AppTheme.type.pageTitleCompact)
+        AppText("Component gallery", style = AppTheme.type.pageTitle)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton("Default", {})
             AppButton("Primary", {}, style = ButtonStyle.PRIMARY)

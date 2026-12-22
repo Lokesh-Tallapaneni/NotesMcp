@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.chatFolders
@@ -165,7 +164,7 @@ internal fun ChatRow(
 }
 
 /**
- * The row every chat, agent and group list draws: an optional [lead] mark, the title (heavier with a dot when
+ * The row every chat, agent and group list draws: an optional [lead] mark, the title (after a dot when
  * [unread]), [details] under it and [end] at the right, read by TalkBack as the one sentence [spoken].
  */
 @Composable
@@ -200,12 +199,12 @@ internal fun ChatListRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Unread is a heavier title and a dot, never a count: count badges mean "needs you".
+                // Unread is a dot, never a count (count badges mean "needs you") and never a heavier title.
                 if (unread) Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
                 AppText(
                     title,
                     Modifier.weight(1f, fill = false),
-                    style = if (unread) unreadTitle() else AppTheme.type.bodyStrong,
+                    style = AppTheme.type.bodyStrong,
                     maxLines = 1
                 )
                 afterTitle()
@@ -313,7 +312,7 @@ internal fun WaitingBadge(count: Int) = NeedsYouBadge(stringResource(R.string.ag
 internal fun NeedsYouBadge(text: String) {
     AppText(
         text,
-        Modifier.background(AppTheme.colors.waitSoft, Radii.full)
+        Modifier.background(AppTheme.colors.waitSoft, Radii.small)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
         style = AppTheme.type.captionLabel,
         color = AppTheme.colors.ink
@@ -453,6 +452,3 @@ internal fun ModeChoice(mode: ChatMode, onPick: (ChatMode) -> Unit) {
         stringResource(if (mode == ChatMode.AUTO) R.string.agents_mode_auto_note else R.string.agents_mode_approve_note)
     )
 }
-
-@Composable
-internal fun unreadTitle() = AppTheme.type.bodyStrong.copy(fontWeight = FontWeight.SemiBold)

@@ -122,7 +122,7 @@ fun ConnectScreen(
             AppText(
                 stringResource(R.string.connect_title),
                 Modifier.asHeading(),
-                style = AppTheme.type.pageTitleCompact
+                style = AppTheme.type.pageTitle
             )
             // Signed out offline: the key was not ended on the server, so say where to end it.
             if (keyLeftWorking) AppText(stringResource(R.string.connect_key_still_works), color = AppTheme.colors.ink2)

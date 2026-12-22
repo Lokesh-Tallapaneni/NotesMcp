@@ -40,6 +40,7 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
@@ -237,7 +238,7 @@ internal fun LazyListScope.archiveRows(
 ) {
     if (items.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.archive_empty)) }
     items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(rowMotion().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
             HeaderIconButton(
                 R.drawable.ic_more,

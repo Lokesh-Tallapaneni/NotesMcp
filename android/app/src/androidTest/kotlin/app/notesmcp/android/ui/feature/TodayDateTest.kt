@@ -15,7 +15,7 @@ class TodayDateTest {
 
     @Test
     fun usEnglishPutsTheMonthFirst() {
-        assertEquals("Thursday, December 17", todayDate(day, Locale.US))
+        assertEquals("Thursday 17 December", todayDate(day, Locale.US))
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private const val CODE_LENGTH = 2
 private const val MULTI_SOURCE = 2
@@ -53,7 +54,7 @@ fun SourceTag(source: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .semantics { contentDescription = sourceName(source, sources) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = Spacing.xs, vertical = 1.dp)
     )
 }
 
@@ -70,6 +71,6 @@ fun SourceMark(code: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clearAndSetSemantics { testTag = sourceMarkTag(code) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = Spacing.xs, vertical = 1.dp)
     )
 }

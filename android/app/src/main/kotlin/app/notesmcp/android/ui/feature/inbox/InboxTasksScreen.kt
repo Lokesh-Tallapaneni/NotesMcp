@@ -17,6 +17,7 @@ import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.tasks.RowSelection
 import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
 import app.notesmcp.android.ui.feature.tasks.TaskSelecting
@@ -67,6 +68,6 @@ internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> 
     val ids = inbox.tasks.map { it.id }
     items(inbox.tasks.size, key = { inbox.tasks[it].id }, contentType = { "task" }) { index ->
         val task = inbox.tasks[index]
-        SelectableTaskRow(task, selection, openingFrom(ids, onOpen))
+        SelectableTaskRow(task, selection, openingFrom(ids, onOpen), rowMotion())
     }
 }

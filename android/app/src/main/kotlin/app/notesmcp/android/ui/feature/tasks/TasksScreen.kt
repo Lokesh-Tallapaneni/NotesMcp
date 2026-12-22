@@ -361,7 +361,7 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            AppText(stringResource(R.string.tasks_title), Modifier.asHeading(), style = AppTheme.type.pageTitleCompact)
+            AppText(stringResource(R.string.tasks_title), Modifier.asHeading(), style = AppTheme.type.pageTitle)
             if (state != null) {
                 // A cut list without the server's count only knows its own rows: the figure is a lower bound.
                 val exact = !state.truncated || state.totals.open != state.totals.listed

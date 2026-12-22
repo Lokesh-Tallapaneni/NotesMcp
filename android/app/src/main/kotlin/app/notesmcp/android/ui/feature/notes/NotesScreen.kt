@@ -36,6 +36,7 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -123,7 +124,7 @@ fun LazyListScope.notesContent(
         }
         items(inGroup.size, key = { "${group.name}:${inGroup[it].id}" }, contentType = { "note" }) { index ->
             val open = openingFrom(ids, onOpen)
-            NoteRow(inGroup[index], onClick = { open(inGroup[index].id) })
+            NoteRow(inGroup[index], onClick = { open(inGroup[index].id) }, modifier = rowMotion())
         }
     }
     searchedOnlyLoaded(notes.size, filter, more)

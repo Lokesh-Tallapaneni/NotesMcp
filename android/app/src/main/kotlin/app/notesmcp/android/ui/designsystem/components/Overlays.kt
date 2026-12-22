@@ -469,8 +469,11 @@ internal fun SheetFrame(
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val dismissAt = with(LocalDensity.current) { SHEET_DISMISS_DRAG.toPx() }
+    // Starts hidden and is then told [visible], so a sheet composed already open still slides in (as ToastCard).
+    val shown = remember { MutableTransitionState(false) }
+    shown.targetState = visible
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = visible, enter = fadeIn(Motion.feedback()), exit = fadeOut(Motion.feedback())) {
+        AnimatedVisibility(visibleState = shown, enter = fadeIn(Motion.feedback()), exit = fadeOut(Motion.feedback())) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -484,7 +487,7 @@ internal fun SheetFrame(
             )
         }
         AnimatedVisibility(
-            visible = visible,
+            visibleState = shown,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)

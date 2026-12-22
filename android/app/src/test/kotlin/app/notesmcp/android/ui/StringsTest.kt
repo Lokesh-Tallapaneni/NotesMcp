@@ -45,4 +45,18 @@ class StringsTest {
             .toList()
         assertEquals(emptyList<String>(), offenders)
     }
+
+    @Test
+    fun `toasts and empty-state titles end without a full stop`() {
+        // A title, label, button, toast or chip ends without one; hints, notes and banners keep theirs.
+        val short = Regex("(?:notice_done|toast)_[a-z_]+|notice_queued|notice_sync_running|[a-z_]+_empty")
+
+        // Field errors and the widget's two-sentence line are sentences, not titles.
+        fun isSentence(name: String) = name.startsWith("connect_error_") || name == "widget_empty"
+        val offenders = Regex("<string name=\"([a-z_]+)\">([^<]*)</string>").findAll(strings)
+            .filter { short.matches(it.groupValues[1]) && !isSentence(it.groupValues[1]) }
+            .filter { it.groupValues[2].endsWith(".") }
+            .map { it.groupValues[1] }.toList()
+        assertEquals(emptyList<String>(), offenders)
+    }
 }

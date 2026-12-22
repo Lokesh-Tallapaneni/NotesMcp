@@ -36,8 +36,8 @@ import app.notesmcp.android.ui.designsystem.components.SwipeRow
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
-import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -173,14 +173,14 @@ private fun LazyListScope.changeLines(
         contentType = { index -> if (lines[index] is ChangeLine.Single) "change" else "changes" }
     ) { index ->
         when (val line = lines[index]) {
-            is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen, LocalTabSlide.current)
+            is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen, rowMotion())
             is ChangeLine.Single -> {
                 val change = line.first
                 val undoWord = stringResource(R.string.review_revert)
                 val swipe = if (reviewable(change)) SwipeChoice(undoWord, undo(change)) else null
                 // Undo shows on the row as on the web; the swipe stays a shortcut.
                 val undoNamed = stringResource(R.string.review_revert_item, Markdown.plainTitle(change.itemTitle))
-                SwipeRow(start = null, end = swipe, modifier = LocalTabSlide.current) {
+                SwipeRow(start = null, end = swipe, modifier = rowMotion()) {
                     ChangeRow(
                         change,
                         onClick = { onOpen(change.itemId) },

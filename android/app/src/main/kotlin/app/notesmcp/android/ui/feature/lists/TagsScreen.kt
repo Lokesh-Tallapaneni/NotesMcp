@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -17,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.renameOrMerge
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.Guarded
@@ -84,10 +87,19 @@ fun TagsRoute(
             onDismiss = { dialog = TagDialog.NONE }
         )
     }
-    TagDialogs(managing, loaded, dialog, {
+    val closeDialog = {
         dialog = TagDialog.NONE
         managing = null
-    }, catalog::onEvent)
+    }
+    TagDialogs(managing, loaded, dialog, closeDialog, catalog::onEvent)
+    // Kept after closing, so the merge sheet slides out with its content instead of vanishing.
+    var merging by remember { mutableStateOf<String?>(null) }
+    if (dialog == TagDialog.MERGE && managing != null) merging = managing
+    merging?.let { from ->
+        TagMergeFlow(from, loaded, closeDialog, visible = dialog == TagDialog.MERGE) { into ->
+            catalog.onEvent(CatalogEvent.Run(CatalogAction.MergeTag(from, into)))
+        }
+    }
 }
 
 /** Every row key carries a prefix, so a tag named like a fixed row ("new", "footer") cannot collide with it. */
@@ -165,18 +177,24 @@ private fun itemsLine(count: Int): String = pluralStringResource(R.plurals.tags_
 
 /** Merge [from]: pick one of the other [tags] (with how many items each has), then confirm what will happen. */
 @Composable
-internal fun TagMergeFlow(from: String, tags: List<TagSummary>, close: () -> Unit, onMerge: (String) -> Unit) {
-    var into by rememberSaveable { mutableStateOf<String?>(null) }
+internal fun TagMergeFlow(
+    from: String,
+    tags: List<TagSummary>,
+    close: () -> Unit,
+    visible: Boolean = true,
+    onMerge: (String) -> Unit
+) {
+    var into by rememberSaveable(from) { mutableStateOf<String?>(null) }
+    LaunchedEffect(visible) { if (!visible) into = null }
     val picked = into
-    if (picked == null) {
-        BottomSheet(visible = true, onDismiss = close) {
-            SheetTitle(stringResource(R.string.tag_merge_title, from))
-            tags.filter { it.name != from }.forEach { tag ->
-                ChoiceButton("#${tag.name} · ${itemsLine(tag.itemCount)}") { into = tag.name }
-            }
+    // Always composed, so picking a tag or closing lets the sheet slide out.
+    BottomSheet(visible = visible && picked == null, onDismiss = close) {
+        SheetTitle(stringResource(R.string.tag_merge_title, from))
+        tags.filter { it.name != from }.forEach { tag ->
+            ChoiceButton("#${tag.name} · ${itemsLine(tag.itemCount)}") { into = tag.name }
         }
-        return
     }
+    if (!visible || picked == null) return
     val count = tags.firstOrNull { it.name == from }?.itemCount ?: 0
     ConfirmDialog(
         title = stringResource(R.string.tag_merge_confirm_title, from, picked),
@@ -201,20 +219,18 @@ private fun TagDialogs(
 ) {
     if (tag == null) return
     when (dialog) {
-        TagDialog.NONE, TagDialog.CREATE -> Unit
+        // Merge is composed by TagsRoute, so its sheet can leave with an exit.
+        TagDialog.NONE, TagDialog.CREATE, TagDialog.MERGE -> Unit
         TagDialog.RENAME -> NameDialog(
             stringResource(R.string.tag_rename_title),
             stringResource(R.string.tag_name_label),
             tag,
             onSave = { name ->
                 close()
-                onEvent(CatalogEvent.Run(CatalogAction.RenameTag(tag, name)))
+                onEvent(CatalogEvent.Run(renameOrMerge(tag, name, tags.map { it.name })))
             },
             onDismiss = close
         )
-        TagDialog.MERGE -> TagMergeFlow(tag, tags, close) { into ->
-            onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
-        }
         TagDialog.DELETE -> ConfirmDialog(
             // Names how many items lose the tag, as the web's toast does.
             title = (tags.firstOrNull { it.name == tag }?.itemCount ?: 0).let { uses ->

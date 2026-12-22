@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +37,7 @@ import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.LocalCloseDialog
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What New agent reads when it opens and what it sends. */
@@ -155,7 +158,8 @@ private fun AgentFields(form: NewAgentForm, fields: NewAgentFields) {
         { fields.more = !fields.more },
         style = ButtonStyle.QUIET
     )
-    AnimatedVisibility(fields.more) {
+    // A fade, not the default expand: opacity is feedback, so it stays under reduced motion.
+    AnimatedVisibility(fields.more, enter = fadeIn(Motion.feedback()), exit = fadeOut(Motion.feedback())) {
         AppTextField(
             fields.model,
             { fields.model = it },

@@ -94,7 +94,7 @@ private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
 )
 
 /** The title a rendered body sits under (an item or note page), as the web's phone title. */
-internal fun titleStyle(type: AppTypography): TextStyle = type.pageTitleCompact
+internal fun titleStyle(type: AppTypography): TextStyle = type.pageTitle
 
 /** Body headings take the web's roles (claudedocs/typography.md), so none is as large as the title. */
 internal fun headingStyle(level: Int, type: AppTypography): TextStyle = when {
@@ -118,9 +118,10 @@ private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineL
         span.note != null -> withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = NOTE_SIZE)) {
             append(span.note)
         }
-        // A mention names a person; there is nothing to open, so it is never a link.
+        // A mention names a person; there is nothing to open, so it is never a link. Colour and tint set it
+        // apart, so it keeps the text's weight.
         span.mention != null -> withStyle(
-            style.merge(SpanStyle(color = look.accent, background = look.accentSoft, fontWeight = FontWeight.SemiBold))
+            style.merge(SpanStyle(color = look.accent, background = look.accentSoft))
         ) {
             append(span.text)
         }

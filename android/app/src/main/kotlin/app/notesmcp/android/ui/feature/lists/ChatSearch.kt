@@ -145,7 +145,7 @@ internal fun MatchLabel(kind: String, count: Int) {
 internal fun nameMatches(query: String, vararg texts: String?): Boolean =
     texts.any { it != null && it.contains(query, ignoreCase = true) }
 
-/** Chat, when, and "Author: …the post…" with each match in bold, as the web's results. */
+/** Chat, when, and "Author: …the post…" with each match tinted, as the web's results. */
 @Composable
 private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -> Unit) {
     Row(
@@ -168,7 +168,12 @@ private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -
                 if (hit.archived) RowDetail("· " + stringResource(R.string.agents_chats_archived))
             }
             AppRichText(
-                highlighted(hit.author + ": ", hit.snippet, query),
+                highlighted(
+                    hit.author + ": ",
+                    hit.snippet,
+                    query,
+                    SpanStyle(background = AppTheme.colors.accentSoft, color = AppTheme.colors.ink)
+                ),
                 style = AppTheme.type.caption,
                 color = AppTheme.colors.ink2,
                 maxLines = 2
@@ -178,15 +183,17 @@ private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -
     }
 }
 
-private fun highlighted(author: String, snippet: String, query: String): AnnotatedString = buildAnnotatedString {
-    pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
-    append(author)
-    pop()
-    append(snippet)
-    matchRanges(snippet, query).forEach {
-        addStyle(SpanStyle(fontWeight = FontWeight.Bold), author.length + it.first, author.length + it.last + 1)
+/** The author in the line's medium weight, then the snippet with each match drawn in [match] (a tint, not bold). */
+internal fun highlighted(author: String, snippet: String, query: String, match: SpanStyle): AnnotatedString =
+    buildAnnotatedString {
+        pushStyle(SpanStyle(fontWeight = FontWeight.Medium))
+        append(author)
+        pop()
+        append(snippet)
+        matchRanges(snippet, query).forEach {
+            addStyle(match, author.length + it.first, author.length + it.last + 1)
+        }
     }
-}
 
 private const val SEARCH_MIN = 2
 private const val SEARCH_PAUSE_MS = 300L

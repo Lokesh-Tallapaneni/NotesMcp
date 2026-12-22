@@ -45,7 +45,7 @@ class QueueFeedbackTest {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) { QueueScreen(QueueUiState(), {}, {}) }
         }
-        rule.onNodeWithText("Everything has been sent.").assertIsDisplayed()
+        rule.onNodeWithText("Everything has been sent").assertIsDisplayed()
     }
 
     @Test

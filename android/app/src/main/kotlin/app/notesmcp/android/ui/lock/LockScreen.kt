@@ -48,7 +48,7 @@ fun LockScreen(
         verticalArrangement = Arrangement.spacedBy(Spacing.lg, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AppText(stringResource(R.string.lock_title), Modifier.asHeading(), style = AppTheme.type.pageTitleCompact)
+        AppText(stringResource(R.string.lock_title), Modifier.asHeading(), style = AppTheme.type.pageTitle)
         when (mode) {
             LockMode.SCREEN_LOCK -> {
                 AppText(stringResource(R.string.lock_body), color = AppTheme.colors.ink2)

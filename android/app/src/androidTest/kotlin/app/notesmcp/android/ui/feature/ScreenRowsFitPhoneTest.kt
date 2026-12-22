@@ -88,6 +88,6 @@ class ScreenRowsFitPhoneTest {
     @Test
     fun anEmptyTreeSaysSo() {
         rule.showRowsOnPhone { treeRows(Graph(emptyList(), emptyList()), onOpen = {}) }
-        rule.onNodeWithText("No tasks yet.").assertExists()
+        rule.onNodeWithText("No tasks yet").assertExists()
     }
 }

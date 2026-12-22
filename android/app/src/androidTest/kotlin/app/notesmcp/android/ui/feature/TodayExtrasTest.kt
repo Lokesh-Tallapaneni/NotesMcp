@@ -94,14 +94,14 @@ class TodayExtrasTest {
     @Test
     fun aGroupWithRowsIsShownWithTheExtrasBelowIt() {
         show(listOf(task("w1", "Waiting on a supplier")))
-        rule.onNodeWithText("What's holding things up", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Holding things up", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Waiting on a supplier").assertIsDisplayed()
     }
 
     @Test
     fun anEmptyGroupIsNotDrawnAndTheWeekIsOneTapAway() {
         show(emptyList(), upcoming = 3)
-        rule.onNodeWithText("What's holding things up", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Holding things up", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Rest of this week").assertDoesNotExist()
         rule.onNodeWithText("See upcoming: 3 due in the next 7 days").performClick()
         assertEquals(1, upcomingOpened)
@@ -173,12 +173,12 @@ class TodayExtrasTest {
                 TodayScreen(content(emptyList()).copy(fromEarlierDay = true), onEvent = {})
             }
         }
-        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("From an earlier day", substring = true).assertIsDisplayed()
     }
 
     @Test
     fun todaysListsHaveNoEarlierDayNotice() {
         show(emptyList())
-        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("From an earlier day", substring = true).assertDoesNotExist()
     }
 }

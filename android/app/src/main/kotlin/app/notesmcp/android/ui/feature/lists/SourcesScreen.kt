@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,10 +61,15 @@ fun SourcesRoute(
         }
         CatalogToast(catalogState.notice, onCatalog, Modifier.align(Alignment.BottomCenter))
     }
-    (resource as? ResourceState.Content)?.value?.firstOrNull { it.name == opened }?.let { source ->
+    val open = (resource as? ResourceState.Content)?.value?.firstOrNull { it.name == opened }
+    // Kept after closing, so the sheet slides out with its content instead of vanishing.
+    var shown by remember { mutableStateOf<SourceSummary?>(null) }
+    if (open != null) shown = open
+    shown?.let { source ->
         SourceSheet(
             source,
             catalogState,
+            visible = open != null,
             onSync = { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
             onDisconnect = { purge ->
                 onCatalog(CatalogEvent.Run(CatalogAction.DisconnectSource(source.name, source.title, purge)))
@@ -149,7 +155,8 @@ internal fun SourceSheet(
     onShowItems: ((String) -> Unit)?,
     close: () -> Unit,
     onAdminOnly: () -> Unit = {},
-    onDisconnect: (purge: Boolean) -> Unit = {}
+    onDisconnect: (purge: Boolean) -> Unit = {},
+    visible: Boolean = true
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
     if (asking) {
@@ -159,7 +166,7 @@ internal fun SourceSheet(
             onDisconnect(purge)
         }
     }
-    BottomSheet(visible = true, onDismiss = close) {
+    BottomSheet(visible = visible, onDismiss = close) {
         SheetTitle(source.title)
         FieldRow(stringResource(R.string.sources_state), stateWords(source))
         if (source.identity.isNotBlank()) FieldRow(stringResource(R.string.sources_account), source.identity)

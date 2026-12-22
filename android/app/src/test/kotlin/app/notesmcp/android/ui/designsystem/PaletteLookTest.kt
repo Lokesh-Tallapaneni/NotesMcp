@@ -20,7 +20,7 @@ class PaletteLookTest {
     @Test
     fun `Console sets titles in Fraunces, labels and figures in Plex Mono and the rest in Inter Tight`() {
         val type = AppTypography(Faces.forPalette(Palette.CONSOLE))
-        assertEquals(FrauncesFamily, type.pageTitleCompact.fontFamily)
+        assertEquals(FrauncesFamily, type.pageTitle.fontFamily)
         assertEquals(FrauncesFamily, type.heading.fontFamily)
         assertEquals(PlexMonoFamily, type.caption.fontFamily)
         assertEquals(PlexMonoFamily, type.stat.fontFamily)

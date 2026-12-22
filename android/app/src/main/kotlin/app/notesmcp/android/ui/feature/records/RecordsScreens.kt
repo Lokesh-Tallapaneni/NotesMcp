@@ -66,7 +66,11 @@ fun RecordsRoute(
     modifier: Modifier = Modifier
 ) {
     ResourceRoute(viewModel, stringResource(R.string.records_title), modifier) { overview ->
-        if (overview.projects.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_empty)) }
+        if (overview.projects.isEmpty()) {
+            item(key = "empty") {
+                EmptyState(stringResource(R.string.records_empty), body = stringResource(R.string.records_empty_body))
+            }
+        }
         overview.projects.forEach { project ->
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
