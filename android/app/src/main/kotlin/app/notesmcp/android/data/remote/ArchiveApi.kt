@@ -2,6 +2,7 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
+import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.PurgeRequestDto
 import kotlinx.serialization.json.JsonElement
@@ -38,7 +39,14 @@ class ArchiveApi(private val client: ApiClient) {
         ).map { }
 
     suspend fun empty(): AppResult<Unit> =
-        client.delete(Endpoints.ARCHIVE, listOf("confirm" to EMPTY_ARCHIVE_CONFIRM), JsonElement.serializer()).map { }
+        client.post(
+            Endpoints.ARCHIVE_PURGE,
+            ApiClient.defaultJson.encodeToString(
+                EmptyArchiveRequestDto.serializer(),
+                EmptyArchiveRequestDto(all = true, confirm = EMPTY_ARCHIVE_CONFIRM)
+            ),
+            strategy = JsonElement.serializer()
+        ).map { }
 
     private fun archivedQuery(limit: Int): MutableMap<String, String> = mutableMapOf(
         "include_archived" to "true",

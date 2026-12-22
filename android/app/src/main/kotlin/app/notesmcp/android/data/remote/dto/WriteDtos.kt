@@ -100,10 +100,6 @@ data class RecordCommentRequestDto(@SerialName("record_id") val recordId: String
 @Serializable
 data class TagNameRequestDto(val name: String)
 
-/** POST tags/{id}/merge: the tag the merged one folds into. */
-@Serializable
-data class MergeTagRequestDto(@SerialName("into_id") val intoId: String)
-
 /** POST links: one typed link from [fromItemId] to [toItemId]. */
 @Serializable
 data class LinkRequestDto(
@@ -112,19 +108,16 @@ data class LinkRequestDto(
     @SerialName("link_type") val linkType: String
 )
 
-/** POST dependencies: the edge that makes [blockedId] wait on [blockerId]. */
-@Serializable
-data class DependencyRequestDto(
-    @SerialName("blocker_id") val blockerId: String,
-    @SerialName("blocked_id") val blockedId: String
-)
-
 @Serializable
 data class RuleRequestDto(val enabled: Boolean)
 
 /** Archived items to delete for good, by id (at most 500). */
 @Serializable
 data class PurgeRequestDto(val ids: List<String>)
+
+/** Every archived local item to delete for good: [all] with the exact [confirm] phrase. */
+@Serializable
+data class EmptyArchiveRequestDto(val all: Boolean, val confirm: String)
 
 /** One sync request: a [source] name, or none for every source. */
 @Serializable

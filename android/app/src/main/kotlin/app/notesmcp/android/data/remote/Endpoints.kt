@@ -35,9 +35,7 @@ internal object Endpoints {
     const val SETTINGS_SESSIONS = "$API/settings/sessions"
     const val LINKS = "$API/links"
     const val COMMENTS = "$API/comments"
-    const val DEPENDENCIES = "$API/dependencies"
     const val ARCHIVE_PURGE = "$API/archive/purge"
-    const val ARCHIVE = "$API/archive"
 
     const val FIND_ITEMS = "$API/queries/find-items"
     const val SEARCH_ITEMS = "$API/queries/search"
@@ -141,8 +139,6 @@ internal object Endpoints {
     fun projectStar(id: String) = "$PROJECTS/$id/star"
 
     fun tag(id: String) = "$TAGS/$id"
-
-    fun tagMerge(id: String) = "$TAGS/$id/merge"
 
     fun attachment(id: String) = "$API/attachments/$id"
 

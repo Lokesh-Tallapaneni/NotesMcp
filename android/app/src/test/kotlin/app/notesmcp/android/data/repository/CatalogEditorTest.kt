@@ -158,17 +158,18 @@ class CatalogEditorTest {
     fun `tag rename merge and delete find the tag by name and address it by id`() = runTest {
         val tags = """{"items":[{"id":"t1","name":"a","item_count":2},{"id":"t2","name":"b","item_count":1}]}"""
         val tag = """{"id":"t1","name":"b","item_count":2}"""
-        listOf(tags, tag, tags, tags, tag, tags).forEach { reply(200, it) }
+        listOf(tags, tag, tags, tag, tags).forEach { reply(200, it) }
         reply(204, "")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.RenameTag("A", "#b")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.MergeTag("a", "b")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteTag("a")))
         val sent = (1..server.requestCount).map { server.takeRequest() }.filter { it.method != "GET" }
         assertEquals(
-            listOf("PATCH /api/v1/tags/t1", "POST /api/v1/tags/t1/merge", "DELETE /api/v1/tags/t1"),
+            listOf("PATCH /api/v1/tags/t1", "PATCH /api/v1/tags/t1", "DELETE /api/v1/tags/t1"),
             sent.map { "${it.method} ${it.path}" }
         )
-        assertEquals(listOf("""{"name":"b"}""", """{"into_id":"t2"}""", ""), sent.map { it.body.readUtf8() })
+        // A merge is a rename onto the name the other tag has.
+        assertEquals(listOf("""{"name":"b"}""", """{"name":"b"}""", ""), sent.map { it.body.readUtf8() })
     }
 
     @Test
@@ -387,9 +388,9 @@ class CatalogEditorTest {
         assertEquals("/api/v1/archive/purge", one.requestUrl!!.encodedPath)
         assertEquals("""{"ids":["a","b"]}""", one.body.readUtf8())
         val all = server.takeRequest()
-        assertEquals("DELETE", all.method)
-        assertEquals("/api/v1/archive", all.requestUrl!!.encodedPath)
-        assertEquals("EMPTY ARCHIVE", all.requestUrl!!.queryParameter("confirm"))
+        assertEquals("POST", all.method)
+        assertEquals("/api/v1/archive/purge", all.requestUrl!!.encodedPath)
+        assertEquals("""{"all":true,"confirm":"EMPTY ARCHIVE"}""", all.body.readUtf8())
     }
 
     @Test

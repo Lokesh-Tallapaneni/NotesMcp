@@ -369,7 +369,7 @@ class ItemEditorTest {
     @Test
     fun `a link goes from this item to the chosen one and a dependency makes this item wait`() = runTest {
         reply(201, Fixtures.load("links_add"))
-        reply(201, """{"blocker_id":"blocker","blocked_id":"me"}""")
+        reply(201, """{"from_item_id":"blocker","from_record_id":null,"to_item_id":"me","link_type":"blocks"}""")
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
         val link = server.takeRequest()
@@ -379,8 +379,12 @@ class ItemEditorTest {
             link.body.readUtf8()
         )
         val dependency = server.takeRequest()
-        assertEquals("POST /api/v1/dependencies", "${dependency.method} ${dependency.path}")
-        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+        // A dependency is a link of type blocks: the blocker must be done first.
+        assertEquals("POST /api/v1/links", "${dependency.method} ${dependency.path}")
+        assertEquals(
+            """{"from_item_id":"blocker","to_item_id":"me","link_type":"blocks"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test
@@ -396,7 +400,7 @@ class ItemEditorTest {
         )
         val dependency = server.takeRequest()
         assertEquals(
-            "DELETE /api/v1/dependencies?blocker_id=blocker&blocked_id=me",
+            "DELETE /api/v1/links?from_item_id=blocker&to_item_id=me&link_type=blocks",
             "${dependency.method} ${dependency.path}"
         )
     }

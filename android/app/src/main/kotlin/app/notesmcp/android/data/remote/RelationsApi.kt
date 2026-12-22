@@ -2,11 +2,13 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
-import app.notesmcp.android.data.remote.dto.DependencyRequestDto
 import app.notesmcp.android.data.remote.dto.LinkRequestDto
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
+
+/** The link type that makes one item wait on another; the server keeps it as a dependency. */
+private const val BLOCKS = "blocks"
 
 /** Links between items and the "waits on" edges that make one item depend on another. */
 class RelationsApi(private val client: ApiClient) {
@@ -20,16 +22,12 @@ class RelationsApi(private val client: ApiClient) {
             JsonElement.serializer()
         ).map { }
 
-    /** [blockerId] must be finished before [blockedId] can be. */
+    /** [blockerId] must be finished before [blockedId] can be: a link of type blocks. */
     suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =
-        postJson(Endpoints.DEPENDENCIES, DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
+        postJson(Endpoints.LINKS, LinkRequestDto.serializer(), LinkRequestDto(blockerId, blockedId, BLOCKS))
 
     suspend fun removeDependency(blockerId: String, blockedId: String): AppResult<Unit> =
-        client.delete(
-            Endpoints.DEPENDENCIES,
-            listOf("blocker_id" to blockerId, "blocked_id" to blockedId),
-            JsonElement.serializer()
-        ).map { }
+        removeLink(blockerId, blockedId, BLOCKS)
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(
