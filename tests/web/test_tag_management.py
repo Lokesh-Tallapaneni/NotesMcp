@@ -22,8 +22,8 @@ def _rename(client: TestClient, name: str, new_name: str, headers: dict[str, str
 
 
 def _merge(client: TestClient, name: str, into: str):  # noqa: F811
-    url = f"/api/v1/tags/{tag_id(client, name, H)}/merge"
-    return client.post(url, json={"into_id": tag_id(client, into, H)}, headers=H)
+    """A merge is a rename onto a name another tag already has."""
+    return _rename(client, name, into)
 
 
 def _delete(client: TestClient, name: str):  # noqa: F811
@@ -48,12 +48,29 @@ def test_a_new_name_is_stored_in_the_same_shape_as_every_other_tag(
     assert _tag_names(client) == ["work-stuff"]
 
 
-def test_renaming_onto_a_case_variant_of_an_existing_tag_is_a_conflict(
+def test_renaming_onto_an_existing_tags_name_merges_into_that_tag(
     client: TestClient,  # noqa: F811
 ) -> None:
     _make(client, "one", ["alpha"])
     _make(client, "two", ["beta"])
-    assert _rename(client, "alpha", "BETA").status_code == 409
+    r = _rename(client, "alpha", "BETA")
+    assert r.status_code == 200
+    (event,) = _tag_events(client)
+    assert r.json() == {
+        "id": tag_id(client, "beta", H),
+        "name": "beta",
+        "item_count": 2,
+        "change_id": event["id"],
+    }
+    assert event["op"] == "merge_tag" and _tag_names(client) == ["beta"]
+
+
+def test_the_separate_merge_route_is_gone(client: TestClient) -> None:  # noqa: F811
+    _make(client, "one", ["alpha"])
+    _make(client, "two", ["beta"])
+    url = f"/api/v1/tags/{tag_id(client, 'alpha', H)}/merge"
+    r = client.post(url, json={"into_id": tag_id(client, "beta", H)}, headers=H)
+    assert r.status_code in (404, 405)
     assert sorted(_tag_names(client)) == ["alpha", "beta"]
 
 

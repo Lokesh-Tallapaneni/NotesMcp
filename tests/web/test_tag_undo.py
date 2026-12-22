@@ -41,9 +41,9 @@ def test_undoing_a_merge_takes_the_target_off_only_the_items_that_gained_it(
     both = _item(client, "both", ["bug", "defect"])
     only_new = _item(client, "only new", ["defect"])
     bug, defect = tag_id(client, "bug"), tag_id(client, "defect")
-    merged = client.post(f"/api/v1/tags/{bug}/merge", json={"into_id": defect}, headers=H)
+    merged = client.patch(f"/api/v1/tags/{bug}", json={"name": "defect"}, headers=H)
     assert merged.status_code == 200, merged.text
-    assert merged.json()["name"] == "defect"
+    assert merged.json()["name"] == "defect" and merged.json()["id"] == defect
     assert _tags(client, only_old) == {"defect"}
     assert _revert(client, merged.json()["change_id"]) == 200
     assert _tags(client, only_old) == {"bug"}

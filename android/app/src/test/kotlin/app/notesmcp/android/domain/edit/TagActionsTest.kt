@@ -27,4 +27,13 @@ class TagActionsTest {
         assertNull(ItemAction.AddTag("urgent").inverseOnItem())
         assertNull(ItemAction.RemoveTag("urgent").inverse())
     }
+
+    @Test
+    fun `renaming a tag onto another tag's name merges it into that tag`() {
+        val existing = listOf("bug", "defect")
+        assertEquals(CatalogAction.MergeTag("bug", "defect"), renameOrMerge("bug", "#Defect", existing))
+        assertEquals(CatalogAction.RenameTag("bug", "issue"), renameOrMerge("bug", "issue", existing))
+        // Its own name in another case is a rename the server keeps as it is, not a merge.
+        assertEquals(CatalogAction.RenameTag("bug", "BUG"), renameOrMerge("bug", "BUG", existing))
+    }
 }

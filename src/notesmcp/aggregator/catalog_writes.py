@@ -292,6 +292,14 @@ class CatalogWrites(CallerCache):
         change = await self._log_tag_change("rename", tag_id, {"name": [old_name, new_name]})
         return row_to_tag({**row, "name": new_name}), change
 
+    async def update_tag(self, tag_id: str, name: str) -> tuple[Tag, int | None]:
+        """Give a local tag ``name``: a name no other tag has renames it, another tag's name
+        merges it into that tag. Answers the tag that remains and the logged change."""
+        existing = await self._cache.get_tag_by_name(normalize_tag_name(name))
+        if existing is not None and str(existing["id"]) != tag_id:
+            return await self.merge_tags(tag_id, str(existing["id"]))
+        return await self.rename_tag(tag_id, name)
+
     async def merge_tags(self, tag_id: str, into_id: str) -> tuple[Tag, int]:
         """Fold a local tag into another existing tag; answers the tag that remains and the
         logged change."""

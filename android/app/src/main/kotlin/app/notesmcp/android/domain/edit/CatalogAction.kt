@@ -104,3 +104,10 @@ fun CatalogAction.undo(): CatalogAction? = when (this) {
 
 /** A typed tag name as the server stores it: no leading #, trimmed, lowercase, spaces as hyphens. */
 fun storedTagName(typed: String): String = typed.trim().removePrefix("#").trim().lowercase().replace(" ", "-")
+
+/** Renaming [tag] to [typed]: another tag's name merges [tag] into it, as the server does; else a rename. */
+fun renameOrMerge(tag: String, typed: String, existing: Collection<String>): CatalogAction {
+    val stored = storedTagName(typed)
+    val other = stored != tag && stored in existing
+    return if (other) CatalogAction.MergeTag(tag, stored) else CatalogAction.RenameTag(tag, typed)
+}
