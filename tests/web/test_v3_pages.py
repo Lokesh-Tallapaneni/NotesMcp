@@ -52,8 +52,8 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
     )
 
     data = client.get("/api/ui/tasks/view").json()
@@ -102,8 +102,8 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
-    client.post("/api/v1/dependencies", json={"blocker_id": b, "blocked_id": c})
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
+    client.post("/api/v1/links", json={"from_item_id": b, "to_item_id": c, "link_type": "blocks"})
     chain = client.get("/api/ui/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
@@ -111,7 +111,7 @@ def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: 
 def test_each_task_in_the_waiting_chain_carries_its_ref(client) -> None:  # noqa: F811
     """Undated chain tasks are in no other Today list; the chain row is where their id shows."""
     a, b = _make(client, "A"), _make(client, "B")
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
     refs = {i: client.get(f"/api/v1/items/{i}").json()["item"]["ref"] for i in (a, b)}
     chain = client.get("/api/ui/today/view").json()["holding_up"]
     assert [(n["id"], n["ref"]) for n in chain] == [(a, refs[a]), (b, refs[b])]
@@ -226,11 +226,12 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
     uno = tag_id(client, "one")
     ok = client.patch(f"/api/v1/tags/{uno}", json={"name": "uno"})
     assert ok.status_code == 200
-    clash = client.patch(f"/api/v1/tags/{uno}", json={"name": "two"})
-    assert clash.status_code == 409
+    # A name another tag has merges into it, so uno is gone.
+    merged = client.patch(f"/api/v1/tags/{uno}", json={"name": "two"})
+    assert merged.status_code == 200 and merged.json()["id"] == tag_id(client, "two")
     missing = client.delete("/api/v1/tags/01NOSUCHTAG0000000000000000")
     assert missing.status_code == 404
-    assert client.delete(f"/api/v1/tags/{uno}").status_code == 200
+    assert client.delete(f"/api/v1/tags/{uno}").status_code == 404
     names = {t["name"] for t in client.get("/api/v1/tags").json()["items"]}
     assert names == {"two"}
 

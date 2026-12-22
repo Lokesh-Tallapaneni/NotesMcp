@@ -39,8 +39,8 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         "/api/v1/items", json={"title": "Keeper", "is_task": True}, headers=H
     ).json()["id"]
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": other, "blocked_id": item},
+        "/api/v1/links",
+        json={"from_item_id": other, "to_item_id": item, "link_type": "blocks"},
         headers=H,
     )
     client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
@@ -105,9 +105,11 @@ def test_the_old_delete_by_query_is_gone(client: TestClient) -> None:  # noqa: F
 
 def test_emptying_the_archive_needs_the_exact_phrase(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    wrong = client.delete("/api/v1/archive?confirm=yes", headers=H)
+    wrong = client.post("/api/v1/archive/purge", json={"all": True, "confirm": "yes"}, headers=H)
     assert wrong.status_code in {400, 422} and not _gone(client, item)
-    ok = client.delete("/api/v1/archive?confirm=EMPTY%20ARCHIVE", headers=H)
+    ok = client.post(
+        "/api/v1/archive/purge", json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=H
+    )
     assert ok.status_code == 200 and ok.json()["deleted"] == [item] and _gone(client, item)
 
 
@@ -239,5 +241,7 @@ def test_the_count_the_empty_confirm_asks_for_is_what_empty_deletes(
     )
     assert answer.status_code == 200, answer.text
     total = answer.json()["total"]
-    emptied = client.delete("/api/v1/archive?confirm=EMPTY%20ARCHIVE", headers=H).json()
+    emptied = client.post(
+        "/api/v1/archive/purge", json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=H
+    ).json()
     assert total == len(emptied["deleted"]) == 3

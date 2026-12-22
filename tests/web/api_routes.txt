@@ -1,8 +1,6 @@
 DELETE /api/v1/agent-chats/messages/{message_id}
 DELETE /api/v1/agents/{agent_id}
-DELETE /api/v1/archive
 DELETE /api/v1/attachments/{attachment_id}
-DELETE /api/v1/dependencies
 DELETE /api/v1/items/{item_id}/comments/{comment_id}
 DELETE /api/v1/links
 DELETE /api/v1/projects/{project_id}/people/{person_id}
@@ -63,7 +61,6 @@ GET /api/v1/items/{item_id}
 GET /api/v1/items/{item_id}/attachments
 GET /api/v1/items/{item_id}/comments
 GET /api/v1/items/{item_id}/links
-GET /api/v1/items/{item_id}/relationships
 GET /api/v1/media
 GET /api/v1/messages
 GET /api/v1/messages/peers
@@ -184,7 +181,6 @@ POST /api/v1/changes/{change_id}/accept
 POST /api/v1/changes/{change_id}/restore
 POST /api/v1/changes/{change_id}/revert
 POST /api/v1/comments
-POST /api/v1/dependencies
 POST /api/v1/items
 POST /api/v1/items/bulk
 POST /api/v1/items/import
@@ -202,14 +198,10 @@ POST /api/v1/projects
 POST /api/v1/projects/{project_id}/people
 POST /api/v1/projects/{project_id}/updates
 POST /api/v1/record-types
-POST /api/v1/record-types/{type_id}/archive
-POST /api/v1/record-types/{type_id}/restore
 POST /api/v1/records
 POST /api/v1/records/bulk
 POST /api/v1/records/find
-POST /api/v1/records/{record_id}/archive
 POST /api/v1/records/{record_id}/comments/{comment_id}/restore
-POST /api/v1/records/{record_id}/restore
 POST /api/v1/saved-views
 POST /api/v1/settings/api-keys
 POST /api/v1/settings/connect-ai
@@ -228,7 +220,6 @@ POST /api/v1/settings/webhooks/{webhook_id}/secret
 POST /api/v1/settings/webhooks/{webhook_id}/test
 POST /api/v1/sources/sync
 POST /api/v1/tags
-POST /api/v1/tags/{tag_id}/merge
 POST /desktop/quit
 POST /desktop/show
 POST /settings/login

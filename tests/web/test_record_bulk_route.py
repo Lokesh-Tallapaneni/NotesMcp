@@ -88,7 +88,8 @@ def test_a_repeat_with_the_same_key_answers_the_first_result(client: TestClient)
         "idempotency_key": "bulk-1",
     }
     first = client.post("/api/v1/records/bulk", json=body, headers=H).json()
-    client.post(f"/api/v1/records/{ids[0]}/restore", headers=H)
+    one = {"project_id": project, "type_name": "Lead", "record_id": ids[0], "archived": False}
+    client.post("/api/v1/records", json=one, headers=H)
     again = client.post("/api/v1/records/bulk", json=body, headers=H).json()
     assert again == first
     shown = client.post(
@@ -110,10 +111,16 @@ def test_an_unknown_action_is_a_422(client: TestClient) -> None:  # noqa: F811
 
 
 def test_archive_with_an_old_version_is_a_409_and_changes_nothing(client: TestClient) -> None:  # noqa: F811
-    _, ids = _leads(client, "Acme")
+    project, ids = _leads(client, "Acme")
     r = client.post(
-        f"/api/v1/records/{ids[0]}/archive",
-        json={"expected_updated_at": "2000-01-01T00:00:00+00:00"},
+        "/api/v1/records",
+        json={
+            "project_id": project,
+            "type_name": "Lead",
+            "record_id": ids[0],
+            "archived": True,
+            "expected_updated_at": "2000-01-01T00:00:00+00:00",
+        },
         headers=H,
     )
     assert r.status_code == 409

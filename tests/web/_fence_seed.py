@@ -134,8 +134,8 @@ def build_seed(tmp_path: Path) -> FenceSeed:
     # Across the fence: A's task waits on B's task, and A's note links to B's note.
     _post(
         owner,
-        "/api/v1/dependencies",
-        {"blocker_id": b.ids["item_id"], "blocked_id": a.ids["item_id"]},
+        "/api/v1/links",
+        {"from_item_id": b.ids["item_id"], "to_item_id": a.ids["item_id"], "link_type": "blocks"},
     )
     _post(
         owner,

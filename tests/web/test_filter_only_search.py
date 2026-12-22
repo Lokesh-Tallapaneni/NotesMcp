@@ -33,8 +33,8 @@ def workspace(client: TestClient) -> TestClient:  # noqa: F811
     blocker = _make(client, "blocker")
     blocked = _make(client, "waiting task")
     added = client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
         headers=H,
     )
     assert added.status_code == 201

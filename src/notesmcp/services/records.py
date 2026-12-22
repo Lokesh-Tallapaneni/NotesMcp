@@ -89,19 +89,24 @@ async def _reference_errors(
     agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
 ) -> list[RecordError]:
     errors: list[RecordError] = []
-    found: dict[str, tuple[dict[str, Any] | None, str]] = {}
-    for field, path, target_id in _reference_ids(definition, data):
-        if target_id not in found:
-            target = await agg.cache.records.get_record(target_id)
-            target_type = (
-                await agg.cache.records.get_record_type(target["type_id"]) if target else None
-            )
-            # A record of an archived type is not of the live type that now has its name.
-            name = target_type["name"] if target_type else ""
-            if target_type and target_type["archived"]:
-                name = f"{name} (archived type)"
-            found[target_id] = (target, name)
-        target, name = found[target_id]
+    refs = list(_reference_ids(definition, data))
+    # Every target and its type in one read each, however many references there are; a
+    # reference repeated in a list is read once.
+    wanted = list(dict.fromkeys(target_id for _, _, target_id in refs))
+    targets = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
+    types = {
+        str(t["id"]): t
+        for t in await agg.cache.records.get_record_types_by_ids(
+            [str(r["type_id"]) for r in targets.values()]
+        )
+    }
+    for field, path, target_id in refs:
+        target = targets.get(target_id)
+        target_type = types.get(str(target["type_id"])) if target else None
+        # A record of an archived type is not of the live type that now has its name.
+        name = target_type["name"] if target_type else ""
+        if target_type and target_type["archived"]:
+            name = f"{name} (archived type)"
         if target is None or target["project_id"] != project_id:
             errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
             continue
@@ -378,6 +383,23 @@ async def archive_record(
         await set_archived(agg, record, archived)
     agg.announce_record_change(str(record["project_id"]), record_id)
     return await _require_any_record(agg, record_id)
+
+
+async def archive_in_type(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    record_id: str,
+    archived: bool,
+    *,
+    expected_updated_at: datetime | None = None,
+) -> WriteResult:
+    """``write_record``'s ``archived``: archive (or restore) one record of this project's type."""
+    await require_project(agg, project_id, "write")
+    handle = await require_type(agg, project_id, type_name)
+    await _require_record(agg, record_id, handle, project_id)
+    record = await archive_record(agg, record_id, archived, expected_updated_at=expected_updated_at)
+    return WriteResult(record=record, created=False, violations=())
 
 
 async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictError | None:

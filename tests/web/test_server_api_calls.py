@@ -68,6 +68,12 @@ def test_item_reads_are_gets() -> None:
         "method": None,
         "body": None,
     }
+    # An item's relationships come with the item.
+    assert one("NM.server.items.relationships('i1')") == {
+        "path": "/api/v1/items/i1",
+        "method": None,
+        "body": None,
+    }
 
 
 def test_projects_are_resources() -> None:
@@ -94,13 +100,14 @@ def test_projects_are_resources() -> None:
 
 
 def test_dependencies_and_links_are_created_and_deleted() -> None:
+    # A dependency is a link of type blocks: from must be done before to.
     assert one("NM.server.dependencies.add('a', 'b')") == {
-        "path": "/api/v1/dependencies",
+        "path": "/api/v1/links",
         "method": None,
-        "body": {"blocker_id": "a", "blocked_id": "b"},
+        "body": {"from_item_id": "a", "to_item_id": "b", "link_type": "blocks"},
     }
     assert one("NM.server.dependencies.remove('a', 'b')") == {
-        "path": "/api/v1/dependencies?blocker_id=a&blocked_id=b",
+        "path": "/api/v1/links?from_item_id=a&to_item_id=b&link_type=blocks",
         "method": "DELETE",
         "body": None,
     }
@@ -127,10 +134,10 @@ def test_tags_are_changed_by_id() -> None:
         "method": "PATCH",
         "body": {"name": "y"},
     }
-    assert one("NM.server.tags.merge('t1', 't2')") == {
-        "path": "/api/v1/tags/t1/merge",
-        "method": None,
-        "body": {"into_id": "t2"},
+    assert one("NM.server.tags.merge('t1', 'two')") == {
+        "path": "/api/v1/tags/t1",
+        "method": "PATCH",
+        "body": {"name": "two"},
     }
     assert one("NM.server.tags.remove('t1')") == {
         "path": "/api/v1/tags/t1",
@@ -242,11 +249,14 @@ def test_record_types_and_records_are_resources() -> None:
         one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
         is False
     )
-    assert one("NM.server.records.archive('r1', true)") == _call(
-        "/api/v1/records/r1/archive", None, {}
+    # Archiving one record is write_record with archived; a type's is its update.
+    assert one("NM.server.records.archive('r1', true, 'p1', 'Job')") == _call(
+        "/api/v1/records",
+        None,
+        {"project_id": "p1", "type_name": "Job", "record_id": "r1", "archived": True},
     )
-    assert one("NM.server.records.archive('r1', false)") == _call(
-        "/api/v1/records/r1/restore", None, {}
+    assert one("NM.server.records.archiveType('t1', false)") == _call(
+        "/api/v1/record-types/t1", "PATCH", {"archived": False}
     )
     assert one("NM.server.records.remove('r1')") == _call("/api/v1/records/r1", "DELETE", None)
 
@@ -305,8 +315,9 @@ def test_list_reads_are_gets_with_query_strings() -> None:
 
 
 def test_removals_use_delete_and_the_password_a_put() -> None:
+    # Emptying the archive is the purge route with all, never a route of its own.
     assert one("NM.server.archive.empty('EMPTY ARCHIVE')") == _req(
-        "/archive?confirm=EMPTY%20ARCHIVE", "DELETE"
+        "/archive/purge", None, {"all": True, "confirm": "EMPTY ARCHIVE"}
     )
     assert one("NM.server.archive.remove(['a', 'b'])") == _req(
         "/archive/purge", None, {"ids": ["a", "b"]}

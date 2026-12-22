@@ -83,8 +83,8 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
     blocker = client.post("/api/v1/items", json={"title": "Write the spec", "is_task": True}).json()
     blocked = client.post("/api/v1/items", json={"title": "Ship it", "is_task": True}).json()
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]},
+        "/api/v1/links",
+        json={"from_item_id": blocker["id"], "to_item_id": blocked["id"], "link_type": "blocks"},
     )
     view = client.get(f"/api/ui/items/{blocked['id']}/view").json()
     assert view["status"] == "waiting"
@@ -116,7 +116,7 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
     a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
     b = client.post("/api/v1/items", json={"title": "B", "is_task": True}).json()["id"]
     client.patch(f"/api/v1/items/{a}", json={"parent_id": epic})
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
     data = client.get("/api/ui/graph").json()
     nodes = {n["title"]: n for n in data["items"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
@@ -146,8 +146,8 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     target = client.post("/api/v1/items", json={"title": "Target", "is_task": True}).json()["id"]
     for blocker in (late, ok):
         client.post(
-            "/api/v1/dependencies",
-            json={"blocker_id": blocker, "blocked_id": target},
+            "/api/v1/links",
+            json={"from_item_id": blocker, "to_item_id": target, "link_type": "blocks"},
         )
     waits = client.get(f"/api/ui/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
@@ -301,7 +301,7 @@ def test_an_item_names_its_dependencies_once_and_in_plain_direction(
 ) -> None:
     a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
     c = client.post("/api/v1/items", json={"title": "C", "is_task": True}).json()["id"]
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": c})
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": c, "link_type": "blocks"})
     first = client.get(f"/api/v1/items/{a}").json()
     second = client.get(f"/api/v1/items/{c}").json()
     for detail in (first, second):

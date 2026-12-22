@@ -42,8 +42,8 @@ def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa
     b = _make(client, "Blocked", is_task=True)
     client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": a, "blocked_id": b},
+        "/api/v1/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"},
         headers=H,
     )
     body = json.loads(client.get("/api/v1/export", headers=H).body)

@@ -76,7 +76,8 @@ def test_a_blank_or_unmatched_search_returns_nothing(client: TestClient) -> None
 
 def test_an_archived_record_does_not_turn_up(client: TestClient) -> None:  # noqa: F811
     world = _world(client)
-    client.post(f"/api/v1/records/{world['dune']}/archive", headers=H)
+    archive = {"project_id": world["books"], "type_name": "Book", "record_id": world["dune"]}
+    client.post("/api/v1/records", json={**archive, "archived": True}, headers=H)
     assert _search(client, "dune")["items"] == []
 
 
@@ -152,14 +153,14 @@ def test_paging_a_search_reads_each_record_once_and_finds_every_match(
 
     _world(client)
     whole = [r["id"] for r in _search(client, "e", limit=50)["items"]]
-    real = RecordStore.list_records
+    real = RecordStore.search_records_of_types
     asked: list[int] = []
 
     async def counting(self: RecordStore, *args: Any, **kwargs: Any) -> Any:
         asked.append(kwargs["limit"])
         return await real(self, *args, **kwargs)
 
-    monkeypatch.setattr(RecordStore, "list_records", counting)
+    monkeypatch.setattr(RecordStore, "search_records_of_types", counting)
     paged: list[str] = []
     cursor = None
     while True:
@@ -180,15 +181,16 @@ def test_the_types_overview_lists_each_projects_types_once(
     from notesmcp.cache.records import RecordStore
 
     _world(client)
-    real = RecordStore.list_record_types
-    calls: list[str] = []
+    real = RecordStore.list_record_types_of
+    calls: list[list[str]] = []
 
-    async def counting(self: RecordStore, project_id: str, *args: Any, **kwargs: Any) -> Any:
-        calls.append(project_id)
-        return await real(self, project_id, *args, **kwargs)
+    async def counting(self: RecordStore, project_ids: Any) -> Any:
+        calls.append(list(project_ids))
+        return await real(self, project_ids)
 
-    monkeypatch.setattr(RecordStore, "list_record_types", counting)
+    monkeypatch.setattr(RecordStore, "list_record_types_of", counting)
     found = client.get("/api/ui/record-types/overview", headers=H).json()
     assert sorted(p["name"] for p in found["projects"]) == ["Books", "Jobs"]
     assert all(t["mode"] == "enforce" for p in found["projects"] for t in p["types"])
-    assert len(calls) == 2
+    # Both projects' types in one read.
+    assert len(calls) == 1 and len(calls[0]) == 2

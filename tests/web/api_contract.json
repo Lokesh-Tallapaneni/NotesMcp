@@ -26,28 +26,9 @@
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/archive": {
-   "params": [
-    "query:confirm"
-   ],
-   "body": [],
-   "response": [
-    "deleted",
-    "skipped"
-   ]
-  },
   "DELETE /api/v1/attachments/{attachment_id}": {
    "params": [
     "path:attachment_id*"
-   ],
-   "body": [],
-   "response": []
-  },
-  "DELETE /api/v1/dependencies": {
-   "params": [
-    "query:blocked_id*",
-    "query:blocker_id*",
-    "query:expected_updated_at"
    ],
    "body": [],
    "response": []
@@ -62,6 +43,7 @@
   },
   "DELETE /api/v1/links": {
    "params": [
+    "query:expected_updated_at",
     "query:from_item_id",
     "query:from_record_id",
     "query:link_type*",
@@ -780,24 +762,6 @@
     "total"
    ]
   },
-  "GET /api/v1/items/{item_id}/relationships": {
-   "params": [
-    "path:item_id*"
-   ],
-   "body": [],
-   "response": [
-    "ancestors",
-    "children",
-    "holds_up",
-    "is_blocked",
-    "item_id",
-    "progress_done",
-    "progress_overdue",
-    "progress_total",
-    "root_blockers",
-    "waits_on"
-   ]
-  },
   "GET /api/v1/media": {
    "params": [
     "query:url*"
@@ -847,6 +811,7 @@
   "GET /api/v1/projects": {
    "params": [
     "query:cursor",
+    "query:ids",
     "query:include_archived",
     "query:limit"
    ],
@@ -1308,7 +1273,10 @@
    ]
   },
   "GET /api/v1/sources": {
-   "params": [],
+   "params": [
+    "query:live",
+    "query:source"
+   ],
    "body": [],
    "response": [
     "database",
@@ -1858,7 +1826,8 @@
     "path:type_id*"
    ],
    "body": [
-    "mode*"
+    "archived",
+    "mode"
    ],
    "response": [
     "archived",
@@ -2356,7 +2325,9 @@
   "POST /api/v1/archive/purge": {
    "params": [],
    "body": [
-    "ids*"
+    "all",
+    "confirm",
+    "ids"
    ],
    "response": [
     "deleted",
@@ -2409,6 +2380,7 @@
    "params": [],
    "body": [
     "body*",
+    "comment_id",
     "expected_updated_at",
     "idempotency_key",
     "item_id",
@@ -2422,18 +2394,6 @@
     "editable",
     "edited",
     "id"
-   ]
-  },
-  "POST /api/v1/dependencies": {
-   "params": [],
-   "body": [
-    "blocked_id*",
-    "blocker_id*",
-    "expected_updated_at"
-   ],
-   "response": [
-    "blocked_id",
-    "blocker_id"
    ]
   },
   "POST /api/v1/items": {
@@ -2680,6 +2640,7 @@
   "POST /api/v1/links": {
    "params": [],
    "body": [
+    "expected_updated_at",
     "from_item_id",
     "from_record_id",
     "link_type",
@@ -2829,56 +2790,17 @@
     "version"
    ]
   },
-  "POST /api/v1/record-types/{type_id}/archive": {
-   "params": [
-    "path:type_id*"
-   ],
-   "body": [],
-   "response": [
-    "archived",
-    "created_at",
-    "created_by",
-    "id",
-    "key_fields",
-    "mode",
-    "name",
-    "project_id",
-    "purpose",
-    "summary_fields",
-    "updated_at",
-    "version"
-   ]
-  },
-  "POST /api/v1/record-types/{type_id}/restore": {
-   "params": [
-    "path:type_id*"
-   ],
-   "body": [],
-   "response": [
-    "archived",
-    "created_at",
-    "created_by",
-    "id",
-    "key_fields",
-    "mode",
-    "name",
-    "project_id",
-    "purpose",
-    "summary_fields",
-    "updated_at",
-    "version"
-   ]
-  },
   "POST /api/v1/records": {
    "params": [],
    "body": [
+    "archived",
     "expected_updated_at",
     "idempotency_key",
     "project_id*",
     "record_id",
     "type_name*",
     "upsert",
-    "values*"
+    "values"
    ],
    "response": [
     "created",
@@ -2933,20 +2855,6 @@
     "violations"
    ]
   },
-  "POST /api/v1/records/{record_id}/archive": {
-   "params": [
-    "path:record_id*"
-   ],
-   "body": [
-    "expected_updated_at"
-   ],
-   "response": [
-    "archived",
-    "created_at",
-    "id",
-    "updated_at"
-   ]
-  },
   "POST /api/v1/records/{record_id}/comments/{comment_id}/restore": {
    "params": [
     "path:comment_id*",
@@ -2961,20 +2869,6 @@
     "editable",
     "edited",
     "id"
-   ]
-  },
-  "POST /api/v1/records/{record_id}/restore": {
-   "params": [
-    "path:record_id*"
-   ],
-   "body": [
-    "expected_updated_at"
-   ],
-   "response": [
-    "archived",
-    "created_at",
-    "id",
-    "updated_at"
    ]
   },
   "POST /api/v1/saved-views": {
@@ -3063,20 +2957,6 @@
     "name*"
    ],
    "response": [
-    "id",
-    "item_count",
-    "name"
-   ]
-  },
-  "POST /api/v1/tags/{tag_id}/merge": {
-   "params": [
-    "path:tag_id*"
-   ],
-   "body": [
-    "into_id*"
-   ],
-   "response": [
-    "change_id",
     "id",
     "item_count",
     "name"
@@ -3313,13 +3193,10 @@
   "broadcast_message",
   "bulk_records",
   "bulk_update_items",
-  "create_comment",
-  "create_dependency",
   "create_item",
   "create_link",
   "create_project",
   "create_tag",
-  "delete_dependency",
   "delete_link",
   "delete_tag",
   "duplicate_item",
@@ -3328,11 +3205,8 @@
   "get_agent_context",
   "get_current_agent",
   "get_item",
-  "get_item_relationships",
-  "get_project",
   "get_record_type",
   "get_review",
-  "get_source",
   "import_item",
   "list_activity",
   "list_agents",
@@ -3344,17 +3218,16 @@
   "list_record_types",
   "list_sources",
   "list_tags",
-  "merge_tags",
   "receive_messages",
   "register_agent",
-  "rename_tag",
   "search_items",
   "send_message",
   "summarize_items",
   "sync_sources",
-  "update_comment",
   "update_item",
   "update_project",
+  "update_tag",
+  "write_comment",
   "write_record"
  ]
 }

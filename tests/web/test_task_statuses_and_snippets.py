@@ -45,8 +45,8 @@ def test_each_task_reports_overdue_waiting_open_or_done(client: TestClient) -> N
     )
     _due(client, late, timedelta(days=-4))
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
         headers=H,
     )
     client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)

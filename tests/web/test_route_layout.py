@@ -82,7 +82,7 @@ def test_the_scanner_catches_a_prefixed_route(tmp_path: Path) -> None:
 # only when it is a plural noun that owns its routes, not a verb or a second home for an old one.
 API_ROOTS = {
     "agent-chats", "agent-groups", "agent-rules", "agents", "api-keys", "archive", "attachments",
-    "changes", "comments", "dependencies", "events", "export", "health", "items",
+    "changes", "comments", "events", "export", "health", "items",
     "links", "media", "messages", "projects", "queries", "record-history",
     "record-types", "records", "saved-views", "settings", "sources", "tags", "webhooks",
 }  # fmt: skip
@@ -96,7 +96,7 @@ FROZEN_HANDLER_NAMES = {
     "api_close_the_day", "api_cmdk", "api_connected_keys", "api_events", "api_graph_view",
     "api_item_view", "api_map_clusters", "api_map_view", "api_nav_about",
     "api_nav_counts", "api_project_view", "api_sync_rules",
-    "api_tasks_by_project", "api_tasks_view", "api_today_view", "api_tree_level", "empty",
+    "api_tasks_by_project", "api_tasks_view", "api_today_view", "api_tree_level",
 }  # fmt: skip
 _KEBAB = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _ROUTE_METHODS = {"get", "post", "put", "patch", "delete", "websocket"}

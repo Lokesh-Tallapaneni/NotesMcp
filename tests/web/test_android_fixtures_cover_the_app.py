@@ -70,7 +70,11 @@ class Seeded:
         self.archived = self.add("Old", is_task=True)
         self.send("PATCH", f"/items/{self.archived}", {"archived": True})
         self.send("POST", "/comments", {"item_id": self.task, "body": "First comment"})
-        self.send("POST", "/dependencies", {"blocker_id": self.task, "blocked_id": self.blocked})
+        self.send(
+            "POST",
+            "/links",
+            {"from_item_id": self.task, "to_item_id": self.blocked, "link_type": "blocks"},
+        )
         self.send(
             "POST",
             "/links",
@@ -203,7 +207,9 @@ def _errors(s: Seeded) -> dict[str, Any]:
         headers=H,
     )
     cycle = c.post(
-        f"{V1}/dependencies", json={"blocker_id": s.blocked, "blocked_id": s.task}, headers=H
+        f"{V1}/links",
+        json={"from_item_id": s.blocked, "to_item_id": s.task, "link_type": "blocks"},
+        headers=H,
     )
     return {
         "error_404_item": c.get(f"{V1}/items/01NOSUCHITEM0000000000000", headers=H),

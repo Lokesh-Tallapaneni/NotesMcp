@@ -37,7 +37,6 @@ from notesmcp.web.schemas import (
     ItemResponse,
     ItemViewResponse,
     LastChangeResponse,
-    RelationshipsResponse,
 )
 from notesmcp.web.serialization import serialize_relationships, serialize_rows
 
@@ -73,8 +72,9 @@ _EXPECTED_HELP = (
     expose_as_mcp_tool=True,
     summary="Get item",
     mcp_description=(
-        "One item with its project name, tag names, relationships (waits_on: items it waits for; "
-        "holds_up: items waiting for it) and last change."
+        "One item with its project name, tag names, last change and relationships: parent "
+        "chain, children with progress, waits_on (open blockers it waits for), holds_up (items "
+        "waiting for it) and root blockers. Answers 'what is holding up X?'."
     ),
 )
 async def get_item(
@@ -121,25 +121,6 @@ async def import_item(
     if stored is None:
         answer_created(item_url(item_id))
     return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
-
-
-@router.get(
-    "/{item_id}/relationships",
-    expose_as_mcp_tool=True,
-    summary="Item relationships",
-    mcp_description=(
-        "Why an item may be stuck: parent chain, children with progress, open blockers it "
-        "waits on, what it holds up, and root blockers. Answers 'what is holding up X?'."
-    ),
-)
-async def get_item_relationships(
-    agg: Agg,
-    item_id: str,
-) -> RelationshipsResponse:
-    """Hierarchy and dependency explanation for one item."""
-    return serialize_relationships(
-        await agg.item_relationships(as_item_id(item_id)), now=agg.local_day.now()
-    )
 
 
 @router.post(

@@ -31,6 +31,9 @@ REMOVED = [
     ("POST", "/api/v1/projects/create"),
     ("POST", "/api/v1/dependencies/add"),
     ("POST", "/api/v1/bulk/archive"),
+    # A dependency is a link of type blocks.
+    ("POST", "/api/v1/dependencies"),
+    ("DELETE", "/api/v1/dependencies"),
 ]
 
 
@@ -90,9 +93,10 @@ def test_an_empty_project_patch_changes_nothing(client: TestClient) -> None:
 
 def test_a_dependency_is_created_and_deleted(client: TestClient) -> None:
     a, b = _task(client, "a"), _task(client, "b")
-    made = client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b}, headers=H)
-    assert made.status_code == 201 and made.json() == {"blocker_id": a, "blocked_id": b}
-    edge = f"/api/v1/dependencies?blocker_id={a}&blocked_id={b}"
+    body = {"from_item_id": a, "to_item_id": b, "link_type": "blocks"}
+    made = client.post("/api/v1/links", json=body, headers=H)
+    assert made.status_code == 201 and made.json() == {**body, "from_record_id": None}
+    edge = f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=blocks"
     gone = client.delete(edge, headers=H)
     assert gone.status_code == 204 and gone.content == b""
     assert client.delete(edge, headers=H).status_code == 404
@@ -133,10 +137,10 @@ def test_a_tag_is_created_renamed_merged_and_deleted_by_id(client: TestClient) -
     one, two = _tag_id(client, "one"), _tag_id(client, "two")
     renamed = client.patch(f"/api/v1/tags/{one}", json={"name": "uno"}, headers=H)
     assert renamed.status_code == 200 and renamed.json()["name"] == "uno"
-    clash = client.patch(f"/api/v1/tags/{one}", json={"name": "two"}, headers=H)
-    assert clash.status_code == 409
-    merged = client.post(f"/api/v1/tags/{one}/merge", json={"into_id": two}, headers=H)
-    assert merged.status_code == 200 and merged.json()["name"] == "two"
+    # A name another tag has merges into it.
+    merged = client.patch(f"/api/v1/tags/{one}", json={"name": "two"}, headers=H)
+    assert merged.status_code == 200 and merged.json()["id"] == two
+    assert merged.json()["name"] == "two"
     assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 200
     assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 404
 

@@ -159,7 +159,6 @@ FORMER_NAMES = [
     "TreeBriefResponse",
     "TreeLevelResponse",
     "TreeNodeResponse",
-    "DependencyResponse",
     "WireModel",
     "_iso_offset",
     "omit_none",

@@ -2,7 +2,7 @@
 """Revoke, delete, dismiss and the list reads use the standard method of their resource.
 
 ``POST .../revoke`` and ``.../dismiss`` are ``DELETE``, ``POST /settings/sign-in-password`` is a
-``PUT``, ``POST /archive/delete`` and ``/archive/empty`` are ``DELETE``, and the list/summary
+``PUT``, emptying the archive is ``POST /archive/purge`` with ``all``, and the list/summary
 reads (``projects/list``, ``tags/list``, ``queries/summarize``, ``queries/agent-context``) are
 ``GET``. ``records/find`` stays a POST: its filters are objects with typed values.
 """
@@ -111,20 +111,32 @@ def test_archive_items_needs_ids_and_caps_them(client: TestClient) -> None:
     assert client.post(f"{API}/archive/purge", json={"ids": many}, headers=H).status_code == 422
 
 
-def test_delete_archive_empties_it_only_with_the_confirmation(client: TestClient) -> None:
+def test_the_purge_empties_the_archive_only_with_all_and_the_confirmation(
+    client: TestClient,
+) -> None:
     item = _archived(client)
-    wrong = client.delete(f"{API}/archive?confirm=yes", headers=H)
+    purge = f"{API}/archive/purge"
+    wrong = client.post(purge, json={"all": True, "confirm": "yes"}, headers=H)
     assert wrong.status_code == 422 and wrong.json()["details"]["field"] == "confirm"
-    assert client.delete(f"{API}/archive", headers=H).status_code == 422
-    ok = client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=H)
+    assert client.post(purge, json={"all": True}, headers=H).status_code == 422
+    assert client.post(purge, json={}, headers=H).status_code == 422
+    both = {"ids": [item], "all": True, "confirm": "EMPTY ARCHIVE"}
+    assert client.post(purge, json=both, headers=H).status_code == 422
+    assert client.post(purge, json={"all": False}, headers=H).status_code == 422
+    assert client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=H).status_code in (
+        404,
+        405,
+    )
+    ok = client.post(purge, json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=H)
     assert ok.status_code == 200 and ok.json()["deleted"] == [item]
 
 
 def test_delete_archive_routes_need_admin(client: TestClient) -> None:
     headers = {**H, "Authorization": f"Bearer {_token(client, 'write')}"}
-    assert (
-        client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=headers).status_code == 403
+    emptied = client.post(
+        f"{API}/archive/purge", json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=headers
     )
+    assert emptied.status_code == 403
     purge = client.post(f"{API}/archive/purge", json={"ids": ["x"]}, headers=headers)
     assert purge.status_code == 403
 

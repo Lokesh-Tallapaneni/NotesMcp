@@ -140,7 +140,6 @@ from notesmcp.web.schemas.items import (
     RepeatResponse,
 )
 from notesmcp.web.schemas.links import (
-    DependencyResponse,
     LinkedItemResponse,
     LinkResponse,
     LinksListResponse,
@@ -380,7 +379,6 @@ __all__ = [
     "DatabaseInfoResponse",
     "DateParseResponse",
     "DayEntryResponse",
-    "DependencyResponse",
     "DisconnectSourceResponse",
     "EnvOverrideResponse",
     "ErrorResponse",

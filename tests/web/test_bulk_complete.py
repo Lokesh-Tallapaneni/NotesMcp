@@ -63,8 +63,8 @@ def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:
         ).json()["id"]
     )
     added = client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
         headers=H,
     )
     assert added.status_code == 201

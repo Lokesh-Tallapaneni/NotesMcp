@@ -23,11 +23,12 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
+    # A dependency is a blocks link: from must be done before to.
     if op == "remove":
-        edge = f"blocker_id={blocker}&blocked_id={blocked}"
-        return client.delete(f"{P}/dependencies?{edge}", headers=H)
-    body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post(f"{P}/dependencies", json=body, headers=H)
+        edge = f"from_item_id={blocker}&to_item_id={blocked}&link_type=blocks"
+        return client.delete(f"{P}/links?{edge}", headers=H)
+    body = {"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"}
+    return client.post(f"{P}/links", json=body, headers=H)
 
 
 # --- links of an unknown item ------------------------------------------------------------

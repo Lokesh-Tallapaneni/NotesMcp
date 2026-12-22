@@ -269,7 +269,9 @@ def test_the_recorded_map_has_only_fields_the_server_still_sends(client: TestCli
         for t in ("Blocker", "Blocked")
     ]
     made = client.post(
-        "/api/v1/dependencies", json={"blocker_id": ids[0], "blocked_id": ids[1]}, headers=H
+        "/api/v1/links",
+        json={"from_item_id": ids[0], "to_item_id": ids[1], "link_type": "blocks"},
+        headers=H,
     )
     assert made.status_code in (200, 201), made.text[:200]
     r = client.get("/api/ui/map", headers=H)

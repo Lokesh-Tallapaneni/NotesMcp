@@ -22,9 +22,19 @@ ARCHIVE_ITEM: Final = "archive_item"
 ARCHIVE_PROJECT: Final = "archive_project"
 LINK_RECORD: Final = "link_record"
 UNLINK_RECORD: Final = "unlink_record"
+ARCHIVE_RECORD: Final = "archive_record"
+ARCHIVE_RECORD_TYPE: Final = "archive_record_type"
 # Actions that are an argument of a route rather than a route of their own.
 ARGUMENT_ACTIONS: Final[frozenset[str]] = frozenset(
-    {COMPLETE_ITEM, ARCHIVE_ITEM, ARCHIVE_PROJECT, LINK_RECORD, UNLINK_RECORD}
+    {
+        COMPLETE_ITEM,
+        ARCHIVE_ITEM,
+        ARCHIVE_PROJECT,
+        ARCHIVE_RECORD,
+        ARCHIVE_RECORD_TYPE,
+        LINK_RECORD,
+        UNLINK_RECORD,
+    }
 )
 
 # Server-wide things a key fenced to some projects can neither see nor use.
@@ -69,7 +79,6 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "create_view",
         "delete_for_good",
         "delete_view",
-        "empty",
         "export_everything",
         "get_health",
         "get_source",
@@ -138,7 +147,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "find_records",
             "get_agent_context",
             "get_item",
-            "get_item_relationships",
             "get_project",
             "get_record",
             "get_record_history",
@@ -170,35 +178,32 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         {
             "add_project_person",
             "bulk_update_items",
-            "create_dependency",
             "create_item",
             "create_link",
             "create_project",
             "create_tag",
-            "delete_dependency",
             "delete_link",
             "duplicate_item",
-            "merge_tags",
             "post_update",
             "remove_project_person",
-            "rename_tag",
             "star_project",
             "toggle_body_task",
             "update_item",
             "update_project",
+            "update_tag",
             "upload_attachment",
         }
     ),
     "complete": frozenset({COMPLETE_ITEM}),
     "comments": frozenset(
         {
-            "create_comment",
             "delete_comment",
             "delete_record_comment",
             "restore_comment",
             "restore_record_comment",
             "update_comment",
             "update_record_comment",
+            "write_comment",
         }
     ),
     "records_data": frozenset(
@@ -206,17 +211,15 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "bulk_records",
             "dismiss_record_failure",
             LINK_RECORD,
-            "restore_record",
             UNLINK_RECORD,
             "write_record",
         }
     ),
     "record_schemas": frozenset(
         {
-            "archive_record_type",
+            ARCHIVE_RECORD_TYPE,
             "create_record_type",
             "replace_record_type",
-            "restore_record_type",
             "update_record_type",
         }
     ),
@@ -224,7 +227,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         {
             ARCHIVE_ITEM,
             ARCHIVE_PROJECT,
-            "archive_record",
+            ARCHIVE_RECORD,
             "delete_attachment",
             "delete_record",
             "delete_tag",
@@ -260,8 +263,21 @@ GROUP_LABELS: Final[dict[str, str]] = {
 _FIELD_ACTIONS: Final[dict[str, dict[str, str]]] = {
     "update_item": {"done": COMPLETE_ITEM, "force": COMPLETE_ITEM, "archived": ARCHIVE_ITEM},
     "update_project": {"archived": ARCHIVE_PROJECT},
+    "write_record": {"archived": ARCHIVE_RECORD},
+    "update_record_type": {"archived": ARCHIVE_RECORD_TYPE},
 }
-_ANY_EDIT: Final = frozenset({"item_id", "project_id", "expected_updated_at"})
+# Arguments that only name what is changed, or how; never a change of their own.
+_ANY_EDIT: Final = frozenset(
+    {
+        "item_id",
+        "project_id",
+        "record_id",
+        "type_id",
+        "type_name",
+        "expected_updated_at",
+        "idempotency_key",
+    }
+)
 # A route aimed at a record by this argument is the record's action instead of its own.
 _TARGET_ACTIONS: Final[dict[str, tuple[str, str]]] = {
     "create_link": ("from_record_id", LINK_RECORD),
@@ -275,8 +291,8 @@ _BULK_ACTIONS: Final = {
 }
 # A bulk record action needs the action of the single change it repeats.
 _BULK_RECORD_ACTIONS: Final = {
-    "archive": "archive_record",
-    "restore": "restore_record",
+    "archive": ARCHIVE_RECORD,
+    "restore": ARCHIVE_RECORD,
     "delete": "delete_record",
 }
 
@@ -335,6 +351,8 @@ __all__ = [
     "ACTION_GROUPS",
     "ARCHIVE_ITEM",
     "ARCHIVE_PROJECT",
+    "ARCHIVE_RECORD",
+    "ARCHIVE_RECORD_TYPE",
     "ARGUMENT_ACTIONS",
     "COMPLETE_ITEM",
     "GROUP_LABELS",

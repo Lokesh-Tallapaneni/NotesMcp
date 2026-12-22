@@ -34,10 +34,3 @@ class LinkResponse(WireModel):
     from_record_id: str | None
     to_item_id: str
     link_type: str
-
-
-class DependencyResponse(WireModel):
-    """One dependency: ``blocker_id`` must be done before ``blocked_id``."""
-
-    blocker_id: str
-    blocked_id: str
