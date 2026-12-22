@@ -3,14 +3,14 @@ package app.notesmcp.android.domain.project
 import app.notesmcp.android.domain.model.ProjectSummary
 import java.util.Locale
 
-/** One project in tree order: how deep it sits and its full path ("Payments / Ledger / Refunds"). */
+/** One project in tree order: how deep it sits and its full path ("Payments › Ledger › Refunds"). */
 data class ProjectNode(val project: ProjectSummary, val depth: Int, val path: String)
 
 /** Projects as a tree. Same-named sub-projects are told apart by their full path, in every picker and chip. */
 object ProjectTree {
-    const val SEPARATOR = " / "
+    const val SEPARATOR = " › "
 
-    /** The one way a project is labelled for a person: its names from the top, "Payments / Ledger / Refunds". */
+    /** The one way a project is labelled for a person: its names from the top, "Payments › Ledger › Refunds". */
     fun label(names: List<String>): String = names.joinToString(SEPARATOR)
 
     /** The longest project name the server accepts, as for item titles. */
@@ -107,7 +107,7 @@ object ProjectTree {
     fun search(nodes: List<ProjectNode>, query: String, recentIds: List<String>): List<ProjectNode> {
         val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
         val matching = nodes.filter { node -> words.all { it in node.path.lowercase(Locale.ROOT) } }
-        val recent = recentIds.mapNotNull { id -> matching.firstOrNull { it.project.id == id } }
+        val recent = recentIds.distinct().mapNotNull { id -> matching.firstOrNull { it.project.id == id } }
         return recent + matching.filter { it !in recent }
     }
 }

@@ -8,7 +8,6 @@ import app.notesmcp.android.data.remote.dto.ChangeEventDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.LinkDto
@@ -16,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.RelatedDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -35,7 +35,6 @@ import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.DiffLine
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
-import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -43,6 +42,7 @@ import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.PendingChanges
 import app.notesmcp.android.domain.model.PinnedNote
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.Progress
@@ -62,6 +62,7 @@ import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.domain.model.TreeLevel
 import app.notesmcp.android.domain.model.TreeNode
 import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SavedViews
 import kotlinx.serialization.SerializationException
@@ -90,7 +91,9 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     archived = archived,
     pinned = pinned,
     pinnedAt = pinnedAt,
-    tags = tagNames.orEmpty()
+    tags = tagNames.orEmpty(),
+    ref = ref,
+    dueAt = dueAt
 )
 
 fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
@@ -130,6 +133,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     projectName = projectName,
     tags = tagNames,
     source = source,
+    ref = item.ref,
+    itemRefs = itemRefs,
     externalUrl = externalUrl,
     createdAt = item.createdAt,
     updatedAt = item.updatedAt,
@@ -145,7 +150,10 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     backlinks = links.incoming.map { it.toLink() },
     assignee = item.assignee?.trim()?.ifBlank { null },
     pinned = item.pinned,
-    repeatLabel = repeat?.label?.ifBlank { null }
+    repeatLabel = repeat?.label?.ifBlank { null },
+    repeatRule = repeat?.rule,
+    planDay = plan?.day,
+    planEvening = plan?.evening == true
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =
@@ -263,7 +271,7 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
  * The review list holds agent changes only; the server filters (round 4), and entries an older server marks as a
  * person's, the system's or a provider sync's are dropped here too. Its count stays the server's.
  */
-fun InboxDto.toInbox() = Inbox(
+fun ReviewDto.toPendingChanges() = PendingChanges(
     count,
     changes.map { it.toEntry() }.filter { it.kind == ActorKind.AGENT || it.kind == ActorKind.UNKNOWN }
 )
@@ -325,20 +333,33 @@ fun GraphDto.toGraph() = Graph(
     blocks = blocks.mapNotNull { pair -> if (pair.size == DIFF_PAIR) pair[0] to pair[1] else null }
 )
 
-/** Stats joined with project names. Projects missing from the list keep a short id so no data is hidden. */
+/**
+ * Stats joined with project paths, so sibling names that repeat stay apart. Projects missing from the list keep a
+ * short id so no data is hidden.
+ */
 fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
-    val names = projects.projects.associate { it.id to it.name }
+    val summaries = projects.toSummaries()
     val days = (stats.createdPerDay.keys + stats.donePerDay.keys).toSortedSet().map {
         DayCount(it, stats.createdPerDay[it] ?: 0, stats.donePerDay[it] ?: 0)
     }
+    // Work is tasks, as on Today and the web's Insights: a note is never open or done.
     val sources = stats.bySource.values
     return Insights(
-        total = sources.sumOf { it.total },
-        open = sources.sumOf { it.openAll },
+        total = sources.sumOf { it.openTasks + it.done },
+        open = sources.sumOf { it.openTasks },
         done = sources.sumOf { it.done },
         byProject = stats.byProject.map { (id, counts) ->
-            ProjectStat(names[id] ?: id.takeLast(SHORT_ID), counts.openAll, counts.done, counts.total)
-        }.sortedByDescending { it.total },
+            val path = ProjectTree.pathOf(id, summaries)
+            ProjectStat(
+                id,
+                path ?: id.takeLast(SHORT_ID),
+                counts.openTasks,
+                counts.done,
+                counts.openTasks + counts.done,
+                known =
+                path != null
+            )
+        }.filter { it.total > 0 }.sortedByDescending { it.total },
         days = days
     )
 }

@@ -42,8 +42,8 @@ def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa
     b = _make(client, "Blocked", is_task=True)
     client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": a, "blocked_id": b},
+        "/api/v1/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"},
         headers=H,
     )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
@@ -200,8 +200,8 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
         added_by="me",
         created_at="2026-12-05T10:00:00+00:00",
     )
-    await cache.set_agent_rule("delete_items", False)
-    kind = await cache.create_record_type(
+    await cache.agents.set_agent_rule("delete_items", False)
+    kind = await cache.records.create_record_type(
         project_id=project,
         name="Vendor",
         purpose="who we buy from",
@@ -211,7 +211,7 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
         mode="enforce",
         author="me",
     )
-    archived = await cache.insert_record(
+    archived = await cache.records.insert_record(
         type_id=kind["id"],
         project_id=project,
         data_json=json.dumps({"name": "Old Co"}),
@@ -219,8 +219,8 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
         author="me",
         validated_version=1,
     )
-    await cache.set_record_archived(archived["id"], True)
-    record = await cache.insert_record(
+    await cache.records.set_record_archived(archived["id"], True)
+    record = await cache.records.insert_record(
         type_id=kind["id"],
         project_id=project,
         data_json=json.dumps({"name": "Acme"}),
@@ -228,7 +228,7 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
         author="me",
         validated_version=1,
     )
-    await cache.link_record_item(record["id"], item, "about")
+    await cache.records.link_record_item(record["id"], item, "about")
     return {"type": kind["id"], "record": record["id"], "archived": archived["id"]}
 
 
@@ -273,7 +273,7 @@ def test_records_are_read_a_page_at_a_time(
     cache = client.app.state.service.cache
 
     async def seed() -> None:
-        kind = await cache.create_record_type(
+        kind = await cache.records.create_record_type(
             project_id=project,
             name="Row",
             purpose="",
@@ -284,7 +284,7 @@ def test_records_are_read_a_page_at_a_time(
             author="me",
         )
         for n in range(5):
-            await cache.insert_record(
+            await cache.records.insert_record(
                 type_id=kind["id"],
                 project_id=project,
                 data_json=json.dumps({"n": n}),

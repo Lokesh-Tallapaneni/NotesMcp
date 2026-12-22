@@ -21,16 +21,19 @@
       state + '<div class="hstack wrap u-mt-12">' + action + "</div>";
   }
 
-  function uninstallBody() {
-    return '<p class="muted u-mb-12">Removes the program from this computer. Your notes and settings stay unless you tick the box, so installing NotesMCP again brings them back.</p>' +
-      '<label class="hstack"><input type="checkbox" data-uninstall-data> Also delete my notes and settings</label>' +
+  function uninstallBody(d) {
+    var data = d.can_delete_data
+      ? '<p class="muted u-mb-12">Removes the program from this computer. Your notes and settings stay unless you tick the box, so installing NotesMCP again brings them back.</p>' +
+        '<label class="hstack"><input type="checkbox" data-uninstall-data> Also delete my notes and settings</label>'
+      : '<p class="muted u-mb-12">Removes the program from the computer NotesMCP runs on. Your notes and settings stay, so installing NotesMCP again brings them back; deleting them is only possible on that computer.</p>';
+    return data +
       '<div class="hstack wrap u-mt-12"><button type="button" class="btn danger" data-uninstall>Uninstall NotesMCP</button></div>';
   }
 
   /* The panels for the Data tab; the uninstall one only in the desktop app. */
   function panels(d) {
     var html = '<section class="panel s-7995b8d" id="updates-panel" aria-labelledby="h-updates"><h2 class="h2 u-mb-8" id="h-updates">Updates</h2><div class="update-body" data-update-body>' + updateBody(d) + "</div></section>";
-    if (d.can_uninstall) html += '<section class="panel s-7995b8d" id="uninstall-panel" aria-labelledby="h-uninstall"><h2 class="h2 u-mb-8" id="h-uninstall">Uninstall NotesMCP</h2>' + uninstallBody() + "</section>";
+    if (d.can_uninstall) html += '<section class="panel s-7995b8d" id="uninstall-panel" aria-labelledby="h-uninstall"><h2 class="h2 u-mb-8" id="h-uninstall">Uninstall NotesMCP</h2>' + uninstallBody(d) + "</section>";
     return html;
   }
 
@@ -38,13 +41,21 @@
     document.getElementById("uninstall-panel").innerHTML = '<h2 class="h2 u-mb-8">Uninstall NotesMCP</h2><p role="status">' + esc(message) + "</p>";
   }
 
-  function askToUninstall(dlg, deleteData, count) {
+  /* Where the files are deleted from, so the person sees a custom folder before agreeing. */
+  function folderList(folders) {
+    if (!folders || !folders.length) return "";
+    return '<p class="meta">NotesMCP\u2019s own files are deleted from:</p><ul class="uninstall-folders">' +
+      folders.map(function (f) { return "<li>" + esc(f) + "</li>"; }).join("") +
+      '</ul><p class="meta u-mb-12">Anything else in these folders stays.</p>';
+  }
+
+  function askToUninstall(dlg, deleteData, count, folders) {
     var title = deleteData ? "Uninstall NotesMCP and delete " + (count === 1 ? "1 local item" : count + " local items") + " for good?" : "Uninstall NotesMCP?";
     var body = deleteData
       ? "Your notes, tasks, records, attachments, keys and settings on this computer are deleted. Items from your sources stay in those services. This cannot be undone."
       : "The program is removed. Your notes and settings stay on this computer.";
     var typed = deleteData ? '<label class="s-fae00db"><span>Type <b>' + count + '</b> to confirm</span><input class="field" id="uninstall-type" inputmode="numeric" autocomplete="off"></label>' : "";
-    dlg.innerHTML = '<h2 class="h2 u-text-18">' + esc(title) + '</h2><p class="meta u-my-8-12">' + esc(body) + "</p>" + typed +
+    dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="uninstall-dialog-h">' + esc(title) + '</h2><p class="meta u-my-8-12">' + esc(body) + "</p>" + (deleteData ? folderList(folders) : "") + typed +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-uninstall-cancel>Cancel</button><button type="button" class="btn danger" data-uninstall-go' + (deleteData ? " disabled" : "") + ">" + (deleteData ? "Uninstall and delete" : "Uninstall") + "</button></div>";
     var go = dlg.querySelector("[data-uninstall-go]");
     var input = dlg.querySelector("#uninstall-type");
@@ -91,12 +102,13 @@
         return;
       }
       if (e.target.closest("[data-uninstall]")) {
-        var deleteData = pane.querySelector("[data-uninstall-data]").checked;
+        var box = pane.querySelector("[data-uninstall-data]");
+        var deleteData = !!(box && box.checked);
         var dlg = document.getElementById("uninstall-dialog");
         if (!deleteData) { askToUninstall(dlg, false, 0); return; }
         // The server names how many local items would go; that count is what must be typed.
         NM.server.settings.uninstall(true, null).catch(function (err) {
-          if (err.code === "confirm_required") askToUninstall(dlg, true, err.details.items);
+          if (err.code === "confirm_required") askToUninstall(dlg, true, err.details.items, err.details.folders);
           else NM.toast(err.message);
         });
       }

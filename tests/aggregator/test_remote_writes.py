@@ -301,12 +301,10 @@ async def test_mark_undone_remote_routes_to_provider(cache: UnifiedCache) -> Non
 
 
 class _SlowSyncSource(_WritableSource):
-    """Source whose sync() blocks until released — proves write-through serializes.
+    """Source whose sync() blocks until released, then writes what it read through its store.
 
-    The test drives the race: starts a sync that has read a stale upstream
-    snapshot (done=False) and is paused mid-flight, then calls mark_done. If
-    the per-source lock is correctly held around the write-through, mark_done
-    blocks until the sync finishes; the final cache row reflects the user's
+    The test drives the race: starts a sync that has read a stale upstream snapshot (done=False)
+    and is paused mid-flight, then calls mark_done. The final cache row must reflect the user's
     write rather than the stale upstream snapshot.
     """
 
@@ -326,9 +324,8 @@ class _SlowSyncSource(_WritableSource):
         # fetch. When released, write the stale (done=False) snapshot to the
         # cache, mirroring what a real sync would do.
         await self._release.wait()
-        await self._cache.upsert_item(
+        await self._cache.get_source_store(self.name).upsert_item(
             id=self._item_id,
-            source=self.name,
             external_id="42",
             external_url="https://github.com/owner/repo/issues/42",
             title="gh issue",
@@ -343,9 +340,9 @@ class _SlowSyncSource(_WritableSource):
 async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache) -> None:
     """A background sync racing a write-through must not overwrite the new row.
 
-    Regression: prior to the per-source-lock fix, _remote_write + _write_cache_row
-    were not lock-protected. A sync that read upstream BEFORE the write-through
-    could finish AFTER the write-through and reset done back to False.
+    A sync that read upstream BEFORE the write-through used to be able to finish AFTER it and
+    reset done back to False. The write no longer waits for the sync; the run leaves the item
+    it wrote alone instead.
     """
     gh = _SlowSyncSource("github", cache, item_id="R_RACE")
     svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
@@ -364,19 +361,13 @@ async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache
     sync_task = asyncio.create_task(svc.sync_source("github"))
     await gh._enter.wait()
 
-    # Kick off mark_done while the sync is still in flight (and still holds the
-    # per-source lock). mark_done must wait for the lock and run AFTER sync.
-    mark_task = asyncio.create_task(svc.mark_done("R_RACE"))  # type: ignore[arg-type]
-    # Give mark_done a chance to attempt the lock; it should block.
-    await asyncio.sleep(0.05)
-    assert not mark_task.done(), "mark_done should be blocked on the per-source lock"
+    # mark_done finishes while the sync is still in flight.
+    item = await asyncio.wait_for(svc.mark_done("R_RACE"), timeout=2)  # type: ignore[arg-type]
+    assert item.done is True
 
-    # Release the sync; it finishes (writes stale done=False), then mark_done
-    # acquires the lock and writes done=True.
+    # Release the sync; the stale done=False it read is not applied to the item.
     gh._release.set()
     await sync_task
-    item = await mark_task
-    assert item.done is True
 
     # Final cache state reflects the user's write, not the stale sync snapshot.
     row = await cache.get_item_row("R_RACE")

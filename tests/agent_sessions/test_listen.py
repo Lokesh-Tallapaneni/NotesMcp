@@ -90,7 +90,7 @@ async def test_name_registers_the_key(live: LiveServer, svc: AggregatorService) 
     )
     try:
         await until(lambda: any(n.startswith("listening") for n in notes))
-        agent = await svc.cache.get_agent(minted.prefix)
+        agent = await svc.cache.agents.get_agent(minted.prefix)
         assert agent["display_name"] == "Fresh"
         assert not any("not registered" in n for n in notes)
     finally:

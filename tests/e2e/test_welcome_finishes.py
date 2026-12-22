@@ -32,7 +32,7 @@ def _finish(seeded: Seeded) -> dict[str, Any]:
         page.keyboard.press("Escape")
         expect(sub).to_have_text("2 of 4 done")
         page.request.post(
-            f"{base}/api/v1/agents/register", data={"display_name": "Helper"}, headers=HDR
+            f"{base}/api/v1/messages/peers/me", data={"display_name": "Helper"}, headers=HDR
         )
         page.reload()
         expect(sub).to_have_text("3 of 4 done")

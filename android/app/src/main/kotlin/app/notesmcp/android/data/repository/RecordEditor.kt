@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.mapper.toBoardColumn
+import app.notesmcp.android.data.mapper.toBoardColumns
 import app.notesmcp.android.data.mapper.toDefinition
 import app.notesmcp.android.data.mapper.toRecordBatch
 import app.notesmcp.android.data.mapper.toRows
@@ -40,6 +41,18 @@ interface RecordEditor {
     ): AppResult<RecordSaved>
 
     suspend fun pick(projectId: String, typeName: String, text: String): AppResult<List<RecordRef>>
+
+    /**
+     * Every column of a board grouped by [field] in one read: the first page of each, with the table's [filters]
+     * (its own conditions, not a column's); "Other values" already holds only the values outside the options.
+     */
+    suspend fun board(
+        projectId: String,
+        definition: RecordTypeDefinition,
+        query: RecordTableQuery,
+        field: String,
+        filters: List<Triple<String, String, Any>>
+    ): AppResult<Map<String, RecordBoardColumn>>
 
     /** One page of a board column: the records [filters] match, with their versions. */
     suspend fun boardColumn(
@@ -90,6 +103,24 @@ class DefaultRecordEditor(
 
     override suspend fun pick(projectId: String, typeName: String, text: String): AppResult<List<RecordRef>> =
         api.pick(projectId, typeName, text).map { page -> page.toRows().rows.map { RecordRef(it.id, it.title) } }
+
+    override suspend fun board(
+        projectId: String,
+        definition: RecordTypeDefinition,
+        query: RecordTableQuery,
+        field: String,
+        filters: List<Triple<String, String, Any>>
+    ): AppResult<Map<String, RecordBoardColumn>> = api.board(
+        projectId,
+        definition.name,
+        field,
+        query.sort?.field,
+        query.sort?.descending == true,
+        filters,
+        query.text,
+        fields = RecordBoard.fields(definition, field),
+        perColumn = RecordBoard.PAGE
+    ).map { it.toBoardColumns(zone()) }
 
     override suspend fun boardColumn(
         projectId: String,

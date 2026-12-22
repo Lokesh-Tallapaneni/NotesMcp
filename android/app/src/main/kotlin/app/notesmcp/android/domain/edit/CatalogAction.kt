@@ -20,6 +20,9 @@ sealed interface CatalogAction {
 
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
+    /** Sets a project's target to [target] (a date or words, read by the server), or clears it when null. */
+    data class SetProjectTarget(val projectId: String, val name: String, val target: String?) : CatalogAction
+
     /** [name] is for the toast. */
     data class ArchiveProject(val projectId: String, val name: String = "") : CatalogAction
 
@@ -52,14 +55,17 @@ sealed interface CatalogAction {
     /** Admin only: delete archived items for good. */
     data class DeleteForever(val ids: List<String>) : CatalogAction
 
-    /** Admin only: delete everything in the archive. */
-    data object EmptyArchive : CatalogAction
+    /** Admin only: delete every archived local item; [count] is how many the server counted when it was asked. */
+    data class EmptyArchive(val count: Int) : CatalogAction
 
     /** Admin only: switch an agent review rule on or off. */
     data class SetRule(val rule: String, val enabled: Boolean, val label: String) : CatalogAction
 
     /** Admin only: sync one connected source now. */
     data class SyncSource(val name: String) : CatalogAction
+
+    /** Admin only: forget a source's sign-in; [purge] also deletes its items here. [title] is for the toast. */
+    data class DisconnectSource(val name: String, val title: String, val purge: Boolean) : CatalogAction
 
     /** Admin only: sync every connected source now. */
     data object SyncAll : CatalogAction
@@ -73,6 +79,9 @@ sealed interface CatalogAction {
     /** Admin only: bring an archived chat back to the list. */
     data class RestoreChat(val chatId: String, val title: String) : CatalogAction
 
+    /** Admin only: bring an archived group of agents back, with its conversations. */
+    data class RestoreGroup(val groupId: String, val name: String) : CatalogAction
+
     /** Admin only: send agents' held messages; [to] and [preview] name a single one in the toast. */
     data class SendHeld(val messageIds: List<String>, val to: String, val preview: String) : CatalogAction
 
@@ -82,7 +91,7 @@ sealed interface CatalogAction {
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED }
 
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {
@@ -95,3 +104,10 @@ fun CatalogAction.undo(): CatalogAction? = when (this) {
 
 /** A typed tag name as the server stores it: no leading #, trimmed, lowercase, spaces as hyphens. */
 fun storedTagName(typed: String): String = typed.trim().removePrefix("#").trim().lowercase().replace(" ", "-")
+
+/** Renaming [tag] to [typed]: another tag's name merges [tag] into it, as the server does; else a rename. */
+fun renameOrMerge(tag: String, typed: String, existing: Collection<String>): CatalogAction {
+    val stored = storedTagName(typed)
+    val other = stored != tag && stored in existing
+    return if (other) CatalogAction.MergeTag(tag, stored) else CatalogAction.RenameTag(tag, typed)
+}

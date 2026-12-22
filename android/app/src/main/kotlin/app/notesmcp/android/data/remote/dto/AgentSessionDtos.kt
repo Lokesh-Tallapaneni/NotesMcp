@@ -25,6 +25,7 @@ data class AgentChatDto(
     val title: String,
     val mode: String,
     val paused: Boolean,
+    @SerialName("paused_by_you") val pausedByYou: Boolean = false,
     val archived: Boolean,
     val members: List<AgentChatMemberDto>,
     @SerialName("last_activity_at") val lastActivityAt: String? = null,
@@ -33,8 +34,13 @@ data class AgentChatDto(
     val waiting: Int,
     /** A message for you that you have not opened yet. */
     val unread: Boolean = false,
-    @SerialName("unread_answer") val unreadAnswer: AgentUnreadAnswerDto? = null
+    @SerialName("unread_answer") val unreadAnswer: AgentUnreadAnswerDto? = null,
+    /** A tool call here waits for your Allow or Deny. */
+    val asking: AgentChatAskingDto? = null
 )
+
+@Serializable
+data class AgentChatAskingDto(val id: String, val author: String, val label: String, val at: String)
 
 @Serializable
 data class AgentUnreadAnswerDto(val id: String, val at: String, val author: String, val preview: String)
@@ -90,15 +96,28 @@ data class AgentChatPostDto(
     val recipients: List<AgentChatRecipientDto>,
     val steps: Int,
     @SerialName("after_restart") val afterRestart: Boolean = false,
+    val stopped: Boolean = false,
     @SerialName("took_s") val tookS: Long? = null,
     @SerialName("hop_limit") val hopLimit: Boolean = false
 )
 
 @Serializable
-data class AgentChatStepDto(val id: String, val label: String, val outcome: String)
+data class AgentChatStepDto(
+    val id: String,
+    val label: String,
+    val outcome: String,
+    val kind: String = "tool",
+    val parent: String = ""
+)
 
 @Serializable
 data class AgentChatStepsDto(val items: List<AgentChatStepDto>)
+
+@Serializable
+data class AgentChatAskDto(val id: String, val label: String, val detail: String)
+
+@Serializable
+data class AgentChatAskAnswerRequestDto(val allow: Boolean)
 
 @Serializable
 data class AgentChatSearchHitDto(
@@ -124,7 +143,8 @@ data class AgentChatProgressDto(
     val steps: List<AgentChatStepDto>,
     @SerialName("more_steps") val moreSteps: Int,
     val part: Int,
-    @SerialName("stable_lines") val stableLines: Int = 0
+    @SerialName("stable_lines") val stableLines: Int = 0,
+    val asking: AgentChatAskDto? = null
 )
 
 @Serializable
@@ -163,6 +183,3 @@ data class AgentChatUpdateRequestDto(
     val archived: Boolean? = null,
     val paused: Boolean? = null
 )
-
-@Serializable
-data class AgentChatCreateRequestDto(val name: String, val members: List<String>, val mode: String)

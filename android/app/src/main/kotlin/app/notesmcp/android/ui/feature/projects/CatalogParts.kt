@@ -8,9 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
@@ -20,7 +20,6 @@ import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppIcon
@@ -30,6 +29,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 /** A dialog with one text field and Cancel / Save, used to rename a project or tag and to name a merge target. */
 @Composable
@@ -57,18 +57,17 @@ fun NameDialog(
         serverError != null && refusedFor == text -> serverError
         else -> null
     }
-    AppDialog(title, onDismiss) {
+    AppDialog(title, onDismiss, actions = {
+        AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.action_save),
+            { onSave(text) },
+            style = ButtonStyle.PRIMARY,
+            enabled = text.isNotBlank() && text != initial && error == null
+        )
+    }) {
         AppTextField(text, { text = it }, label = label, error = error)
         extra()
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.action_save),
-                { onSave(text) },
-                style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank() && text != initial && error == null
-            )
-        }
     }
 }
 
@@ -78,6 +77,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
     val done = (notice as? CatalogNotice.Done)?.action
     val restored = done as? CatalogAction.UnarchiveProject
     val removedView = done as? CatalogAction.DeleteView
+    val deleted = done?.deletedCount()
     val text = when {
         notice == null -> ""
         removedView != null -> stringResource(R.string.notice_removed_view, removedView.name)
@@ -85,12 +85,17 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
         notice is CatalogNotice.Done && notice.stillRunning -> stringResource(R.string.notice_sync_running)
+        deleted != null -> pluralStringResource(R.plurals.notice_deleted_items, deleted, deleted)
+        notice is CatalogNotice.Done && notice.stillConnected ->
+            stringResource(R.string.notice_still_connected, (done as? CatalogAction.DisconnectSource)?.title.orEmpty())
         notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
             ?: stringResource(notice.action.doneLabel())
         // A name clash names the clashing project, in the server's words.
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
             ?: notice.error.message()
         notice is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
+        notice is CatalogNotice.Busy -> stringResource(R.string.error_catalog_busy)
+        notice is CatalogNotice.Said -> notice.text
         notice is CatalogNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
@@ -104,6 +109,9 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
     )
 }
 
+/** How many items an emptied archive lost, for "Deleted 2 items" as on the web; null for anything else. */
+internal fun CatalogAction.deletedCount(): Int? = (this as? CatalogAction.EmptyArchive)?.count
+
 /**
  * What a done action says when it can name what it changed, in the web's words ("Created: Ops", "Created #ops",
  * "Renamed #a to #b"); null when the name is not known here, and the short label is used.
@@ -112,6 +120,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.CreateProject -> R.string.notice_created_named to listOf(name)
     is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(storedTagName(name))
     is CatalogAction.RenameProject -> R.string.notice_renamed_named to listOf(name)
+    is CatalogAction.SetProjectTarget ->
+        (if (target == null) R.string.notice_target_cleared else R.string.notice_target_set) to listOf(name)
     is CatalogAction.RenameTag -> renamedTag(name, storedTagName(newName))
     is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, storedTagName(into))
     is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
@@ -123,8 +133,11 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.RenameView -> R.string.notice_renamed_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
+    is CatalogAction.DisconnectSource ->
+        (if (purge) R.string.notice_disconnected_purged else R.string.notice_disconnected) to listOf(title)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
     is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
+    is CatalogAction.RestoreGroup -> R.string.notice_restored_named to listOf(name)
     is CatalogAction.SendHeld -> sentHeld(messageIds.size, to, preview)
     is CatalogAction.DeclineHeld -> R.string.agents_toast_not_sent to listOf(author, to)
     else -> null
@@ -158,17 +171,20 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.RenameProject, is CatalogAction.RenameTag, is CatalogAction.RenameView ->
         R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
-    is CatalogAction.UnarchiveProject, is CatalogAction.StarProject -> R.string.notice_done_saved
+    is CatalogAction.UnarchiveProject, is CatalogAction.StarProject, is CatalogAction.SetProjectTarget ->
+        R.string.notice_done_saved
     is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
     is CatalogAction.SaveView -> R.string.notice_done_saved
     is CatalogAction.SetRule -> R.string.notice_done_saved
-    is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
+    is CatalogAction.DeleteForever, is CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
+    is CatalogAction.DisconnectSource -> R.string.notice_done_saved
     is CatalogAction.RunAgent -> action.doneNamed()
     is CatalogAction.ArchiveChat -> R.string.notice_done_archive
-    is CatalogAction.RestoreChat, is CatalogAction.SendHeld, is CatalogAction.DeclineHeld -> R.string.notice_done_saved
+    is CatalogAction.RestoreChat, is CatalogAction.RestoreGroup, is CatalogAction.SendHeld,
+    is CatalogAction.DeclineHeld -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */
@@ -226,7 +242,7 @@ internal fun StarToggle(
             AppIcon(
                 if (starred) R.drawable.ic_star_filled else R.drawable.ic_star,
                 tint = if (starred) colors.wait else colors.ink3,
-                size = 20.dp
+                size = Sizes.iconMd
             )
         }
     }

@@ -101,7 +101,7 @@ class GitHubSource(BaseSource):
         synced: list[str] = []
         failed: dict[str, str] = {}
         cut_by_budget = False
-        async with track_sync(self.name, logger) as state:
+        async with track_sync(self.name, logger, clock=self._clock) as state:
             for owner_or_repo in self._parse_owners():
                 if cut_by_budget:
                     break
@@ -129,8 +129,10 @@ class GitHubSource(BaseSource):
                     cut_by_budget = cut_by_budget or more
             if failed and not synced and not cut_by_budget:
                 raise AdapterError(backend=GITHUB_SPEC.name, message=_failure_summary(failed))
-            state.partial = cut_by_budget or bool(failed)
-            if not state.partial:
+            state.partial = cut_by_budget
+            state.skipped = bool(failed)
+            # A repository that refused may still have its issues: prune only after a whole read.
+            if not (state.partial or state.skipped):
                 state.deleted += await self._remove_unconfigured_items()
                 if await self._listing_due():
                     state.deleted += await self._remove_gone_issues(synced)
@@ -140,8 +142,8 @@ class GitHubSource(BaseSource):
             "github_repos_synced",
             extra={"source": self.name, "repos": synced, "failed": sorted(failed)},
         )
-        if state.result.outcome == "ok" or (failed and not cut_by_budget):
-            self._last_sync_at = self._clock()
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error or (_failure_summary(failed) if failed else None)
         return state.result
 

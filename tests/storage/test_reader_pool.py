@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from notesmcp.core.errors import AdapterError
+from notesmcp.storage.base import ReaderPool as SqliteReaderPool
 from notesmcp.storage.postgres.driver import PostgresDatabase
 from notesmcp.storage.postgres.readers import ReaderPool
 from tests.databases import fresh_postgres_dsn
@@ -43,3 +44,73 @@ async def test_a_pool_whose_connections_stay_busy_names_the_wait(postgres_contai
     with pytest.raises(AdapterError, match="closed"):
         async with pool.connection():
             pass
+
+
+async def test_a_sqlite_read_waits_for_a_busy_reader_only_so_long() -> None:
+    # Before, a read waited for a free reader for ever, so held readers froze every read.
+    pool = SqliteReaderPool(["only"], label="sqlite", wait_s=0.1)
+    async with pool.lend():
+        with pytest.raises(AdapterError, match="all 1 read connections stayed busy for 0 s"):
+            async with pool.lend():
+                pass
+    async with pool.lend() as conn:
+        assert conn == "only"
+
+
+class _FakeConn:
+    """Enough of a psycopg connection for the pool's bookkeeping."""
+
+    closed = False
+    broken = False
+
+    class info:  # mirrors psycopg's attribute
+        transaction_status = None
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+async def test_a_waiting_read_sleeps_until_a_connection_comes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Before, a waiting read woke every 5 ms to look again.
+    from notesmcp.storage.postgres import readers
+
+    naps: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def counted(delay: float, *args: Any) -> Any:
+        naps.append(delay)
+        return await real_sleep(delay, *args)
+
+    monkeypatch.setattr(readers.asyncio, "sleep", counted)
+    only = _FakeConn()
+
+    async def connect() -> Any:
+        return only
+
+    pool = ReaderPool(connect, size=1, wait_s=5, label="postgres", not_open_message="closed")
+    async with pool.connection():
+        waiting = asyncio.create_task(_borrow(pool))
+        await real_sleep(0.1)
+        assert not waiting.done()
+    assert await asyncio.wait_for(waiting, 1) is only
+    assert naps == []
+
+
+async def test_closing_the_pool_ends_a_waiting_read() -> None:
+    async def connect() -> Any:
+        return _FakeConn()
+
+    pool = ReaderPool(connect, size=1, wait_s=5, label="postgres", not_open_message="closed")
+    async with pool.connection():
+        waiting = asyncio.create_task(_borrow(pool))
+        await asyncio.sleep(0.05)
+        await pool.close()
+        with pytest.raises(AdapterError, match="closed"):
+            await asyncio.wait_for(waiting, 1)
+
+
+async def _borrow(pool: ReaderPool) -> Any:
+    async with pool.connection() as conn:
+        return conn

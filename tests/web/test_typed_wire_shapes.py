@@ -104,12 +104,12 @@ async def test_a_record_write_keeps_its_wire_format(world: World) -> None:
         "values": {"title": "Frontend", "company": world.ids["google"], "status": "maybe"},
     }
     answer = (await world.http.post(f"{API}/records", json=body, headers=H)).json()
-    stored = await world.agg.cache.get_record(answer["record"]["id"])
+    stored = await world.agg.cache.records.get_record(answer["record"]["id"])
     assert stored is not None
     raw = {
         "record": record_reads.record_view(stored),
         "created": True,
-        "violations": await world.agg.cache.get_record_violations(stored["id"]),
+        "violations": await world.agg.cache.records.get_record_violations(stored["id"]),
     }
     assert raw["violations"] and answer == _json(raw)
     _same_wire(RecordWriteResponse, raw)
@@ -148,9 +148,10 @@ async def test_record_types_keep_their_wire_format(world: World) -> None:
     brief = await record_types.describe_types(world.agg, world.project)
     assert any("violations" in t for t in brief["types"])
     answer = (await world.http.get(f"{API}/record-types?project_id={world.project}")).json()
-    assert answer == _json(brief)
-    _same_wire(RecordTypesResponse, brief)
-    detail = await record_types.describe_types(world.agg, world.project, "Job")
+    page = {"items": brief["types"], "next_cursor": None, "limit": 3, "total": 3}
+    assert answer == _json(page)
+    _same_wire(RecordTypesResponse, page)
+    detail = await record_types.describe_type(world.agg, world.project, "Job")
     _same_wire(RecordTypeDetailResponse, detail)
     overview = await record_pages.overview(world.agg)
     assert (await world.http.get(f"{UI_PREFIX}/record-types/overview")).json() == _json(overview)
@@ -227,7 +228,7 @@ def test_remote_attachments_keep_their_wire_format(source: str, payload: dict[st
     "body",
     [
         {"code": "too_many_subscribers", "message": "cap reached", "details": {"max": 32}},
-        {"code": "webhook_too_large", "message": "body exceeds 5 bytes", "details": {"limit": 5}},
+        {"code": "webhook_too_large", "message": "over 5 bytes", "details": {"limit_bytes": 5}},
         {"code": "webhook_secret_required", "message": "set it", "details": {"source": "github"}},
         {"code": "source_not_configured", "message": "azure source not configured", "details": {}},
     ],

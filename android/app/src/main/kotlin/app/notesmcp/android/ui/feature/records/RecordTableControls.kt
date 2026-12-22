@@ -222,7 +222,7 @@ private fun filterSentence(definition: RecordTypeDefinition, filter: RecordFilte
         RecordFieldKind.PERCENT -> filter.value + "%"
         else -> filter.value
     }
-    return fieldLabel(filter.field) + " " + opWord(filter.op) + " " + value
+    return stringResource(R.string.record_filter_chip, fieldLabel(filter.field), opWord(filter.op), value)
 }
 
 @Composable
@@ -341,7 +341,7 @@ private fun FilterValueInput(field: RecordFieldDef, value: String, onValue: (Str
             label = if (field.kind == RecordFieldKind.PERCENT) "$title (%)" else title,
             placeholder = when (field.kind) {
                 RecordFieldKind.DATE -> stringResource(R.string.record_date_hint)
-                RecordFieldKind.DATETIME -> "2026-12-09 09:30"
+                RecordFieldKind.DATETIME -> stringResource(R.string.record_datetime_pattern)
                 RecordFieldKind.MONEY -> stringResource(R.string.record_amount_hint)
                 else -> ""
             },

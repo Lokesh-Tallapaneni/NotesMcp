@@ -37,7 +37,7 @@ async def _say(
 
 
 async def _hop(cache: UnifiedCache, message_id: str) -> int:
-    row = await cache.get_chat_message(message_id)
+    row = await cache.agents.get_chat_message(message_id)
     assert row is not None
     return row.hop
 
@@ -68,7 +68,7 @@ async def test_the_answer_past_the_limit_waits_for_the_owner(cache: UnifiedCache
     assert await chat_routing.delivery_status(cache, sent[-1]) == "waiting_for_approval"
     recipient = sent[-1].messages[0].to_prefix
     assert sent[-1].post_id not in [
-        m.id for m in await messaging.drain_inbox(cache, prefix=recipient)
+        m.id for m in await messaging.recv(cache, WakeRegistry(), recipient_prefix=recipient)
     ]
 
 
@@ -110,7 +110,7 @@ async def test_the_queue_says_a_message_waits_because_of_the_hop_limit(cache: Un
 
 
 async def test_a_message_held_by_approve_each_is_not_a_hop_limit(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_pair_chat(
+    chat = await cache.agents.ensure_pair_chat(
         "amy", "zed", mode="approve", now="2026-12-15T10:00:00+00:00"
     )
     sent = await _say(cache, "amy", "zed", None, chat_id=chat.id)

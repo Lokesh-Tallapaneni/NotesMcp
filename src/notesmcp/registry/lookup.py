@@ -14,7 +14,7 @@ from types import MappingProxyType
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.registry.discovery import all_specs
-from notesmcp.registry.spec import Capability, ProviderClass, ProviderSpec
+from notesmcp.registry.spec import CAPABILITY_VERBS, Capability, ProviderClass, ProviderSpec
 from notesmcp.sources.local.spec import LOCAL_SPEC
 
 
@@ -144,7 +144,8 @@ def catalog() -> tuple[CatalogEntry, ...]:
 
 
 def check_source_class(spec: ProviderSpec, cls: type[ProviderClass]) -> type[ProviderClass]:
-    """Return ``cls`` if it declares ``spec``'s schema and name; ``ConfigError`` otherwise."""
+    """Return ``cls`` if it declares ``spec``'s schema and name and has a method for every verb
+    of every capability the spec declares; ``ConfigError`` otherwise."""
     if cls.CREDENTIAL_SCHEMA is not spec.credentials:
         raise ConfigError(
             f"provider {spec.name!r}: {cls.__name__}.CREDENTIAL_SCHEMA is not the spec's schema"
@@ -156,6 +157,18 @@ def check_source_class(spec: ProviderSpec, cls: type[ProviderClass]) -> type[Pro
             raise ConfigError(f"provider {spec.name!r}: {cls.__name__} has no class-level name")
     elif declared != spec.name:
         raise ConfigError(f"provider {spec.name!r}: {cls.__name__} is named {declared!r}")
+    # Without this, a declared capability with no method fails as a 500 on its first write.
+    missing = sorted(
+        verb
+        for capability in spec.capabilities
+        for verb in CAPABILITY_VERBS.get(capability, ())
+        if not callable(getattr(cls, verb, None))
+    )
+    if missing:
+        raise ConfigError(
+            f"provider {spec.name!r}: {cls.__name__} declares capabilities without the "
+            f"methods {', '.join(missing)}"
+        )
     return cls
 
 

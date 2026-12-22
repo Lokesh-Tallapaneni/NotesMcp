@@ -41,6 +41,15 @@ data class Account(
     /** True only when both sides name the same server; an unknown id is never assumed to match. */
     fun isSameServerAs(other: Account): Boolean = instanceId != null && instanceId == other.instanceId
 
+    /**
+     * Whether [other] is another server: both ids known and different, or (an id unknown) another address that is
+     * not proven the same server.
+     */
+    fun isOtherServerThan(other: Account): Boolean = when {
+        instanceId != null && other.instanceId != null -> instanceId != other.instanceId
+        else -> serverUrl != other.serverUrl
+    }
+
     /** Unknown scope is treated as read-only until the server says otherwise, so the app never over-offers. */
     val canWrite: Boolean get() = scope?.allows(KeyScope.WRITE) == true
 

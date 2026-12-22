@@ -123,13 +123,13 @@
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
       sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "";
       // A type belongs to a project: with none there is nothing to pick, so the empty state says where to start.
-      if (!all.length) { actions.innerHTML = ""; empty('No record types yet. A record type belongs to a project, so <a class="link" href="/projects">create a project</a> first.'); return; }
+      if (!all.length) { actions.innerHTML = ""; empty('<b class="empty-title">No record types yet</b><p class="meta">Record types live in a project. <a class="link" href="/projects">Create a project</a> first</p>'); return; }
       var pick = '<select class="field" id="new-type-project" aria-label="Project for a new type">' + NM.projectOptions(all, projects.length ? projects[0].id : "") + "</select>";
       actions.innerHTML = pick + '<a class="btn primary" id="new-type" href="#">New record type</a>';
       var link = function () { $("new-type").setAttribute("href", tableUrl($("new-type-project").value, "_new") + "/schema"); };
       link();
       $("new-type-project").addEventListener("change", link);
-      if (!projects.length) { empty("No record types yet. A record type describes the things you keep, such as companies or jobs, so an agent and you can both read and write them the same way."); return; }
+      if (!projects.length) { empty('<b class="empty-title">No record types yet</b><p class="meta">A record type is a shape for things you track, like companies or jobs</p>'); return; }
       body.innerHTML = projects.map(function (p) {
         return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid stack-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
@@ -458,7 +458,7 @@
         query: function () { var q = rowsQuery(true); delete q.fields; return q; },
         titleOf: function (row) { return titleOf(tab.def, row); },
         cellHtml: function (v, f) { return cell(v, f, true); },
-        human: human, urlOf: recordUrl, say: say,
+        human: human, urlOf: recordUrl, say: say, wrote: wrote,
         onLoaded: function (total) { tab.total = total; sub.textContent = plural(total, "record") + " · " + tab.def.mode + " mode"; }
       }) };
     }
@@ -501,7 +501,7 @@
   function pickedCount() { return pick.all ? tab.total : pick.ids.size; }
   function paintBulk() {
     var bar = $("rec-bulk"), n = pickedCount();
-    bar.hidden = !n;
+    NM.showBulkbar(bar, n > 0);
     var table = body.querySelector(".rec-table");
     if (table) table.classList.toggle("selecting", n > 0);
     if (!n) return;
@@ -510,7 +510,7 @@
       (more ? '<button type="button" class="btn" data-rbulk="all">Select all ' + tab.total + "</button>" : "") +
       '<button type="button" class="btn" data-rbulk="set" aria-haspopup="dialog">Set field…</button>' +
       '<button type="button" class="btn" data-rbulk="archive">Archive</button>' +
-      '<button type="button" class="btn" data-rbulk="delete" aria-haspopup="dialog">Delete…</button>' +
+      '<button type="button" class="btn danger" data-rbulk="delete" aria-haspopup="dialog">Delete…</button>' +
       '<button type="button" class="btn s-6d00061" data-rbulk="clear">Clear</button>';
   }
   function repaintPicks() {
@@ -588,7 +588,7 @@
   }
   function askBulkDelete() {
     var n = pickedCount();
-    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
     dlg.showModal();
   }
   function bulkDelete() {
@@ -604,7 +604,7 @@
   function askBulkSet() {
     var def = tab.def, fields = settableFields(def), n = pickedCount();
     form = { def: def, record: null, ctx: { project: projectId }, refSeq: 0 };
-    dlg.innerHTML = '<form id="bulk-set-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Set a field on ' + plural(n, "record") + "</h2>" +
+    dlg.innerHTML = '<form id="bulk-set-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Set a field on ' + plural(n, "record") + "</h2>" +
       '<label class="meta" for="bulk-field">Field</label><select class="field u-mb-12" id="bulk-field">' + fields.map(function (f) { return '<option value="' + esc(f.name) + '">' + esc(human(f.name)) + "</option>"; }).join("") + "</select>" +
       '<div id="bulk-value" class="u-mb-12"></div><p class="meta">Leave it empty to clear it on every record.</p><p id="record-form-error" class="due-over" role="alert"></p>' +
       '<div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-set-go">Set on ' + plural(n, "record") + "</button></div></form>";
@@ -696,7 +696,7 @@
   function openForm(def, record, ctx) {
     form = { def: def, record: record, ctx: ctx, refSeq: 0 };
     var data = record || {};
-    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(midSentence(def.name)) + "</h2>" +
+    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(midSentence(def.name)) + "</h2>" +
       (def.fields || []).map(function (f) {
         var wrap = f.kind === "boolean" ? "" : labelHtml(f, "f-" + f.name);
         return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
@@ -802,8 +802,10 @@
     // The version the form was opened with: a change made since then is a conflict, not overwritten.
     if (form.record) { req.record_id = form.record.id; req.expected_updated_at = form.record.updated_at; }
     $("record-save").disabled = true;
+    if (req.record_id) wrote(req.record_id);
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
+      wrote(r.record.id);
       dlg.close();
       var said = (form.record ? "Saved " : "Added ") + human(def.name) + ": " + titleOf(def, r.record);
       // A record stored with broken rules (report mode) says so, and offers the page that shows them.
@@ -949,7 +951,7 @@
   }
   function historySection() {
     var tab = function (who, label) { return '<button type="button" class="tab" role="tab" data-rec-hist="' + who + '" aria-selected="' + (hist.who === who) + '">' + label + "</button>"; };
-    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
+    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs ink s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
   }
   function subLine(page) {
     var last = hist.items[0], who = last && NM.actorName(last);
@@ -972,7 +974,7 @@
       rec.page = page;
       titleEl.textContent = page.title;
       sub.innerHTML = subLine(page);
-      actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
+      actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn danger" id="rec-delete">Delete…</button>';
       // Each broken rule sits under its field; a broken field shows even when it is empty.
       var notes = {}, loose = [];
       page.violations.forEach(function (e) {
@@ -988,45 +990,54 @@
       out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(human(g.type)) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
-      body.innerHTML = out + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
-      paintHistory();
+      // After an edit, archive or live change only the fields are redrawn: the comment being typed,
+      // the comment list and the chosen History tab stay as they are.
+      var fields = $("rec-main"), first = !fields;
+      if (first) {
+        body.innerHTML = '<div id="rec-main"></div>' + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+        NM.ink.sync(body.querySelector('[data-section="history"]'), true);
+        fields = $("rec-main");
+      }
+      fields.innerHTML = out;
+      if (first) paintHistory();
       loadHistory(page).catch(function (e) { $("rec-hist").innerHTML = '<p class="due-over">Could not load the history: ' + esc(e.message || "try again") + "</p>"; });
-      recordThread(page);
+      if (first) recordThread();
     }).catch(function (e) { notFound(e, "Record"); });
   }
 
   // The record's comments; @ suggests the people of its project.
-  function recordThread(page) {
+  function recordThread() {
     var people = null, api = NM.server.records;
+    NM.unsaved = function () { var text = $("cm-text"); return !!text && text.value.trim() !== ""; };
     NM.comments.mount({
-      title: function () { return page.title; },
+      title: function () { return rec.page.title; },
       list: function () { return api.comments(recordId); },
       add: function (text) { return api.addComment(recordId, text); },
       edit: function (cid, text) { return api.editComment(recordId, cid, text); },
       remove: function (cid) { return api.deleteComment(recordId, cid); },
       restore: function (cid) { return api.restoreComment(recordId, cid); },
-      people: function () { return people || (people = NM.server.projects.people(page.project.id)); }
+      people: function () { return people || (people = NM.server.projects.people(rec.page.project.id)); }
     }).load();
   }
 
   function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields, shown_fields: page.type.shown_fields }; }
   function archive(flag) {
     var page = rec.page;
-    NM.server.records.archive(recordId, flag).then(function () {
+    NM.server.records.archive(recordId, flag, page.project.id, page.type.name).then(function () {
       NM.toast((flag ? "Archived: " : "Restored: ") + page.title, function () { archive(!flag); });
       showRecord();
     }).catch(function (e) { NM.reportError(e); });
   }
   function askDelete() {
     var page = rec.page;
-    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
+    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
     dlg.showModal();
   }
   dlg.addEventListener("submit", function (e) {
     if (e.target.id !== "delete-form") return;
     e.preventDefault();
     NM.server.records.remove(recordId).then(function () {
-      NM.toast("Deleted: " + rec.page.title);
+      NM.toastNextPage("Deleted: " + NM.plainTitle(rec.page.title));
       location.href = tableUrl(rec.page.project.id, rec.page.type.name);
     }).catch(function (err) {
       // The records that still point here, as links, so each can be opened and changed.
@@ -1101,7 +1112,7 @@
     // X picks the row you are on; Esc lets go of every picked row.
     var row = e.target.closest && e.target.closest("tr[data-id]");
     if ((e.key === "x" || e.key === "X") && row) { e.preventDefault(); togglePick(row.getAttribute("data-id"), e.shiftKey); }
-    else if (e.key === "Escape" && pickedCount()) { clearPick(); repaintPicks(); }
+    else if (e.key === "Escape" && pickedCount()) { e.preventDefault(); clearPick(); repaintPicks(); }
   });
 
   // J and K walk the table's rows (Enter opens the record, X ticks it), with the shared cursor bar.
@@ -1109,4 +1120,29 @@
 
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
   (starts[view] || showTypes)();
+
+  /* Agents write records too: an open page reads again when one changes, and on a timer for writes made in another
+     process. Never while the person is in the middle of something: a dialog, a field, a comment draft or picked rows.
+     The schema editor is a form, so it is left alone. */
+  // Records this page wrote itself: it has drawn them already, so their live event would only redraw it again.
+  var OWN_WRITE_MS = 5000, ownWrites = {};
+  function wrote(id) { ownWrites[id] = Date.now(); }
+  function ownEcho(info) { return !!info.record_id && Date.now() - (ownWrites[info.record_id] || 0) < OWN_WRITE_MS; }
+  function idle() {
+    var a = document.activeElement;
+    // NM.isTyping also counts an open dialog.
+    if (NM.isTyping({ target: a }) || pickedCount()) return false;
+    return !Array.prototype.some.call(body.querySelectorAll("textarea"), function (t) { return t.value.trim(); });
+  }
+  var rereads = {
+    types: function () { showTypes(); },
+    // Past the first page a reload would drop the rows read since and the place in the list.
+    table: function (info) { if (info.project_id === projectId && tab.def && tab.rows.length <= 25) loadRows(true); },
+    record: function (info) { if (rec.page && (info.record_id ? info.record_id === recordId : info.project_id === rec.page.project.id)) showRecord(); }
+  };
+  var reread = rereads[view];
+  if (reread) {
+    NM.onLive("record_changed", function (info) { if (info && !ownEcho(info) && idle()) reread(info); });
+    NM.live(function () { if (idle()) reread({ project_id: projectId || (rec.page && rec.page.project.id) }); }, 60000, true);
+  }
 })();

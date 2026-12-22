@@ -113,4 +113,5 @@ def test_an_unregistered_error_is_not_dressed_up_as_a_domain_error() -> None:
         raise RuntimeError("unexpected")
 
     response = TestClient(app).get("/boom")
-    assert response.status_code == 500 and response.json().get("code") not in ERROR_CODES
+    assert (response.status_code, response.json()["code"]) == (500, "internal")
+    assert "unexpected" not in response.text

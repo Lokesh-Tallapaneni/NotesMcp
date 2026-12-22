@@ -1,16 +1,8 @@
 {% extends "shell.html" %}
+{% block page %}insights{% endblock %}
 {% from "_macros.html" import page_head with context %}
-{% block head %}<style>
-/* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
-.insights-pivot{min-height:360px}
-.insights-flow{padding-top:12px;min-height:250px}
-.insights-who{min-height:150px}
-/* Four figures in a row; two by two on a phone. */
-.week-grid{grid-template-columns:repeat(4,minmax(0,1fr));padding-top:0}
-@media (max-width:599.98px){.week-grid{grid-template-columns:1fr 1fr}}
-</style>{% endblock %}
 {% block content %}
-{{ page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") }}
+{{ page_head("Insights") }}
 {#- The week's figures moved here from Today; a dash holds each place until its answer arrives. #}
 <section class="panel s-f63ff09" aria-labelledby="h-week" id="week-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-week">Last 7 days</h2></div>
@@ -31,10 +23,9 @@
     </div>
   </div>
   <div id="pivot" class="insights-pivot"></div>
-  <p class="meta s-d870e82" id="pivot-note">Darker shading means more, compared within each column. Overdue is the only column in red.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
-<div class="cols s-25fc3b8">
+<div class="cols insights-cols">
   <section class="panel s-01b9273" aria-labelledby="h-flow">
     <div class="section-head head-tools s-df67184"><h2 class="h2" id="h-flow">Created vs done</h2>
       <div class="seg" id="range" role="group" aria-label="Range">

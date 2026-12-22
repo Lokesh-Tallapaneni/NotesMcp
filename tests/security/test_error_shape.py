@@ -37,7 +37,7 @@ def test_a_gate_refusal_has_code_message_and_details() -> None:
 
 
 def test_a_missing_settings_session_is_the_documented_shape(client: TestClient) -> None:  # noqa: F811
-    r = client.get("/api/v1/settings/api-keys")
+    r = client.get("/api/v1/api-keys")
     assert r.status_code == 401
     assert r.json() == {
         "code": "session_required",

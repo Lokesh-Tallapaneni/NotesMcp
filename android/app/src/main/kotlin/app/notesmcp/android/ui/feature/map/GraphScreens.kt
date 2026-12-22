@@ -2,6 +2,8 @@ package app.notesmcp.android.ui.feature.map
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +26,7 @@ import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.MapCluster
 import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.GraphLayouts
 import app.notesmcp.android.domain.task.GraphViews
 import app.notesmcp.android.ui.common.MutedText
@@ -41,7 +44,7 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-private fun GraphNode.itemStatus(): ItemStatus = when (status) {
+internal fun GraphNode.itemStatus(): ItemStatus = when (status) {
     TaskStatus.DONE -> ItemStatus.DONE
     TaskStatus.OVERDUE -> ItemStatus.OVERDUE
     TaskStatus.WAITING -> ItemStatus.WAITING
@@ -77,7 +80,10 @@ fun MapRoute(
     }
 }
 
-/** The graph view: title, the List or Graph switch, then the graph filling the rest, its zoom buttons in a corner. */
+/**
+ * The graph view: title, the List or Graph switch with the zoom buttons at its end (as the web puts its zoom bar above
+ * the map), then the graph filling the rest; the buttons never cover a task.
+ */
 @Composable
 private fun MapGraphPage(graph: Graph, onMode: (Boolean) -> Unit, onOpen: (String) -> Unit, modifier: Modifier) {
     val layout = remember(graph) { GraphLayouts.layered(graph) }
@@ -85,11 +91,12 @@ private fun MapGraphPage(graph: Graph, onMode: (Boolean) -> Unit, onOpen: (Strin
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             PageHeader(stringResource(R.string.map_title))
-            MapViewSwitch(graphMode = true, onMode)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                GraphCanvas(layout, onOpen, Modifier.fillMaxSize(), view)
-                GraphZoomControls(view, Modifier.align(Alignment.TopEnd).padding(Spacing.sm))
+            Row(Modifier.fillMaxWidth().padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                MapViewSwitch(graphMode = true, onMode)
+                Spacer(Modifier.weight(1f))
+                GraphZoomControls(view)
             }
+            GraphCanvas(layout, onOpen, Modifier.weight(1f).fillMaxWidth(), view)
         }
     }
 }
@@ -146,7 +153,13 @@ internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenClu
             if (cluster.overdue > 0) add(stringResource(R.string.map_cluster_overdue, cluster.overdue))
         }
         ListRow(
-            RowContent(cluster.path, ItemStatus.OPEN, meta = meta, iconRes = R.drawable.ic_projects),
+            RowContent(
+                cluster.path,
+                ItemStatus.OPEN,
+                meta = meta,
+                iconRes = R.drawable.ic_projects,
+                titleSeparator = ProjectTree.SEPARATOR
+            ),
             { onOpenCluster(cluster) },
             Modifier.padding(horizontal = Spacing.md)
         )

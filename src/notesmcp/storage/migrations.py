@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from pathlib import Path
 
 from notesmcp.core.errors import ConfigError
+
+# A line ``-- rebuild`` in a file that drops and recreates a table (SQLite cannot alter a CHECK
+# or a column type): it runs with foreign keys off, so the drop does not cascade into children.
+REBUILD_MARK = re.compile(r"^-- rebuild\b", re.MULTILINE)
 
 
 def migration_version(path: Path) -> int:
@@ -60,4 +65,10 @@ def unpaired_migrations(sqlite_dir: Path, postgres_dir: Path) -> list[str]:
     return sorted(missing)
 
 
-__all__ = ["baseline_migration", "migration_version", "pending_migrations", "unpaired_migrations"]
+__all__ = [
+    "REBUILD_MARK",
+    "baseline_migration",
+    "migration_version",
+    "pending_migrations",
+    "unpaired_migrations",
+]

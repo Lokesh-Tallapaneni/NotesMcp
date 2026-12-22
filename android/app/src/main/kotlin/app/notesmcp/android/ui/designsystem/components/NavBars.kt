@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -35,6 +34,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +52,13 @@ data class NavEntry(
     val label: String,
     val iconRes: Int,
     val count: Int = 0,
-    val countDescription: String? = null
+    val countDescription: String? = null,
+    /** Drawn under the entry before it, indented and quieter (a project under Projects). */
+    val nested: Boolean = false
 )
+
+/** A group of sidebar entries under an optional heading (Workspace, System), as the web sidebar groups them. */
+data class NavSection(val title: String?, val entries: List<NavEntry>)
 
 private val BAR_ICON = 20.dp
 private val BADGE_MIN = 16.dp
@@ -213,11 +218,11 @@ fun NavRail(
     }
 }
 
-/** Desktop-style navigation: brand, then labelled rows with the count on the right (840 dp and wider). */
+/** Desktop-style navigation: brand, then grouped, labelled rows with the count on the right (840 dp and wider). */
 @Composable
 fun Sidebar(
     brand: String,
-    entries: List<NavEntry>,
+    sections: List<NavSection>,
     selectedKey: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -235,7 +240,17 @@ fun Sidebar(
                 style = AppTheme.type.sectionTitle,
                 modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.md)
             )
-            entries.forEach { entry -> SidebarRow(entry, entry.key == selectedKey) { onSelect(entry.key) } }
+            sections.forEach { section ->
+                section.title?.let { title ->
+                    AppText(
+                        title,
+                        modifier = Modifier.padding(start = Spacing.sm, top = Spacing.md).semantics { heading() },
+                        style = AppTheme.type.secondary,
+                        color = colors.ink3
+                    )
+                }
+                section.entries.forEach { entry -> SidebarRow(entry, entry.key == selectedKey) { onSelect(entry.key) } }
+            }
         }
         Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(colors.line))
     }
@@ -255,7 +270,7 @@ private fun SidebarRow(entry: NavEntry, selected: Boolean, onClick: () -> Unit) 
                 .heightIn(min = Sizes.control)
                 .clip(Radii.control)
                 .background(if (selected) colors.selected else colors.sidebar)
-                .padding(horizontal = Spacing.sm),
+                .padding(start = if (entry.nested) Spacing.sm + Spacing.xl else Spacing.sm, end = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -282,7 +297,8 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, description: String? =
         color = colors.onInk,
         modifier = modifier
             .semantics { contentDescription = description ?: count.toString() }
-            .height(BADGE_MIN)
+            // A minimum, not a fixed height: large system text grows the pill instead of cutting its digits off.
+            .heightIn(min = BADGE_MIN)
             .clip(Radii.full)
             .background(colors.signal)
             .border(Sizes.hairline, colors.signal, Radii.full)

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services._shared import project_path
 from notesmcp.services.agent_chat_views import count_waiting
 from notesmcp.services.catalog import source_display
+
+if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
 
 # How many projects the sidebar lists under the five views; Projects opens the rest.
 NAV_PROJECTS: Final = 8
@@ -24,7 +27,7 @@ class NavProject(TypedDict):
 
 class NavCounts(TypedDict):
     review: int
-    unsorted: int
+    inbox: int
     tasks: int
     notes: int
     today: int
@@ -38,8 +41,9 @@ class NavCounts(TypedDict):
     pages_in_use: list[str]
 
 
-async def nav_counts(agg: AggregatorService) -> NavCounts:
-    """Sidebar badges: open tasks, notes, items due today, agents' messages to approve, sources.
+async def nav_counts(agg: AggregatorService, sup: Supervisor | None = None) -> NavCounts:
+    """Sidebar badges: open tasks, notes, items due today, agents' messages to approve and tool
+    calls to allow, sources.
 
     ``timezone`` names the zone whose calendar day "today" means.
     """
@@ -65,11 +69,11 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
     attention = sum(1 for s in sources if s["state"] in {"never_synced", "failing", "stale"})
     return {
         "review": await agg.cache.count_unreviewed_changes(),
-        "unsorted": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
+        "inbox": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
-        "agents": await count_waiting(agg.cache),
+        "agents": await count_waiting(agg.cache, sup),
         "sources": sources,
         "sources_attention": attention,
         "timezone": day.zone_name,
@@ -83,10 +87,10 @@ async def pages_in_use(agg: AggregatorService) -> list[str]:
     """Agents once an AI tool is connected or one runs here; Review also once an agent changed
     something; Records once a record type exists."""
     cache = agg.cache
-    agents = await cache.has_active_agent_key() or await cache.has_managed_agents()
+    agents = await cache.has_active_agent_key() or await cache.agents.has_managed_agents()
     in_use = {
         "agents": agents,
-        "records": bool(await cache.list_record_type_projects()),
+        "records": bool(await cache.records.list_record_type_projects()),
         "review": agents or await cache.has_agent_changes(),
     }
     return sorted(key for key, used in in_use.items() if used)

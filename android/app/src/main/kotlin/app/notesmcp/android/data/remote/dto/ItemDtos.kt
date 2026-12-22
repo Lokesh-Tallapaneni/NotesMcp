@@ -21,7 +21,10 @@ data class ItemDto(
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     val archived: Boolean = false,
-    val source: String = "local",
+    val source: String,
+    /** This server's number for the item, and how people quote it ("#123", "repo#42"). */
+    val number: Int? = null,
+    val ref: String? = null,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("body_truncated") val bodyTruncated: Boolean = false,
     /** Local free text, or the synced source's assignee name; newer servers. */
@@ -57,8 +60,9 @@ data class TaskRowDto(
     @SerialName("assigned_to_me") val assignedToMe: Boolean = false,
     @SerialName("project_id") val projectId: String? = null,
     @SerialName("project_name") val projectName: String? = null,
-    val source: String = "local",
-    val ref: String = "",
+    val source: String,
+    /** How people quote the task: "#123", or its source's own number ("repo#42", "AB#1234"). */
+    val ref: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
     @SerialName("holds_up") val holdsUp: Int = 0,
     @SerialName("tag_names") val tagNames: List<String> = emptyList(),
@@ -71,7 +75,6 @@ data class TaskRowDto(
 @Serializable
 data class TaskListDto(
     @SerialName("items") val tasks: List<TaskRowDto>,
-    val counts: Map<String, Int> = emptyMap(),
     @SerialName("done_total") val doneTotal: Int = 0,
     /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row. */
     @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null,
@@ -83,7 +86,7 @@ data class TaskListDto(
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */
 @Serializable
-data class SlimTaskDto(val id: String, val title: String, val done: Boolean = false)
+data class SlimTaskDto(val id: String, val title: String, val done: Boolean = false, val ref: String? = null)
 
 /** The Today screen: groups of task rows for one local day. */
 @Serializable
@@ -118,7 +121,7 @@ data class ProjectListDto(
 )
 
 @Serializable
-data class TagDto(val id: String = "", val name: String, @SerialName("item_count") val itemCount: Int = 0)
+data class TagDto(val id: String, val name: String, @SerialName("item_count") val itemCount: Int = 0)
 
 @Serializable
 data class TagListDto(
@@ -131,7 +134,7 @@ data class TagListDto(
 @Serializable
 data class NavCountsDto(
     /** Open tasks with no project and no date: what every Inbox lists. */
-    val unsorted: Int = 0,
+    val inbox: Int,
     val tasks: Int = 0,
     val notes: Int = 0,
     val today: Int = 0,

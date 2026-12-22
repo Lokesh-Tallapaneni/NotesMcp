@@ -52,7 +52,7 @@ private const val NOTE = "note"
 fun QuickAddSheet(
     viewModel: QuickAddViewModel,
     visible: Boolean,
-    onClose: () -> Unit,
+    onClose: (keepDraft: Boolean) -> Unit,
     onSaved: (AddedItem) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -62,13 +62,14 @@ fun QuickAddSheet(
         if (state.addedCount > announced) {
             announced = state.addedCount
             state.added?.let(onSaved)
-            if (state.saved) onClose()
+            if (state.saved) onClose(false)
         }
     }
     var picker by rememberSaveable { mutableStateOf<QuickAddPicker?>(null) }
     val close = { picker = null }
     val recent = LocalRecentProjects.current
-    BottomSheet(visible = visible, onDismiss = onClose) {
+    // A tap outside or Back closes the sheet; what was typed waits for the next open instead of being lost.
+    BottomSheet(visible = visible, onDismiss = { onClose(state.keepsDraft) }) {
         QuickAddContent(state, viewModel::onEvent, focusNow = visible && picker == null) { picker = it }
     }
     QuickAddPickers(if (visible) picker else null, state, viewModel::now, viewModel::onEvent, close)
@@ -189,6 +190,8 @@ private fun SaveButtons(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit
 @Composable
 private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
     if (state.parsed.recognised.isEmpty()) return
+    // Said only once there is a chip to tap; on an empty sheet it pointed at nothing.
+    AppText(stringResource(R.string.quick_add_chip_hint), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)

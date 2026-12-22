@@ -3,6 +3,7 @@ package app.notesmcp.android.domain.edit
 import app.notesmcp.android.domain.quickadd.QuickAddParser
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -12,7 +13,7 @@ data class PickedDue(val day: LocalDate, val time: LocalTime?)
 
 /** "Pick a date" on the Due sheet: the same date words as quick add ("fri", "dec 4", "next week", 2026-12-04). */
 object PickDate {
-    /** A day typed without a time is due at its local midnight, as the server and the web read "tomorrow". */
+    /** A day picked without a time, for an item with none yet, is due at its local midnight (as on the web). */
     val DEFAULT_DUE_TIME: LocalTime = LocalTime.MIDNIGHT
 
     /** The day [text] names, or null when it is not only a date (anything left over means it was not understood). */
@@ -29,6 +30,22 @@ object PickDate {
             parsed.title.isBlank() && parsed.tags.isEmpty() && parsed.priority == null
         }
     }
+
+    /**
+     * The time of day an item due at [dueAt] keeps when it moves to another day: its time on the server's clock
+     * ([zone]), or null when it has no due yet (then the default). The web's NM.dueOnDay follows the same rule.
+     */
+    fun keepTime(dueAt: String?, zone: ZoneId): LocalTime? = dueAt?.let {
+        OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalTime().withSecond(0).withNano(0)
+    }
+
+    /** The day the calendar opens on: an item's due day on the server's clock ([zone]), else [today]. */
+    fun calendarStart(dueAt: String?, zone: ZoneId, today: LocalDate): LocalDate =
+        dueAt?.let { OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalDate() } ?: today
+
+    /** The day a platform calendar answers: its month counts from 0 (java.util.Calendar). */
+    fun calendarDay(year: Int, zeroBasedMonth: Int, dayOfMonth: Int): LocalDate =
+        LocalDate.of(year, zeroBasedMonth + 1, dayOfMonth)
 
     /** The due time the server is sent for [day] in [zone] (at [time], else the default), with its offset. */
     fun dueAt(day: LocalDate, zone: ZoneId, time: LocalTime? = null): String = DateTimeFormatter.ISO_OFFSET_DATE_TIME

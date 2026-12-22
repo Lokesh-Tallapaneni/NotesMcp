@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,9 +18,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
@@ -123,6 +127,39 @@ class ItemInlineEditTest {
     }
 
     @Test
+    fun backAsksBeforeDroppingChangedNotesAndKeepEditingKeepsThem() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithContentDescription("Notes").performTextReplacement("Cash")
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+        rule.onNodeWithText("Keep editing").performClick()
+        rule.onNodeWithText("Cash").assertIsDisplayed()
+        Espresso.pressBack()
+        rule.onNodeWithText("Discard").performClick()
+        assertEquals(emptyList<ItemAction>(), saved)
+        rule.onNodeWithText("Bank transfer").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSyncedItemLinksToItsSourcePageInsteadOfShowingTheAddress() {
+        show(task.copy(source = "github", externalUrl = "https://github.com/o/r/issues/42"))
+        rule.onNodeWithText("Open in github").assertIsDisplayed()
+        rule.onAllNodesWithText("https://github.com/o/r/issues/42").assertCountEquals(0)
+    }
+
+    @Test
+    fun backLeavesUnchangedNotesWithoutAsking() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onAllNodesWithText("Discard your changes?").assertCountEquals(0)
+        rule.onNodeWithText("Bank transfer").assertIsDisplayed()
+    }
+
+    @Test
     fun reopeningTheNotesAfterCancelShowsTheStoredNotesNotTheDroppedDraft() {
         show()
         rule.onNodeWithText("Bank transfer").performClick()
@@ -174,5 +211,30 @@ class ItemInlineEditTest {
         }
         rule.onNodeWithText("Untagged #urgent: Pay rent").assertIsDisplayed()
         rule.onNodeWithText("Undo").assertIsDisplayed()
+    }
+
+    @Test
+    fun withNoFilesOrCommentsThereAreTwoButtonsNotTwoEmptyHeadings() {
+        show()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Add a comment"))
+        rule.onAllNodesWithText("Attachments").assertCountEquals(0)
+        rule.onAllNodesWithText("Comments").assertCountEquals(0)
+        val attach = rule.onNodeWithText("Attach a file").getBoundsInRoot()
+        assertEquals(attach.top, rule.onNodeWithText("Add a comment").getBoundsInRoot().top)
+    }
+
+    @Test
+    fun anItemNeverChangedSaysWhenItWasCreatedOnlyOnce() {
+        show()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Created"))
+        rule.onNodeWithText("Created").assertIsDisplayed()
+        rule.onAllNodesWithText("Updated").assertCountEquals(0)
+    }
+
+    @Test
+    fun anItemChangedLaterSaysBoth() {
+        show(task.copy(updatedAt = "2026-12-03T09:00:00Z"))
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Updated"))
+        rule.onNodeWithText("Updated").assertIsDisplayed()
     }
 }

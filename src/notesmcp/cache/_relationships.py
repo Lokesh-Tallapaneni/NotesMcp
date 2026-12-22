@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._item_numbers import NUMBER, number_item
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import fenced_items_sql
 from notesmcp.core.errors import CycleError, ValidationError
@@ -222,8 +223,10 @@ class RelationshipsMixin(CacheHost):
             "VALUES (?, ?, ?, ?, ?, '', 0, 0, 0, 0, ?, ?, 1)",
             (id, source, external_id, external_url, title, now, now),
         )
+        await number_item(db, id)
         return id
 
+    @writes
     async def replace_origin_dependencies(
         self,
         *,
@@ -267,6 +270,7 @@ class RelationshipsMixin(CacheHost):
                         },
                     )
 
+    @writes
     async def replace_origin_links(
         self,
         *,
@@ -330,7 +334,7 @@ class RelationshipsMixin(CacheHost):
         fence, fence_params = fenced_items_sql(self._fence, "id")
         async with db.query(
             "SELECT id, source, external_id, external_url, title, done, due_at, archived, "
-            "parent_item_id, is_placeholder, is_task, project_id FROM items "
+            f"parent_item_id, is_placeholder, is_task, project_id, {NUMBER} FROM items "
             f"WHERE archived = 0{fence}",
             fence_params,
         ) as cur:

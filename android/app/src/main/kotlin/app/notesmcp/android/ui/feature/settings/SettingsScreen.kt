@@ -19,13 +19,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -33,9 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
-import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.domain.model.Account
@@ -44,9 +41,10 @@ import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
+import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -60,11 +58,13 @@ import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.components.ValueRow
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.lock.PinSetup
 import app.notesmcp.android.widget.requestPinTodayWidget
 import kotlinx.coroutines.launch
 
@@ -76,11 +76,14 @@ fun SettingsRoute(
     modifier: Modifier = Modifier,
     myName: MyName? = null,
     palette: PaletteChoice? = null,
-    tabs: TabsChoice? = null
+    tabs: TabsChoice? = null,
+    agentLimits: AgentLimitsChoice? = null,
+    connectedKeys: ConnectedKeysChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
     var remindersDenied by rememberSaveable { mutableStateOf(false) }
+    var widgetManual by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         remindersDenied = !granted
         if (granted) local.onEvent(LocalSettingsEvent.SetReminders(true))
@@ -88,7 +91,7 @@ fun SettingsRoute(
     val context = LocalContext.current
     val onLocal: (LocalSettingsEvent) -> Unit = { event ->
         if (event == LocalSettingsEvent.AddWidget) {
-            requestPinTodayWidget(context)
+            widgetManual = !requestPinTodayWidget(context)
         } else if (event is LocalSettingsEvent.SetReminders && event.on && !notificationsGranted(context)) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -104,9 +107,12 @@ fun SettingsRoute(
         localState,
         onLocal,
         remindersDenied,
+        widgetManual,
         myName,
         palette,
-        tabs
+        tabs,
+        agentLimits,
+        connectedKeys
     )
 }
 
@@ -134,9 +140,13 @@ fun SettingsScreen(
     local: LocalSettingsUiState? = null,
     onLocal: (LocalSettingsEvent) -> Unit = {},
     remindersDenied: Boolean = false,
+    /** True after Add widget found a home screen that cannot add it from here; the hint says how instead. */
+    widgetManual: Boolean = false,
     myName: MyName? = null,
     palette: PaletteChoice? = null,
-    tabs: TabsChoice? = null
+    tabs: TabsChoice? = null,
+    agentLimits: AgentLimitsChoice? = null,
+    connectedKeys: ConnectedKeysChoice? = null
 ) {
     var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -149,7 +159,11 @@ fun SettingsScreen(
                 .padding(bottom = listBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            AppText(stringResource(R.string.settings_title), style = AppTheme.type.pageTitleCompact)
+            AppText(
+                stringResource(R.string.settings_title),
+                Modifier.asHeading(),
+                style = AppTheme.type.pageTitle
+            )
             // What people change comes first, one topic per section; the server details people rarely touch are last.
             if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
             if (palette != null) AppearancePanel(palette, local, onLocal)
@@ -157,8 +171,18 @@ fun SettingsScreen(
             if (local != null) {
                 SettingsSection(stringResource(R.string.settings_home_screen)) {
                     ValueRow(stringResource(R.string.settings_add_widget), { onLocal(LocalSettingsEvent.AddWidget) })
+                    if (widgetManual) {
+                        AppText(
+                            stringResource(R.string.settings_widget_manual),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = AppTheme.type.secondary,
+                            color = AppTheme.colors.ink2
+                        )
+                    }
                 }
             }
+            agentLimits?.let { AgentLimitsSection(it) }
+            connectedKeys?.let { ConnectedKeysSection(it) }
             ConnectionSection(state, onOpenQueue, myName)
             AppButton(
                 label = stringResource(R.string.settings_sign_out),
@@ -171,14 +195,21 @@ fun SettingsScreen(
     if (state.confirmingSignOut) {
         ConfirmDialog(
             title = stringResource(R.string.settings_sign_out_title),
-            message = stringResource(R.string.settings_sign_out_body) +
-                if (state.pendingCount >
-                    0
-                ) {
-                    " " + stringResource(R.string.settings_sign_out_pending, state.pendingCount)
+            message = stringResource(
+                if (state.offline) R.string.settings_sign_out_body_offline else R.string.settings_sign_out_body
+            ).let { body ->
+                if (state.pendingCount > 0) {
+                    val pending =
+                        pluralStringResource(
+                            R.plurals.settings_sign_out_pending,
+                            state.pendingCount,
+                            state.pendingCount
+                        )
+                    stringResource(R.string.two_sentences, body, pending)
                 } else {
-                    ""
-                },
+                    body
+                }
+            },
             confirmLabel = stringResource(R.string.settings_sign_out_confirm),
             cancelLabel = stringResource(R.string.action_cancel),
             onConfirm = { onEvent(SettingsUiEvent.ConfirmSignOut) },
@@ -266,12 +297,17 @@ private fun PhoneSections(
         SwitchRow(
             label = stringResource(R.string.settings_lock),
             hint = stringResource(
-                if (state.lockAvailable) R.string.settings_lock_hint else R.string.settings_lock_unavailable
+                when {
+                    state.lockRequired -> R.string.settings_lock_required
+                    state.lockAvailable -> R.string.settings_lock_hint
+                    else -> R.string.settings_lock_unavailable
+                }
             ),
-            checked = state.lockEnabled,
-            enabled = state.lockAvailable || state.lockEnabled,
+            checked = state.lockEnabled || state.lockRequired,
+            enabled = !state.lockRequired && (state.lockAvailable || state.lockEnabled),
             onCheckedChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
         )
+        if (state.pinOffered) AppPinRow(state, onEvent)
     }
     SettingsSection(stringResource(R.string.settings_swipe), stringResource(R.string.settings_swipe_hint)) {
         SwipeSide.entries.forEach { side ->
@@ -323,9 +359,7 @@ private fun AppearancePanel(
     local: LocalSettingsUiState?,
     onLocal: (LocalSettingsEvent) -> Unit
 ) {
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, Unit>("palette")
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             AppText(stringResource(R.string.settings_appearance), style = AppTheme.type.bodyStrong)
@@ -340,22 +374,20 @@ private fun AppearancePanel(
                     selectedKey = palette.current.wire,
                     onSelect = { wire ->
                         val picked = Palette.parse(wire)
-                        if (!saving && picked != palette.current) {
-                            scope.launch {
-                                saving = true
-                                error = choose(picked).errorOrNull()
-                                saving = false
-                            }
-                        }
+                        if (picked != palette.current) call.submit { choose(picked) }
                     }
                 )
                 AppText(
-                    stringResource(palette.current.hint()) + " " + stringResource(R.string.settings_palette_saved),
+                    stringResource(
+                        R.string.two_sentences,
+                        stringResource(palette.current.hint()),
+                        stringResource(R.string.settings_palette_saved)
+                    ),
                     style = AppTheme.type.secondary,
                     color = AppTheme.colors.ink3,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
-                error?.let {
+                call.error?.let {
                     AppText(
                         stringResource(R.string.settings_palette_not_saved, it.message()),
                         style = AppTheme.type.secondary,
@@ -392,17 +424,7 @@ private fun AppearancePanel(
 /** The phone bar's tabs, saved on the server so the web's phone bar follows. */
 @Composable
 private fun BottomBarPanel(tabs: TabsChoice) {
-    Panel {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
-            AppText(
-                stringResource(R.string.phone_tabs_about),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
-            PhoneTabsPicker(tabs)
-        }
-    }
+    SettingsSection(stringResource(R.string.phone_tabs_title)) { PhoneTabsPicker(tabs) }
 }
 
 private fun Palette.label(): Int = when (this) {
@@ -415,6 +437,32 @@ private fun Palette.hint(): Int = when (this) {
     Palette.GRAPHITE -> R.string.palette_graphite_hint
     Palette.PAPER -> R.string.palette_paper_hint
     Palette.CONSOLE -> R.string.palette_console_hint
+}
+
+/** The app's own PIN, offered when the phone has no screen lock; required to stay while the key runs agents. */
+@Composable
+private fun AppPinRow(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    ValueRow(
+        stringResource(R.string.settings_app_pin),
+        { editing = true },
+        value = stringResource(if (state.pinSet) R.string.settings_app_pin_set else R.string.settings_app_pin_unset)
+    )
+    if (!editing) return
+    val close = { editing = false }
+    AppDialog(stringResource(R.string.settings_app_pin), close) {
+        MutedText(stringResource(R.string.settings_app_pin_hint))
+        PinSetup(onSave = {
+            onEvent(LocalSettingsEvent.SetPin(it))
+            close()
+        })
+        if (state.pinSet && !state.lockRequired) {
+            AppButton(stringResource(R.string.settings_app_pin_remove), {
+                onEvent(LocalSettingsEvent.RemovePin)
+                close()
+            }, style = ButtonStyle.QUIET)
+        }
+    }
 }
 
 /** Local tasks assigned to this name count as mine ("Assigned to me"), on the web and here. */
@@ -435,11 +483,16 @@ private fun YourNameRow(me: MyName) {
 @Composable
 private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<Unit>, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(current) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, Unit>("your-name")
+    call.OnDone { close() }
     val tooLong = text.trim().length > MAX_ASSIGNEE
-    AppDialog(stringResource(R.string.settings_your_name), close) {
+    AppDialog(stringResource(R.string.settings_your_name), close, actions = {
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(stringResource(R.string.action_save), {
+            val name = text
+            call.submit { save(name) }
+        }, style = ButtonStyle.PRIMARY, enabled = !tooLong && text.trim() != current, loading = call.saving)
+    }) {
         MutedText(stringResource(R.string.settings_your_name_hint))
         AppTextField(
             text,
@@ -447,21 +500,9 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
             label = stringResource(R.string.settings_your_name),
             error = when {
                 tooLong -> stringResource(R.string.name_too_long, MAX_ASSIGNEE, text.trim().length)
-                else -> error?.message()
+                else -> call.error?.message()
             }
         )
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(stringResource(R.string.action_save), {
-                scope.launch {
-                    busy = true
-                    val result = save(text)
-                    busy = false
-                    error = result.errorOrNull()
-                    if (error == null) close()
-                }
-            }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
-        }
     }
 }
 
@@ -473,7 +514,7 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
 private fun ServerZone(zone: String, source: String?) {
     val how = when (source) {
         "setting" -> stringResource(R.string.settings_zone_setting)
-        "detected" -> stringResource(R.string.settings_zone_detected)
+        // The detected zone is the default, so it needs no note.
         "fallback" -> stringResource(R.string.settings_zone_fallback)
         else -> null
     }

@@ -5,6 +5,16 @@ from __future__ import annotations
 from pydantic import Field
 
 from notesmcp.web.schemas._base import IsoDatetimeOpt, WireModel
+from notesmcp.web.schemas.common import PageFields
+
+
+class HealthCheckResponse(WireModel):
+    """Live health-check result for one source."""
+
+    healthy: bool
+    latency_ms: int
+    exc_class: str | None
+    warnings: list[str] = Field(default=[])
 
 
 class SourceStatusResponse(WireModel):
@@ -18,6 +28,8 @@ class SourceStatusResponse(WireModel):
     error: str | None
     next_retry_after: IsoDatetimeOpt
     warnings: list[str] = Field(default=[])
+    # get_source(live=true) only: the provider ping.
+    live: HealthCheckResponse | None = None
 
 
 class SourceCardResponse(WireModel):
@@ -37,6 +49,12 @@ class SourceCardResponse(WireModel):
     title: str
     short_code: str
     hide_ref: bool
+    # When the provider's rate limit frees up; null when none is known.
+    ratelimit_remaining: int | None
+    ratelimit_resets_at: IsoDatetimeOpt
+    next_retry_after: IsoDatetimeOpt
+    # list_sources(source=..., live=true) only: the provider ping.
+    live: HealthCheckResponse | None = None
 
 
 class SyncResultResponse(WireModel):
@@ -49,17 +67,12 @@ class SyncResultResponse(WireModel):
     error: str | None
 
 
-class HealthCheckResponse(WireModel):
-    """Live health-check result for one source."""
-
-    healthy: bool
-    latency_ms: int
-    exc_class: str | None
-    warnings: list[str] = Field(default=[])
-
-
-class SourcesListResponse(WireModel):
-    sources: list[SourceCardResponse]
+class SourcesListResponse(PageFields):
+    items: list[SourceCardResponse]
+    # "ok" once the database answered; an unreachable one fails the call.
+    database: str
+    # Stable random id of this server; unchanged by restarts, upgrades and a new address.
+    instance_id: str
 
 
 class SyncResultsMapResponse(WireModel):
@@ -68,15 +81,12 @@ class SyncResultsMapResponse(WireModel):
     results: dict[str, SyncResultResponse]
 
 
-class BackendSyncResponse(WireModel):
-    """Per-backend synchronous sync (backends.py routes) with the run's counts."""
+class WebhookAckResponse(WireModel):
+    """A provider webhook was accepted; ``replay`` when this delivery was already handled."""
 
-    ok: bool
-    duration_ms: int
-    items_upserted: int | None = None
-    items_deleted: int | None = None
-    outcome: str | None = None
-    error: str | None = None
+    ok: bool = True
+    detail: str
+    replay: bool = False
 
 
 class SyncRulesResponse(WireModel):

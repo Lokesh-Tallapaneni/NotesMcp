@@ -36,26 +36,22 @@
     <section class="section" id="attachments" aria-labelledby="h-att" hidden>
       <div class="section-head"><h2 class="h2" id="h-att">Attachments <span class="meta" id="att-count"></span></h2><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
       <div id="att-progress" class="panel s-ac9949e" role="status" hidden><progress class="s-97445a8" id="att-bar" max="100" value="0" aria-labelledby="att-progress-label"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
-      <div id="att-list" aria-live="polite"></div>
+      <div id="att-list"></div>
       <div id="remote-att" hidden></div>
     </section>
 
-    <section class="section" id="why" aria-labelledby="h-why" hidden>
-      <div class="section-head"><h2 class="h2" id="h-why">Why this is waiting</h2><a class="link meta" href="/map">Show on map</a></div>
-      <div id="why-list"></div>
-    </section>
     <section class="section" id="comments" aria-labelledby="h-cm" hidden>
       <div class="section-head"><h2 class="h2" id="h-cm">Comments</h2><span class="meta" id="cm-src"></span></div>
       <div id="cm-list"></div>
       <form id="cm-form" class="u-mt-12">
         <label class="sr-only" for="cm-text">Comment</label>
-        <textarea class="field s-0466783" id="cm-text" rows="3" placeholder="Reply…"></textarea>
+        <textarea class="field s-0466783" id="cm-text" rows="3" placeholder="Write a comment"></textarea>
         <div class="s-71abb05"><button type="submit" class="btn primary" id="cm-send">Comment</button><span class="meta" id="cm-note"></span></div>
         <p id="cm-err" class="due-over" role="alert"></p>
       </form>
     </section>
     <section class="section" aria-labelledby="h-hist">
-      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="tabs s-1169661" id="hist-tabs" role="tablist" aria-label="Who"><button type="button" class="tab" role="tab" data-hist="all" aria-selected="true">All</button><button type="button" class="tab" role="tab" data-hist="people" aria-selected="false">People</button><button type="button" class="tab" role="tab" data-hist="agents" aria-selected="false">Agents</button><button type="button" class="tab" role="tab" data-hist="syncs" aria-selected="false">Syncs</button></div></div>
+      <div class="section-head"><h2 class="h2" id="h-hist">History</h2><div class="tabs ink s-1169661" id="hist-tabs" role="tablist" aria-label="Who"><button type="button" class="tab" role="tab" data-hist="all" aria-selected="true">All</button><button type="button" class="tab" role="tab" data-hist="people" aria-selected="false">People</button><button type="button" class="tab" role="tab" data-hist="agents" aria-selected="false">Agents</button><button type="button" class="tab" role="tab" data-hist="syncs" aria-selected="false">Syncs</button></div></div>
       <div id="hist"></div>
     </section>
   </article>

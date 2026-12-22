@@ -59,7 +59,7 @@ async def test_s08_set_a_password_then_only_it_signs_in(unlocked: Server) -> Non
     assert out["asks_for"] == "Master key" and out["asks_for_after"] == "Password"
     assert (
         out["warns"]
-        == "Saving signs out every browser, this one included. Sign in again with the new password."
+        == "Saving signs out every browser and every phone that signed in with the password"
     ), out
     assert "does not match" in out["mismatch_message"]
     assert out["signed_in_with_password"] is True
@@ -74,7 +74,7 @@ def _sign_out_everywhere(server: Server) -> dict[str, Any]:
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
         page.wait_for_url("**/settings?tab=signin")
-        page.get_by_role("button", name="Sign out everywhere").click()
+        page.get_by_role("button", name="Sign out every browser…").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_be_visible()
         out["question"] = dialog.locator("h2").inner_text()
@@ -84,7 +84,7 @@ def _sign_out_everywhere(server: Server) -> dict[str, Any]:
         out["still_signed_in"] = page.evaluate(
             "async () => (await fetch('/api/v1/settings/reach')).status"
         )
-        page.get_by_role("button", name="Sign out everywhere").click()
+        page.get_by_role("button", name="Sign out every browser…").click()
         page.get_by_role("dialog").get_by_role("button", name="Sign out every browser").click()
         page.wait_for_url("**/settings/login**")
         out["signed_out"] = True

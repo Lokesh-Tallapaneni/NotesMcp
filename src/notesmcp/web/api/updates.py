@@ -16,8 +16,17 @@ from veloce import APIRouter, Body, Request
 from notesmcp import __version__
 from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.core.updates import UpdateChannel, UpdateStatus
+from notesmcp.desktop.uninstall import cleaned_folders
 from notesmcp.services import uninstall as uninstall_service
-from notesmcp.web.deps import Agg, needs_person, needs_scope
+from notesmcp.web.deps import (
+    Agg,
+    Flag,
+    is_local_caller,
+    needs_person,
+    needs_scope,
+    read_flag,
+    require_local,
+)
 from notesmcp.web.schemas import UpdateStatusResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -40,6 +49,7 @@ def _answer(updates: UpdateChannel | None, request: Request) -> UpdateStatusResp
         error=status.error,
         checked_at=status.checked_at.isoformat() if status.checked_at else None,
         can_uninstall=_uninstaller(request) is not None,
+        can_delete_data=_uninstaller(request) is not None and is_local_caller(request),
     )
 
 
@@ -96,13 +106,22 @@ async def settings_update_install(request: Request, agg: Agg) -> None:
 async def settings_uninstall(
     request: Request,
     agg: Agg,
-    delete_data: Annotated[bool, Body(embed=True)] = False,
+    delete_data: Annotated[Flag, Body(embed=True)] = False,
     confirm: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> None:
-    """Uninstall the desktop app; deleting the data needs the local item count as ``confirm``."""
+    """Uninstall the desktop app; deleting the data needs the local item count as ``confirm``.
+
+    Deleting the data is only for a person at this computer: a phone key cannot erase it.
+    """
+    delete_data = read_flag(delete_data, "delete_data", default=False)
+    if delete_data:
+        require_local(request, "delete NotesMCP's data")
     uninstall = _uninstaller(request)
     if uninstall is None:
         raise NotFoundError("uninstalling from Settings is part of the NotesMCP desktop app")
-    await uninstall_service.check_uninstall(agg, delete_data=delete_data, confirm=confirm)
+    folders = [str(folder) for folder in cleaned_folders(agg.settings)]
+    await uninstall_service.check_uninstall(
+        agg, delete_data=delete_data, confirm=confirm, folders=folders
+    )
     # The app stops this server first, so it runs off the event loop, after the answer is sent.
     threading.Timer(_INSTALL_DELAY_SECS, uninstall, args=(delete_data,)).start()

@@ -35,6 +35,9 @@ abstract class ItemDao {
     @Query("UPDATE items SET dueAt = :dueAt WHERE id = :id")
     abstract suspend fun setDue(id: String, dueAt: String?)
 
+    @Query("UPDATE items SET updatedAt = :updatedAt WHERE id = :id")
+    abstract suspend fun setUpdatedAt(id: String, updatedAt: String)
+
     @Query("UPDATE items SET title = :title, updatedAt = :updatedAt WHERE id = :id AND pending = 1")
     abstract suspend fun renamePending(id: String, title: String, updatedAt: String)
 

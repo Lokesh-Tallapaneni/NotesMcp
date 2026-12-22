@@ -31,7 +31,7 @@ def test_the_sync_route_has_its_own_limit(client: TestClient) -> None:
 
 
 def _is_sync_or_webhook(path: str) -> bool:
-    on_sources = "/sources/" in path and path.endswith(("/sync", "/health"))
+    on_sources = path.startswith("/api/v1/sources/") and path.endswith(("/sync", "/{name}"))
     return on_sources or path.startswith("/webhooks/")
 
 

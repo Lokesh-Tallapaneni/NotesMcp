@@ -53,13 +53,11 @@ async def list_tags(
         TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
         for t in page.window
     ]
-    return TagsListResponse(
-        items=out, next_cursor=page.next_cursor, limit=page.limit, total=page.total
-    )
+    return TagsListResponse.paged(page, items=out)
 
 
 async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
-    counts = await tag_counts(svc, include_archived=True)
+    counts = await tag_counts(svc, include_archived=True, tag_ids=[str(tag.id)])
     return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
 
 
@@ -92,40 +90,21 @@ async def create_tag(
     "/{tag_id}",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
-    summary="Rename tag",
+    summary="Update tag",
+    mcp_annotations={"destructiveHint": True},
     mcp_description=(
-        "Rename a tag (name: a name no other tag has; merge_tags folds into an existing one). "
+        "Rename a tag; a name another tag already has merges this one into it (its items move "
+        "over and it is gone). Answers the tag that remains and change_id, which undoes it. "
         "Tags on synced provider items are refused: change those at the source."
     ),
 )
-async def rename_tag(
+async def update_tag(
     svc: Agg,
     tag_id: str,
     name: Annotated[str, Body(embed=True)],
 ) -> TagChangedResponse:
-    """Rename a local tag; answers it with the change that undoes it."""
-    tag, change_id = await svc.rename_tag(tag_id, name)
-    return await _with_change(svc, tag, change_id)
-
-
-@router.post(
-    "/{tag_id}/merge",
-    dependencies=[needs_scope("write")],
-    expose_as_mcp_tool=True,
-    summary="Merge tags",
-    mcp_annotations={"destructiveHint": True},
-    mcp_description=(
-        "Merge a tag into another existing tag (into_id): its items move over and it is gone. "
-        "Answers the tag that remains."
-    ),
-)
-async def merge_tags(
-    svc: Agg,
-    tag_id: str,
-    into_id: Annotated[str, Body(embed=True)],
-) -> TagChangedResponse:
-    """Fold one local tag into another."""
-    tag, change_id = await svc.merge_tags(tag_id, into_id)
+    """Rename a local tag, or merge it into the tag that already has ``name``."""
+    tag, change_id = await svc.update_tag(tag_id, name)
     return await _with_change(svc, tag, change_id)
 
 

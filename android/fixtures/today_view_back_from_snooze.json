@@ -12,7 +12,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAM7YKADT2KBR67CQBHSY",
+      "ref": "#1",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -32,7 +32,7 @@
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7DZAMDQ53KEV534FJK8S5SN",
+      "ref": "#2",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -52,7 +52,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAM8F4M3XKHQK6ND3VPRQ",
+      "ref": "#3",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -72,7 +72,7 @@
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
       "project_name": "Renamed by probe",
       "source": "local",
-      "ref": "01M7DZAMKB50NTMB2NC1MSTCSC",
+      "ref": "#4",
       "waiting_on": 0,
       "holds_up": 3,
       "tag_names": [
@@ -93,7 +93,7 @@
       "project_id": null,
       "project_name": null,
       "source": "local",
-      "ref": "01M7DZANAY6AGH0V107B1ZV6EK",
+      "ref": "#5",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -113,7 +113,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAM8ZQ2HB08TKA1FHQXYP",
+      "ref": "#6",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -131,7 +131,7 @@
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7DZAMEC4YEFQM5WZ7VF1YTF",
+      "ref": "#7",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -151,7 +151,7 @@
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
       "project_name": "Renamed by probe",
       "source": "local",
-      "ref": "01M7DZAMKV4XCEPNXF587WB3B7",
+      "ref": "#8",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [
@@ -165,22 +165,26 @@
     {
       "id": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
       "title": "Load-test the ledger service",
-      "done": false
+      "done": false,
+      "ref": "#15"
     },
     {
       "id": "01M7DZAMAAJY5JGVVVFFDC0T3T",
       "title": "Ship ledger v2 behind a flag",
-      "done": false
+      "done": false,
+      "ref": "#18"
     },
     {
       "id": "01M7DZAMG2SNVZGT875MHEY2SX",
       "title": "Beta build for internal testers",
-      "done": false
+      "done": false,
+      "ref": "#12"
     },
     {
       "id": "01M7DZAMGJFPNRYQ1AKFJV4B0V",
       "title": "Privacy declaration for the store",
-      "done": false
+      "done": false,
+      "ref": "#19"
     }
   ],
   "rest_of_week": [
@@ -195,7 +199,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "ref": "#9",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -216,7 +220,7 @@
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7DZAMFJQ5AGMW7FGP3A378K",
+      "ref": "#10",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -236,7 +240,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAM9EPZZ04FQ2TF1PQN1C",
+      "ref": "#11",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -256,7 +260,7 @@
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7DZAMG2SNVZGT875MHEY2SX",
+      "ref": "#12",
       "waiting_on": 1,
       "holds_up": 1,
       "tag_names": [],
@@ -274,7 +278,7 @@
       "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7DZAMJ1E066T9GJBRH2E9BH",
+      "ref": "#13",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -292,7 +296,7 @@
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
       "project_name": "Renamed by probe",
       "source": "local",
-      "ref": "01M7DZAMM7YAN98R6RB1XTQ091",
+      "ref": "#14",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [
@@ -312,7 +316,7 @@
       "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
+      "ref": "#15",
       "waiting_on": 0,
       "holds_up": 1,
       "tag_names": [
@@ -332,7 +336,7 @@
       "project_id": null,
       "project_name": null,
       "source": "local",
-      "ref": "01M7E2H1S733QJ2B0YPDR4ET5C",
+      "ref": "#16",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -350,7 +354,7 @@
       "project_id": "01M7DZAM7G361848GJSRRB43EZ",
       "project_name": "Renamed by probe",
       "source": "local",
-      "ref": "01M7DZAMPD9DPJKQ9VYHNH7GAG",
+      "ref": "#17",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [

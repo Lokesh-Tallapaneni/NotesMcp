@@ -43,9 +43,12 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlinx.coroutines.delay
 
-/** What the chat list's search needs: the server's search, and opening a chat at one post. */
+/**
+ * What a list's search needs: the server's search of the text [within] a tab or a page ("agents", "groups",
+ * "agent:<id>", "group:<id>"), and opening a chat at one post.
+ */
 class ChatSearchInput(
-    val search: suspend (String) -> AppResult<List<ChatSearchHit>>,
+    val search: suspend (String, String?) -> AppResult<List<ChatSearchHit>>,
     val onOpen: (chatId: String, postId: String) -> Unit
 )
 
@@ -62,12 +65,12 @@ internal class ChatSearchState(text: MutableState<String>) {
     val active: Boolean get() = text.length >= SEARCH_MIN
 }
 
-/** Searches after a short pause in typing; a shorter text shows the chats again. */
+/** Searches after a short pause in typing, and again when [within] changes; a shorter text shows the list again. */
 @Composable
-internal fun rememberChatSearch(input: ChatSearchInput): ChatSearchState {
+internal fun rememberChatSearch(input: ChatSearchInput, within: String?): ChatSearchState {
     val text = rememberSaveable { mutableStateOf("") }
     val state = remember { ChatSearchState(text) }
-    LaunchedEffect(state.text, state.attempt) {
+    LaunchedEffect(state.text, state.attempt, within) {
         if (!state.active) {
             state.hits = null
             state.error = null
@@ -76,7 +79,7 @@ internal fun rememberChatSearch(input: ChatSearchInput): ChatSearchState {
         }
         state.busy = true
         delay(SEARCH_PAUSE_MS)
-        when (val result = input.search(state.text)) {
+        when (val result = input.search(state.text, within)) {
             is AppResult.Success -> {
                 state.hits = result.value
                 state.error = null
@@ -88,34 +91,61 @@ internal fun rememberChatSearch(input: ChatSearchInput): ChatSearchState {
     return state
 }
 
+/** The search box; [placeholder] says what it looks in ("Search agents", "Search Planner's conversations"). */
 @Composable
-internal fun ChatSearchField(search: ChatSearchState) {
+internal fun ChatSearchField(search: ChatSearchState, placeholder: String, modifier: Modifier = Modifier) {
     AppTextField(
         value = search.query,
         onValueChange = { search.query = it },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-        placeholder = stringResource(R.string.agents_chat_search),
+        modifier = modifier,
+        placeholder = placeholder,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
     )
 }
 
-/** The posts found, in place of the chats; the old ones dim while the server answers, so the list never jumps. */
-internal fun LazyListScope.chatSearchResults(search: ChatSearchState, onOpen: (ChatSearchHit) -> Unit) {
+/**
+ * What matches, in place of the list: the agents, groups or conversations whose names match ([names] draws
+ * them and answers how many), then the messages found. The old rows dim while the server answers.
+ */
+internal fun LazyListScope.chatSearchResults(
+    search: ChatSearchState,
+    names: LazyListScope.() -> Int,
+    onOpen: (ChatSearchHit) -> Unit
+) {
+    val named = names()
     val error = search.error
     val hits = search.hits
     when {
         error != null -> item(key = "search-error") { ErrorState(error, { search.attempt++ }) }
         hits == null -> Unit
-        hits.isEmpty() && !search.busy -> item(key = "search-none") {
-            EmptyState(stringResource(R.string.agents_chat_search_none, search.text))
+        hits.isEmpty() && !search.busy -> if (named == 0) {
+            item(key = "search-none") { EmptyState(stringResource(R.string.agents_chat_search_none, search.text)) }
         }
-        else -> items(hits.size, key = { "hit:${hits[it].postId}" }, contentType = { "hit" }) { index ->
-            HitRow(hits[index], search.text, search.busy) { onOpen(hits[index]) }
+        else -> {
+            item(key = "search-messages") { MatchLabel(stringResource(R.string.agents_search_messages), hits.size) }
+            items(hits.size, key = { "hit:${hits[it].postId}" }, contentType = { "hit" }) { index ->
+                HitRow(hits[index], search.text, search.busy) { onOpen(hits[index]) }
+            }
         }
     }
 }
 
-/** Chat, when, and "Author: …the post…" with each match in bold, as the web's results. */
+/** "Agents · 2", "Messages · 5": what kind of match follows and how many. */
+@Composable
+internal fun MatchLabel(kind: String, count: Int) {
+    AppText(
+        stringResource(R.string.agents_search_matches, kind, count),
+        Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.xs),
+        style = AppTheme.type.captionLabel,
+        color = AppTheme.colors.ink2
+    )
+}
+
+/** Whether [query] is in any of [texts], as the web's name match (any case). */
+internal fun nameMatches(query: String, vararg texts: String?): Boolean =
+    texts.any { it != null && it.contains(query, ignoreCase = true) }
+
+/** Chat, when, and "Author: …the post…" with each match tinted, as the web's results. */
 @Composable
 private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -> Unit) {
     Row(
@@ -138,7 +168,12 @@ private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -
                 if (hit.archived) RowDetail("· " + stringResource(R.string.agents_chats_archived))
             }
             AppRichText(
-                highlighted(hit.author + ": ", hit.snippet, query),
+                highlighted(
+                    hit.author + ": ",
+                    hit.snippet,
+                    query,
+                    SpanStyle(background = AppTheme.colors.accentSoft, color = AppTheme.colors.ink)
+                ),
                 style = AppTheme.type.caption,
                 color = AppTheme.colors.ink2,
                 maxLines = 2
@@ -148,15 +183,17 @@ private fun HitRow(hit: ChatSearchHit, query: String, dim: Boolean, onOpen: () -
     }
 }
 
-private fun highlighted(author: String, snippet: String, query: String): AnnotatedString = buildAnnotatedString {
-    pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
-    append(author)
-    pop()
-    append(snippet)
-    matchRanges(snippet, query).forEach {
-        addStyle(SpanStyle(fontWeight = FontWeight.Bold), author.length + it.first, author.length + it.last + 1)
+/** The author in the line's medium weight, then the snippet with each match drawn in [match] (a tint, not bold). */
+internal fun highlighted(author: String, snippet: String, query: String, match: SpanStyle): AnnotatedString =
+    buildAnnotatedString {
+        pushStyle(SpanStyle(fontWeight = FontWeight.Medium))
+        append(author)
+        pop()
+        append(snippet)
+        matchRanges(snippet, query).forEach {
+            addStyle(match, author.length + it.first, author.length + it.last + 1)
+        }
     }
-}
 
 private const val SEARCH_MIN = 2
 private const val SEARCH_PAUSE_MS = 300L

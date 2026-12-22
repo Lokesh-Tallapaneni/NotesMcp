@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import iso_to_dt, row_assignee
+from notesmcp.aggregator._row import iso_to_dt, row_assignee, row_ref
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 from notesmcp.security import scope
@@ -17,11 +17,16 @@ PATH_SEPARATOR = " › "  # noqa: RUF001
 BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
-async def require_item(agg: AggregatorService, item_id: str) -> dict[str, Any]:
-    """The cached item row, or ``NotFoundError``."""
+async def require_item(
+    agg: AggregatorService, item_id: str, access: Literal["read", "write"] = "read"
+) -> dict[str, Any]:
+    """The cached item row, or ``NotFoundError``; ``write`` also needs a key allowed to write
+    in the item's project (a read-only project of a fenced key reads as forbidden)."""
+    missing = f"item not found: {item_id}"
     row = await agg.cache.get_item_row(item_id)
     if row is None:
-        raise NotFoundError(f"item not found: {item_id}")
+        raise NotFoundError(missing)
+    scope.require_project(row.get("project_id"), access, missing=missing)
     return row
 
 
@@ -118,7 +123,7 @@ def task_row(
         "project_id": row["project_id"],
         "project_name": projects.get(str(row["project_id"])) if row["project_id"] else None,
         "source": row["source"],
-        "ref": row["external_id"],
+        "ref": row_ref(row),
         "external_url": row["external_url"] or None,
         "waiting_on": waiting,
         "holds_up": holds_up,
@@ -129,16 +134,21 @@ def task_row(
     }
 
 
+def project_chain(pid: str, projects: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The project's id and its ancestors' ids, innermost first, as far as ``projects`` holds
+    them; stops at a cycle."""
+    chain: list[str] = []
+    at: str | None = pid
+    while at and at in projects and at not in chain:
+        chain.append(at)
+        parent = projects[at]["parent_id"]
+        at = str(parent) if parent else None
+    return chain
+
+
 def project_path(
     pid: str, projects: Mapping[str, Mapping[str, Any]], separator: str = PATH_SEPARATOR
 ) -> str:
     """The project's name after its ancestors' names, as pickers show it; stops at a cycle."""
-    names: list[str] = []
-    seen: set[str] = set()
-    at: str | None = pid
-    while at and at in projects and at not in seen:
-        seen.add(at)
-        names.append(str(projects[at]["name"]))
-        parent = projects[at]["parent_id"]
-        at = str(parent) if parent else None
-    return separator.join(reversed(names))
+    chain = project_chain(pid, projects)
+    return separator.join(str(projects[at]["name"]) for at in reversed(chain))

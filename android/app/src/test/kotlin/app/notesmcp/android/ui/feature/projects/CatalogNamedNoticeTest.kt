@@ -4,13 +4,23 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskQuery
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Project and tag toasts name what they changed, in the web's words (toasts name the action and the item). */
 class CatalogNamedNoticeTest {
     private fun named(action: CatalogAction) = action.namedDone()
+
+    @Test
+    fun `emptying the archive says how many items went, as the web does`() {
+        assertEquals(2, CatalogAction.EmptyArchive(2).deletedCount())
+        assertNull(CatalogAction.DeleteTag("ops").deletedCount())
+        val xml = File("src/main/res/values/strings.xml").readText()
+        assertTrue(xml.contains("<item quantity=\"other\">Deleted %1\$d items</item>"))
+    }
 
     @Test
     fun `creating, renaming and archiving a project name it`() {
@@ -19,6 +29,14 @@ class CatalogNamedNoticeTest {
         assertEquals(R.string.notice_renamed_named to listOf("Infra"), renamed)
         val archived = named(CatalogAction.ArchiveProject("p1", "Ops"))
         assertEquals(R.string.notice_archived_named to listOf("Ops"), archived)
+    }
+
+    @Test
+    fun `setting and clearing a target name the project, as the web toast does`() {
+        val set = named(CatalogAction.SetProjectTarget("p1", "Ops", "2027-01-31"))
+        assertEquals(R.string.notice_target_set to listOf("Ops"), set)
+        val cleared = named(CatalogAction.SetProjectTarget("p1", "Ops", null))
+        assertEquals(R.string.notice_target_cleared to listOf("Ops"), cleared)
     }
 
     @Test

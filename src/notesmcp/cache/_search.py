@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._item_numbers import NUMBER
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._purge import ARCHIVED_AT
 from notesmcp.cache._types import (
     FtsStatus,
+    fold_function,
     instant,
     search_filters_sql,
     search_visibility_sql,
@@ -165,6 +167,12 @@ class SearchMixin(CacheHost):
         """Keep the index compact as it grows (FTS5 merges segments; GIN needs nothing)."""
         await self._db.search.optimize()
 
+    @writes
+    async def optimize_planner_stats(self) -> None:
+        """Let the query planner learn the data's shape (SQLite statistics; Postgres's autovacuum
+        already keeps its own)."""
+        await self._db.refresh_planner_stats()
+
     async def search_item_rows(
         self,
         text: str,
@@ -276,7 +284,8 @@ class SearchMixin(CacheHost):
         db = self._db
         match = db.search.match(clauses)
         sql = (
-            f"SELECT items.*, {ARCHIVED_AT}, {match.snippet} AS _snippet FROM items {match.joins} "
+            f"SELECT items.*, {ARCHIVED_AT}, {NUMBER}, {match.snippet} AS _snippet "
+            f"FROM items {match.joins} "
             f"WHERE {match.where} AND items.is_placeholder = 0"
         )
         params: list[Any] = list(match.params)
@@ -343,21 +352,27 @@ class SearchMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         db = self._db
-        sql = f"SELECT *, {ARCHIVED_AT} FROM items WHERE is_placeholder = 0"
+        sql = f"SELECT *, {ARCHIVED_AT}, {NUMBER} FROM items WHERE is_placeholder = 0"
         hidden, params = search_visibility_sql(filters, fence=self._fence)
         for clause in hidden:
             sql += f" AND {clause}"
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"
-            # Postgres's LIKE is case-sensitive; ulower() folds both sides the same way everywhere.
+            # Postgres's LIKE is case-sensitive, so both sides are folded: by the built-in lower()
+            # for ASCII text (no per-row Python call on SQLite), else by ulower() everywhere.
+            fold = fold_function(text)
             if title_only:
-                sql += " AND ulower(title) LIKE ulower(?) ESCAPE '\\'"
+                narrowed = db.search.title_candidates(text) if fold == "lower" else None
+                if narrowed is not None:
+                    sql += f" AND {narrowed[0]}"
+                    params.extend(narrowed[1])
+                sql += f" AND {fold}(title) LIKE {fold}(?) ESCAPE '\\'"
                 params.append(like)
             else:
                 sql += (
-                    " AND (ulower(title) LIKE ulower(?) ESCAPE '\\' "
-                    "OR ulower(body) LIKE ulower(?) ESCAPE '\\')"
+                    f" AND ({fold}(title) LIKE {fold}(?) ESCAPE '\\' "
+                    f"OR {fold}(body) LIKE {fold}(?) ESCAPE '\\')"
                 )
                 params += [like, like]
         if exclude_ids:

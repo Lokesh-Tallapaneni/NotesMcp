@@ -13,6 +13,7 @@ from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
 FIND = "/api/v1/queries/find-items"
+SEARCH = "/api/v1/queries/search"
 
 
 @pytest.fixture(scope="module")
@@ -21,26 +22,24 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.mark.parametrize(
-    ("query", "field"),
+    ("path", "field"),
     [
-        ("order_by=colour", "order_by"),
-        ("order=sideways", "order"),
-        ("q=x&remote=sometimes", "remote"),
-        ("remote=sometimes", "remote"),
+        (f"{FIND}?order_by=colour", "order_by"),
+        (f"{FIND}?order=sideways", "order"),
+        (f"{SEARCH}?q=x&remote=sometimes", "remote"),
+        (f"{SEARCH}?q=x&sort=colour", "sort"),
     ],
 )
-def test_find_items_refuses_a_bad_value_naming_the_field(
-    client: TestClient, query: str, field: str
-) -> None:
-    answer = client.get(f"{FIND}?{query}", headers=H)
+def test_a_bad_value_is_refused_naming_the_field(client: TestClient, path: str, field: str) -> None:
+    answer = client.get(path, headers=H)
     assert answer.status_code == 422
     body = answer.json()
     assert body["code"] == "validation" and body["details"]["field"] == field
 
 
 @pytest.mark.parametrize("remote", ["auto", "off", "always"])
-def test_find_items_takes_every_remote_mode(client: TestClient, remote: str) -> None:
-    assert client.get(f"{FIND}?q=x&remote={remote}", headers=H).status_code == 200
+def test_search_takes_every_remote_mode(client: TestClient, remote: str) -> None:
+    assert client.get(f"{SEARCH}?q=x&remote={remote}", headers=H).status_code == 200
 
 
 @pytest.mark.parametrize(("key", "value"), [("order_by", "colour"), ("order", "sideways")])
@@ -48,6 +47,6 @@ def test_a_bulk_query_refuses_a_bad_order_naming_the_field(
     client: TestClient, key: str, value: str
 ) -> None:
     body = {"action": "archive", "query": {key: value}}
-    answer = client.post("/api/v1/bulk/apply", json=body, headers=H)
+    answer = client.post("/api/v1/items/bulk", json=body, headers=H)
     assert answer.status_code == 422
     assert answer.json()["code"] == "validation" and answer.json()["details"]["field"] == key

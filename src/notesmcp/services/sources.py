@@ -19,7 +19,6 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, SourceKind, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
-from notesmcp.services.guards import UnknownSourceError
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +61,6 @@ class HealthReport:
     not_configured: list[str]
 
 
-def require_known_source(agg: AggregatorService, name: str) -> None:
-    """An unknown name is ``unknown_source`` (404); a provider that is not set up is a 409."""
-    if not lookup.is_registered(name):
-        raise UnknownSourceError(f"no source called {name!r}")
-    agg.require_source(name)
-
-
 async def instance_id(agg: AggregatorService) -> str:
     """This server's stable random id (kept in ``app_settings``)."""
     from notesmcp.security.settings_store import AppSettingsStore
@@ -76,9 +68,15 @@ async def instance_id(agg: AggregatorService) -> str:
     return await AppSettingsStore(cache=agg.cache).instance_id()
 
 
+async def database_state(agg: AggregatorService) -> str:
+    """``"ok"`` once the database answers; an unreachable one raises."""
+    await agg.cache.verify_connection()
+    return "ok"
+
+
 async def health_report(agg: AggregatorService) -> HealthReport:
     """Probe the database and summarise each remote source's state."""
-    await agg.cache.verify_connection()
+    await database_state(agg)
     states: dict[str, str] = dict(agg.source_health())
     bad = any(s in {"failing", "stale"} for s in states.values())
     return HealthReport(

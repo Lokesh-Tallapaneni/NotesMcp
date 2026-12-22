@@ -11,16 +11,13 @@ SRC = Path(notesmcp.__file__).resolve().parent
 
 # Imports of another package's private module that exist today; a new one fails the ratchet.
 KNOWN_PRIVATE = {
-    "aggregator/overlay_writes.py:notesmcp.cache._priorities",
     "aggregator/build.py:notesmcp.sources._catalog",
-    "aggregator/item_writes.py:notesmcp.cache._priorities",
     "bootstrap.py:notesmcp.aggregator._stub",
     "credentials/trial.py:notesmcp.sources._catalog",
     "doctor.py:notesmcp.sources._catalog",
     "services/_shared.py:notesmcp.aggregator._row",
     "services/guards.py:notesmcp.sources._catalog",
     "services/items.py:notesmcp.sources._remote_attachments",
-    "services/priorities.py:notesmcp.cache._priorities",
 }
 
 
@@ -66,7 +63,8 @@ def _private_imports(root: Path) -> set[str]:
     return found
 
 
-SERVICES_DENY = ["notesmcp.web", "veloce", "starlette"]
+# The desktop package builds on services (setup, the phone QR code); never the other way.
+SERVICES_DENY = ["notesmcp.web", "notesmcp.desktop", "veloce", "starlette"]
 WEB_DENY = ["notesmcp.cache", "notesmcp.adapters"]
 # A hook is given a HookContext; it never reaches the cache, a provider or the web layer.
 HOOKS_DENY = [
@@ -78,8 +76,12 @@ CACHE_DENY = [
     f"notesmcp.{p}"
     for p in ("security", "services", "web", "aggregator", "sources", "hooks", "credentials")
 ]
+# Core is models and pure helpers: no network or crypto stack (the guards for both are security).
 CORE_DENY = [
-    f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")
+    "httpx",
+    "socket",
+    "cryptography",
+    *(f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")),
 ]
 
 

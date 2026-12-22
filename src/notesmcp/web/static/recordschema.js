@@ -192,7 +192,8 @@
         '<p class="meta" id="schema-note" role="status"></p>' +
         '<table class="grid schema-grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th title="Shown in lists, up to 5">In lists</th><th title="Never added twice: a record with the same values is the same record">Identifies a record</th><th>Details</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(function (f) { return rowHtml(f); }).join("") + "</tbody></table>" +
         '<div class="u-mt-12 u-mb-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
-        '<p id="schema-msg" class="due-over" role="alert"></p><button type="submit" class="btn primary" id="schema-save">Save</button></form>' +
+        '<p id="schema-msg" class="due-over" role="alert"></p><div class="hstack wrap"><button type="submit" class="btn primary" id="schema-save">Save</button>' +
+        (isNew ? "" : '<span class="grow"></span><button type="button" class="btn" id="schema-archive" aria-haspopup="dialog">Archive type…</button>') + "</div></form>" +
         (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');
       if (!isNew) loadHistory();
     }
@@ -220,13 +221,45 @@
         var errs = ctx.errorsOf(err);
         if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(ctx.say(e)); }).join("<br>"); return; }
         if (err.code === "confirm_required") {
-          ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
+          ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
           ctx.dlg.showModal();
           return;
         }
         $("schema-msg").textContent = err.message || "Could not save.";
       });
     }
+    /* Archiving is reversible, so it asks once, naming the records it hides, and Undo or Restore brings it back. */
+    function askArchive() {
+      var d = schema.def, n = d.records || 0;
+      ctx.dlg.innerHTML = '<form id="archive-type-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Archive ' + esc(human(d.name)) + (n ? " with " + n + (n === 1 ? " record" : " records") : "") + '?</h2><p class="meta u-my-8-12">The type and its records are hidden from lists, search and agents until you restore it.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="archive-type-go">Archive</button></div></form>';
+      ctx.dlg.showModal();
+      $("record-cancel").focus();
+    }
+    function archive() {
+      var d = schema.def, go = $("archive-type-go");
+      go.disabled = true;
+      NM.server.records.archiveType(schema.typeId, true).then(function () {
+        ctx.dlg.close();
+        showArchived();
+        NM.toast("Archived type: " + human(d.name), restore);
+      }).catch(function (err) {
+        // Another type points at it: the server's sentence names the fields to change first.
+        go.disabled = false;
+        $("record-form-error").textContent = err.message || "Could not archive.";
+      });
+    }
+    function showArchived() {
+      ctx.sub.textContent = "Archived";
+      body.innerHTML = '<div class="empty"><b class="empty-title">Archived</b><p class="meta">' + esc(human(schema.def.name)) + ' and its records are hidden until you restore it.</p><button type="button" class="btn" id="schema-restore">Restore</button></div>';
+      $("schema-restore").focus();
+    }
+    function restore() {
+      return NM.server.records.archiveType(schema.typeId, false).then(function () {
+        NM.toast("Restored type: " + human(schema.def.name));
+        paint();
+      }).catch(function (err) { NM.toast(err.message || "Could not restore"); });
+    }
+
     function addOption(input) {
       var v = input.value.trim(), box = input.closest("[data-options]");
       if (!v) return;
@@ -235,10 +268,15 @@
       input.value = "";
     }
 
-    ctx.dlg.addEventListener("submit", function (e) { if (e.target.id === "confirm-form") { e.preventDefault(); ctx.dlg.close(); save(true); } });
+    ctx.dlg.addEventListener("submit", function (e) {
+      if (e.target.id === "confirm-form") { e.preventDefault(); ctx.dlg.close(); save(true); }
+      else if (e.target.id === "archive-type-form") { e.preventDefault(); archive(); }
+    });
     body.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); save(false); } });
     body.addEventListener("click", function (e) {
       var t = e.target, chip = t.closest("[data-opt-del]"), template = t.closest("[data-template]");
+      if (t.id === "schema-archive") { askArchive(); return; }
+      if (t.id === "schema-restore") { t.disabled = true; restore(); return; }
       if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); syncStart(); $("schema-fields").lastElementChild.querySelector('[name="name"]').focus(); }
       else if (template) { var tpl = TEMPLATES[template.getAttribute("data-template")]; fill({ name: template.getAttribute("data-template"), purpose: tpl.purpose, fields: tpl.fields, summary_fields: tpl.summary, key_fields: tpl.key }, ""); }
       else if (chip) { var input = chip.closest("[data-options]").querySelector(".opt-new"); chip.parentNode.remove(); input.focus(); }
@@ -280,7 +318,7 @@
     var lists = NM.server.records.types(ctx.projectId);
     var def = ctx.typeName ? NM.server.records.type(ctx.projectId, ctx.typeName) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
     Promise.all([lists, def]).then(function (r) {
-      schema.types = r[0].types.map(function (t) { return t.name; });
+      schema.types = r[0].items.map(function (t) { return t.name; });
       schema.def = r[1];
       schema.typeId = ctx.typeName ? r[1].id : "";
       if (schema.def.name && schema.types.indexOf(schema.def.name) < 0) schema.types.push(schema.def.name);

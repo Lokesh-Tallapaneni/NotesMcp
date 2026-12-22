@@ -30,12 +30,15 @@ def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
     later = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     r = client.patch(f"/api/v1/items/{ids['snoozed']}", json={"snoozed_until": later}, headers=H)
     assert r.status_code == 200, r.text
-    assert client.post(f"/api/v1/projects/{project}/archive", headers=H).status_code == 200
+    assert (
+        client.patch(f"/api/v1/projects/{project}", json={"archived": True}, headers=H).status_code
+        == 200
+    )
     return ids
 
 
 def _found(client: TestClient, q: str) -> set[str]:  # noqa: F811
-    r = client.get(f"/api/v1/queries/find-items?q={quote(q)}&limit=50&remote=off", headers=H)
+    r = client.get(f"/api/v1/queries/search?q={quote(q)}&limit=50&remote=off", headers=H)
     assert r.status_code == 200, r.text
     return {i["id"] for i in r.json()["items"]}
 

@@ -24,6 +24,13 @@ _WIQL = "/orgX/projectY/_apis/wit/wiql"
 _ITEMS = "/orgX/projectY/_apis/wit/workitems"
 
 
+@pytest.fixture(autouse=True)
+def every_azure_sync_lists_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about what a full listing removes; between full listings Azure reads its
+    recycle bin instead (tests/sources/test_azure_sync_health.py covers that)."""
+    monkeypatch.setattr(azure_module, "_FULL_LISTING_EVERY", timedelta(0))
+
+
 @pytest.fixture
 async def cache(tmp_path):  # type: ignore[no-untyped-def]
     c = make_cache(str(tmp_path / "u.db"))

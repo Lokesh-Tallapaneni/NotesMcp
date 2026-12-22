@@ -28,9 +28,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
-import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
-import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.SavedView
@@ -45,29 +43,26 @@ import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
-import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SearchIcon
 import app.notesmcp.android.ui.common.SectionHeader
-import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
-import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.progressiveRowLimit
+import app.notesmcp.android.ui.common.refreshErrorBanner
 import app.notesmcp.android.ui.common.rememberBoardMoves
-import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
-import app.notesmcp.android.ui.designsystem.components.FlatListRow
 import app.notesmcp.android.ui.designsystem.components.LocalRowTextCache
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.components.rememberRowTextCache
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -279,17 +274,7 @@ private fun ContentBody(
                 item(key = "controls", contentType = "controls") {
                     Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
                 }
-                state.refreshError?.let { error ->
-                    item(key = "refresh-error", contentType = "banner") {
-                        Banner(
-                            message = error.message(),
-                            tone = BannerTone.ERROR,
-                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                            actionLabel = stringResource(R.string.banner_action_retry),
-                            onAction = { onEvent(TasksUiEvent.Refresh) }
-                        )
-                    }
-                }
+                refreshErrorBanner(state.refreshError) { onEvent(TasksUiEvent.Refresh) }
                 // While the server is still answering, "No tasks here" would be a guess.
                 if (showEmpty) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
@@ -366,36 +351,7 @@ private fun TaskListRow(
     onOpenItem: (String) -> Unit,
     motion: Modifier
 ) {
-    val selectable = batch.canWrite && !isLocalRef(task.id)
-    val actable = selectable && !batch.selecting && !batch.busy
-    val run = { action: ItemAction -> onBatch(BatchEvent.RunOn(task.id, action, task.title)) }
-    SwipeableTaskRow(enabled = actable, run = run) {
-        FlatListRow(
-            task.toRowContent(),
-            onClick = {
-                if (batch.selecting &&
-                    selectable
-                ) {
-                    onBatch(BatchEvent.Toggle(task.id))
-                } else {
-                    onOpenItem(task.id)
-                }
-            },
-            modifier = motion.padding(horizontal = Spacing.md),
-            onLongClick = if (selectable) {
-                { onBatch(BatchEvent.Toggle(task.id)) }
-            } else {
-                null
-            },
-            selected = task.id in batch.selected || task.id == LocalOpenItem.current,
-            onComplete = if (actable) {
-                { run(ItemAction.Complete()) }
-            } else {
-                null
-            },
-            completeLane = selectable
-        )
-    }
+    SelectableTaskRow(task, RowSelection(batch, onBatch) {}, onOpenItem, motion)
 }
 
 @Composable
@@ -405,7 +361,7 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
+            AppText(stringResource(R.string.tasks_title), Modifier.asHeading(), style = AppTheme.type.pageTitle)
             if (state != null) {
                 // A cut list without the server's count only knows its own rows: the figure is a lower bound.
                 val exact = !state.truncated || state.totals.open != state.totals.listed

@@ -18,15 +18,17 @@ def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa:
 
 
 def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    body = client.get(f"{P}/items/{item}/history", headers=H).json()
+    body = client.get(f"{P}/changes?item_id={item}", headers=H).json()
     return [str(c["op"]) for c in body["items"]]
 
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
+    # A dependency is a blocks link: from must be done before to.
     if op == "remove":
-        return client.delete(f"{P}/dependencies/{blocker}/{blocked}", headers=H)
-    body = {"blocker_id": blocker, "blocked_id": blocked}
-    return client.post(f"{P}/dependencies", json=body, headers=H)
+        edge = f"from_item_id={blocker}&to_item_id={blocked}&link_type=blocks"
+        return client.delete(f"{P}/links?{edge}", headers=H)
+    body = {"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"}
+    return client.post(f"{P}/links", json=body, headers=H)
 
 
 # --- links of an unknown item ------------------------------------------------------------
@@ -79,7 +81,7 @@ def test_an_archived_blocker_leaves_the_task_ready_not_blocked(client: TestClien
     _dep(client, "add", blocker, task)
     client.patch(f"{P}/items/{blocker}", json={"archived": True}, headers=H)
     assert task in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/find-items", params={"q": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/search", params={"q": "Task is:blocked"}, headers=H)
     assert task not in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -87,7 +89,7 @@ def test_a_live_blocker_keeps_the_task_blocked_and_not_ready(client: TestClient)
     blocker, task = _make(client, "Blocker"), _make(client, "Task")
     _dep(client, "add", blocker, task)
     assert task not in _found(client, {"ready_only": "true", "is_task": "true"})
-    search = client.get(f"{P}/queries/find-items", params={"q": "Task is:blocked"}, headers=H)
+    search = client.get(f"{P}/queries/search", params={"q": "Task is:blocked"}, headers=H)
     assert task in {str(i["id"]) for i in search.json()["items"]}
 
 
@@ -119,12 +121,12 @@ def test_bulk_move_clears_the_project_with_null_only(client: TestClient) -> None
     added = client.patch(f"{P}/items/{item}", json={"add_tags": ["bulk-root"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
     null = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": None},
         headers=H,
     )
     empty = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": ""},
         headers=H,
     )
@@ -136,7 +138,7 @@ def test_bulk_move_clears_the_project_with_null_only(client: TestClient) -> None
 
 
 def _activity_ops(client: TestClient) -> list[str]:  # noqa: F811
-    r = client.get(f"{P}/activity/feed", headers=H)
+    r = client.get(f"{P}/changes", headers=H)
     return [str(e["op"]) for e in r.json()["items"]]
 
 
@@ -184,7 +186,7 @@ def test_accepting_a_refused_request_entry_is_a_conflict(client: TestClient) -> 
 
     with acting_as(Actor(prefix="local", label="local", scope="admin", kind="person")):
         change_id = asyncio.run(refuse())
-        r = client.post(f"{P}/inbox/changes/{change_id}/accept", json={}, headers=H)
+        r = client.post(f"{P}/changes/{change_id}/accept", json={}, headers=H)
     assert r.status_code == 409
 
 
@@ -195,13 +197,13 @@ def test_a_search_hit_lists_the_item_tag_ids(client: TestClient) -> None:  # noq
     item = _make(client, "Findable zebra note")
     added = client.patch(f"{P}/items/{item}", json={"add_tags": ["striped"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
-    hits = client.get(f"{P}/queries/find-items", params={"q": "zebra"}, headers=H).json()["items"]
+    hits = client.get(f"{P}/queries/search", params={"q": "zebra"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[tag_id]]
 
 
 def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Findable giraffe note")
-    hits = client.get(f"{P}/queries/find-items", params={"q": "giraffe"}, headers=H).json()["items"]
+    hits = client.get(f"{P}/queries/search", params={"q": "giraffe"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[]]
 
 
@@ -240,7 +242,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
         await cache.remove_items_by_external_id(source="github", external_ids={"o/r#1"})
 
     asyncio.run(go())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     titles = [e["item_title"] for e in events if e["item_id"] == "01GONE00000000000000000001"]
     assert titles == ["(deleted item)"]
 
@@ -248,7 +250,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
 def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Still here")
     client.patch(f"{P}/items/{item}", json={"done": True}, headers=H)
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
 
 
@@ -265,6 +267,6 @@ def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient)
         await conn.commit()
 
     asyncio.run(drop())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     assert {e["item_exists"] for e in events if e["item_id"] == gone} == {False}
     assert {e["item_exists"] for e in events if e["item_id"] == kept} == {True}

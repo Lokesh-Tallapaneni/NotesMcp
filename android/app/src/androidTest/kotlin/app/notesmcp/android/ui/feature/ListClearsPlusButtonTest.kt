@@ -12,19 +12,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.freshness.Freshness
-import app.notesmcp.android.domain.model.InboxContent
-import app.notesmcp.android.domain.model.InboxTab
+import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.common.ResourceScreen
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
-import app.notesmcp.android.ui.feature.inbox.InboxActionsUiState
-import app.notesmcp.android.ui.feature.inbox.inboxSections
 import app.notesmcp.android.ui.feature.notes.notesContent
+import app.notesmcp.android.ui.feature.review.AlsoWaiting
+import app.notesmcp.android.ui.feature.review.ReviewActionsUiState
+import app.notesmcp.android.ui.feature.review.reviewSections
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
@@ -117,12 +118,17 @@ class ListClearsPlusButtonTest {
 
     @Test
     fun theLastInboxRowAndTheFooterEndAboveThePlusButton() {
-        val inbox = InboxContent(changes = emptyList(), sources = emptyList(), due = List(NOTES) { task(it) })
-        showWithPlusButton(Destination.INBOX, inbox) { content ->
-            inboxSections(content, InboxTab.ALL, {}, InboxActionsUiState(), {})
+        val changes = List(NOTES) {
+            ChangeEntry(
+                it.toLong(), "i$it", "Change ${it.toString().padStart(2, '0')}", "local", "update_item", "Agent",
+                "2026-11-30T09:00:00Z", emptyList(), isAgent = true, review = null, refused = false, needed = null
+            )
+        }
+        showWithPlusButton(Destination.INBOX, ReviewContent(changes)) { content ->
+            reviewSections(content, {}, ReviewActionsUiState(canWrite = true), {}, elsewhere = AlsoWaiting(agents = 1))
         }
         scrollToTheEnd()
-        assertAbovePlus("Task ${(NOTES - 1).toString().padStart(2, '0')}")
+        assertAbovePlus("1 agent message or question in Agents")
         assertAbovePlus("Updated")
     }
 

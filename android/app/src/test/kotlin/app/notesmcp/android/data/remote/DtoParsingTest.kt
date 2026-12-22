@@ -2,11 +2,11 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.data.mapper.toSyncedItem
 import app.notesmcp.android.data.remote.dto.ActivityDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectPeopleDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
@@ -57,10 +57,9 @@ class DtoParsingTest {
     }
 
     @Test
-    fun `task list carries counts and priority`() {
+    fun `task list carries rows and priority`() {
         val tasks = parse("tasks_view", TaskListDto.serializer())
         assertTrue(tasks.tasks.isNotEmpty())
-        assertTrue(tasks.counts.isNotEmpty())
         assertNull(tasks.tasks.first { it.title == "Collect PCI evidence for the audit" }.priority)
     }
 
@@ -81,11 +80,11 @@ class DtoParsingTest {
 
     @Test
     fun `nav counts projects tags and sources parse`() {
-        assertEquals(10, parse("nav_counts", NavCountsDto.serializer()).unsorted)
+        assertEquals(10, parse("nav_counts", NavCountsDto.serializer()).inbox)
         assertEquals(1, parse("nav_counts", NavCountsDto.serializer()).agents)
         assertEquals(3, parse("projects_list", ProjectListDto.serializer()).projects.size)
         assertEquals("backend", parse("tags_list", TagListDto.serializer()).tags.first().name)
-        assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().name)
+        assertEquals("local", parse("sources", SourceListDto.serializer()).items.first().name)
     }
 
     @Test
@@ -103,7 +102,7 @@ class DtoParsingTest {
     fun `a change to an item that no longer exists still decodes, with the defaults for its title and source`() {
         val json = """{"total":1,"items":[{"id":7,"item_id":"gone","item_title":null,"source":null,
             "op":"update_item","actor":"bot","at":"2026-11-15T10:00:00+00:00","diff":null}]}"""
-        val inbox = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json)
+        val inbox = ApiClient.defaultJson.decodeFromString(ReviewDto.serializer(), json)
         assertEquals("", inbox.changes.single().itemTitle)
         assertEquals("local", inbox.changes.single().source)
     }
@@ -120,7 +119,7 @@ class DtoParsingTest {
     @Test
     fun `a missing field and a plain value still decode as before`() {
         val json = """{"total":1,"items":[{"id":3,"item_id":"x","item_title":"Plan","op":"set_due"}]}"""
-        val change = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json).changes.single()
+        val change = ApiClient.defaultJson.decodeFromString(ReviewDto.serializer(), json).changes.single()
         assertEquals("Plan", change.itemTitle)
         assertEquals("local", change.source)
     }
@@ -170,9 +169,9 @@ class DtoParsingTest {
     fun `nav counts say how the server chose its zone, and older servers still parse`() {
         val counts = ApiClient.defaultJson.decodeFromString(
             NavCountsDto.serializer(),
-            """{"timezone":"UTC","timezone_source":"fallback"}"""
+            """{"inbox":0,"timezone":"UTC","timezone_source":"fallback"}"""
         )
         assertEquals("fallback", counts.timezoneSource)
-        assertNull(ApiClient.defaultJson.decodeFromString(NavCountsDto.serializer(), "{}").timezoneSource)
+        assertNull(ApiClient.defaultJson.decodeFromString(NavCountsDto.serializer(), """{"inbox":0}""").timezoneSource)
     }
 }

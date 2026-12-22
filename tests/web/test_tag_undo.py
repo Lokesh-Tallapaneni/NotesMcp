@@ -20,7 +20,7 @@ def _tags(client: TestClient, item_id: str) -> set[str]:
 
 
 def _revert(client: TestClient, change_id: int) -> int:
-    return client.post(f"/api/v1/inbox/changes/{change_id}/revert", headers=H).status_code
+    return client.post(f"/api/v1/changes/{change_id}/revert", headers=H).status_code
 
 
 def test_a_deleted_tag_comes_back_with_its_id_on_every_item_it_was_on(client: TestClient) -> None:
@@ -41,9 +41,9 @@ def test_undoing_a_merge_takes_the_target_off_only_the_items_that_gained_it(
     both = _item(client, "both", ["bug", "defect"])
     only_new = _item(client, "only new", ["defect"])
     bug, defect = tag_id(client, "bug"), tag_id(client, "defect")
-    merged = client.post(f"/api/v1/tags/{bug}/merge", json={"into_id": defect}, headers=H)
+    merged = client.patch(f"/api/v1/tags/{bug}", json={"name": "defect"}, headers=H)
     assert merged.status_code == 200, merged.text
-    assert merged.json()["name"] == "defect"
+    assert merged.json()["name"] == "defect" and merged.json()["id"] == defect
     assert _tags(client, only_old) == {"defect"}
     assert _revert(client, merged.json()["change_id"]) == 200
     assert _tags(client, only_old) == {"bug"}
@@ -56,7 +56,7 @@ def test_a_renamed_tag_is_renamed_back(client: TestClient) -> None:
     item = _item(client, "x", ["prf"])
     prf = tag_id(client, "prf")
     client.patch(f"/api/v1/tags/{prf}", json={"name": "perf"}, headers=H)
-    change = client.get("/api/v1/activity/feed", headers=H).json()["items"][0]
+    change = client.get("/api/v1/changes", headers=H).json()["items"][0]
     assert change["op"] == "rename_tag"
     assert _revert(client, change["id"]) == 200
     assert _tags(client, item) == {"prf"}

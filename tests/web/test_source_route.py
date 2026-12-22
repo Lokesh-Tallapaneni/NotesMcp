@@ -38,8 +38,8 @@ def test_get_api_sources_returns_card_list() -> None:
     r = c.get("/api/v1/sources")
     assert r.status_code == 200
     body = r.json()
-    assert "sources" in body
-    assert any(card["name"] == "local" for card in body["sources"])
+    assert body["next_cursor"] is None and body["total"] == len(body["items"])
+    assert any(card["name"] == "local" for card in body["items"])
 
 
 # ``/api/v1/sources/{name}/sync`` (web/api/backends.py) answers for registered remote providers

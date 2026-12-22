@@ -20,8 +20,8 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.public_url import NOT_PUBLIC
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.security.public_url import NOT_PUBLIC
 from notesmcp.services import comments
 from notesmcp.services import outbound_webhooks as webhooks
 from tests.databases import make_cache
@@ -200,7 +200,7 @@ async def test_a_webhook_that_is_off_keeps_the_change_log_it_has_not_sent() -> N
     await svc.update_item(item.id, title="Older")
     later = datetime.now(UTC) + timedelta(days=200)
     await svc.cache.prune_change_log(later)
-    assert [c["op"] for c in await svc.cache.list_item_changes(str(item.id))] == [
+    assert [c["op"] for c in await svc.cache.list_changes(item_id=str(item.id))] == [
         "update_item",
         "add_item",
     ]
@@ -210,7 +210,7 @@ async def test_a_webhook_that_is_off_keeps_the_change_log_it_has_not_sent() -> N
     assert receiver.events == ["item.updated"]
     await webhooks.delete_webhook(svc, hook.id)
     await svc.cache.prune_change_log(later)
-    assert [c["op"] for c in await svc.cache.list_item_changes(str(item.id))] == ["add_item"]
+    assert [c["op"] for c in await svc.cache.list_changes(item_id=str(item.id))] == ["add_item"]
 
 
 async def test_a_synced_create_and_delete_are_sent_as_the_sources_changes() -> None:
@@ -295,6 +295,23 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
     await asyncio.wait_for(svc.add_item(title="Second", is_task=True), timeout=2)
     release.set()
     assert await delivering == 1
+
+
+async def test_two_creates_at_once_cannot_pass_the_limit_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Before, both counted the webhooks before either was added, and both were kept.
+    monkeypatch.setattr(webhooks, "MAX_WEBHOOKS", 1)
+    svc = await _service()
+    made = await asyncio.gather(
+        *(
+            webhooks.create_webhook(svc, url=URL, events=["item.created"], project_id=None)
+            for _ in range(2)
+        ),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(m, ValidationError) for m in made) == 1
+    assert len(await svc.cache.list_webhooks()) == 1
 
 
 async def test_a_new_secret_signs_the_next_delivery() -> None:
@@ -388,3 +405,67 @@ async def test_turning_a_webhook_back_on_sends_its_waiting_retries_at_once() -> 
     back = Receiver()
     await _deliver(svc, back, datetime.now(UTC))
     assert len(back.requests) == 10, "the retries do not wait out their minute"
+
+
+async def test_a_huge_answer_is_read_only_as_far_as_its_excerpt() -> None:
+    served: list[int] = []
+
+    async def endless() -> Any:
+        for _ in range(10_000):  # 640 MB if it were all read
+            served.append(1)
+            yield b"x" * 65_536
+
+    def huge(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, content=endless())
+
+    result = await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(huge)
+    )
+    assert result.failure == "the receiver answered HTTP 500"
+    assert result.excerpt == "x" * 500
+    assert len(served) <= 2
+
+
+async def test_the_answer_is_asked_for_uncompressed() -> None:
+    receiver = Receiver()
+    await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(receiver)
+    )
+    assert receiver.requests[0].headers["accept-encoding"] == "identity"
+
+
+async def test_one_run_sends_a_backlog_larger_than_one_batch() -> None:
+    # Before, a run sent 32 and left the rest for the next minute.
+    from notesmcp.aggregator.outbound_webhooks import SENDS_PER_RUN
+
+    svc = await _service()
+    await webhooks.create_webhook(svc, url=URL, events=list(WEBHOOK_EVENTS), project_id=None)
+    for n in range(SENDS_PER_RUN + 8):
+        await svc.add_item(title=f"item {n}")
+    receiver = Receiver()
+    assert await _deliver(svc, receiver, datetime.now(UTC)) == SENDS_PER_RUN + 8
+
+
+async def test_a_failing_receiver_does_not_keep_a_run_going() -> None:
+    svc = await _service()
+    await webhooks.create_webhook(svc, url=URL, events=list(WEBHOOK_EVENTS), project_id=None)
+    await svc.add_item(title="once")
+    receiver = Receiver(status=500)
+    assert await _deliver(svc, receiver, datetime.now(UTC)) == 0
+    assert len(receiver.requests) == 1, "a failed send waits for its retry time"
+
+
+async def test_a_receiver_that_drips_its_answer_is_cut_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # httpx's 10 s limit is per read, so a receiver sending a byte now and then held a send.
+    from notesmcp.aggregator import outbound_webhooks
+
+    monkeypatch.setattr(outbound_webhooks, "SEND_SECONDS", 0.2)
+
+    async def drip(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200)
+
+    result = await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(drip)
+    )
+    assert result.failure == "the receiver took over 0 seconds to answer"

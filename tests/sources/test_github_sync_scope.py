@@ -119,6 +119,8 @@ async def test_one_failing_repo_does_not_stop_the_others(cache: UnifiedCache) ->
         result = await src.sync(since=None, identity="me")
         status = src.sync_state()
     assert result.outcome == "partial"
+    # It read everything it could: synced, so one bad name does not re-sync all every tick.
+    assert status.last_sync_at is not None
     assert await _external_ids(cache) == {"acme/fine#7"}
     assert status.last_error is not None and "acme/broken" in status.last_error
     assert "acme/fine" not in status.last_error
@@ -134,6 +136,8 @@ async def test_every_repo_failing_fails_the_sync(cache: UnifiedCache) -> None:
         result = await src.sync(since=None, identity="me")
     assert result.outcome == "failed"
     assert "acme/broken" in (result.error or "")
+    # A run that read nothing is not a sync: the source stays due and its card never-synced.
+    assert src.sync_state().last_sync_at is None
 
 
 async def test_a_clean_sync_clears_the_previous_repo_error(cache: UnifiedCache) -> None:

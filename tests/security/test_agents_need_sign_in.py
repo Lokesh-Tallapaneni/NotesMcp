@@ -10,11 +10,13 @@ import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from veloce import TestClient
 
 from notesmcp.agents import messaging
 from notesmcp.core.errors import ConfigError
+from notesmcp.desktop.instance import InstanceLock, ask_running
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
@@ -23,7 +25,7 @@ from tests.web.test_agent_sessions_api import FakeSupervisor
 MASTER = "agents-need-sign-in-key"
 H = {"X-Requested-With": "NotesMCP"}
 COUNTS = "/api/ui/nav/counts"
-SESSIONS = "/api/v1/agent-sessions"
+SESSIONS = "/api/v1/agents"
 
 
 class Server:
@@ -39,7 +41,7 @@ class Server:
     def add_agent(self, agent_id: str = "id-planner") -> str:
         asyncio.run(messaging.register(self.cache, prefix="planner1", display_name="Planner"))
         asyncio.run(
-            self.cache.add_managed_agent(
+            self.cache.agents.add_managed_agent(
                 agent_id=agent_id, name="Planner", runtime="claude", workdir=str(self.folder),
                 permission_mode="full", key_prefix="planner1", settings={},
             )
@@ -110,10 +112,10 @@ def test_the_push_channel_refuses_the_persons_inbox_without_a_sign_in(server: Se
     server.add_agent()
     sender = asyncio.run(ak.mint(server.cache, label="sender", scope="write", kind="agent"))
     auth = {"Authorization": f"Bearer {sender.token}"}
-    server.client.post("/api/v1/agents/register", json={"display_name": "Sender"}, headers=auth)
-    with server.client.websocket_connect("/api/v1/agents/ws") as ws:
+    server.client.post("/api/v1/messages/peers/me", json={"display_name": "Sender"}, headers=auth)
+    with server.client.websocket_connect("/api/v1/messages/ws") as ws:
         server.client.post(
-            "/api/v1/agents/send", json={"to_prefix": "__local__", "body": "hi"}, headers=auth
+            "/api/v1/messages", json={"to_prefix": "__local__", "body": "hi"}, headers=auth
         )
         with pytest.raises(Exception) as closed:
             ws.receive_json()
@@ -163,3 +165,30 @@ def test_the_sign_in_page_says_why_it_asks_on_this_computer(server: Server) -> N
     server.add_agent()
     after = server.client.get("/settings/login").text
     assert "Agents run on this computer" in after
+
+
+@pytest.mark.parametrize("action", ["show", "quit"])
+def test_the_desktop_app_is_still_controlled_from_a_second_launch_with_agents(
+    tmp_path: Path, action: str
+) -> None:
+    server = Server(tmp_path)
+    server.add_agent()
+    calls: list[str] = []
+    server.app.state.desktop_token = "t0k"
+    server.app.state.desktop_show = lambda: calls.append("show")
+    server.app.state.desktop_quit = lambda: calls.append("quit")
+    running = InstanceLock.acquire(tmp_path / "app")
+    assert running is not None
+    running.write_runtime(port=40123, token="t0k")
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = server.client.post(request.url.path, headers=dict(request.headers))
+        return httpx.Response(answer.status_code)
+
+    try:
+        assert ask_running(
+            tmp_path / "app", action, wait_secs=1, transport=httpx.MockTransport(forward)
+        )
+    finally:
+        running.release()
+    assert calls == [action]

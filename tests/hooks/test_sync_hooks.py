@@ -290,25 +290,25 @@ async def test_a_sync_logs_upstream_changes_for_history_but_not_for_review(
     await svc.sync_source("github")
     await svc.drain_hooks()
     item_id = await _id_of(cache, "1")
-    (created,) = await cache.list_item_changes(item_id)
+    (created,) = await cache.list_changes(item_id=item_id)
     assert created["op"] == "sync_create" and created["actor_label"] == "GitHub"
     assert json.loads(created["diff"]) == {"__created__": [None, "Plan trip"]}
     assert actor_kind(created) == "source"
 
     await svc.sync_source("github")
     await svc.drain_hooks()
-    assert len(await cache.list_item_changes(item_id)) == 1, "an unchanged sync logs nothing"
+    assert len(await cache.list_changes(item_id=item_id)) == 1, "an unchanged sync logs nothing"
 
     source.rows = [_row("1", "Plan the trip", done=True)]
     await svc.sync_source("github")
     await svc.drain_hooks()
-    edited = (await cache.list_item_changes(item_id))[0]
+    edited = (await cache.list_changes(item_id=item_id))[0]
     assert edited["op"] == "sync_complete"
     assert json.loads(edited["diff"]) == {
         "title": ["Plan trip", "Plan the trip"],
         "done": [False, True],
     }
-    assert await cache.list_unreviewed_changes() == []
+    assert await cache.list_changes(pending_review=True) == []
 
 
 async def test_a_sync_logs_its_changes_with_every_hook_switched_off(cache: UnifiedCache) -> None:
@@ -322,9 +322,9 @@ async def test_a_sync_logs_its_changes_with_every_hook_switched_off(cache: Unifi
     await svc.sync_source("github")
     source.rows = []
     await svc.sync_source("github")
-    ops = [c["op"] for c in reversed(await cache.list_item_changes(item_id))]
+    ops = [c["op"] for c in reversed(await cache.list_changes(item_id=item_id))]
     assert ops == ["sync_create", "sync_complete", "sync_reopen", "sync_delete"]
-    deleted = (await cache.list_item_changes(item_id))[0]
+    deleted = (await cache.list_changes(item_id=item_id))[0]
     assert deleted["diff"] is None and actor_kind(deleted) == "source"
 
 
@@ -336,7 +336,7 @@ async def test_a_sync_stopped_halfway_logs_exactly_the_items_it_wrote(cache: Uni
             await store.upsert_item(**_row("2", "Second"))
             raise RuntimeError("the provider stopped answering")
     first = await _id_of(cache, "1")
-    assert [c["op"] for c in await cache.list_item_changes(first)] == ["sync_create"]
+    assert [c["op"] for c in await cache.list_changes(item_id=first)] == ["sync_create"]
     assert await cache.get_item_by_external(source="github", external_id="2") is None
     async with cache.connect() as conn, conn.execute("SELECT COUNT(*) FROM item_changes") as cur:
         assert (await cur.fetchone())[0] == 1

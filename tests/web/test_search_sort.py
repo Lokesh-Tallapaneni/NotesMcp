@@ -13,7 +13,7 @@ from veloce import TestClient
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
-FIND = "/api/v1/queries/find-items"
+FIND = "/api/v1/queries/search"
 
 
 def _add(client: TestClient, title: str, **extra: object) -> str:  # noqa: F811
@@ -83,8 +83,8 @@ def test_a_cursor_belongs_to_its_sort(client: TestClient) -> None:  # noqa: F811
     assert other.status_code == 422, other.text
 
 
-def test_an_unknown_sort_or_a_sort_without_words_is_refused(client: TestClient) -> None:  # noqa: F811
+def test_an_unknown_sort_or_a_sort_on_a_listing_is_refused(client: TestClient) -> None:  # noqa: F811
     bad = _find(client, q="needle", sort="title")
     assert bad.status_code == 422 and "sort" in bad.text
-    alone = _find(client, sort="updated")
+    alone = client.get("/api/v1/queries/find-items?sort=updated", headers=H)
     assert alone.status_code == 422 and "sort" in alone.text

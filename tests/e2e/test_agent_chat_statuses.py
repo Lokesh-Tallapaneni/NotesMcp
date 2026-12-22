@@ -17,6 +17,7 @@ from tests.e2e.test_agent_chats import (
     Live,
     _agent,
     _browse,
+    _conversations,
     _open_chat,
     _say,
     live,
@@ -223,16 +224,28 @@ async def test_failed_answer_offers_send_again(live: Live) -> None:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
         chat = _open_chat(page, "Planner")
-        _say(chat, "do it")
+        chat_id = _conversations(page).first.get_attribute("data-chat")
+        prefix = chat_id.split(":", 1)[1]
+        # Sent with Planner picked from the @ menu, so a retry must still name Planner.
+        page.evaluate(
+            "([id, p]) => NM.server.agentChats.post(id, {body: 'do it', mentions: [p]})",
+            [chat_id, prefix],
+        )
         failed = chat.locator(".ac-mine.ac-failed", has_text="do it")
         expect(failed.locator(".ac-status")).to_contain_text("Failed: it refused the request")
-        failed.get_by_role("button", name="Send again").click()
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/posts")) as sent:
+            failed.get_by_role("button", name="Send again").click()
         expect(chat.locator(".ac-agent", has_text="re:2")).to_be_visible()
-        return {"mine": chat.locator(".ac-mine", has_text="do it").count()}
+        return {
+            "mine": chat.locator(".ac-mine", has_text="do it").count(),
+            "again": sent.value.post_data_json,
+            "prefix": prefix,
+        }
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["mine"] == 2
+    assert out["again"]["mentions"] == [out["prefix"]]
 
 
 async def test_waiting_for_you_queue_sends_declines_with_a_reason_and_sends_all(
@@ -280,12 +293,21 @@ async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) ->
     def run(page: Any) -> dict[str, Any]:
         page.clock.install()
         made = _agent(page, live, "Planner")
-        stopped = page.request.post(
-            f"{live.base_url}/api/v1/agent-sessions/{made['id']}/stop", headers=H
+        # A stopped agent starts when a message reaches it; a chat you paused holds the message.
+        group = page.request.post(
+            f"{live.base_url}/api/v1/agent-groups",
+            data={"name": "Launch", "members": [made["key_prefix"]]},
+            headers=H,
         )
-        assert stopped.ok, stopped.text()
+        assert group.status == 201, group.text()
+        paused = page.request.patch(
+            f"{live.base_url}/api/v1/agent-chats/{group.json()['chat']['id']}",
+            data={"paused": True},
+            headers=H,
+        )
+        assert paused.ok, paused.text()
         page.goto(f"{live.base_url}/agents")
-        chat = _open_chat(page, "Planner")
+        chat = _open_chat(page, "Launch")
         _say(chat, "are you there?")
         status = chat.locator(".ac-mine .ac-status")
         expect(status).to_contain_text("Waiting")
@@ -304,7 +326,9 @@ def _bounce_past_the_hop_limit(live: Live) -> None:
     """Builder and Reviewer answer each other in an Auto chat until one answer is held."""
     for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
         live.call(messaging.register(live.svc.cache, prefix=prefix, display_name=name))
-    live.call(live.svc.cache.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z"))
+    live.call(
+        live.svc.cache.agents.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z")
+    )
     last = None
     for i in range(messaging.MAX_HOPS + 2):
         sender, to = ("amy", "zed") if i % 2 == 0 else ("zed", "amy")

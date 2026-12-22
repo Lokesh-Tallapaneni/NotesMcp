@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import ConfigDict, Field
 
 from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
@@ -37,6 +35,10 @@ class ItemResponse(WireModel):
     archived: bool
     source: str
     parent_id: str | None = None
+    # This server's short number, and how a person refers to the item: "#123", or the source's
+    # own number where it has one ("repo#42", "AB#1234"). Null only for an item not stored yet.
+    number: int | None = None
+    ref: str | None = None
     # When it was archived; left out while it is not.
     archived_at: IsoDatetimeOpt = Field(default=None, exclude_if=lambda value: value is None)
     # True when a compact listing cut the body down to a preview.
@@ -85,29 +87,6 @@ class RecordCommentsResponse(PageFields):
     items: list[CommentResponse]
 
 
-class ItemChangeResponse(WireModel):
-    """One entry of an item's change log."""
-
-    op: str
-    actor: str
-    at: str
-    request_id: str | None = None
-    change_id: int | None = None
-    # Review outcome of an agent's change: pending, accepted, reverted or dismissed; None when
-    # the change is not reviewed (a person's edit, a refusal, a change with no diff).
-    review: str | None = None
-    diff: dict[str, Any] | None = None
-    # From the key's kind when the change was made: agent keys true, people and the dashboard false.
-    is_agent: bool = False
-    # "person", "agent" or "system" (the server itself); `actor` is the key's label.
-    actor_kind: str = "person"
-
-
-class ItemHistoryResponse(PageFields):
-    item_id: str
-    items: list[ItemChangeResponse]
-
-
 class RelationNodeResponse(WireModel):
     """An item referenced from a relationship (parent, child, blocker, ...)."""
 
@@ -152,13 +131,11 @@ class LastChangeResponse(WireModel):
 
 
 class ItemDetailResponse(WireModel):
-    """GET /api/v1/items/{id} — item plus project name, tag names, dependency edges."""
+    """GET /api/v1/items/{id}: the item, its project and tag names, and its relationships."""
 
     item: ItemResponse
     project_name: str | None
     tag_names: list[str]
-    blockers: list[str]
-    blocked_by: list[str]
     relationships: RelationshipsResponse | None = None
     last_changed: LastChangeResponse | None = None
 
@@ -235,8 +212,6 @@ class ItemViewResponse(WireModel):
     external_url: str
     external_id: str
     source: str
-    # The source's own record of the item (free-form, differs per source).
-    meta: dict[str, Any]
     last_changed: LastChangeResponse | None
     links: ItemViewLinksResponse
     relationships: RelationshipsResponse
@@ -249,9 +224,7 @@ class ItemViewResponse(WireModel):
     mentioned_in: list[MentionResponse]
     created_by: CreatedByResponse | None
     rendered_body: str
+    # Each #123 the body quotes that names an item this key can see, to that item's id.
+    item_refs: dict[str, str]
     status: str
     can: ItemCanResponse
-
-
-class ItemAuthorsResponse(WireModel):
-    authors: dict[str, CreatedByResponse]

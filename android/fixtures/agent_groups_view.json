@@ -1,0 +1,32 @@
+{
+  "groups": [
+    {
+      "id": "grp:01JF0GROUPLAUNCH0000000000",
+      "name": "Launch",
+      "mode": "approve",
+      "archived": false,
+      "members": [
+        {
+          "prefix": "Kp3Lr7Qa",
+          "name": "Planner",
+          "agent_id": "01JF0AGENTPLANNER000000000",
+          "state": "idle",
+          "state_text": "Waiting for Builder",
+          "workdir": "C:/work/launch",
+          "waiting_for": "Waiting for Builder"
+        }
+      ],
+      "conversations": 1,
+      "running": 0,
+      "waiting": 1,
+      "unread": false,
+      "last_activity_at": "2026-12-12T18:05:00.000000+00:00",
+      "preview": "delete the old branch?",
+      "preview_author": "Builder",
+      "remembers": [
+        "Kp3Lr7Qa"
+      ]
+    }
+  ],
+  "archived": []
+}

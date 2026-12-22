@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.SingleFlight
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
@@ -15,8 +16,8 @@ import app.notesmcp.android.data.mapper.toComments
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toEntry
 import app.notesmcp.android.data.mapper.toGraph
-import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
+import app.notesmcp.android.data.mapper.toPendingChanges
 import app.notesmcp.android.data.mapper.toSummaries
 import app.notesmcp.android.data.mapper.toSummary
 import app.notesmcp.android.data.mapper.toTaskSummary
@@ -30,7 +31,6 @@ import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.InsightsRawDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
@@ -38,16 +38,16 @@ import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
+import app.notesmcp.android.data.remote.readPages
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.Graph
-import app.notesmcp.android.domain.model.Inbox
-import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.InboxTasks
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -55,12 +55,12 @@ import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.NotesPage
+import app.notesmcp.android.domain.model.PendingChanges
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
-import app.notesmcp.android.domain.model.TodayContent
-import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.DatedTasks
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.coroutines.CoroutineDispatcher
@@ -107,7 +107,6 @@ class ReadRepository(
     fun item(id: String): Resource<ItemDetail> =
         oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
 
-    /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
     /** The Tasks views saved on the server, so the phone shows the same ones as the web. */
     fun savedViews(): Resource<List<SavedView>> =
         resource("saved-views", SavedViewsDto.serializer(), { api.savedViews() }, SavedViewsDto::toViews)
@@ -127,29 +126,36 @@ class ReadRepository(
     fun notesWithTotal(): Resource<NotesPage> = notesPage()
 
     private var notePages = FIRST_NOTE_PAGES
+    private val notesFlight = SingleFlight<AppResult<Unit>>()
 
     /** Reads one more page of notes and keeps it on later refreshes this session. */
     suspend fun loadMoreNotes(): AppResult<Unit> {
-        notePages++
+        notesFlight.exclusive { notePages++ }
         return notes().refresh()
     }
 
     private fun fetchNotes() = suspend { collectPages(notePages, { api.notes(it) }) }
 
     /** Notes, newest first, as many pages as this session has asked for (1,000 at first). */
-    fun notes(): Resource<List<NoteSummary>> =
-        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page -> page.items.map { it.toNoteSummary() } }
+    fun notes(): Resource<List<NoteSummary>> = OneAtATime(
+        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page -> page.items.map { it.toNoteSummary() } },
+        notesFlight
+    )
 
     /** The same saved answer as [notes], with the server's total and whether more can be read. */
-    private fun notesPage(): Resource<NotesPage> = resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
-        NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
-    }
+    private fun notesPage(): Resource<NotesPage> = OneAtATime(
+        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
+            NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
+        },
+        notesFlight
+    )
 
     private var archivePages = FIRST_ARCHIVE_PAGES
+    private val archiveFlight = SingleFlight<AppResult<Unit>>()
 
     /** Reads one more page of the archive and keeps it on later refreshes this session. */
     suspend fun loadMoreArchive(): AppResult<Unit> {
-        archivePages++
+        archiveFlight.exclusive { archivePages++ }
         return archive().refresh()
     }
 
@@ -157,10 +163,16 @@ class ReadRepository(
      * Archived items, newest first, as many pages as this session has asked for; an older server's active items are
      * dropped. The page says how many are archived in all and whether more can be read, as Notes does.
      */
-    fun archive(): Resource<NotesPage> =
+    fun archive(): Resource<NotesPage> = OneAtATime(
         resource("archive", ItemPageDto.serializer(), {
-            collectPages(archivePages, { api.archived(it) }) { it.archived }
-        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) }
+            collectPages(archivePages, { api.archive.archived(it) }) { it.archived }
+        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) },
+        archiveFlight
+    )
+
+    /** Asked when Empty the archive is chosen, so its question names what is really deleted. */
+    suspend fun archivedLocalCount(): AppResult<Int> =
+        api.archive.localCount()
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
@@ -208,9 +220,11 @@ class ReadRepository(
         resource("tags", TagListDto.serializer(), { api.tags() }) { it.tags.map { tag -> tag.toSummary() } }
 
     fun sources(): Resource<List<SourceSummary>> =
-        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.sources.map { s -> s.toSummary() } }
+        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.items.map { s -> s.toSummary() } }
 
-    fun inbox(): Resource<Inbox> = resource("inbox", InboxDto.serializer(), { api.inbox() }, InboxDto::toInbox)
+    fun pendingChanges(): Resource<PendingChanges> = resource("review", ReviewDto.serializer(), {
+        api.pendingChanges()
+    }, ReviewDto::toPendingChanges)
 
     fun activity(): Resource<List<ChangeEntry>> =
         resource("activity", ActivityDto.serializer(), { api.activity() }) { it.events.map { e -> e.toEntry() } }
@@ -251,32 +265,35 @@ class ReadRepository(
         { api.stats().flatMap { stats -> api.projects().map { InsightsRawDto(stats, it) } } }
     ) { insights(it.stats, it.projects) }
 
-    /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    /** Inbox pages read this session: the first, plus one per "Load more". */
     private var inboxPages = 1
+    private val inboxFlight = SingleFlight<AppResult<Unit>>()
 
     /** The Inbox's tasks (no project, no date), as many pages as this session has asked for. */
-    fun inboxTasks(): Resource<InboxTasks> = resource("inbox-tasks", TaskListDto.serializer(), {
-        collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
-    }) { page ->
-        InboxTasks(page.tasks.map { it.toTaskSummary() }, page.total ?: page.tasks.size, more = page.nextCursor != null)
-    }
+    fun inboxTasks(): Resource<InboxTasks> = OneAtATime(
+        resource("inbox-tasks", TaskListDto.serializer(), {
+            collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
+        }) { page ->
+            InboxTasks(
+                page.tasks.map { it.toTaskSummary() },
+                page.total ?: page.tasks.size,
+                more =
+                page.nextCursor != null
+            )
+        },
+        inboxFlight
+    )
 
     /** Reads one more page of the Inbox and keeps it on later refreshes this session. */
     suspend fun loadMoreInbox(): AppResult<Unit> {
-        inboxPages++
+        inboxFlight.exclusive { inboxPages++ }
         return inboxTasks().refresh()
     }
 
     /** Review: agent changes, sources needing attention, and due or woken tasks. */
-    fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
-        combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
-            InboxContent(
-                changes = inbox.changes,
-                sources = sources.filter { it.needsAttention },
-                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
-                changesWaiting = maxOf(inbox.count, inbox.changes.size)
-            )
-        }
+    fun reviewContent(): Resource<ReviewContent> = pendingChanges().mapValue { pending ->
+        ReviewContent(changes = pending.changes, changesWaiting = maxOf(pending.count, pending.changes.size))
+    }
 }
 
 /** Upcoming's two task pages saved together. */
@@ -287,50 +304,29 @@ data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 @Serializable
 data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
 
-/**
- * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
- * more to read marks the result truncated.
- */
 /** Up to [maxPages] task pages joined, keeping the first page's total and the last page's cursor. */
 internal suspend fun collectTaskPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<TaskListDto>
-): AppResult<TaskListDto> {
-    var joined = when (val first = fetch(null)) {
-        is AppResult.Failure -> return first
-        is AppResult.Success -> first.value
-    }
-    repeat(maxPages - 1) {
-        val cursor = joined.nextCursor ?: return AppResult.Success(joined)
-        when (val result = fetch(cursor)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> joined = joined.copy(
-                tasks = (joined.tasks + result.value.tasks).distinctBy { it.id },
-                nextCursor = result.value.nextCursor
-            )
-        }
-    }
-    return AppResult.Success(joined)
+): AppResult<TaskListDto> = readPages(maxPages, fetch, TaskListDto::nextCursor) { all, page ->
+    all.copy(tasks = (all.tasks + page.tasks).distinctBy { it.id }, nextCursor = page.nextCursor)
 }
 
+/** Up to [maxPages] item pages joined, keeping the items [keep] accepts; a cut read keeps its cursor. */
 internal suspend fun collectPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,
     keep: (ItemDto) -> Boolean = { true }
-): AppResult<ItemPageDto> {
-    var cursor: String? = null
-    var total: Int? = null
-    val items = mutableListOf<ItemDto>()
-    repeat(maxPages) {
-        when (val result = fetch(cursor)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> {
-                items += result.value.items.filter(keep)
-                total = total ?: result.value.total
-                cursor = result.value.nextCursor
-            }
-        }
-        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total))
-    }
-    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total, nextCursor = cursor))
+): AppResult<ItemPageDto> = readPages(
+    maxPages,
+    { cursor -> fetch(cursor).map { page -> page.copy(items = page.items.filter(keep).distinctBy { it.id }) } },
+    ItemPageDto::nextCursor
+) { all, page ->
+    all.copy(
+        items = (all.items + page.items).distinctBy {
+            it.id
+        },
+        total = all.total ?: page.total,
+        nextCursor = page.nextCursor
+    )
 }

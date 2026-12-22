@@ -7,13 +7,15 @@ from typing import Any
 from veloce import HTTPException, JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
-from notesmcp.core.errors import NotesMCPError, RateLimitedError
-from notesmcp.core.paths import API_PREFIX
+from notesmcp.core.errors import DatabaseBusyError, NotesMCPError, RateLimitedError
+from notesmcp.core.limits import MAX_REQUEST_BYTES
+from notesmcp.core.paths import API_PREFIX, DESKTOP_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
 from notesmcp.services import changes
 from notesmcp.web import state as app_state
+from notesmcp.web.pages._render import render_page
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +97,29 @@ def framework_error_payload(exc: HTTPException) -> dict[str, Any]:
     detail = exc.detail
     message = detail if isinstance(detail, str) and detail else f"HTTP {exc.status_code}"
     details: dict[str, Any] = detail if isinstance(detail, dict) else {}
+    if exc.status_code == 413:
+        details = {**details, "limit_bytes": MAX_REQUEST_BYTES}
     return _payload(_HTTP_CODES.get(exc.status_code, "http_error"), message, details)
+
+
+# Paths whose callers are programs: they keep the JSON error shape whatever they accept.
+_MACHINE_PREFIXES = ("/api/", "/mcp", DESKTOP_PREFIX + "/")
+
+
+def _wants_page(request: Request) -> bool:
+    """A browser asking for HTML with GET or HEAD, outside the API, MCP and desktop paths."""
+    path = request.url.path or "/"
+    if request.method not in ("GET", "HEAD") or path.startswith(_MACHINE_PREFIXES):
+        return False
+    return "text/html" in request.headers.get("accept", "")
+
+
+def _page_not_found(request: Request) -> Response:
+    resp = render_page(
+        request, "notfound.html", "Page not found", "", fab=False, path=request.url.path
+    )
+    resp.status_code = 404
+    return resp
 
 
 def register_error_handlers(app: Veloce) -> None:
@@ -113,7 +137,10 @@ def register_error_handlers(app: Veloce) -> None:
         return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
 
     @app.exception_handler(HTTPException)
-    async def _framework_error(request: Request, exc: HTTPException) -> JSONResponse:
+    async def _framework_error(request: Request, exc: HTTPException) -> Response:
+        # A mistyped page address in a browser gets a page in the app shell; programs keep the JSON.
+        if exc.status_code == 404 and _wants_page(request):
+            return _page_not_found(request)
         return JSONResponse(
             framework_error_payload(exc),
             status_code=exc.status_code,
@@ -142,6 +169,14 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
+
+    @app.exception_handler(DatabaseBusyError)
+    async def _database_busy(request: Request, exc: DatabaseBusyError) -> JSONResponse:
+        return JSONResponse(
+            _payload(exc.code, str(exc), exc.details()),
+            status_code=exc.status,
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(RateLimitedError)
     async def _domain_rate_limited(request: Request, exc: RateLimitedError) -> JSONResponse:

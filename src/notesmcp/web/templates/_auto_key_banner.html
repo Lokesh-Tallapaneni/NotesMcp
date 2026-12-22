@@ -1,7 +1,9 @@
 {% if master_key_source == "auto" %}
 <div class="status-chip auto-key-banner" role="status" title="Kept in {{ master_key_path }}. Anyone who can read that file can open your saved sign-ins. Set NOTESMCP_MASTER_KEY or rotate the key in Settings.">
-  <span><b>NotesMCP made its own master key.</b> Anyone who can read its file can open your saved sign-ins.</span>
-  <a class="btn quiet" href="/settings?tab=master">Set your own key</a>
-  <button type="button" class="btn quiet" data-auto-key-hide>Hide for a week</button>
+  <span class="phone-hide"><b>NotesMCP made its own master key.</b> Anyone who can read its file can open your saved sign-ins.</span>
+  <a class="btn quiet phone-hide" href="/settings?tab=master">Set your own key</a>
+  <button type="button" class="btn quiet phone-hide" data-auto-key-hide>Hide for a week</button>
+  {#- A phone has room for one line: the warning and the hide button wait in Settings › Master key. #}
+  <a class="phone-only auto-key-short" href="/settings?tab=master">Generated master key · Set your own</a>
 </div>
 {% endif %}

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pydantic import RootModel
-
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
@@ -44,8 +42,6 @@ class TabCountsResponse(WireModel):
 
 class TasksViewResponse(PageFields):
     items: list[TaskRowResponse]
-    # Rows on this page per status word, plus all, no_due and due_today.
-    counts: dict[str, int]
     tab_counts: TabCountsResponse
     done_total: int
     now: str
@@ -83,10 +79,6 @@ class TaskStatusResponse(WireModel):
     status: str
     days_overdue: int
     waiting_on: int
-
-
-class TaskStatusesResponse(RootModel[dict[str, TaskStatusResponse]]):
-    """Task id to its status entry; notes and unknown ids are left out."""
 
 
 class PlanResponse(WireModel):

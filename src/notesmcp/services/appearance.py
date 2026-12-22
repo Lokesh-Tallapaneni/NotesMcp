@@ -6,6 +6,7 @@ import logging
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.paths import PAGES
 
 logger = logging.getLogger(__name__)
 
@@ -35,24 +36,7 @@ async def set_palette(agg: AggregatorService, palette: object) -> dict[str, str]
 
 
 # The phone bar: up to four of these, in this (the Menu's) order; Menu always follows them.
-PHONE_TABS = (
-    "today",
-    "inbox",
-    "review",
-    "tasks",
-    "notes",
-    "upcoming",
-    "projects",
-    "records",
-    "tree",
-    "map",
-    "insights",
-    "tags",
-    "activity",
-    "agents",
-    "sources",
-    "archive",
-)
+PHONE_TABS = tuple(page.key for page in PAGES if page.phone_tab)
 DEFAULT_PHONE_TABS = ("today", "inbox", "tasks", "notes")
 MAX_PHONE_TABS = 4
 _TABS_KEY = "phone_tabs"

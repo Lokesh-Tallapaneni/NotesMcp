@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from notesmcp.core.errors import AdapterError
@@ -65,6 +66,32 @@ class SyncBudget:
     @property
     def exhausted(self) -> bool:
         return self.items >= self.max_items or time.monotonic() >= self.deadline
+
+
+class Periodic:
+    """A step a source runs at most once per ``every`` (a full listing), timed in its store.
+
+    ``due`` is true before the first run and when the clock went back; ``ran`` marks a run that
+    did the whole step, so one cut short is tried again on the next sync.
+    """
+
+    def __init__(
+        self, store: ProviderStore, key: str, every: timedelta, clock: Callable[[], datetime]
+    ) -> None:
+        self._store = store
+        self._key = key
+        self._every = every
+        self._clock = clock
+
+    async def due(self) -> bool:
+        last = await self._store.checkpoint(self._key)
+        if last is None:
+            return True
+        elapsed = self._clock() - datetime.fromisoformat(last)
+        return not timedelta(0) <= elapsed < self._every
+
+    async def ran(self) -> None:
+        await self._store.set_checkpoint(self._key, self._clock().isoformat())
 
 
 class Checkpoint:

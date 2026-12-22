@@ -16,6 +16,7 @@ class HoldingUpResponse(WireModel):
     id: str
     title: str
     done: bool
+    ref: str | None = None
 
 
 class TodayWeekResponse(WireModel):
@@ -87,6 +88,8 @@ class DayEntryResponse(WireModel):
 class SlippedEntryResponse(DayEntryResponse):
     # True when the task was due (not just planned) on or before today.
     deadline: bool
+    # Its plan before the day closes, which Undo of "move to tomorrow" puts back; null if none.
+    plan: PlanResponse | None
 
 
 class CloseTheDayResponse(WireModel):

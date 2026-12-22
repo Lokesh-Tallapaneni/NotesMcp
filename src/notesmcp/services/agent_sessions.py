@@ -11,23 +11,18 @@ import logging
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.managed import (
     ANSWER_WINDOW,
     DEFAULT_PAIR_LIMIT,
     TOKEN_KEY,
     token_source,
 )
-from notesmcp.agent_sessions.runtime import PERMISSION_MODES
-from notesmcp.agent_sessions.runtimes import (
-    RUNTIME_LABELS,
-    RUNTIMES,
-    find_runtime_program,
-    missing_text,
-)
+from notesmcp.agent_sessions.runtime import PERMISSION_MODES, ModelChoice
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
@@ -43,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The supervisor answers the agent's messages, so its key never reads or acks its own inbox.
-INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
+INBOX_ACTIONS: Final = frozenset({"receive_messages", "ack_messages"})
 MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
 # A role is one line the agent reads on every turn ("Writes and runs tests").
@@ -93,6 +88,13 @@ class AgentView:
     state_since: str | None = None
     # When a usage limit lets it answer again; None unless limited with a known reset.
     resume_at: str | None = None
+    # The provider's models while it runs, when mode and model change without a restart.
+    models: tuple[ModelChoice, ...] = ()
+    switches_live: bool = False
+    # False when read-only and edit limit only file edits (see ``RuntimeSpec``).
+    asks_before_commands: bool = True
+    # The permission modes it may have ("ask" needs a runtime that can ask).
+    modes: tuple[str, ...] = PERMISSION_MODES
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +103,8 @@ class RuntimeStatus:
     label: str
     available: bool
     reason: str | None
+    # The permission modes its agents may have.
+    modes: tuple[str, ...] = PERMISSION_MODES
 
 
 def workdir_example() -> str:
@@ -112,24 +116,29 @@ def workdir_example() -> str:
     return "/home/you/project"  # personal-scan: allow
 
 
+def find_runtime_program(runtime: str) -> str | None:
+    """Where the program behind ``runtime`` is on this computer, or None when it is missing."""
+    spec = runtime_registry.get(runtime)
+    found = spec.find_program() if spec is not None else None
+    return found[0] if found else None
+
+
 def runtimes_status() -> list[RuntimeStatus]:
     """Each runtime and whether its program is installed here (signing in is not checked)."""
     out = []
-    for runtime in RUNTIMES:
-        found = find_runtime_program(runtime) is not None
-        reason = None if found else missing_text(runtime)
-        out.append(RuntimeStatus(runtime, RUNTIME_LABELS[runtime], found, reason))
+    for spec in runtime_registry.specs():
+        found = find_runtime_program(spec.name) is not None
+        reason = None if found else spec.missing_text()
+        out.append(RuntimeStatus(spec.name, spec.label, found, reason, spec.modes))
     return out
 
 
 async def _names(agg: AggregatorService, prefixes: set[str]) -> dict[str, str]:
-    names: dict[str, str] = {}
-    for prefix in prefixes:
-        if prefix == messaging.LOOPBACK_PREFIX:
-            names[prefix] = "You"
-            continue
-        agent = await agg.cache.get_agent(prefix)
-        names[prefix] = str(agent["display_name"]) if agent else prefix
+    keyed = [p for p in prefixes if p != messaging.LOOPBACK_PREFIX]
+    found = await agg.cache.agents.list_agent_names(keyed)
+    names = {p: found.get(p, p) for p in keyed}
+    if messaging.LOOPBACK_PREFIX in prefixes:
+        names[messaging.LOOPBACK_PREFIX] = "You"
     return names
 
 
@@ -138,30 +147,68 @@ def _int_setting(settings: dict[str, Any], name: str) -> int | None:
     return int(value) if isinstance(value, int | float) else None
 
 
-async def _paused_pairs(agg: AggregatorService, prefix: str) -> list[tuple[str, str]]:
-    """``(pair, peer)`` for each paused pair chat of ``prefix``; the pair reads ``a|b``."""
-    paused = []
-    for chat in await agg.cache.list_paused_chats():
-        if chat.kind != "pair":
-            continue
-        sides = sorted(m.prefix for m in await agg.cache.list_chat_members(chat.id))
-        if prefix in sides:
+async def _paused_pairs(agg: AggregatorService) -> dict[str, list[tuple[str, str]]]:
+    """``(pair, peer)`` for each paused pair chat, by member prefix; the pair reads ``a|b``."""
+    chats = [c for c in await agg.cache.agents.list_paused_chats() if c.kind == "pair"]
+    members = await agg.cache.agents.list_members_of_chats([c.id for c in chats])
+    paused: dict[str, list[tuple[str, str]]] = {}
+    for chat in chats:
+        sides = sorted(members[chat.id])
+        for prefix in sides:
             peer = next((s for s in sides if s != prefix), prefix)
-            paused.append(("|".join(sides), peer))
+            paused.setdefault(prefix, []).append(("|".join(sides), peer))
     return paused
 
 
-async def _view(
-    agg: AggregatorService, row: StoredManagedAgent, sup: Supervisor | None, *, local: bool
+def _asks_before_commands(runtime: str) -> bool:
+    spec = runtime_registry.get(runtime)
+    return spec is None or spec.asks_before_commands
+
+
+async def _views(
+    agg: AggregatorService,
+    rows: Sequence[StoredManagedAgent],
+    sup: Supervisor | None,
+    *,
+    local: bool,
+) -> list[AgentView]:
+    """Every row's view from a fixed number of reads, however many agents there are."""
+    paused = await _paused_pairs(agg)
+    names = await _names(agg, {peer for r in rows for _, peer in paused.get(r.key_prefix, ())})
+    idle = [r.key_prefix for r in rows if r.state == "idle"]
+    waiting = await waiting_texts(agg.cache, idle, now=agg.clock())
+    started = await _working_since(agg, rows)
+    return [
+        _view(
+            r,
+            sup,
+            local=local,
+            paused=paused.get(r.key_prefix, []),
+            names=names,
+            waiting=waiting,
+            started=started,
+        )
+        for r in rows
+    ]
+
+
+def _view(
+    row: StoredManagedAgent,
+    sup: Supervisor | None,
+    *,
+    local: bool,
+    paused: list[tuple[str, str]],
+    names: dict[str, str],
+    waiting: dict[str, str],
+    started: dict[str, str],
 ) -> AgentView:
-    paused = await _paused_pairs(agg, row.key_prefix)
-    names = await _names(agg, {peer for _, peer in paused})
     model = row.settings.get("model")
+    models = sup.models_of(row.id) if sup is not None else None
     return AgentView(
         id=row.id,
         name=row.name,
         runtime=row.runtime,
-        runtime_label=RUNTIME_LABELS.get(row.runtime, row.runtime),
+        runtime_label=runtime_registry.label(row.runtime),
         workdir=row.workdir,
         permission_mode=row.permission_mode,
         model=model if isinstance(model, str) else None,
@@ -171,52 +218,69 @@ async def _view(
         key_prefix=row.key_prefix,
         enabled=row.enabled,
         state=row.state,
-        state_text=await _state_text(agg, row),
+        state_text=waiting.get(row.key_prefix) or STATE_TEXT.get(row.state, row.state),
         last_error=row.last_error,
         paused=tuple(PausedThread(pair, peer, names[peer]) for pair, peer in paused),
         attach_command=sup.attach_command(row.id) if sup is not None and local else None,
         created_at=row.created_at,
-        working_since=await _working_since(agg, row),
+        working_since=started.get(row.id) if row.state == "working" else None,
         state_since=row.state_since,
         resume_at=row.resume_at if row.state == "limited" else None,
+        models=models or (),
+        switches_live=models is not None,
+        asks_before_commands=_asks_before_commands(row.runtime),
+        modes=_modes(row.runtime),
     )
 
 
-async def waiting_text(
-    cache: UnifiedCache, prefix: str, *, now: datetime | None = None
-) -> str | None:
-    """What an idle agent waits for: the person's approval of its messages, else the agents it
-    asked something in the last ANSWER_WINDOW that have not written back; None for nothing."""
-    held = await cache.count_held_from(prefix)
+def _waiting_for(held: int, agents: Sequence[str], names: dict[str, str]) -> str | None:
     if held:
         return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
-    since = (now or datetime.now(UTC)) - ANSWER_WINDOW
-    asked = await cache.list_open_question_recipients(prefix, since=since.isoformat())
-    owners = await chat_routing.owners_among(cache, asked)
-    agents = [p for p in asked if p not in owners]
     if not agents:
         return None
-    names = await cache.list_agent_names(agents)
     named = [names.get(p, p) for p in agents]
     if len(named) > 2:
         return f"Waiting for {named[0]} and {len(named) - 1} others"
     return "Waiting for " + " and ".join(named)
 
 
-async def _state_text(agg: AggregatorService, row: StoredManagedAgent) -> str:
-    waiting = await waiting_text(agg.cache, row.key_prefix) if row.state == "idle" else None
-    return waiting or STATE_TEXT.get(row.state, row.state)
+async def waiting_texts(
+    cache: UnifiedCache, prefixes: Sequence[str], *, now: datetime
+) -> dict[str, str]:
+    """What each idle agent among ``prefixes`` waits for: the person's approval of its messages,
+    else the agents it asked something in the last ANSWER_WINDOW that have not written back.
+    Agents waiting for nothing are left out; a fixed number of reads however many agents."""
+    held = await cache.agents.count_held_from(prefixes)
+    asked = await cache.agents.list_open_question_recipients(
+        [p for p in prefixes if not held.get(p)], since=(now - ANSWER_WINDOW).isoformat()
+    )
+    owners = await chat_routing.owners_among(cache, list({p for r in asked.values() for p in r}))
+    agents = {a: [p for p in r if p not in owners] for a, r in asked.items()}
+    names = await cache.agents.list_agent_names(list({p for r in agents.values() for p in r}))
+    texts = {p: _waiting_for(held.get(p, 0), agents.get(p, []), names) for p in prefixes}
+    return {p: t for p, t in texts.items() if t is not None}
 
 
-async def _working_since(agg: AggregatorService, row: StoredManagedAgent) -> str | None:
-    if row.state != "working":
-        return None
-    turns = await agg.cache.list_working_agent_turns()
-    return next((t.started_at for t in turns if t.agent_id == row.id), None)
+async def waiting_text(cache: UnifiedCache, prefix: str, *, now: datetime) -> str | None:
+    """What one idle agent waits for (see :func:`waiting_texts`); None for nothing."""
+    return (await waiting_texts(cache, [prefix], now=now)).get(prefix)
 
 
-async def _row(agg: AggregatorService, agent_id: str) -> StoredManagedAgent:
-    row = await agg.cache.get_managed_agent(agent_id)
+async def _working_since(
+    agg: AggregatorService, rows: Sequence[StoredManagedAgent]
+) -> dict[str, str]:
+    """When each working agent's earliest running turn began, by agent id."""
+    if not any(r.state == "working" for r in rows):
+        return {}
+    started: dict[str, str] = {}
+    for turn in await agg.cache.agents.list_working_agent_turns():
+        started.setdefault(turn.agent_id, turn.started_at)
+    return started
+
+
+async def require_managed_agent(cache: UnifiedCache, agent_id: str) -> StoredManagedAgent:
+    """The managed agent with this id; ``NotFoundError`` when there is none."""
+    row = await cache.agents.get_managed_agent(agent_id)
     if row is None:
         raise NotFoundError(f"managed agent not found: {agent_id}")
     return row
@@ -225,13 +289,22 @@ async def _row(agg: AggregatorService, agent_id: str) -> StoredManagedAgent:
 async def list_agents(
     agg: AggregatorService, sup: Supervisor | None, *, local: bool
 ) -> list[AgentView]:
-    return [await _view(agg, r, sup, local=local) for r in await agg.cache.list_managed_agents()]
+    return await _views(agg, await agg.cache.agents.list_managed_agents(), sup, local=local)
+
+
+async def recent_workdirs(agg: AggregatorService, *, limit: int = 5) -> list[str]:
+    """The folders agents work in, the most recently changed agent's first, each once."""
+    rows = sorted(
+        await agg.cache.agents.list_managed_agents(), key=lambda r: r.updated_at, reverse=True
+    )
+    return list(dict.fromkeys(r.workdir for r in rows))[:limit]
 
 
 async def get_agent(
     agg: AggregatorService, sup: Supervisor | None, agent_id: str, *, local: bool
 ) -> AgentView:
-    return await _view(agg, await _row(agg, agent_id), sup, local=local)
+    row = await require_managed_agent(agg.cache, agent_id)
+    return (await _views(agg, [row], sup, local=local))[0]
 
 
 def _checked_role(role: str) -> str:
@@ -244,8 +317,9 @@ def _checked_role(role: str) -> str:
 
 
 def _checked_runtime(runtime: str) -> str:
-    if runtime not in RUNTIMES:
-        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    if runtime not in runtime_registry.names():
+        allowed = ", ".join(runtime_registry.names())
+        raise ValidationError(field="runtime", reason=f"Use one of: {allowed}.")
     return runtime
 
 
@@ -272,10 +346,20 @@ def _checked_workdir(workdir: str) -> str:
     return str(path.resolve())
 
 
-def _checked_mode(mode: str) -> str:
+def _checked_mode(mode: str, runtime: str) -> str:
     if mode not in PERMISSION_MODES:
-        raise ValidationError(field="permission_mode", reason="Use read-only, edit or full.")
+        raise ValidationError(field="permission_mode", reason="Use read-only, edit, ask or full.")
+    if mode not in _modes(runtime):
+        label = runtime_registry.label(runtime)
+        reason = f"{label} cannot ask you about a tool call; use read-only, edit or full."
+        raise ValidationError(field="permission_mode", reason=reason)
     return mode
+
+
+def _modes(runtime: str) -> tuple[str, ...]:
+    """The permission modes an agent of ``runtime`` may have."""
+    spec = runtime_registry.get(runtime)
+    return spec.modes if spec is not None else PERMISSION_MODES
 
 
 def _checked_seconds(value: int | None, field: str, default_max: int) -> int | None:
@@ -289,7 +373,7 @@ def _checked_seconds(value: int | None, field: str, default_max: int) -> int | N
 async def _require_free_name(
     agg: AggregatorService, name: str, *, other_than: str | None = None
 ) -> None:
-    taken = await agg.cache.get_managed_agent_by_name(name)
+    taken = await agg.cache.agents.get_managed_agent_by_name(name)
     if taken is not None and taken.id != other_than:
         raise ConflictError(f"An agent named {taken.name} already exists.")
 
@@ -306,12 +390,14 @@ async def create_agent(
     model: str | None = None,
     role: str | None = None,
     known_actions: frozenset[str],
+    local: bool,
 ) -> AgentView:
-    """Add an agent with its own key and start it (when this server runs agents)."""
+    """Add an agent with its own key and start it (when this server runs agents); ``local``
+    is whether the caller is this computer, the only one shown how to attach to its session."""
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
     folder = _checked_workdir(workdir)
-    mode = _checked_mode(permission_mode)
+    mode = _checked_mode(permission_mode, runtime)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
@@ -331,7 +417,7 @@ async def create_agent(
     try:
         await messaging.register(cache, prefix=minted.prefix, display_name=name)
         await agg.credential_store.set(token_source(agent_id), TOKEN_KEY, minted.token)
-        await cache.add_managed_agent(
+        await cache.agents.add_managed_agent(
             agent_id=agent_id,
             name=name,
             runtime=runtime,
@@ -348,7 +434,7 @@ async def create_agent(
     logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
     if sup is not None:
         await sup.start_agent(agent_id)
-    return await get_agent(agg, sup, agent_id, local=True)
+    return await get_agent(agg, sup, agent_id, local=local)
 
 
 async def update_agent(
@@ -367,22 +453,27 @@ async def update_agent(
 ) -> AgentView:
     """Change an agent's settings; a running agent restarts (resuming its session) to use them.
 
-    The role alone needs no restart: every turn reads it afresh. A new ``runtime`` starts a new
+    The role alone needs no restart: every turn reads it afresh. Nor do the mode and model of a
+    runtime that switches live (``RuntimeCapability.SWITCH``): the mode applies to its next tool
+    call, the model to its next turn. A new ``runtime`` starts a new
     session (another provider cannot resume this one) and drops the old provider's model; each
     chat's first turn after it carries a handoff memo of the chat's recent history.
     """
-    row = await _row(agg, agent_id)
+    row = await require_managed_agent(agg.cache, agent_id)
     fields: dict[str, Any] = {}
     if name is not None:
         fields["name"] = _checked_name(name)
         await _require_free_name(agg, fields["name"], other_than=agent_id)
     if workdir is not None:
         fields["workdir"] = _checked_workdir(workdir)
-    if permission_mode is not None:
-        fields["permission_mode"] = _checked_mode(permission_mode)
     switch = runtime is not None and _checked_runtime(runtime) != row.runtime
     if switch:
         fields.update(runtime=runtime, session_ref=None)
+    if permission_mode is not None or switch:
+        mode = permission_mode if permission_mode is not None else row.permission_mode
+        checked = _checked_mode(mode, fields.get("runtime", row.runtime))
+        if checked != row.permission_mode:
+            fields["permission_mode"] = checked
     role = _checked_role(role) if role is not None else None
     for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
         _checked_seconds(value, key, top)
@@ -393,8 +484,8 @@ async def update_agent(
         if switch:
             settings.pop("model", None)
             settings["handoff"] = {
-                "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
-                "at": datetime.now(UTC).isoformat(),
+                "from": runtime_registry.label(row.runtime),
+                "at": agg.clock().isoformat(),
             }
         if model is not None:
             settings.pop("model", None)
@@ -416,21 +507,37 @@ async def update_agent(
         # Read the settings again inside the write: a restart can wait a while, and a change
         # saved meanwhile (a role, say) must not be replaced by the snapshot taken before it.
         async with agg.cache.transaction():
-            current = await _row(agg, agent_id)
+            current = await require_managed_agent(agg.cache, agent_id)
             update = {k: v for k, v in fields.items() if k != "settings"}
             settings = changed(current.settings)
             if settings != current.settings:
                 update["settings"] = settings
             if update:
-                await agg.cache.update_managed_agent(agent_id, **update)
+                await agg.cache.agents.update_managed_agent(agent_id, **update)
+            if switch:
+                # Another provider cannot resume these sessions; each conversation starts anew.
+                await agg.cache.agents.delete_chat_sessions(agent_id)
 
-    if _needs_restart(row, fields) and sup is not None and row.enabled:
-        await sup.restart_agent(agent_id, before_start=apply)
-    else:
+    if not (_needs_restart(row, fields) and sup is not None and row.enabled):
         await apply()
+    elif _switchable(row, fields):
+        await apply()
+        if not await sup.switch(agent_id):
+            await sup.restart_agent(agent_id)
+    else:
+        await sup.restart_agent(agent_id, before_start=apply)
     if "name" in fields:
         await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
     return await get_agent(agg, sup, agent_id, local=True)
+
+
+def _switchable(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
+    """A change only of mode, model or role, which a runtime that switches live takes as is."""
+    if set(fields) - {"settings", "permission_mode"}:
+        return False
+    settings = fields.get("settings", row.settings)
+    keys = (set(settings) | set(row.settings)) - {"role", "model"}
+    return all(settings.get(k) == row.settings.get(k) for k in keys)
 
 
 def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
@@ -443,42 +550,44 @@ def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
 
 async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:
     """Stop it, revoke its key and forget it; messages sent to it stay unread."""
-    row = await _row(agg, agent_id)
+    row = await require_managed_agent(agg.cache, agent_id)
     if sup is not None:
         await sup.stop_agent(agent_id)
-    await ak.revoke(agg.cache, prefix=row.key_prefix)
-    for chat_id in await agg.cache.remove_chat_member(row.key_prefix):
-        await messaging.announce_chat(
-            agg.cache, agg.publish_event, chat_id=chat_id, change="details"
-        )
-    await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
-    await agg.cache.delete_managed_agent(agent_id)
+    # One block: a failure part way leaves the agent whole, so trying again works.
+    async with agg.cache.transaction():
+        await ak.revoke(agg.cache, prefix=row.key_prefix)
+        for chat_id in await agg.cache.agents.remove_chat_member(row.key_prefix):
+            await messaging.announce_chat(
+                agg.cache, agg.publish_event, chat_id=chat_id, change="details"
+            )
+        await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
+        await agg.cache.agents.delete_managed_agent(agent_id)
     if sup is not None:
         sup.forget_state_folder(agent_id)
     logger.info("managed_agent_deleted", extra={"agent_id": agent_id})
 
 
 async def start_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).start_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def stop_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).stop_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def restart_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).restart_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def stop_answer(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
     """End the answer the agent is writing without trying it again."""
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).stop_answer(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
@@ -492,13 +601,26 @@ def _running(sup: Supervisor | None) -> Supervisor:
 async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str) -> None:
     """Let the pair chat ``a|b`` paused by the reply limit run again."""
     sides = pair.split("|")
-    chat = await agg.cache.get_chat(pair_chat_id(*sides)) if len(sides) == 2 else None
+    chat = await agg.cache.agents.get_chat(pair_chat_id(*sides)) if len(sides) == 2 else None
     if chat is None or chat.paused_at is None:
         raise NotFoundError(f"no paused thread {pair}")
+    await resume_chat(agg.cache, sup, chat.id, publish_event=agg.publish_event)
+
+
+async def resume_chat(
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    chat_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Let a paused chat run again, whatever paused it; the one place the rule lives."""
     if sup is not None:
-        await sup.resume_chat(chat.id)
-    else:
-        await agg.cache.update_chat(chat.id, reply_count=0, paused_at=None)
+        await sup.resume_chat(chat_id)
+        return
+    async with cache.transaction():
+        await cache.agents.update_chat(chat_id, reply_count=0, paused_at=None)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
 
 
 __all__ = [
@@ -512,7 +634,9 @@ __all__ = [
     "delete_agent",
     "get_agent",
     "list_agents",
+    "require_managed_agent",
     "restart_agent",
+    "resume_chat",
     "resume_pair",
     "runtimes_status",
     "start_agent",
@@ -520,4 +644,5 @@ __all__ = [
     "stop_answer",
     "update_agent",
     "waiting_text",
+    "waiting_texts",
 ]

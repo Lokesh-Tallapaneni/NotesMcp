@@ -21,11 +21,13 @@ from notesmcp.aggregator.sync import SourceStatus
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
 from notesmcp.providers.contract import SyncResult
+from notesmcp.services.agent_chat_views import ChatSummary
 from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
 from notesmcp.services.items import Planning
 from notesmcp.web.schemas import (
+    AgentChatResponse,
     AgentContextCountsResponse,
     AgentContextResponse,
     BulkItemError,
@@ -44,6 +46,11 @@ from notesmcp.web.schemas import (
     SyncResultResponse,
     TaskStatusResponse,
 )
+
+
+def serialize_chat_summary(summary: ChatSummary) -> AgentChatResponse:
+    """One agent chat as a list row and as the answer of a chat write."""
+    return AgentChatResponse.model_validate(asdict(summary))
 
 
 def serialize_project(p: Project, target_at: str | None) -> ProjectResponse:
@@ -93,6 +100,8 @@ def serialize_item(
         updated_at=item.updated_at,
         archived=item.archived,
         archived_at=item.archived_at,
+        number=item.number,
+        ref=item.ref,
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
         assignee=item.assignee,
@@ -160,6 +169,7 @@ async def serialize_item_rows(
         statuses=None
         if rows.statuses is None
         else {k: TaskStatusResponse.model_validate(v) for k, v in rows.statuses.items()},
+        made_by=rows.made_by,
         searched_sources=None
         if searched is None
         else [SearchedSourceResponse(**asdict(s)) for s in searched],
@@ -200,6 +210,9 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         state=card.state,
         error=card.error,
         warnings=list(card.warnings),
+        ratelimit_remaining=card.ratelimit_remaining,
+        ratelimit_resets_at=card.ratelimit_resets_at,
+        next_retry_after=card.next_retry_after,
         **source_display(card.name),
     )
 
@@ -212,6 +225,7 @@ async def serialize_agent_context(
         {
             "overdue": ctx.overdue,
             "due_today": ctx.due_today,
+            "planned_today": ctx.planned_today,
             "snoozed_waking_today": ctx.snoozed_waking_today,
             "recently_done": ctx.recently_done,
             "inbox": ctx.inbox,
@@ -236,6 +250,9 @@ async def serialize_agent_context(
             sources_grey=ctx.counts.sources_grey,
             sources_unconfigured=ctx.counts.sources_unconfigured,
         ),
+        truncated=ctx.truncated,
+        totals=ctx.totals,
+        next_cursor=ctx.next_cursor,
         partial=ctx.partial,
         limits=None if ctx.limits is None else dict(ctx.limits),
     )

@@ -97,7 +97,7 @@ async def test_concurrent_patches_by_id_do_not_lose_updates(agg: AggregatorServi
             )
         ]
     )
-    stored = await agg.cache.get_record(record_id)
+    stored = await agg.cache.records.get_record(record_id)
     assert stored is not None and stored["data"] == {"a": "1", "b": "2"}
 
 
@@ -115,7 +115,7 @@ async def test_a_delete_cannot_leave_a_dangling_reference(agg: AggregatorService
         )
         job = outcomes[1]
         if isinstance(job, records.WriteResult):
-            assert await agg.cache.get_record(company) is not None
+            assert await agg.cache.records.get_record(company) is not None
 
 
 def _keyed() -> RecordTypeDef:

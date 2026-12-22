@@ -9,7 +9,7 @@ STATES = {"ok", "stale", "failing", "not_configured"}
 
 
 def test_source_cards_report_state_not_a_health_light(client) -> None:  # noqa: F811
-    [card] = client.get("/api/v1/sources", headers=H).json()["sources"]
+    [card] = client.get("/api/v1/sources", headers=H).json()["items"]
     assert card["state"] in STATES
     assert {"name", "is_remote", "last_sync_age_secs"} <= set(card)
     assert "health" not in card and "unconfigured" not in card

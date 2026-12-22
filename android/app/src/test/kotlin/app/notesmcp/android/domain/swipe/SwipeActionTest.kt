@@ -30,6 +30,21 @@ class SwipeActionTest {
     }
 
     @Test
+    fun `due tomorrow moves the day in the server zone and keeps the time of day`() {
+        // Due 2 days ago at 15:30 in Kolkata (10:00 UTC); now is 15:30 on the 25th there.
+        val action = SwipeAction.DUE_TOMORROW.toItemAction(now, zone, "2026-11-23T15:30:00+05:30") as ItemAction.SetDue
+        assertEquals("2026-11-26T15:30:00+05:30", action.due)
+        assertEquals(ItemAction.SetDue("2026-11-23T15:30:00+05:30"), action.inverse())
+    }
+
+    @Test
+    fun `due tomorrow on a task without a date is undone by clearing it`() {
+        val action = SwipeAction.DUE_TOMORROW.toItemAction(now, zone) as ItemAction.SetDue
+        assertEquals(26, java.time.OffsetDateTime.parse(action.due).dayOfMonth)
+        assertEquals(ItemAction.ClearDue, action.inverse())
+    }
+
+    @Test
     fun `next cycles through every choice and wraps`() {
         var current = SwipeAction.NONE
         val seen = mutableListOf<SwipeAction>()

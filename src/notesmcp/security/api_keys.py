@@ -302,9 +302,9 @@ async def _finish_handover(cache: UnifiedCache, prefix: str, now: str) -> None:
         logger.info("api_key_replaced", extra={"prefix": prefix, "replaced": old})
 
 
-async def list_keys(cache: UnifiedCache) -> list[APIKey]:
-    """Return every minted key (active + revoked) for the UI list view."""
-    rows = await cache.list_api_keys()
+async def list_keys(cache: UnifiedCache, *, revoked_since: str | None = None) -> list[APIKey]:
+    """Every minted key (active + revoked), or with ``revoked_since`` none revoked before it."""
+    rows = await cache.list_api_keys(revoked_since=revoked_since)
     fences = await cache.list_api_key_projects([str(r["prefix"]) for r in rows])
     return [_key_from_row(r, fences.get(str(r["prefix"]), ())) for r in rows]
 
@@ -362,6 +362,12 @@ async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) ->
         if access == "write":
             write |= tree.get(project_id, frozenset())
     return Fence(roots=tuple(roots), read=frozenset(read), write=frozenset(write))
+
+
+async def key_fence(cache: UnifiedCache, prefix: str) -> Fence | None:
+    """The fence key ``prefix`` reads within today, or None when it is not fenced."""
+    roots = (await cache.list_api_key_projects([prefix])).get(prefix, ())
+    return await expand_fence(cache, roots) if roots else None
 
 
 async def key_actor(cache: UnifiedCache, key: APIKey) -> Actor:
@@ -450,6 +456,7 @@ __all__ = [
     "expand_fence",
     "has_any_active_key",
     "key_actor",
+    "key_fence",
     "list_keys",
     "mint",
     "parse_token",

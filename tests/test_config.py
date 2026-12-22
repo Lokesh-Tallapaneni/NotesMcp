@@ -1,9 +1,11 @@
 import os
+import re
 from pathlib import Path
 
 import pytest
 
-from notesmcp.config import Settings
+import notesmcp
+from notesmcp.config import Settings, unknown_env_vars
 from notesmcp.core.errors import ConfigError
 from notesmcp.registry import lookup
 from tests.databases import SQLITE_DEFAULT
@@ -315,6 +317,22 @@ def _config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, toml: str | Non
 
 
 @pytest.mark.usefixtures("config_toml")
+def test_a_setting_no_longer_read_in_config_toml_is_ignored_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(
+        monkeypatch, tmp_path, 'github_owner = "acme"\nazure_cache_path = "x.db"\nweb_port = 9001\n'
+    )
+    with caplog.at_level("WARNING", logger="notesmcp.config"):
+        s = Settings()
+    assert s.web_port == 9001
+    ignored = sorted(r.setting for r in caplog.records if r.msg == "setting_ignored")  # type: ignore[attr-defined]
+    assert ignored == ["azure_cache_path", "github_owner"]
+
+
+@pytest.mark.usefixtures("config_toml")
 def test_config_toml_sets_a_value(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)
@@ -406,6 +424,43 @@ def test_startup_log_says_when_no_config_file_is_read(
         Settings().log_config_files()
     assert "config.toml: none" in caplog.text
     assert ".env: none" in caplog.text
+
+
+@pytest.mark.usefixtures("config_toml")
+def test_startup_names_a_notesmcp_variable_nothing_reads_but_never_its_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, None)
+    monkeypatch.setenv("NOTESMCP_GITHUB_STALE_SEC", "typo-value")
+    monkeypatch.setenv("NOTESMCP_GITHUB_STALE_SECS", "60")
+    (tmp_path / ".env").write_text("NOTESMCP_WEB_PROT=typo-value\nOTHER=x\n", encoding="utf-8")
+    with caplog.at_level("INFO", logger="notesmcp.config"):
+        Settings().log_config_files()
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warned == [
+        "Ignored, no setting has these names: NOTESMCP_GITHUB_STALE_SEC, NOTESMCP_WEB_PROT"
+    ]
+    assert "typo-value" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["NOTESMCP_GITHUB_TOKEN", "NOTESMCP_PLUGINS", "NOTESMCP_STORAGE_BACKEND", "NOTESMCP_LOG_LEVEL"],
+)
+def test_a_credential_a_direct_variable_a_retired_name_or_a_field_is_known(name: str) -> None:
+    assert unknown_env_vars([name, "PATH"], Settings.model_fields) == []
+
+
+def test_every_notesmcp_variable_the_code_names_is_known() -> None:
+    # A new os.environ read must be added to OTHER_ENV_VARS, or startup would call it a typo.
+    named = {
+        match
+        for path in Path(notesmcp.__file__).parent.rglob("*.py")
+        for match in re.findall(r"[\"'](NOTESMCP_[A-Z0-9_]*[A-Z0-9])[\"']", path.read_text("utf-8"))
+    }
+    assert unknown_env_vars(named, Settings.model_fields) == []
 
 
 @SQLITE_DEFAULT

@@ -19,7 +19,7 @@ def _make(client: TestClient, title: str, tags: list[str] | None = None) -> str:
 
 def _found(client: TestClient, text: str) -> set[str]:  # noqa: F811
     query = urlencode({"q": text, "limit": 50})
-    response = client.get(f"/api/v1/queries/find-items?{query}", headers=H)
+    response = client.get(f"/api/v1/queries/search?{query}", headers=H)
     assert response.status_code == 200
     return {item["title"] for item in response.json()["items"]}
 
@@ -33,8 +33,8 @@ def workspace(client: TestClient) -> TestClient:  # noqa: F811
     blocker = _make(client, "blocker")
     blocked = _make(client, "waiting task")
     added = client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
         headers=H,
     )
     assert added.status_code == 201

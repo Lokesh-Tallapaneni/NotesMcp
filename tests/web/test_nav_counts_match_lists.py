@@ -41,7 +41,7 @@ def test_tasks_in_an_archived_project_are_not_counted(client: TestClient) -> Non
     project = client.post("/api/v1/projects", json={"name": "Old"}, headers=H).json()["id"]
     _make(client, "in old project", project_id=project)
     _make(client, "free task")
-    client.post(f"/api/v1/projects/{project}/archive", headers=H)
+    client.patch(f"/api/v1/projects/{project}", json={"archived": True}, headers=H)
     assert _counts(client)["tasks"] == _listed_tasks(client) == 1
 
 

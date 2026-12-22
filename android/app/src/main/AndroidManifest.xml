@@ -8,6 +8,7 @@
     <application
         android:name=".NotesApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
@@ -63,6 +64,9 @@
         </receiver>
         <receiver
             android:name=".data.reminder.ReminderActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".data.reminder.AgentAskReceiver"
             android:exported="false" />
         <!-- Hands a downloaded attachment to another app (Open with, Share) as a read-only content:// grant. -->
         <provider

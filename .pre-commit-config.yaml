@@ -18,3 +18,12 @@ repos:
     rev: v1.5.0
     hooks:
       - id: detect-secrets
+  # One format for the stylesheet (the same command formatted it once); CSS has no other linter here.
+  - repo: local
+    hooks:
+      - id: prettier-css
+        name: prettier (css)
+        language: node
+        entry: prettier --write --print-width 120 --end-of-line auto
+        additional_dependencies: ["prettier@3.3.3"]
+        files: \.css$

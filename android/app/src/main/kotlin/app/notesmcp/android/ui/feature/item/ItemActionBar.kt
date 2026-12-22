@@ -11,14 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.SheetTitle
-import app.notesmcp.android.ui.common.snoozeChoiceText
+import app.notesmcp.android.ui.common.SnoozeTimeChoices
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -86,13 +85,16 @@ fun ItemActionBar(
                     onOpenSheet(ItemSheet.SNOOZE)
                 }
             }
-            Guarded(localAvailable, explainLocal) {
-                val (label, action) = if (detail.archived) {
-                    R.string.action_restore to ItemAction.Restore
-                } else {
-                    R.string.action_archive to ItemAction.Archive
+            // An open task's Archive lives in More, so Complete, Due, Snooze and More fit one line.
+            if (archiveIsAButton(detail)) {
+                Guarded(localAvailable, explainLocal) {
+                    val (label, action) = if (detail.archived) {
+                        R.string.action_restore to ItemAction.Restore
+                    } else {
+                        R.string.action_archive to ItemAction.Archive
+                    }
+                    AppButton(stringResource(label), { run(action) }, enabled = localAvailable)
                 }
-                AppButton(stringResource(label), { run(action) }, enabled = localAvailable)
             }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 AppButton(stringResource(R.string.action_more), { onOpenSheet(ItemSheet.MORE) }, enabled = available)
@@ -192,42 +194,67 @@ private fun ActionSheets(
         run(action)
     }
     BottomSheet(visible = sheet == ItemSheet.SNOOZE, onDismiss = close) {
-        SheetTitle(stringResource(R.string.snooze_title))
-        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
-            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
-                choose(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
-            }
-        }
+        SnoozeTimeChoices(clock.now, clock.zone) { choose(ItemAction.Snooze(it)) }
     }
     BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
-        DueChoices(clock.now, clock.zone, canClear = detail.dueAt != null, choose = choose)
+        DueChoices(
+            clock.now,
+            clock.zone,
+            canClear = detail.dueAt != null,
+            dueAt = detail.dueAt,
+            choose = choose
+        )
     }
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
         MoreEdit(detail, open, openLocal)
-        MoreOrganise(detail, state, open, openLocal, choose)
+        MoreOrganise(detail, state, open, openLocal, choose) {
+            // Refused for a provider's item, as the button is: the choice explains instead.
+            if (state.providerItem) {
+                close()
+                explainReadOnly()
+            } else {
+                choose(ItemAction.Archive)
+            }
+        }
         if (detail.isTask) MoreSchedule(open)
     }
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
-        SheetTitle(stringResource(R.string.item_priority))
-        Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes()), selected = level == detail.priority) {
-                choose(ItemAction.SetPriority(level))
-            }
+        PriorityChoices(stringResource(R.string.item_priority), detail.priority, canClear = detail.priority != null) {
+            choose(ItemAction.SetPriority(it, undo = ItemAction.SetPriority(detail.priority)))
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
+        // The current plan is marked, as Priority marks its level; Clear is an action, never marked.
+        val plan = PlanChoice.of(detail, clock.now.atZone(clock.zone).toLocalDate())
+        val planBack = ItemAction.SetPlan(detail.planDay, detail.planEvening)
         SheetTitle(stringResource(R.string.plan_title))
-        ChoiceButton(stringResource(R.string.plan_today)) { choose(ItemAction.SetPlan("today")) }
-        ChoiceButton(stringResource(R.string.plan_evening)) { choose(ItemAction.SetPlan("today", true)) }
-        ChoiceButton(stringResource(R.string.plan_tomorrow)) { choose(ItemAction.SetPlan("tomorrow")) }
-        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null)) }
+        ChoiceButton(stringResource(R.string.plan_today), plan == PlanChoice.TODAY) {
+            choose(ItemAction.SetPlan("today", undo = planBack))
+        }
+        ChoiceButton(stringResource(R.string.plan_evening), plan == PlanChoice.EVENING) {
+            choose(ItemAction.SetPlan("today", true, planBack))
+        }
+        ChoiceButton(stringResource(R.string.plan_tomorrow), plan == PlanChoice.TOMORROW) {
+            choose(ItemAction.SetPlan("tomorrow", undo = planBack))
+        }
+        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null, undo = planBack)) }
     }
     BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
         SheetTitle(stringResource(R.string.repeat_title))
-        RepeatChoice.entries.forEach { repeat ->
-            ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
+        RepeatChoices(detail.repeatRule, detail.repeatLabel, keep = close) { choose(ItemAction.SetRepeat(it)) }
+    }
+}
+
+/** The web's choices, the current one checked; a rule a source set that is not among them is shown checked too. */
+@Composable
+private fun RepeatChoices(rule: String?, label: String?, keep: () -> Unit, set: (String?) -> Unit) {
+    val listed = RepeatChoice.entries.any { it.rule == rule }
+    RepeatChoice.entries.forEach { repeat ->
+        if (repeat == RepeatChoice.NONE && !listed) {
+            ChoiceButton(label ?: rule.orEmpty(), selected = true, onClick = keep)
         }
+        ChoiceButton(stringResource(repeat.label), repeat.rule == rule) { set(repeat.rule) }
     }
 }
 
@@ -249,7 +276,8 @@ private fun MoreOrganise(
     state: ItemActionsUiState,
     open: (ItemSheet) -> Unit,
     openLocal: (ItemSheet) -> Unit,
-    choose: (ItemAction) -> Unit
+    choose: (ItemAction) -> Unit,
+    archive: () -> Unit
 ) {
     MenuGroupTitle(stringResource(R.string.more_group_organise))
     MenuItem(stringResource(R.string.item_move), R.drawable.ic_projects, { openLocal(ItemSheet.MOVE) })
@@ -262,7 +290,13 @@ private fun MoreOrganise(
     if (detail.isTask) {
         MenuItem(stringResource(R.string.more_priority), R.drawable.ic_priority, { open(ItemSheet.PRIORITY) })
     }
+    if (!archiveIsAButton(detail)) {
+        MenuItem(stringResource(R.string.action_archive), R.drawable.ic_archive, { archive() })
+    }
 }
+
+/** Archive (or Restore) is a button beside More except on an open task, whose row is already full. */
+internal fun archiveIsAButton(detail: ItemDetail): Boolean = !detail.isTask || detail.done || detail.archived
 
 /** Schedule: due date, the plan for a day, and repeating. One place for every "when". */
 @Composable

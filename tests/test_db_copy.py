@@ -13,6 +13,8 @@ from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.db_copy import run_db_copy
 from notesmcp.desktop.instance import InstanceLock
 from notesmcp.entrypoint import main
+from notesmcp.storage.file_lock import FileLock
+from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
 from tests.databases import SQLITE_DEFAULT, fresh_postgres_dsn, make_sqlite_cache
 
 
@@ -93,6 +95,35 @@ async def test_a_running_desktop_app_on_the_source_is_refused(
     finally:
         lock.release()
     assert not (tmp_path / "copy.db").exists()
+
+
+@SQLITE_DEFAULT
+async def test_a_server_running_on_the_sqlite_target_is_refused(
+    settings: Settings, tmp_path: Path
+) -> None:
+    await _seeded_file(settings.sqlite_path)
+    target = tmp_path / "live.db"
+    await _seeded_file(target)
+    server = FileLock.acquire(Path(f"{target}{BACKGROUND_LOCK_SUFFIX}"))
+    assert server is not None
+    try:
+        with pytest.raises(ConfigError, match="server is running"):
+            await run_db_copy(
+                target=f"sqlite:///{target}",
+                source=None,
+                force=True,
+                settings=settings,
+                ask=lambda _: "yes",
+                out=print,
+            )
+    finally:
+        server.release()
+    cache = make_sqlite_cache(target)
+    await cache.open()
+    try:
+        assert [tuple(r) for r in await cache._db.fetch_all("SELECT id FROM items")] == [("i1",)]
+    finally:
+        await cache.close()
 
 
 async def test_a_server_on_the_postgres_target_is_refused(

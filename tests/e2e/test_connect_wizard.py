@@ -117,6 +117,9 @@ def _walk(server: Server, token: str) -> dict[str, object]:
             page.locator("#list b", has_text="First sync").wait_for()
             out["title"] = page.locator("#list b").last.inner_text()
             out["synced"] = page.locator("#list .panel .meta").last.inner_text()
+            out["next"] = page.locator("#list .panel .hstack a").evaluate_all(
+                "els => els.map(a => [a.textContent, a.getAttribute('href'), a.className])"
+            )
         except sync_api.TimeoutError:
             out["checked"] = False
             out["error"] = page.locator("#err").inner_text()
@@ -132,7 +135,36 @@ async def test_the_wizard_walks_choose_sign_in_check_and_first_sync(unlocked: Se
     assert out["done_2"] == 1 and out["checked"] is True, out
     assert "42 ms" in str(out["latency"]) and out["title"] == "First sync finished"
     assert "7 items pulled in" in str(out["synced"])
+    # The items are the next step; Sources is the quiet one.
+    assert out["next"] == [
+        ["See your items", "/search?q=source%3Atodoist", "btn primary"],
+        ["Go to Sources", "/sources", "btn quiet"],
+    ]
     assert unlocked.saved and unlocked.saved[0][0] == "todoist"
+
+
+def _refresh_while_signing_in(server: Server) -> dict[str, object]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server)
+        page.locator("[data-pick=todoist]").click()
+        box = page.locator("#connect-form input[name]").first
+        box.fill("typed before switching tabs")
+        # What a live refresh does on a timer tick, a server change or a return to the tab.
+        page.evaluate("document.dispatchEvent(new Event('nm:changed'))")
+        page.wait_for_timeout(800)
+        out = {"value": box.input_value(), "form": page.locator("#connect-form").count()}
+        page.get_by_role("button", name="Back").click()
+        page.locator("[data-pick=todoist]").wait_for()
+        out["back_to_choose"] = True
+        browser.close()
+    return out
+
+
+async def test_a_live_refresh_keeps_what_was_typed_in_the_sign_in_form(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _refresh_while_signing_in(unlocked))
+    assert out == {"value": "typed before switching tabs", "form": 1, "back_to_choose": True}
 
 
 async def test_bad_credentials_stay_on_sign_in_with_an_error(unlocked: Server) -> None:
@@ -163,6 +195,7 @@ async def test_a_slow_first_sync_is_reported_as_running_not_failed(unlocked: Ser
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk(unlocked, "good-token"))
     assert out["title"] == "First sync is running"
     assert "continues in the background" in str(out["synced"])
+    assert [a[0] for a in out["next"]] == ["See what has arrived", "Go to Sources"]  # type: ignore[union-attr]
 
 
 def _locked_deep_link(server: Server) -> dict[str, Any]:
@@ -192,14 +225,15 @@ def _welcome_with(server: Server, status: int) -> dict[str, Any]:
         page.goto(f"{server.base_url}/settings/login?next=/welcome")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.route(
-            "**/api/v1/agent-sessions",
+            "**/api/v1/agents",
             lambda route: route.fulfill(status=status, content_type="application/json", body="{}"),
         )
         page.keyboard.press("Enter")
         page.wait_for_url("**/welcome")
         page.wait_for_load_state("networkidle")
         out = {
-            "error": page.locator("#err").inner_text(),
+            # A failed load is said where the list would be, with Retry.
+            "error": " ".join(page.locator("#list .load-failed").all_inner_texts()),
             "steps": page.locator("#list .row .title").all_inner_texts(),
         }
         browser.close()

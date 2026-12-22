@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -58,7 +59,6 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -119,7 +119,7 @@ fun AgentChatRoute(
         val chatId = state.chat?.id ?: return@LaunchedEffect
         if (archivedHere(catalogState.notice, chatId, noticeOnArrival)) viewModel.onEvent(ChatEvent.Archived)
     }
-    val share = exportChat?.let { rememberChatShare(it) }
+    val share = exportChat?.let { rememberChatShare(it) { viewModel.onEvent(ChatEvent.ShareFailed) } }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
@@ -161,21 +161,60 @@ internal fun archivedHere(notice: CatalogNotice?, chatId: String, seenOnArrival:
 
 /** What is open over the chat: a sheet or a dialog. */
 private sealed interface ChatOverlay {
-    data object Mode : ChatOverlay
+    /** The name it is kept under across rotation. */
+    val saveTag: String
 
-    data object More : ChatOverlay
+    data object Mode : ChatOverlay {
+        override val saveTag get() = "mode"
+    }
 
-    data object Rename : ChatOverlay
+    data object More : ChatOverlay {
+        override val saveTag get() = "more"
+    }
 
-    data class EditHeld(val post: ChatPost) : ChatOverlay
+    data object Rename : ChatOverlay {
+        override val saveTag get() = "rename"
+    }
 
-    data class Decline(val post: ChatPost) : ChatOverlay
+    /** An overlay about one post, kept across rotation by the post's id. */
+    sealed interface OnPost : ChatOverlay {
+        val post: ChatPost
+    }
 
-    data class EditQueued(val post: ChatPost) : ChatOverlay
+    data class EditHeld(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "held"
+    }
+
+    data class Decline(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "decline"
+    }
+
+    data class EditQueued(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "queued"
+    }
 
     /** What a long press on a post offers: Reply, and for an agent's answer, keeping it as a note or task. */
-    data class PostMenu(val post: ChatPost) : ChatOverlay
+    data class PostMenu(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "menu"
+    }
 }
+
+private val PLAIN_OVERLAYS = listOf(ChatOverlay.Mode, ChatOverlay.More, ChatOverlay.Rename).associateBy { it.saveTag }
+private val POST_OVERLAYS: Map<String, (ChatPost) -> ChatOverlay> = mapOf(
+    "held" to ChatOverlay::EditHeld,
+    "decline" to ChatOverlay::Decline,
+    "queued" to ChatOverlay::EditQueued,
+    "menu" to ChatOverlay::PostMenu
+)
+
+/** Keeps the open sheet across rotation: its kind and post id, the post found again in the chat on return. */
+private fun overlaySaver(postOf: (String) -> ChatPost?) = Saver<ChatOverlay?, List<String>>(
+    save = { overlay -> overlay?.let { listOfNotNull(it.saveTag, (it as? ChatOverlay.OnPost)?.post?.id) } },
+    restore = { saved ->
+        val tag = saved.first()
+        PLAIN_OVERLAYS[tag] ?: saved.getOrNull(1)?.let(postOf)?.let { post -> POST_OVERLAYS[tag]?.invoke(post) }
+    }
+)
 
 @Composable
 internal fun AgentChatScreen(
@@ -185,7 +224,7 @@ internal fun AgentChatScreen(
     onBack: () -> Unit,
     focusPost: String? = null
 ) {
-    var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
+    var overlay by rememberSaveable(stateSaver = overlaySaver(state::postOf)) { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
         ChatHeader(state, onBack) { overlay = it }
@@ -194,8 +233,9 @@ internal fun AgentChatScreen(
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
             else -> {
-                if (chat.paused) PausedNote(onEvent)
+                if (chat.paused) PausedNote(chat.pausedByYou, onEvent)
                 Messages(state, chat, onEvent, agents, Modifier.weight(1f), focusPost) { overlay = it }
+                AnsweringRow(state, chat, onEvent)
                 QueuedStrip(state, onEvent) { overlay = ChatOverlay.EditQueued(it) }
                 ChatComposer(state, onEvent)
             }
@@ -246,7 +286,7 @@ private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, open: (ChatOve
 }
 
 private fun hasMore(chat: Chat): Boolean =
-    chat.kind == ChatKind.GROUP || chat.kind == ChatKind.DIRECT && chat.members.singleOrNull()?.agentId != null
+    chat.kind != ChatKind.DIRECT || chat.members.singleOrNull()?.agentId != null
 
 /** "Running" or "Answering a message" for the chat's one agent, or "Runs outside this server". */
 @Composable
@@ -323,13 +363,14 @@ private fun ChatMode.note(): Int =
     if (this == ChatMode.AUTO) R.string.agents_mode_auto_note else R.string.agents_mode_approve_note
 
 @Composable
-private fun PausedNote(onEvent: (ChatEvent) -> Unit) {
+private fun PausedNote(byYou: Boolean, onEvent: (ChatEvent) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        StatusChip(stringResource(R.string.agents_chat_paused_note), Modifier.weight(1f))
+        val note = if (byYou) R.string.agents_chat_paused_by_you_note else R.string.agents_chat_paused_note
+        StatusChip(stringResource(note), Modifier.weight(1f))
         AppButton(stringResource(R.string.agents_resume), { onEvent(ChatEvent.Resume) }, style = ButtonStyle.PRIMARY)
     }
 }
@@ -398,7 +439,9 @@ private fun Messages(
                         agentColour(chat, answer),
                         answer,
                         stopFor(answer, chat, agents),
-                        pinned = pinned == answer.agentId
+                        pinned = pinned == answer.agentId,
+                        answered = answer.asking?.id?.let { it in state.asksAnswered } == true,
+                        onAnswer = { ask, allow -> onEvent(ChatEvent.AnswerAsk(ask, allow)) }
                     )
                 }
             }
@@ -533,7 +576,7 @@ private fun Overlays(
     BottomSheet(visible = overlay == ChatOverlay.More, onDismiss = close) {
         SheetTitle(chat.title)
         FolderPaths(chat)
-        MoreChoices(chat, agents, show)
+        MoreChoices(chat, agents, onEvent, show)
     }
     val menuPost = (overlay as? ChatOverlay.PostMenu)?.post
     BottomSheet(visible = menuPost != null, onDismiss = close) {
@@ -595,18 +638,31 @@ private fun FolderPaths(chat: Chat) {
 }
 
 @Composable
-private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
+private fun MoreChoices(chat: Chat, agents: AgentActions, onEvent: (ChatEvent) -> Unit, show: (ChatOverlay?) -> Unit) {
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
-        val action = mainActionFor(agent.state)
-        ChoiceButton(stringResource(action.label())) {
-            close()
-            if (agents.allowed) agents.run(id, agent.name, action) else agents.onCatalog(CatalogEvent.TappedAdminOnly)
+        // Every agent action is admin-only, so a key that cannot run it is told why instead of being refused.
+        moreActionsFor(agent.state).forEach { action ->
+            ChoiceButton(stringResource(action.label())) {
+                close()
+                if (agents.allowed) {
+                    agents.run(
+                        id,
+                        agent.name,
+                        action
+                    )
+                } else {
+                    agents.onCatalog(CatalogEvent.TappedAdminOnly)
+                }
+            }
         }
-        ChoiceButton(stringResource(R.string.agents_restart)) {
+    }
+    // Agents answering each other can be held; a chat with one agent has its Stop instead.
+    if (chat.kind != ChatKind.DIRECT && !chat.paused) {
+        ChoiceButton(stringResource(R.string.agents_chat_pause)) {
             close()
-            agents.run(id, agent.name, AgentMainAction.RESTART)
+            onEvent(ChatEvent.Pause)
         }
     }
     if (chat.kind == ChatKind.GROUP) {
@@ -650,21 +706,20 @@ private data class TextEdit(val title: String, val initial: String, val confirm:
 @Composable
 private fun TextDialog(edit: TextEdit, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by rememberSaveable(edit) { mutableStateOf(edit.initial) }
-    AppDialog(edit.title, onDismiss) {
-        AppTextField(text, { text = it }, singleLine = false)
+    AppDialog(edit.title, onDismiss, actions = {
         val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                edit.confirm,
-                {
-                    onDone(text.trim())
-                    close()
-                },
-                style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank()
-            )
-        }
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            edit.confirm,
+            {
+                onDone(text.trim())
+                close()
+            },
+            style = ButtonStyle.PRIMARY,
+            enabled = text.isNotBlank()
+        )
+    }) {
+        AppTextField(text, { text = it }, singleLine = false)
     }
 }
 
@@ -693,7 +748,13 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.MODE_AUTO -> stringResource(R.string.agents_toast_auto, w[0])
         ChatNotice.Kind.MODE_APPROVE -> stringResource(R.string.agents_toast_approve, w[0])
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
+        ChatNotice.Kind.PAUSED -> stringResource(R.string.agents_toast_paused, w[0])
+        ChatNotice.Kind.STOPPED_ALL -> stringResource(R.string.agents_toast_stopped_all, w[0])
+        ChatNotice.Kind.ALLOWED -> stringResource(R.string.agents_toast_allowed, w[0])
+        ChatNotice.Kind.DENIED -> stringResource(R.string.agents_toast_denied, w[0])
+        ChatNotice.Kind.SENT_NOW -> stringResource(R.string.agents_toast_sent_now, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
+        ChatNotice.Kind.SHARE_FAILED -> stringResource(R.string.agents_chat_share_failed)
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()
     }
 }

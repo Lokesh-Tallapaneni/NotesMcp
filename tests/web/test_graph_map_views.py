@@ -9,7 +9,7 @@ from veloce import TestClient
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
-COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "project_id"}
+COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "project_id", "source"}
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
@@ -25,8 +25,8 @@ def _task(client: TestClient, title: str, project: str | None = None) -> str:  #
 
 
 def _blocks(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
-    body = {"blocker_id": blocker, "blocked_id": blocked}
-    assert client.post("/api/v1/dependencies", json=body, headers=H).status_code == 201
+    body = {"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"}
+    assert client.post("/api/v1/links", json=body, headers=H).status_code == 201
 
 
 def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
@@ -73,7 +73,7 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
     assert data["view"] == "clusters" and data["total"] == 4 and data["threshold"] == 120
     assert "nodes" not in data
     pay = next(c for c in data["clusters"] if c["project_id"] == ids["pay"])
-    assert pay["path"] == "Eng / Payments" and pay["nodes"] == 3
+    assert pay["path"] == "Eng › Payments" and pay["nodes"] == 3  # noqa: RUF001
     assert pay["blocked"] == 2 and pay["open"] == 3
     loose = next(c for c in data["clusters"] if c["project_id"] is None)
     assert loose["name"] == "No project" and loose["nodes"] == 1 and loose["blocked"] == 1
@@ -82,14 +82,14 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
 
 def test_the_tree_graph_is_unchanged(client) -> None:  # noqa: F811
     _seed(client)
-    data = client.get("/api/v1/graph").json()
+    data = client.get("/api/ui/graph").json()
     assert len(data["items"]) == 5 and "view" not in data
     assert {"parent_id", "source", "ref", "is_task"} <= set(data["items"][0])
 
 
 def test_the_graph_has_one_shape_and_refuses_the_old_map_switches(client) -> None:  # noqa: F811
     for old in ("view=map", "clusters=1", "project_id=x"):
-        r = client.get(f"/api/v1/graph?{old}")
+        r = client.get(f"/api/ui/graph?{old}")
         assert r.status_code == 422 and r.json()["code"] == "validation", old
 
 

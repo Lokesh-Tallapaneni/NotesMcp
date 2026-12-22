@@ -13,14 +13,14 @@ class NavCountsMapperTest {
 
     @Test
     fun `the review count reaches the screen`() {
-        val counts = NavCountsDto(unsorted = 2, review = 5).toEntity().toDomain()
+        val counts = NavCountsDto(inbox = 2, review = 5).toEntity().toDomain()
         assertEquals(5, counts.review)
         assertEquals(2, counts.inbox)
     }
 
     @Test
     fun `an older server that sends no review count shows none`() {
-        assertEquals(0, NavCountsDto(unsorted = 2).toEntity().toDomain().review)
+        assertEquals(0, NavCountsDto(inbox = 2).toEntity().toDomain().review)
     }
 
     @Test
@@ -40,11 +40,11 @@ class NavCountsMapperTest {
 
     @Test
     fun `counts with no projects list none`() {
-        assertEquals(emptyList<NavProject>(), NavCountsDto(unsorted = 1).toEntity().toDomain().projects)
+        assertEquals(emptyList<NavProject>(), NavCountsDto(inbox = 1).toEntity().toDomain().projects)
     }
 
     @Test
     fun `a server that does not say leaves every page shown`() {
-        assertNull(NavCountsDto(unsorted = 1).toEntity().toDomain().pagesInUse)
+        assertNull(NavCountsDto(inbox = 1).toEntity().toDomain().pagesInUse)
     }
 }

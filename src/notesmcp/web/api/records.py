@@ -7,21 +7,29 @@ record are HTTP-only.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core import limits
-from notesmcp.core.errors import RecordValidationError
+from notesmcp.core.errors import RecordValidationError, ValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
-from notesmcp.security.scope import current_actor
-from notesmcp.services import record_bulk, record_changes, record_pages, record_reads, records
+from notesmcp.services import (
+    record_board,
+    record_bulk,
+    record_changes,
+    record_pages,
+    record_reads,
+    records,
+)
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
+    current_author,
     expected_version,
     request_idempotency_key,
     send_etag,
@@ -30,10 +38,10 @@ from notesmcp.web.api._responses import (
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     BulkResultResponse,
+    RecordBoardResponse,
     RecordErrorResponse,
     RecordFindResponse,
     RecordHistoryResponse,
-    RecordLinkResponse,
     RecordOverviewResponse,
     RecordPageResponse,
     RecordResponse,
@@ -49,14 +57,10 @@ types_router = APIRouter(prefix="/record-types", tags=["records"])
 ui_types_router = APIRouter(prefix="/record-types", tags=["records"])
 router = APIRouter(prefix="/records", tags=["records"])
 search_router = APIRouter(prefix="/record-search", tags=["records"])
+ui_router = APIRouter(prefix="/records", tags=["records"])
 project_types_router = APIRouter(prefix="/projects", tags=["records"])
-routers = (types_router, router, search_router, project_types_router)
-ui_routers = (ui_types_router,)
-
-
-def _author() -> str:
-    actor = current_actor()
-    return actor.label if actor is not None else "web"
+routers = (types_router, router, project_types_router)
+ui_routers = (ui_types_router, search_router, ui_router)
 
 
 def _definition(data: dict[str, Any]) -> RecordTypeDef:
@@ -90,7 +94,8 @@ def _filters(raw: list[Any] | None) -> list[record_reads.RecordFilter]:
 )
 async def list_record_types(agg: Agg, project_id: str) -> RecordTypesResponse:
     """A project's record types in the short form."""
-    return RecordTypesResponse(**await type_service.describe_types(agg, project_id))
+    types = (await type_service.describe_types(agg, project_id))["types"]
+    return RecordTypesResponse.whole(types)
 
 
 @project_types_router.get(
@@ -104,7 +109,41 @@ async def list_record_types(agg: Agg, project_id: str) -> RecordTypesResponse:
 )
 async def get_record_type(agg: Agg, project_id: str, type_name: str) -> RecordTypeDetailResponse:
     """One record type's full definition, by name."""
-    return RecordTypeDetailResponse(**await type_service.describe_types(agg, project_id, type_name))
+    described = await type_service.describe_type(agg, project_id, type_name)
+    return RecordTypeDetailResponse.model_validate(described)
+
+
+@ui_router.post("/board", dependencies=[needs_scope("read")])
+async def record_board_view(
+    agg: Agg,
+    project_id: Annotated[str, Body(embed=True)],
+    type_name: Annotated[str, Body(embed=True)],
+    field: Annotated[str, Body(embed=True)],
+    filters: Annotated[list[Any] | None, Body(None, embed=True)] = None,
+    q: Annotated[str | None, Body(None, embed=True)] = None,
+    order_by: Annotated[str | None, Body(None, embed=True)] = None,
+    order: Annotated[str, Body("asc", embed=True)] = "asc",
+    fields: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    include_archived: Annotated[Flag, Body(False, embed=True)] = False,
+    per_column: Annotated[
+        int, Body(limits.RECORD_DEFAULT_LIMIT, embed=True)
+    ] = limits.RECORD_DEFAULT_LIMIT,
+) -> RecordBoardResponse:
+    """A board of one type grouped by an enum field: every column's first page in one read."""
+    board = await record_board.record_board(
+        agg,
+        project_id,
+        type_name,
+        field=field,
+        filters=_filters(filters),
+        q=q,
+        order_by=order_by,
+        order=order,
+        fields=fields,
+        include_archived=read_flag(include_archived, "include_archived", False),
+        per_column=per_column,
+    )
+    return RecordBoardResponse.model_validate(board)
 
 
 @search_router.get("")
@@ -130,7 +169,8 @@ async def create_record_type(
     definition: Annotated[dict[str, Any], Body(embed=True)],
 ) -> RecordTypeRowResponse:
     """Define a record type in a project; 201 with the stored type."""
-    row = await type_service.define_type(agg, project_id, _definition(definition), author=_author())
+    type_def = _definition(definition)
+    row = await type_service.define_type(agg, project_id, type_def, author=current_author())
     answer_created()
     return RecordTypeRowResponse(**row)
 
@@ -147,7 +187,7 @@ async def replace_record_type(
         agg,
         type_id,
         _definition(definition),
-        author=_author(),
+        author=current_author(),
         confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
     )
     return RecordTypeRowResponse(**row)
@@ -155,18 +195,27 @@ async def replace_record_type(
 
 @types_router.patch("/{type_id}", dependencies=[needs_scope("write")])
 async def update_record_type(
-    agg: Agg, type_id: str, mode: Annotated[str, Body(embed=True)]
+    agg: Agg,
+    type_id: str,
+    mode: Annotated[str | None, Body(None, embed=True)] = None,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> RecordTypeRowResponse:
-    """Switch a type between report and enforce."""
-    return RecordTypeRowResponse(
-        **await type_service.set_mode(agg, type_id, mode, author=_author())
-    )
-
-
-@types_router.post("/{type_id}/archive", dependencies=[needs_scope("write")])
-async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
-    """Hide a type and its records from default reads; 409 while another type points at it."""
-    return RecordTypeRowResponse(**await type_service.archive_type(agg, type_id))
+    """Switch a type between report and enforce, and archive or restore it; send only what
+    changes. Archiving hides the type and its records (409 while another type points at it);
+    restoring brings them back (409 while an active type has its name)."""
+    if mode is None and archived is None:
+        raise ValidationError(field="mode", reason="send mode, archived or both")
+    row: Mapping[str, object] = {}
+    if mode is not None:
+        row = await type_service.set_mode(agg, type_id, mode, author=current_author())
+    if archived is not None:
+        change = (
+            type_service.archive_type
+            if read_flag(archived, "archived")
+            else type_service.restore_type
+        )
+        row = await change(agg, type_id)
+    return RecordTypeRowResponse.model_validate(row)
 
 
 @router.post(
@@ -231,11 +280,12 @@ async def find_records(
     summary="Write record",
     mcp_annotations={"destructiveHint": True},
     mcp_description=(
-        "Create or change one record. values is a patch: a null clears a field. Pass record_id "
-        "to update by id, or upsert=true to create-or-update on the type's unique key (no "
-        "duplicates). Returns {record, created, violations}; a rule break comes back as a "
-        "422 listing every error with path, rule, expected, received and options. "
-        "expected_updated_at (the record's updated_at you read) makes a change made since a 409."
+        "Create or change one record. values is a patch (null clears a field); record_id "
+        "updates by id, upsert=true creates or updates on the type's unique key. Returns "
+        "{record, created, violations}; a rule break is a 422 listing each error (path, rule, "
+        "expected, received, options). expected_updated_at makes a change since a 409; "
+        "idempotency_key makes a retry safe. archived with record_id archives (true) or "
+        "restores (false) it."
     ),
     dependencies=[needs_scope("write")],
 )
@@ -244,32 +294,73 @@ async def write_record(
     agg: Agg,
     project_id: Annotated[str, Body(embed=True)],
     type_name: Annotated[str, Body(embed=True)],
-    values: Annotated[dict[str, Any], Body(embed=True)],
+    values: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     upsert: Annotated[Flag, Body(False, embed=True)] = False,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
-    """Write a record."""
+    """Write a record; a repeated ``idempotency_key`` answers the first write and writes nothing.
+
+    ``archived`` with ``record_id`` archives (true) or restores (false) that record, after any
+    ``values``; ``expected_updated_at`` checks the record as the first change finds it.
+    """
     expected_text, from_header = expected_version(request, expected_updated_at)
-    async with version_checked(from_header):
-        result = await records.write_record(
-            agg,
-            project_id,
-            type_name,
-            values,
-            record_id=record_id,
-            upsert=read_flag(upsert, "upsert", False),
-            author=_author(),
-            expected_updated_at=parse_expected(expected_text),
+    upserting = read_flag(upsert, "upsert", False)
+    archiving = None if archived is None else read_flag(archived, "archived")
+    if archiving is not None and record_id is None:
+        raise ValidationError(field="record_id", reason="archived names the record it applies to")
+    if values is None and archiving is None:
+        raise ValidationError(field="values", reason="send values, or archived with record_id")
+
+    async def write() -> RecordWriteResponse:
+        expected = parse_expected(expected_text)
+        if values is not None:
+            result = await records.write_record(
+                agg,
+                project_id,
+                type_name,
+                values,
+                record_id=record_id,
+                upsert=upserting,
+                author=current_author(),
+                expected_updated_at=expected,
+            )
+            expected = None
+        if archiving is not None:
+            assert record_id is not None  # checked above
+            result = await records.archive_in_type(
+                agg, project_id, type_name, record_id, archiving, expected_updated_at=expected
+            )
+        return RecordWriteResponse(
+            record=record_reads.record_view(result.record),
+            created=result.created,
+            violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
         )
-    if result.created:
-        answer_created(record_url(str(result.record["id"])))
-    send_etag(str(result.record["updated_at"]))
-    return RecordWriteResponse(
-        record=record_reads.record_view(result.record),
-        created=result.created,
-        violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
-    )
+
+    async with version_checked(from_header):
+        written = await create_once(
+            agg,
+            RecordWriteResponse,
+            kind="record_write",
+            key=request_idempotency_key(request, idempotency_key),
+            fields={
+                "project_id": project_id,
+                "type_name": type_name,
+                "values": values,
+                "record_id": record_id,
+                "upsert": upserting,
+                "expected_updated_at": expected_text,
+                "archived": archiving,
+            },
+            create=write,
+            id_of=lambda w: str(w.record["id"]),
+        )
+    if written.created:
+        answer_created(record_url(str(written.record["id"])))
+    send_etag(str(written.record["updated_at"]))
+    return written
 
 
 @router.post(
@@ -313,7 +404,7 @@ async def bulk_records(
             include_archived=archived,
             field=field,
             value=value,
-            author=_author(),
+            author=current_author(),
         )
         return serialize_bulk_result(result)
 
@@ -362,80 +453,9 @@ async def get_record_history(
     )
 
 
-@router.post(
-    "/{record_id}/links",
-    expose_as_mcp_tool=True,
-    summary="Link record",
-    mcp_description=(
-        "Link a record to an ordinary note or task. link_type is related_to (the default), "
-        "implements, references or duplicates. To point one record at another, set the "
-        "reference field with write_record instead."
-    ),
-    dependencies=[needs_scope("write")],
-)
-async def link_record(
-    agg: Agg,
-    record_id: str,
-    item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str, Body("related_to", embed=True)] = "related_to",
-) -> RecordLinkResponse:
-    """Link a record and a note or task; 201 with the link."""
-    await records.link_record(agg, record_id, item_id, link_type)
-    answer_created()
-    return RecordLinkResponse(record_id=record_id, item_id=item_id, link_type=link_type)
-
-
-@router.delete(
-    "/{record_id}/links/{item_id}/{link_type}",
-    expose_as_mcp_tool=True,
-    summary="Unlink record",
-    mcp_annotations={"destructiveHint": True},
-    mcp_description="Remove the link between a record and a note or task.",
-    status_code=204,
-    dependencies=[needs_scope("write")],
-)
-async def unlink_record(agg: Agg, record_id: str, item_id: str, link_type: str) -> None:
-    """Remove a record's link to a note or task."""
-    await records.link_record(agg, record_id, item_id, link_type, remove=True)
-
-
 def _answered(record: dict[str, Any]) -> RecordResponse:
     send_etag(str(record["updated_at"]))
     return RecordResponse.model_validate(record_reads.record_view(record))
-
-
-async def _archived(
-    agg: Agg, request: Request, record_id: str, archived: bool, expected: str | None
-) -> RecordResponse:
-    expected_text, from_header = expected_version(request, expected)
-    async with version_checked(from_header):
-        record = await records.archive_record(
-            agg, record_id, archived, expected_updated_at=parse_expected(expected_text)
-        )
-    return _answered(record)
-
-
-@router.post("/{record_id}/archive", dependencies=[needs_scope("write")])
-async def archive_record(
-    request: Request,
-    agg: Agg,
-    record_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> RecordResponse:
-    """Hide a record from default reads; references to it stay valid. ``expected_updated_at``
-    (or If-Match) makes a change made since a 409."""
-    return await _archived(agg, request, record_id, True, expected_updated_at)
-
-
-@router.post("/{record_id}/restore", dependencies=[needs_scope("write")])
-async def restore_record(
-    request: Request,
-    agg: Agg,
-    record_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> RecordResponse:
-    """Bring an archived record back."""
-    return await _archived(agg, request, record_id, False, expected_updated_at)
 
 
 @router.delete("/{record_id}", dependencies=[needs_scope("write")], status_code=204)

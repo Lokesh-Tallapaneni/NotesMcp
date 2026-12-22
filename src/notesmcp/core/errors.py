@@ -206,12 +206,29 @@ class AdapterError(NotesMCPError):
     code: ClassVar[str] = "adapter_error"
     status: ClassVar[int] = 503
 
-    def __init__(self, *, backend: str, message: str) -> None:
+    def __init__(self, *, backend: str, message: str, driver_detail: str | None = None) -> None:
         self.backend = backend
+        # The database's own words, for the server's log and an upgrade report; never sent.
+        self.driver_detail = driver_detail
         super().__init__(f"[{backend}] {message}")
 
     def details(self) -> dict[str, Any]:
         return {"backend": self.backend}
+
+
+class DatabaseBusyError(AdapterError):
+    """Another process holds the database's write lock past the wait; the caller may retry.
+
+    On SQLite the web server and stdio MCP sessions share one file, so one long write can keep
+    another process waiting; on Postgres one server holds the database.
+    """
+
+    code: ClassVar[str] = "database_busy"
+    status: ClassVar[int] = 503
+    retry_after: ClassVar[int] = 2
+
+    def details(self) -> dict[str, Any]:
+        return {**super().details(), "retry_after": self.retry_after}
 
 
 class HeldByRuleError(NotesMCPError):
@@ -435,6 +452,14 @@ class NotConfiguredError(NotesMCPError):
         return {"source": self.source}
 
 
+def describe_failure(exc: BaseException, *, what: str) -> str:
+    """What a page may show about a failure: our own errors' text; any other error's text may
+    carry a credential, a signed URL or a path, so only its type (the log keeps the rest)."""
+    if isinstance(exc, NotesMCPError):
+        return str(exc)
+    return f"{what} failed: {type(exc).__name__}"
+
+
 __all__ = [
     "AdapterError",
     "AlreadyReviewedError",
@@ -446,6 +471,7 @@ __all__ = [
     "CredentialsLockedError",
     "CredentialsUnreadableError",
     "CycleError",
+    "DatabaseBusyError",
     "DuplicateAskError",
     "HeldByRuleError",
     "LocalCallerRequiredError",
@@ -466,4 +492,5 @@ __all__ = [
     "StaleWriteError",
     "TooManySubscribersError",
     "ValidationError",
+    "describe_failure",
 ]

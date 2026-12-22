@@ -21,8 +21,8 @@ from notesmcp.aggregator.outbound_webhooks import (
 from notesmcp.cache import StoredAttempt, StoredWebhook
 from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.core.ulid import new_ulid
+from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.security.scope import require_person
 
 MAX_WEBHOOKS: Final[int] = 20
@@ -121,14 +121,15 @@ async def create_webhook(
 ) -> tuple[WebhookView, str]:
     """A new webhook and its signing secret, which is shown only now."""
     require_person("manage webhooks")
-    if len(await agg.cache.list_webhooks()) >= MAX_WEBHOOKS:
-        raise ValidationError(field="url", reason=f"at most {MAX_WEBHOOKS} webhooks")
     url = await _checked_url(agg, url)
     chosen = _checked_events(events)
     project = await _checked_project(agg, project_id)
     webhook_id, secret = new_ulid(), _new_secret()
-    # The secret and the webhook land together: a locked credential store adds neither.
+    # The secret and the webhook land together: a locked credential store adds neither. The
+    # limit is counted inside the same block, so two creates at once cannot both pass it.
     async with agg.cache.transaction():
+        if len(await agg.cache.list_webhooks()) >= MAX_WEBHOOKS:
+            raise ValidationError(field="url", reason=f"at most {MAX_WEBHOOKS} webhooks")
         await agg.credential_store.set(secret_source(webhook_id), SECRET_KEY, secret)
         hook = await agg.cache.add_webhook(
             webhook_id=webhook_id, url=url, events=chosen, project_id=project, at=agg.clock()

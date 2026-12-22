@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.lists
 
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.data.repository.AgentChatStore
@@ -17,6 +18,7 @@ import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedPlace
@@ -32,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -113,6 +116,8 @@ class AgentChatScreenTest {
 
         override suspend fun resume(chatId: String) = ok("resume")
 
+        override suspend fun pause(chatId: String) = ok("pause")
+
         override suspend fun rename(chatId: String, name: String) = ok("rename $name")
 
         override suspend fun approve(messageIds: List<String>) = ok("approve $messageIds")
@@ -124,6 +129,27 @@ class AgentChatScreenTest {
         override suspend fun editQueued(messageId: String, body: String) = ok("edit $messageId $body")
 
         override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
+
+        override suspend fun sendNow(chatId: String) = ok("send now")
+
+        /** While set, a chat-level call (Stop all) waits for it: a request still on its way. */
+        var chatGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun stopAnswers(chatId: String): AppResult<Unit> {
+            val answer = ok("stop all")
+            chatGate?.await()
+            return answer
+        }
+
+        /** While set, answering a tool call fails, as when the phone is offline. */
+        var askFails = false
+
+        override suspend fun answerAsk(chatId: String, askId: String, allow: Boolean): AppResult<Unit> =
+            if (askFails) {
+                AppResult.Failure(AppError.NotFound)
+            } else {
+                ok("${if (allow) "allow" else "deny"} $askId")
+            }
 
         /** While set, a read mark waits for it: a request still on its way to the server. */
         var markGate: CompletableDeferred<Unit>? = null
@@ -213,6 +239,18 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `a half typed message comes back after the app was stopped`() {
+        val saved = androidx.lifecycle.SavedStateHandle()
+        resource = FakeResource(view(emptyList()))
+        store = FakeStore(resource)
+        AgentChatViewModel(store, live, chat.id, now = {
+            at
+        }, savedState = saved).onEvent(ChatEvent.Typed("Check the "))
+        val again = AgentChatViewModel(store, live, chat.id, now = { at }, savedState = saved)
+        assertEquals("Check the ", again.state.value.draft)
+    }
+
+    @Test
     fun `an unread chat is marked read only while it is on show`() {
         val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
         open(unread)
@@ -265,6 +303,22 @@ class AgentChatScreenTest {
         gate.complete(Unit)
         // One more mark for the update it skipped, and no loop on the stale unread flag after that.
         assertEquals(listOf("read ${chat.id}", "read ${chat.id}"), store.calls)
+    }
+
+    @Test
+    fun `a second tap on a chat action while the first is on its way sends nothing`() {
+        open(view(emptyList()))
+        val gate = CompletableDeferred<Unit>()
+        store.chatGate = gate
+        model.onEvent(ChatEvent.StopAll)
+        assertTrue(model.state.value.chatBusy)
+        model.onEvent(ChatEvent.StopAll)
+        model.onEvent(ChatEvent.Pause)
+        assertEquals(listOf("stop all"), store.calls)
+        gate.complete(Unit)
+        assertFalse(model.state.value.chatBusy)
+        model.onEvent(ChatEvent.Pause)
+        assertEquals(listOf("stop all", "pause"), store.calls)
     }
 
     @Test
@@ -397,6 +451,81 @@ class AgentChatScreenTest {
         assertEquals(ChatNotice.Kind.REMOVED, notice.kind)
         notice.undo!!.invoke()
         assertEquals(listOf("remove m-q1", "post Also check the tests "), store.calls)
+    }
+
+    @Test
+    fun `pausing names the chat and Undo resumes it`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Pause)
+        val notice = model.state.value.notice!!
+        assertEquals(ChatNotice.Kind.PAUSED, notice.kind)
+        assertEquals(listOf(chat.title), notice.words)
+        notice.undo!!.invoke()
+        assertEquals(listOf("pause", "resume"), store.calls)
+    }
+
+    @Test
+    fun `stop all names the chat`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.StopAll)
+        assertEquals(listOf("stop all"), store.calls)
+        assertEquals(ChatNotice.Kind.STOPPED_ALL, model.state.value.notice?.kind)
+        assertEquals(listOf(chat.title), model.state.value.notice?.words)
+    }
+
+    @Test
+    fun `allow and deny answer the tool call and name it`() {
+        open(view(emptyList()))
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertEquals(ChatNotice.Kind.ALLOWED, model.state.value.notice?.kind)
+        assertEquals(listOf("Run npm test"), model.state.value.notice?.words)
+        // One answer per tool call: a second tap on the same card sends nothing.
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = false))
+        model.onEvent(ChatEvent.AnswerAsk(ToolAsk("k2", "Edit app.py", "app.py"), allow = false))
+        assertEquals(listOf("allow k1", "deny k2"), store.calls)
+        assertEquals(ChatNotice.Kind.DENIED, model.state.value.notice?.kind)
+    }
+
+    @Test
+    fun `an answer that failed to send can be given again`() {
+        open(view(emptyList()))
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        store.askFails = true
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertFalse("k1" in model.state.value.asksAnswered)
+        store.askFails = false
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertEquals(listOf("allow k1"), store.calls)
+        assertTrue("k1" in model.state.value.asksAnswered)
+    }
+
+    @Test
+    fun `send again keeps the agents that were picked`() {
+        val stopped = post("m9", "@Planner plan it", status = MessageStatus.STOPPED).copy(mentions = listOf("nmcp_w"))
+        open(view(listOf(stopped)))
+        model.onEvent(ChatEvent.SendAgain(stopped))
+        assertEquals(listOf("post @Planner plan it  [nmcp_w]"), store.calls.filter { it.startsWith("post") })
+    }
+
+    @Test
+    fun `a live answer shows the tool call it waits on until an event clears it`() {
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        fun event(part: Int, asking: ToolAsk?) =
+            LiveEvent.AgentProgress("a1", "t1", chat.id, "", "", emptyList(), 0, part, false, 0, asking)
+        val waiting = LiveAnswer("a1", "t1", "", "", emptyList(), 0, at).plus(event(1, ask))!!
+        assertEquals(ask, waiting.asking)
+        assertNull(waiting.plus(event(2, null))!!.asking)
+    }
+
+    @Test
+    fun `stop and send now names the queued message it sends`() {
+        open(view(emptyList(), queued = listOf(queued)))
+        model.onEvent(ChatEvent.SendNow)
+        assertEquals(listOf("send now"), store.calls)
+        val notice = model.state.value.notice!!
+        assertEquals(ChatNotice.Kind.SENT_NOW, notice.kind)
+        assertEquals(listOf("Also check the tests"), notice.words)
     }
 
     @Test

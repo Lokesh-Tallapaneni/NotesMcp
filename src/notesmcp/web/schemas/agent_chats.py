@@ -30,7 +30,7 @@ class AgentChatRecipientResponse(WireModel):
     message_id: str
     prefix: str
     name: str
-    # waiting_for_approval, not_sent, queued, waiting, sent, read, answered or failed.
+    # waiting_for_approval, not_sent, queued, waiting, sent, read, answered, stopped or failed.
     status: str
     reason: str | None
 
@@ -57,10 +57,21 @@ class AgentChatPostResponse(WireModel):
     steps: int
     # Written on the agent's second try, after its session was restarted.
     after_restart: bool = False
+    # The person stopped this answer part way; the body is what was written by then.
+    stopped: bool = False
     # Whole seconds the turn behind an agent's answer took; null for anything else.
     took_s: int | None = None
     # Held because agents kept answering each other, not by the chat's mode.
     hop_limit: bool = False
+
+
+class AgentChatAskingResponse(WireModel):
+    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
+    # do, and since when.
+    id: str
+    author: str
+    label: str
+    at: str
 
 
 class AgentUnreadAnswerResponse(WireModel):
@@ -90,6 +101,12 @@ class AgentChatResponse(WireModel):
     unread: bool = False
     # That message, which the latest post (the preview) may not be; null when nothing is unread.
     unread_answer: AgentUnreadAnswerResponse | None = None
+    # Paused by you (Pause in the header), not by the reply limit.
+    paused_by_you: bool = False
+    # An agent here waits for your Allow or Deny on a tool call (permissions "Ask me").
+    asking: AgentChatAskingResponse | None = None
+    # The group this conversation belongs to; None for a chat with one agent or two agents.
+    group_id: str | None = None
 
 
 class AgentChatsResponse(PageFields):
@@ -122,8 +139,17 @@ class AgentChatListResponse(WireModel):
 class AgentChatStepResponse(WireModel):
     id: str
     label: str
-    # running, done or failed.
+    # running, done, failed, or stopped (still running when its turn ended).
     outcome: str
+    # "helper" for a helper agent the agent started, "tool" for a tool call.
+    kind: str = "tool"
+    # The helper step this tool call was made by; empty for the agent's own.
+    parent: str = ""
+
+
+class AgentChatStoppedResponse(WireModel):
+    # The agents whose answers were stopped.
+    stopped: list[str]
 
 
 class AgentChatStepsResponse(WireModel):
@@ -143,9 +169,23 @@ class AgentChatSearchHitResponse(WireModel):
     snippet: str
 
 
-class AgentChatSearchResponse(WireModel):
-    # Newest first, at most 30.
+class AgentChatSearchResponse(PageFields):
+    # Newest first, at most ``limit``; ``total`` is how many were found.
     items: list[AgentChatSearchHitResponse]
+
+
+class AgentChatAskResponse(WireModel):
+    # Answer it with POST /agent-chats/{chat_id}/asks/{id}.
+    id: str
+    # The step it would be ("Run npm test") and what exactly: the command or the paths.
+    label: str
+    detail: str
+    # When it started waiting; refused 30 minutes later.
+    at: str
+
+
+class AgentChatAskAnsweredResponse(WireModel):
+    allow: bool
 
 
 class AgentChatProgressResponse(WireModel):
@@ -161,6 +201,8 @@ class AgentChatProgressResponse(WireModel):
     # The finished blocks of text as markdown; the lines after stable_lines are still open.
     html: str = ""
     stable_lines: int = 0
+    # A tool call waiting for your Allow or Deny (permissions "Ask me"); null when none is.
+    asking: AgentChatAskResponse | None = None
 
 
 class AgentChatViewResponse(WireModel):

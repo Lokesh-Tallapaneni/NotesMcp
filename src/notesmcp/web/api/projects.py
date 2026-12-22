@@ -6,10 +6,12 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.core.ids import ProjectId, as_project_id
-from notesmcp.core.paths import API_PREFIX
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import as_project_id
+from notesmcp.core.paths import project_url
 from notesmcp.services import people as people_service
 from notesmcp.services import projects as projects_service
+from notesmcp.services.item_queries import MAX_BATCH_IDS
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
@@ -23,9 +25,9 @@ from notesmcp.web.api._responses import (
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     PersonResponse,
+    ProjectEditResponse,
     ProjectPeopleResponse,
     ProjectResponse,
-    ProjectRestoreResponse,
     ProjectsListResponse,
     ProjectStarResponse,
     ProjectViewResponse,
@@ -44,7 +46,8 @@ ui_routers = (ui_router,)
     summary="List projects",
     mcp_description=(
         "List projects (include_archived=true adds archived ones). Page with limit; pass "
-        "next_cursor back as cursor until it is null."
+        "next_cursor back as cursor until it is null. ids: up to 100 projects by id, in "
+        "order, archived ones too; unknown ids are skipped; nothing else goes with ids."
     ),
 )
 async def list_projects(
@@ -52,25 +55,28 @@ async def list_projects(
     include_archived: bool = False,
     limit: int = 100,
     cursor: str | None = None,
+    ids: list[str] | None = None,
 ) -> ProjectsListResponse:
-    """List projects, optionally including archived ones."""
+    """List projects, optionally including archived ones, or read some by id."""
+    if ids is not None:
+        for name, value in (("include_archived", include_archived), ("cursor", cursor)):
+            if value:
+                raise ValidationError(field=name, reason="cannot be combined with ids")
+        found = await projects_service.projects_by_ids(svc, ids)
+        rows = [serialize_project(p.project, p.target_at) for p in found]
+        return ProjectsListResponse(
+            items=rows, next_cursor=None, limit=MAX_BATCH_IDS, total=len(rows)
+        )
     projects = await projects_service.list_projects(svc, include_archived=include_archived)
     query = query_fingerprint("projects", include_archived)
     page = paged_window(projects, cursor, clip_limit(limit), query)
-    return ProjectsListResponse(
-        items=[serialize_project(p.project, p.target_at) for p in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
+    return ProjectsListResponse.paged(
+        page, items=[serialize_project(p.project, p.target_at) for p in page.window]
     )
 
 
-@router.get(
-    "/{project_id}",
-    expose_as_mcp_tool=True,
-    summary="Get project",
-    mcp_description="Read one project: name, parent, archived flag, target date, timestamps.",
-)
+# HTTP only: agents read one project with list_projects(ids=[...]).
+@router.get("/{project_id}", summary="Get project")
 async def get_project(
     svc: Agg,
     project_id: str,
@@ -106,7 +112,7 @@ async def create_project(
     key = request_idempotency_key(request, idempotency_key)
     project = await svc.create_project(name, as_project_id(parent_id), idempotency_key=key)
     created = serialize_project(project, None)
-    answer_created(f"{API_PREFIX}/projects/{created.id}")
+    answer_created(project_url(str(created.id)))
     return _tagged(created)
 
 
@@ -120,6 +126,8 @@ async def create_project(
         "- name: rename\n"
         "- parent_id: move under another project; null moves it to the top level\n"
         "- target: a date or words ('end of next month'); null clears it\n"
+        "- archived: true archives it (its items stay but leave default reads), false restores "
+        "it (at the top level when its parent is archived: moved_to_root); sent on its own\n"
         "- expected_updated_at: the updated_at you read; 409 if it changed since (over HTTP, "
         "If-Match with the ETag does the same and answers 412)"
     ),
@@ -131,9 +139,10 @@ async def update_project(
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     target: Annotated[str | None, Body(None, embed=True)] = None,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse:
-    """Rename, move or set the target of a project, as a merge patch."""
+) -> ProjectEditResponse:
+    """Rename, move, set the target of, archive or restore a project, as a merge patch."""
     sent = await sent_fields(request)
     expected_text, from_header = expected_version(request, expected_updated_at)
     async with version_checked(from_header):
@@ -144,36 +153,11 @@ async def update_project(
             name=name,
             parent_id=parent_id,
             target=target,
+            archived=archived,
             expected_updated_at=parse_expected(expected_text),
         )
-    return _tagged(serialize_project(edited.project, edited.target_at))
-
-
-@router.post(
-    "/{project_id}/archive",
-    dependencies=[needs_scope("write")],
-    expose_as_mcp_tool=True,
-    summary="Archive project",
-    mcp_annotations={"destructiveHint": True},
-    mcp_description=(
-        "Archive a project: its items stay but are hidden from default reads. "
-        "expected_updated_at: the updated_at you read; 409 if it changed since."
-    ),
-)
-async def archive_project(
-    request: Request,
-    svc: Agg,
-    project_id: str,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ProjectResponse:
-    """Archive one project and answer it."""
-    expected_text, from_header = expected_version(request, expected_updated_at)
-    async with version_checked(from_header):
-        archived = await svc.archive_project(
-            ProjectId(project_id), expected_updated_at=parse_expected(expected_text)
-        )
-    found = await projects_service.get_project(svc, str(archived.id))
-    return _tagged(serialize_project(found.project, found.target_at))
+    shaped = _tagged(serialize_project(edited.project, edited.target_at))
+    return ProjectEditResponse(**shaped.model_dump(), moved_to_root=edited.moved_to_root)
 
 
 # HTTP-only: a star is the person's own mark for the sidebar and the phone Menu, not project data.
@@ -187,21 +171,6 @@ async def star_project(
     on = read_flag(starred, "starred")
     return ProjectStarResponse.model_validate(
         await projects_service.star_project(svc, project_id, on)
-    )
-
-
-# HTTP-only: restore an archived project (the MCP surface keeps archive final).
-@router.post("/{project_id}/restore", dependencies=[needs_scope("write")])
-async def restore_project(
-    svc: Agg,
-    project_id: str,
-) -> ProjectRestoreResponse:
-    """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
-    project, moved_to_root = await svc.unarchive_project(ProjectId(project_id))
-    found = await projects_service.get_project(svc, str(project.id))
-    return ProjectRestoreResponse(
-        **serialize_project(found.project, found.target_at).model_dump(),
-        moved_to_root=moved_to_root,
     )
 
 

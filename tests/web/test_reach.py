@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from veloce import TestClient
 
+from notesmcp.desktop import caddy
 from notesmcp.services import connect_phone, reach
 
 API = "/api/v1/settings/reach"
@@ -34,7 +35,7 @@ def _addresses(found: list[str]) -> Callable[[], Awaitable[list[str]]]:
 
 
 def _unused_phone_keys(client: TestClient) -> list[dict[str, object]]:
-    keys = client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys").json()["items"]
     return [
         k
         for k in keys
@@ -194,7 +195,7 @@ def domain_here(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         fetched.append(dest)
         return dest / "caddy"
 
-    monkeypatch.setattr(reach, "ensure_caddy", ensure)
+    monkeypatch.setattr(caddy, "ensure_caddy", ensure)
     return fetched
 
 
@@ -238,7 +239,7 @@ def test_caddy_that_cannot_be_fetched_is_said_and_nothing_is_saved(
     def refused(dest: Path, *, info: object) -> Path:
         raise ReleaseVerificationError("`caddy-win.zip` differs from the signed release manifest")
 
-    monkeypatch.setattr(reach, "ensure_caddy", refused)
+    monkeypatch.setattr(caddy, "ensure_caddy", refused)
     answer = authed_client.put(API, json=DOMAIN)
     assert answer.status_code == 422 and answer.json()["details"]["field"] == "via"
     assert "HTTPS could not be set up" in answer.json()["details"]["reason"]

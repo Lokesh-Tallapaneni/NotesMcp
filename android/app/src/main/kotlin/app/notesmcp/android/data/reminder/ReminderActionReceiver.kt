@@ -7,8 +7,8 @@ import androidx.core.app.NotificationManagerCompat
 import app.notesmcp.android.NotesApp
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.domain.reminder.ReminderAction
+import app.notesmcp.android.domain.time.ServerDay
 import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,9 +31,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val container = (context.applicationContext as NotesApp).container
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val zone = container.sessionRepository.account.value?.serverTimezone
-                    ?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-                val result = container.editing.items.perform(itemId, action.toItemAction(Instant.now(), zone))
+                // The database and outbox are ready (a cold start opens them here) before anything is written.
+                container.awaitReady()
+                // The same zone the app's Today uses, so "Tomorrow" from the notification is the app's tomorrow.
+                val zone = ServerDay.zoneOf(container.sessionRepository.account.value?.serverTimezone)
+                // Queued, not sent here: a broadcast has about 10 s, an online request can take longer, and the
+                // outbox's background send survives this process ending.
+                val result = container.editing.items.performLater(itemId, action.toItemAction(Instant.now(), zone))
                 if (result.errorOrNull() == null) NotificationManagerCompat.from(context).cancel(notificationId)
             } finally {
                 pending.finish()

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import stat
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -11,9 +13,9 @@ from pathlib import Path
 import pytest
 from websockets.sync.client import connect
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agent_sessions.runtimes import RUNTIMES
-from notesmcp.agent_sessions.runtimes.codex import CodexRuntime
+from notesmcp.agent_sessions.runtimes.codex.runtime import CodexRuntime
 from tests.agent_sessions.conftest import fake_program
 
 
@@ -48,7 +50,7 @@ def _requests(path: Path, method: str) -> list[dict[str, object]]:
 
 
 def test_registered_as_codex() -> None:
-    assert RUNTIMES["codex"] is CodexRuntime
+    assert runtime_registry.factories()["codex"] is CodexRuntime
 
 
 def test_two_turns_one_thread_reply_is_the_final_message(tmp_path: Path, record: Path) -> None:
@@ -227,3 +229,15 @@ def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
 def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
     result, _ = _streamed(tmp_path)
     assert result.text == "Hello"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_the_socket_token_is_private_from_the_start(tmp_path: Path, record: Path) -> None:
+    rt = CodexRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        token = tmp_path / "state" / "codex-ws-token"
+        assert stat.S_IMODE(token.stat().st_mode) == 0o600
+        assert stat.S_IMODE(token.parent.stat().st_mode) == 0o700
+    finally:
+        rt.stop()

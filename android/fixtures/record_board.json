@@ -1,0 +1,56 @@
+{
+  "field": "stage",
+  "columns": [
+    {
+      "key": "new",
+      "total": 1,
+      "next_cursor": null,
+      "items": [
+        {
+          "id": "01M9GH29WCQHY1F4ZW037T3P1A",
+          "name": "Acme",
+          "stage": "new",
+          "updated_at": "2026-12-19T09:30:00+00:00"
+        }
+      ]
+    },
+    {
+      "key": "won",
+      "total": 1,
+      "next_cursor": null,
+      "items": [
+        {
+          "id": "01M9GH29Z34AFTAB91ZCQYX595",
+          "name": "Beta",
+          "stage": "won",
+          "updated_at": "2026-12-19T09:31:00+00:00"
+        }
+      ]
+    },
+    {
+      "key": "",
+      "total": 1,
+      "next_cursor": null,
+      "items": [
+        {
+          "id": "01M9GH2A1QVZY1X9QJYVFNFTXH",
+          "name": "Cobalt",
+          "updated_at": "2026-12-19T09:32:00+00:00"
+        }
+      ]
+    },
+    {
+      "key": null,
+      "total": 1,
+      "next_cursor": null,
+      "items": [
+        {
+          "id": "01M9GH2A5DZBZ88N7PNVXJPKH3",
+          "name": "Dune",
+          "stage": "lost",
+          "updated_at": "2026-12-19T09:33:00+00:00"
+        }
+      ]
+    }
+  ]
+}

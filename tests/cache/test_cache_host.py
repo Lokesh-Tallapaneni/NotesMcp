@@ -264,3 +264,51 @@ async def test_a_failed_upgrade_names_the_backup_made_before_it(tmp_path: Path) 
         assert await cache.list_schema_versions() == [1]
     finally:
         await cache.close()
+
+
+_PARENT_AND_CHILD = (
+    "CREATE TABLE parent (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('a')));"
+    "CREATE TABLE child (id TEXT PRIMARY KEY,"
+    " parent_id TEXT NOT NULL REFERENCES parent(id) ON DELETE CASCADE);"
+    "INSERT INTO parent VALUES ('p1', 'a');"
+    "INSERT INTO child VALUES ('c1', 'p1');"
+)
+
+
+async def test_a_rebuild_migration_keeps_the_rebuilt_tables_children(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, _PARENT_AND_CHILD)
+    _write_migration(
+        migrations,
+        2,
+        "-- rebuild\n"
+        "CREATE TABLE parent_new (id TEXT PRIMARY KEY, kind TEXT NOT NULL"
+        " CHECK (kind IN ('a', 'b')));"
+        "INSERT INTO parent_new SELECT * FROM parent;"
+        "DROP TABLE parent;"
+        "ALTER TABLE parent_new RENAME TO parent;",
+    )
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        assert [r[0] for r in await cache._db.fetch_all("SELECT id FROM child")] == ["c1"]
+        # Foreign keys are back on once the rebuild is done.
+        assert (await cache._db.fetch_one("PRAGMA foreign_keys"))[0] == 1  # type: ignore[index]
+    finally:
+        await cache.close()
+
+
+async def test_a_rebuild_that_leaves_a_dangling_reference_is_refused(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, _PARENT_AND_CHILD)
+    _write_migration(migrations, 2, "-- rebuild\nDELETE FROM parent;")
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError, match="pointing at nothing in child"):
+            await cache.migrate()
+        assert await cache.list_schema_versions() == [1]
+        assert [r[0] for r in await cache._db.fetch_all("SELECT id FROM parent")] == ["p1"]
+    finally:
+        await cache.close()

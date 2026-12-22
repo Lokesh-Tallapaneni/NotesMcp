@@ -10,7 +10,6 @@ from notesmcp.services.pagination import (
     clip_limit,
     keyset_page,
     offset_cursor,
-    offset_page,
     paged_window,
     query_fingerprint,
     read_after_id,
@@ -55,7 +54,7 @@ def test_walking_next_cursors_visits_every_row_once(size: int) -> None:
 
 
 def test_an_offset_page_knows_more_from_one_extra_row_without_a_total() -> None:
-    page = offset_page(list(range(5)), None, 4, QUERY)
+    page = paged_window(list(range(5)), None, 4, QUERY, with_total=False)
     assert page.window == [0, 1, 2, 3] and page.next_cursor is not None and page.total is None
 
 

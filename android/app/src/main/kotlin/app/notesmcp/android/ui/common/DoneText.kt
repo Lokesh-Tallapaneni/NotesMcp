@@ -7,6 +7,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.format.dueDay
+import app.notesmcp.android.domain.model.Priority
 
 /** "Completed: Call Sam": what [action] did to the item called [title], or null when it has no named form. */
 @Composable
@@ -44,8 +45,32 @@ fun ItemAction.namedDoneRes(): Int? = when (this) {
     is ItemAction.DeleteComment -> R.string.toast_comment_deleted
     is ItemAction.RestoreComment -> R.string.toast_comment_restored
     is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.Rename -> R.string.toast_saved
+    is ItemAction.SetPriority -> priorityRes()
+    is ItemAction.SetPlan -> planRes()
     else -> null
 }
+
+@StringRes
+private fun ItemAction.SetPriority.priorityRes(): Int = when (level) {
+    Priority.URGENT -> R.string.toast_priority_urgent
+    Priority.HIGH -> R.string.toast_priority_high
+    Priority.MEDIUM -> R.string.toast_priority_medium
+    Priority.LOW -> R.string.toast_priority_low
+    null -> R.string.toast_priority_cleared
+}
+
+/** The web's "Planned for today" words; a plan for another date keeps the short wording. */
+@StringRes
+private fun ItemAction.SetPlan.planRes(): Int? = when {
+    day == null -> R.string.toast_plan_removed
+    day == PLAN_TODAY && evening -> R.string.toast_planned_evening
+    day == PLAN_TODAY -> R.string.toast_planned_today
+    day == PLAN_TOMORROW && !evening -> R.string.toast_planned_tomorrow
+    else -> null
+}
+
+private const val PLAN_TODAY = "today"
+private const val PLAN_TOMORROW = "tomorrow"
 
 /** The same words as the web board's toasts: what the move made of the task. */
 @StringRes

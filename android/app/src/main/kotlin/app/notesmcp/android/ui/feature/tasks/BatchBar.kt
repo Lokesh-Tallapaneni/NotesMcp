@@ -20,24 +20,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.AssigneeDialog
-import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.LocalServerZone
+import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.SheetTitle
+import app.notesmcp.android.ui.common.SnoozeTimeChoices
 import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.namedDoneText
-import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.MenuItem
@@ -46,7 +46,9 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
-import app.notesmcp.android.ui.feature.item.labelRes
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
  * The selection belongs to the rows in view: it is dropped when [key] (what decides which rows are shown) changes
@@ -193,12 +195,7 @@ fun BatchSheets(
         DueChoices(clock.now, clock.zone, canClear = true, choose = run)
     }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
-        SheetTitle(stringResource(R.string.snooze_title))
-        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
-            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
-                run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
-            }
-        }
+        SnoozeTimeChoices(clock.now, clock.zone) { run(ItemAction.Snooze(it)) }
     }
     if (sheet == BatchSheet.ASSIGN) {
         AssigneeDialog(stringResource(R.string.batch_assign_title), null, null, {
@@ -206,9 +203,9 @@ fun BatchSheets(
         }, close)
     }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
-        SheetTitle(stringResource(R.string.batch_priority))
-        Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes())) { run(ItemAction.SetPriority(level)) }
+        // A selection mixes levels, so none is marked and No priority is always offered.
+        PriorityChoices(stringResource(R.string.batch_priority), current = null, canClear = true) {
+            run(ItemAction.SetPriority(it))
         }
     }
 }
@@ -313,7 +310,7 @@ private fun doneText(notice: BatchNotice.Done): String {
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
 
-/** Several items: the same words as the web ("Moved 3 items to Data / API"), or a plain count. */
+/** Several items: the same words as the web ("Moved 3 items to Data › API"), or a plain count. */
 @Composable
 private fun countedText(notice: BatchNotice.Done): String {
     val n = notice.count
@@ -330,6 +327,17 @@ private fun countedText(notice: BatchNotice.Done): String {
     }
 }
 
+/** "Due today" and "Due tomorrow" say the day, as the web's row buttons do; any other day is "Due date set". */
+private fun dueSetText(due: String, zone: ZoneId, now: Instant): Int {
+    val day = OffsetDateTime.parse(due).atZoneSameInstant(zone).toLocalDate()
+    val today = now.atZone(zone).toLocalDate()
+    return when (day) {
+        today -> R.string.toast_due_today
+        today.plusDays(1) -> R.string.toast_due_tomorrow
+        else -> R.string.toast_due_set
+    }
+}
+
 /**
  * Changes made from a list name the item, as the web does ("Due date set: Pay rent"); the item page keeps its short
  * wording for them, since the item is already on screen there.
@@ -338,7 +346,10 @@ private fun countedText(notice: BatchNotice.Done): String {
 private fun listText(action: ItemAction, target: String?, title: String): String? = when {
     action is ItemAction.MoveToProject && action.projectId == null -> stringResource(R.string.toast_moved_out, title)
     action is ItemAction.MoveToProject && target != null -> stringResource(R.string.toast_moved_to, target, title)
-    action is ItemAction.SetDue -> stringResource(R.string.toast_due_set, title)
+    action is ItemAction.SetDue -> stringResource(
+        dueSetText(action.due, LocalServerZone.current ?: ZoneId.systemDefault(), LocalAppClock.current.now()),
+        title
+    )
     action is ItemAction.ClearDue -> stringResource(R.string.toast_due_cleared, title)
     else -> null
 }

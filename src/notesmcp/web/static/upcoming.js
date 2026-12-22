@@ -79,9 +79,9 @@
 
   /* ``day`` null clears the due date (the date picker's No date). */
   function reschedule(id, day) {
-    var due = day ? serverTime(day, "12:00") : null;
     var was = taskOf(id);
     var before = was && was.due_at ? was.due_at : null;
+    var due = day ? NM.dueOnDay(NM.ymd(day), before) : null;
     return NM.server.items.edit(id, { due: due }).then(function () {
       NM.toast((due ? "Moved to " + NM.day(due) : "Due date cleared") + (was ? ": " + NM.plainTitle(was.title) : ""), function () {
         NM.server.items.edit(id, { due: before || null }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
@@ -115,17 +115,23 @@
 
   function grid() {
     var r = range(), days = byDay(), now = NM.ymd(today()), n = state.mode === "week" ? 7 : 42, out = "";
-    WEEKDAYS.forEach(function (d) { out += '<div class="cal-head">' + d + "</div>"; });
+    // Not an ARIA grid (that promises arrow keys between cells): each day is a labelled group of links, Tab walks them.
+    WEEKDAYS.forEach(function (d) { out += '<div class="cal-head" aria-hidden="true">' + d + "</div>"; });
     for (var i = 0; i < n; i++) {
-      var d = addDays(r[0], i), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
-      var items = days[NM.ymd(d)] || [];
-      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (NM.ymd(d) === now ? " today" : "") + '">' + d.getDate() + "</span>" + (state.mode === "week" ? items : items.slice(0, 3)).map(chip).join("") + (state.mode === "month" && items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
+      var d = addDays(r[0], i), key = NM.ymd(d), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
+      var items = days[key] || [], all = state.mode === "week" || state.openDay === key || items.length <= 3;
+      var label = NM.day(key + "T12:00:00") + (items.length ? ", " + items.length + (items.length === 1 ? " task" : " tasks") : "");
+      // In a month a day shows three tasks; "+N more" shows the rest in place, and "Show less" folds them again.
+      var more = state.mode !== "month" || items.length <= 3 ? ""
+        : '<button type="button" class="btn quiet cal-more" data-cal-more="' + key + '" aria-expanded="' + all + '">' + (all ? "Show less" : "+" + (items.length - 3) + " more") + "</button>";
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" role="group" aria-label="' + NM.esc(label) + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key === now ? " today" : "") + '" aria-hidden="true">' + d.getDate() + "</span>" + (all ? items : items.slice(0, 3)).map(chip).join("") + more + "</div>";
     }
-    return '<div class="cal-grid" role="grid" aria-label="Due dates">' + out + "</div>";
+    return '<div class="cal-grid" aria-label="Due dates">' + out + "</div>";
   }
 
   function agenda() {
-    if (!state.tasks.length) return '<div class="panel"><div class="empty">Nothing scheduled in the next 60 days.</div></div>';
+    // The same words as Android's Upcoming, with the one next step.
+    if (!state.tasks.length) return '<div class="panel"><div class="empty"><b class="empty-title">Nothing scheduled</b><p class="meta">Tasks with a due date show here, day by day.</p><button type="button" class="btn" data-new-item="task">Add a task</button></div></div>';
     var groups = {}, order = [];
     state.tasks.forEach(function (i) { var k = NM.day(dueKey(i) + "T12:00:00"); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
     return '<section class="panel u-clip cal-agenda">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";
@@ -137,14 +143,17 @@
     var id = NM.esc(i.id), name = NM.esc(NM.plainTitle(i.title));
     var tick = '<button type="button" class="status-btn" data-act="done" data-id="' + id + '" aria-label="Complete: ' + name + '">' + NM.completeGlyph(i.status === "waiting" ? "waiting" : "open") + "</button>";
     var move = movable(i) ? '<span class="row-actions"><button type="button" class="btn quiet" data-resched="' + id + '" aria-label="Reschedule: ' + name + '">Reschedule</button></span>' : "";
-    return '<div class="row s-3877ff1">' + tick + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + move + "</div>";
+    return '<div class="row s-3877ff1">' + tick + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + move + "</div>";
   }
 
   // The side panel is narrow: the due day goes under the title, which may take two lines.
   function sideRow(i) {
     var due = NM.esc(NM.day(dueKey(i) + "T12:00:00"));
-    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.srcTag(i.source, "")].filter(Boolean).join(" · ") + "</div></div></div>";
+    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div></div>";
   }
+
+  // How to move a task: at the foot of the side list, or under the calendar when there is no side list.
+  var MOVE_HINT = '<p class="meta u-mt-12 drag-hint">Drag onto a day or press <kbd>D</kbd>. Synced tasks move at their source; read-only ones cannot</p>';
 
   // Agenda already lists these days, so the side list is drawn only beside the calendar grids.
   function nextDays() {
@@ -153,12 +162,16 @@
     var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     if (!list.length) return "";
     return '<aside class="panel s-c572271 cal-side"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      list.map(sideRow).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+      list.map(sideRow).join("") + MOVE_HINT + "</aside>";
   }
 
   function banner() {
+    // On a phone the banner gives way to a slim chip beside the view switch that opens the overdue list.
+    var chip = $("od-chip");
+    chip.hidden = !state.overdue.length;
+    chip.innerHTML = "<span>" + state.overdue.length + (state.overdueMore ? "+" : "") + " overdue</span>";
     if (!state.overdue.length) return "";
-    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
+    return '<div class="agent-note s-92494c8 od-banner" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
   }
 
   function title() {
@@ -171,10 +184,11 @@
     var dated = state.tasks.length, undated = state.undated ? state.undated + (dated ? " more have none" : state.undated === 1 ? " task has no due date" : " tasks have no due date") : "";
     $("sub").textContent = (dated ? dated + (pager && pager.next ? "+" : "") + (dated === 1 ? " task" : " tasks") + " with due dates in this view" : "") + (dated && undated ? " · " : "") + undated;
     $("cal-title").textContent = title();
+    NM.announce(title() + ". " + $("sub").textContent);
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
     var side = nextDays();
-    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (pager ? pager.footer() : "");
+    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (!side && state.tasks.length ? MOVE_HINT : "") + (pager ? pager.footer() : "");
   }
 
   function step(n) {
@@ -193,6 +207,17 @@
       NM.pickDate(resched, { value: dueKey(task) }).then(function (c) {
         if (c) reschedule(task.id, c.clear ? null : NM.fromYmd(c.date));
       });
+      return;
+    }
+    var more = e.target.closest("[data-cal-more]");
+    if (more) {
+      var day = more.getAttribute("data-cal-more"), opening = state.openDay !== day;
+      state.openDay = opening ? day : null;
+      render();
+      // Opening lands on the first task that was hidden; folding returns to the button.
+      var cell = document.querySelector('[data-cal-more="' + day + '"]').closest(".cal-cell");
+      var target = opening ? cell.querySelectorAll(".cal-chip")[3] : cell.querySelector("[data-cal-more]");
+      if (target) target.focus();
       return;
     }
     var m = e.target.closest("[data-cal-mode]");
@@ -245,9 +270,11 @@
     if (e.key.toLowerCase() !== "d" || e.metaKey || e.ctrlKey || e.altKey || !c || !c.classList || !c.classList.contains("cal-chip")) return;
     if (c.getAttribute("draggable") !== "true") { NM.toast("Synced tasks change date at their source"); return; }
     e.preventDefault();
-    var input = $("date-pick");
-    input.onchange = function () { if (input.value) { var p = input.value.split("-"); reschedule(c.getAttribute("data-id"), new Date(+p[0], +p[1] - 1, +p[2])); } input.value = ""; };
-    if (input.showPicker) input.showPicker(); else input.focus();
+    // The same picker as the agenda's Reschedule: typed words ("next thu") or the calendar.
+    var task = taskOf(c.getAttribute("data-id"));
+    NM.pickDate(c, { value: task && task.due_at ? NM.dayKey(new Date(task.due_at)) : "" }).then(function (p) {
+      if (p) reschedule(c.getAttribute("data-id"), p.clear ? null : NM.fromYmd(p.date));
+    });
   });
 
   // J and K walk the agenda's rows (Enter opens, X completes), as on every list.

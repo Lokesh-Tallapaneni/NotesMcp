@@ -22,6 +22,7 @@ _BASE = "https://dev.azure.com"
 _FIELDS = "/orgX/projectY/_apis/wit/fields"
 _STATES = "/orgX/projectY/_apis/wit/workitemtypes/Task/states"
 _WIQL = "/orgX/projectY/_apis/wit/wiql"
+_RECYCLE_BIN = "/orgX/projectY/_apis/wit/recyclebin"
 _ITEMS = "/orgX/projectY/_apis/wit/workitems"
 
 
@@ -69,6 +70,7 @@ def _upstream(
         )
     )
     mock.get(_ITEMS).mock(return_value=Response(200, json={"value": items}))
+    mock.get(_RECYCLE_BIN).mock(return_value=Response(200, json={"count": 0, "value": []}))
     return mock
 
 

@@ -193,13 +193,20 @@ def test_a7_review_vocabulary_and_singular_plural_sentence() -> None:
     out = run("""
 return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), state: NM.REVIEW.state, mode: NM.REVIEW.mode };
 """)
-    assert out["one"] == "1 agent change is applied and needs your Keep or Undo."
-    assert out["many"] == "3 agent changes are applied and need your Keep or Undo."
-    assert out["state"] == "Applied · Keep or Undo" and out["mode"] == "Apply, let me check"
+    assert out["one"] == "1 agent change is applied and needs your Keep or Revert."
+    assert out["many"] == "3 agent changes are applied and need your Keep or Revert."
+    assert out["state"] == "Applied · Keep or Revert" and out["mode"] == "Apply, let me check"
 
 
 def test_a7_no_page_script_uses_the_old_review_wording() -> None:
-    banned = ("waiting for your review", "waiting for review", ">Accept<", ">Revert<", '"Reverted"')
+    # Review is Keep or Revert; "Undo" stays the toast's word for your own last action (UX-001).
+    banned = (
+        "waiting for your review",
+        "waiting for review",
+        ">Accept<",
+        "Keep or Undo",
+        '"Undone"',
+    )
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
         text = js.read_text(encoding="utf-8")
@@ -403,10 +410,10 @@ return [
 
 def test_e10_source_chips_name_the_source_and_hide_for_one_source() -> None:
     out = run("""
-var unknown = NM.srcTag("github", "#12");
+var unknown = NM.srcTag("github");
 NM.sourceNames = ["local"];
-var single = NM.srcTag("local", "");
+var single = NM.srcTag("local");
 NM.sourceNames = ["local", "todoist"];
-return [unknown, single, NM.srcTag("todoist", "999").indexOf("999"), NM.srcTag("github", "#12").indexOf("#12") > -1];
+return [unknown, single, NM.srcTag("todoist").indexOf("Todoist") > -1 || NM.srcTag("todoist").indexOf("todoist") > -1];
 """)
-    assert out == ["", "", -1, True]
+    assert out == ["", "", True]

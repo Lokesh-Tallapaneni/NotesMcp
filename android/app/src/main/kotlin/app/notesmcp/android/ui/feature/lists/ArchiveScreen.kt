@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,6 +18,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
@@ -40,6 +40,7 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
@@ -47,7 +48,6 @@ import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.changedTheList
-import kotlinx.coroutines.launch
 
 @Composable
 fun ArchiveRoute(
@@ -56,15 +56,14 @@ fun ArchiveRoute(
     batch: BatchActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> Unit = {}
+    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
+    countEmptied: suspend () -> AppResult<Int> = { AppResult.Success(0) }
 ) {
     val state by catalog.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
     val page = (resource as? ResourceState.Content)?.value
     val items = page?.notes.orEmpty()
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     var headerMenu by rememberSaveable { mutableStateOf(false) }
@@ -82,16 +81,7 @@ fun ArchiveRoute(
             archiveRows(archived.notes, onOpen, openMenu = { menuFor = it })
             if (archived.left > 0) {
                 item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(archived.left, loading) {
-                        scope.launch {
-                            loading = true
-                            try {
-                                onLoadMore()
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    }
+                    LoadMoreRow(archived.left, onLoadMore)
                 }
             }
         }
@@ -118,12 +108,33 @@ fun ArchiveRoute(
             onTapAdminOnly = { catalog.onEvent(CatalogEvent.TappedAdminOnly) }
         )
     }
+    // Emptying deletes the archived local items on the server, loaded or not, and keeps synced ones: the server
+    // counts what goes, so the question names exactly that.
+    var emptied by remember { mutableStateOf<Int?>(null) }
+    val unreachable = stringResource(R.string.error_needs_connection)
+    val onlySynced = stringResource(R.string.archive_empty_nothing_local)
+    LaunchedEffect(confirming) {
+        emptied = null
+        if (confirming != ALL_ARCHIVED) return@LaunchedEffect
+        when (val counted = countEmptied()) {
+            is AppResult.Success -> if (counted.value > 0) {
+                emptied = counted.value
+            } else {
+                confirming = null
+                catalog.onEvent(CatalogEvent.Say(onlySynced))
+            }
+            is AppResult.Failure -> {
+                confirming = null
+                catalog.onEvent(CatalogEvent.Say(unreachable))
+            }
+        }
+    }
     confirming?.let { target ->
         val title = items.firstOrNull { it.id == target }?.title
-        // Emptying deletes every archived item on the server, not only the loaded ones: name them all.
-        DeleteDialog(title, page?.count ?: items.size, onClose = { confirming = null }) {
+        val count = if (target == ALL_ARCHIVED) emptied ?: return@let else 1
+        DeleteDialog(title, count, onClose = { confirming = null }) {
             val action = when (target) {
-                ALL_ARCHIVED -> CatalogAction.EmptyArchive
+                ALL_ARCHIVED -> CatalogAction.EmptyArchive(count)
                 else -> CatalogAction.DeleteForever(listOf(target))
             }
             catalog.onEvent(CatalogEvent.Run(action))
@@ -227,7 +238,7 @@ internal fun LazyListScope.archiveRows(
 ) {
     if (items.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.archive_empty)) }
     items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(rowMotion().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
             HeaderIconButton(
                 R.drawable.ic_more,

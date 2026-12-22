@@ -37,4 +37,20 @@ async def source_page(name: str) -> RedirectResponse:
     return RedirectResponse("/search?" + urlencode({"q": "source:" + name}), status_code=307)
 
 
+# The old Settings pages are tabs of /settings now; still behind the Settings sign-in by path.
+@router.get("/settings/security")
+async def settings_security() -> RedirectResponse:
+    return RedirectResponse("/settings?tab=signin", status_code=303)
+
+
+@router.get("/settings/security/api-keys")
+async def settings_api_keys() -> RedirectResponse:
+    return RedirectResponse("/settings?tab=keys", status_code=303)
+
+
+@router.get("/settings/security/master-key")
+async def settings_master_key() -> RedirectResponse:
+    return RedirectResponse("/settings?tab=master", status_code=303)
+
+
 __all__ = ["router"]

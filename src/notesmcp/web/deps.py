@@ -11,15 +11,14 @@ once. ``app.dependency_overrides[get_aggregator] = lambda: fake`` swaps a
 fake in for tests — no ``app.state.service = …`` monkey-patching needed.
 
 The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
-``get_event_publisher``) is called inline by agent_messaging.py, whose handlers take
-``request:`` directly.
+``get_event_publisher``) is called inline by the agent routes (``web/api/agents.py``,
+``agent_chats.py`` and others), whose handlers take ``request:`` directly.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
@@ -59,12 +58,17 @@ def is_local_caller(request: Request) -> bool:
     return is_loopback_peer(request.client, request.headers)
 
 
+def require_local(request: Request, action: str) -> None:
+    """Refuse a caller on another device; ``action`` completes "You can ..."."""
+    if not is_local_caller(request):
+        raise LocalOnlyError(action)
+
+
 def needs_local(action: str) -> Any:
-    """Route dependency: refuse a caller on another device; ``action`` completes "You can ..."."""
+    """Route dependency form of ``require_local``."""
 
     def check(request: Request) -> None:
-        if not is_local_caller(request):
-            raise LocalOnlyError(action)
+        require_local(request, action)
 
     return Depends(check)
 
@@ -92,9 +96,10 @@ def get_aggregator(request: Request) -> AggregatorService:
 # The one spelling a route uses for the service: ``agg: Agg``.
 Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
-# A true/false JSON body field. Veloce reads a plain ``bool`` body value with its query-string
-# parser, so "yes" was true; a union is validated by pydantic, which refuses words.
-Flag = StrictBool | None
+# A true/false JSON body field, published as a boolean. Its value is held to a JSON true or false
+# by mcp_surface.install_argument_check, since pydantic alone would read "yes" as true and
+# Veloce publishes StrictBool as a string.
+Flag = bool | None
 
 
 def read_flag(value: bool | None, name: str, default: bool | None = None) -> bool:

@@ -8,7 +8,8 @@ import pytest
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConflictError, ValidationError
-from notesmcp.services import item_queries, item_updates, settings, webhooks
+from notesmcp.services import inbound_webhooks as webhooks
+from notesmcp.services import item_queries, item_updates, settings
 from notesmcp.services.guards import UnknownSourceError
 from tests.web.conftest import _build_aggregator
 
@@ -169,7 +170,8 @@ async def test_an_oversized_delivery_is_refused_before_any_lookup(agg: Aggregato
         await webhooks.process_webhook(
             agg, "no-such-source", headers={}, body=b"x" * (webhooks.WEBHOOK_MAX_BODY_BYTES + 1)
         )
-    assert err.value.status == 413 and err.value.extra["limit"] == webhooks.WEBHOOK_MAX_BODY_BYTES
+    assert err.value.status == 413
+    assert err.value.extra["limit_bytes"] == webhooks.WEBHOOK_MAX_BODY_BYTES
 
 
 async def test_an_unknown_source_is_refused(agg: AggregatorService) -> None:

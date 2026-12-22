@@ -45,7 +45,8 @@ class RecordFormViewModelTest {
 
     private class FakeEditor(private val definition: AppResult<RecordTypeDefinition>) : RecordEditor {
         var saveResult: AppResult<RecordSaved> = AppResult.Success(RecordSaved("r9", "Backend", true))
-        var matches: List<RecordRef> = emptyList()
+        var matches: AppResult<List<RecordRef>> = AppResult.Success(emptyList())
+        val searched = mutableListOf<String>()
         val sent = mutableListOf<Pair<Map<String, FieldInput>, RecordDetail?>>()
 
         override suspend fun definition(projectId: String, typeName: String) = definition
@@ -60,7 +61,18 @@ class RecordFormViewModelTest {
             return saveResult
         }
 
-        override suspend fun pick(projectId: String, typeName: String, text: String) = AppResult.Success(matches)
+        override suspend fun pick(projectId: String, typeName: String, text: String): AppResult<List<RecordRef>> {
+            searched += text
+            return matches
+        }
+
+        override suspend fun board(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            field: String,
+            filters: List<Triple<String, String, Any>>
+        ): AppResult<Map<String, RecordBoardColumn>> = AppResult.Failure(AppError.Offline)
 
         override suspend fun boardColumn(
             projectId: String,
@@ -97,9 +109,10 @@ class RecordFormViewModelTest {
     )
 
     private val editor = FakeEditor(AppResult.Success(job))
+    private val main = UnconfinedTestDispatcher()
 
     @Before
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    fun setUp() = Dispatchers.setMain(main)
 
     @After
     fun tearDown() = Dispatchers.resetMain()
@@ -122,6 +135,16 @@ class RecordFormViewModelTest {
         assertEquals(FieldInput.Text("Backend"), state.inputs["title"])
         assertEquals(FieldInput.Picked(listOf(RecordRef("c1", "Acme"))), state.inputs["company"])
         assertEquals("r1", state.editing?.id)
+    }
+
+    @Test
+    fun `the form counts as changed only once an input differs from how it opened`() {
+        val model = model("r1")
+        assertFalse(model.state.value.changed)
+        model.edit(listOf("title"), FieldInput.Text("Backend lead"))
+        assertTrue(model.state.value.changed)
+        model.edit(listOf("title"), FieldInput.Text("Backend"))
+        assertFalse(model.state.value.changed)
     }
 
     @Test
@@ -239,12 +262,41 @@ class RecordFormViewModelTest {
     @Test
     fun `searching a reference field lists matches and picking one sets the input`() {
         val model = model()
-        editor.matches = listOf(RecordRef("c1", "Acme"))
+        editor.matches = AppResult.Success(listOf(RecordRef("c1", "Acme")))
         model.search("company", "ac")
-        assertEquals(listOf(RecordRef("c1", "Acme")), model.state.value.matches["company"])
+        main.scheduler.advanceUntilIdle()
+        assertEquals(FieldMatches(listOf(RecordRef("c1", "Acme"))), model.state.value.matches["company"])
         model.edit(listOf("company"), FieldInput.Picked(listOf(RecordRef("c1", "Acme"))))
         assertNotNull(model.state.value.inputs["company"])
-        assertTrue(model.state.value.matches["company"].isNullOrEmpty())
+        assertNull(model.state.value.matches["company"])
+    }
+
+    @Test
+    fun `typing quickly sends one search, for the last text`() {
+        val model = model()
+        listOf("a", "ac", "acm", "acme").forEach { model.search("company", it) }
+        main.scheduler.advanceUntilIdle()
+        assertEquals(listOf("acme"), editor.searched)
+    }
+
+    @Test
+    fun `a search that cannot reach the server says so instead of no matches`() {
+        val model = model()
+        editor.matches = AppResult.Failure(AppError.Offline)
+        model.search("company", "ac")
+        main.scheduler.advanceUntilIdle()
+        assertEquals(FieldMatches(emptyList(), AppError.Offline), model.state.value.matches["company"])
+    }
+
+    @Test
+    fun `picking a record drops the search still waiting`() {
+        val model = model()
+        editor.matches = AppResult.Success(listOf(RecordRef("c1", "Acme")))
+        model.search("company", "ac")
+        model.edit(listOf("company"), FieldInput.Picked(listOf(RecordRef("c1", "Acme"))))
+        main.scheduler.advanceUntilIdle()
+        assertTrue(editor.searched.isEmpty())
+        assertNull(model.state.value.matches["company"])
     }
 
     @Test

@@ -7,7 +7,7 @@ JSON frame per incoming ``agent_message`` addressed to their identity:
     {"id": "<message_id>", "from_prefix": "<sender_prefix>"}
 
 Bodies are intentionally omitted — subscribers fetch them via
-``drain_messages`` so this channel stays lightweight and single-purpose.
+``receive_messages`` so this channel stays lightweight and single-purpose.
 
 Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
 on WebSocket upgrades, so this handler repeats the trust decisions and shares
@@ -72,7 +72,7 @@ def _token_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
-router = APIRouter(prefix="/agents", tags=["agents", "ws"])
+router = APIRouter(prefix="/messages", tags=["messages", "ws"])
 
 
 @router.websocket("/ws")
@@ -115,7 +115,7 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="browser_request_refused")
             return
         # A keyless MCP agent is named per MCP session; with that session's id the push channel
-        # reads the same inbox as its drain_messages.
+        # reads the same inbox as its receive_messages.
         session = ws.headers.get("mcp-session-id")
         if session is None and await agents_present(ws):
             # The person's inbox: with agents running here, this computer alone is not the person.

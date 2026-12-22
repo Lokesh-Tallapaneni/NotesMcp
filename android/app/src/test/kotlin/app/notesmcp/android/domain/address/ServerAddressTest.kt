@@ -71,7 +71,11 @@ class ServerAddressTest {
             "http://100.64.0.5",
             "http://100.127.255.254",
             "http://mybox.local:8765",
-            "http://[::1]:8765"
+            "http://[::1]:8765",
+            "http://[fd12:3456::1]:8765",
+            "http://[fc00::5]",
+            "http://[fe80::1]:8765",
+            "http://[febf::1]"
         ).forEach { assertTrue("$it should be allowed", ServerAddress.parse(it) is AddressResult.Valid) }
     }
 
@@ -85,7 +89,11 @@ class ServerAddressTest {
             "http://100.63.0.1",
             "http://100.128.0.1",
             "http://192.169.1.1",
-            "http://localhost.evil.com"
+            "http://localhost.evil.com",
+            "http://[2001:db8::1]",
+            "http://[fec0::1]",
+            "http://[fe00::1]",
+            "http://[::ffff:8.8.8.8]"
         ).forEach { assertEquals("$it", AddressResult.Reason.PLAIN_HTTP_PUBLIC, reason(it)) }
     }
 

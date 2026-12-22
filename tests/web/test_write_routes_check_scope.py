@@ -28,18 +28,20 @@ API_ROOT = Path(api_pkg.__file__).resolve().parent
 WRITES = {"post", "put", "patch", "delete"}
 
 _SETTINGS_GATE = "SettingsAuthMiddleware: an admin key or a signed-in settings session"
-_DESKTOP_GATE = "web/api/desktop.py: the running desktop app's token, from this computer only"
 SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
-    ("POST", "/api/v1/settings/api-keys"): _SETTINGS_GATE,
-    ("DELETE", "/api/v1/settings/api-keys/{prefix}"): _SETTINGS_GATE,
-    ("POST", "/api/v1/settings/connect-ai"): _SETTINGS_GATE,
-    ("POST", "/api/v1/settings/connect-phone"): _SETTINGS_GATE,
+    ("POST", "/api/v1/api-keys"): _SETTINGS_GATE,
+    ("DELETE", "/api/v1/api-keys/{prefix}"): _SETTINGS_GATE,
+    # Any key, read-only ones too, may end itself: it can only ever touch the caller's own key.
+    ("DELETE", "/api/v1/api-keys/current"): "any key may end itself (revoke_own)",
+    ("POST", "/api/v1/api-keys/ai"): _SETTINGS_GATE,
+    ("POST", "/api/v1/api-keys/phone"): _SETTINGS_GATE,
     ("POST", "/api/v1/settings/master-key"): _SETTINGS_GATE,
+    ("PUT", "/api/v1/settings/sign-in-codes"): _SETTINGS_GATE,
+    ("DELETE", "/api/v1/settings/sign-in-codes"): _SETTINGS_GATE,
+    ("POST", "/api/v1/settings/sign-in-codes"): _SETTINGS_GATE,
     ("PUT", "/api/v1/settings/security"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/sessions"): _SETTINGS_GATE,
     ("PUT", "/api/v1/settings/sign-in-password"): _SETTINGS_GATE,
-    ("POST", "/api/v1/desktop/show"): _DESKTOP_GATE,
-    ("POST", "/api/v1/desktop/quit"): _DESKTOP_GATE,
 }
 
 

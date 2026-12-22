@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,12 +48,40 @@ class TabsChoice(
     val unavailable: Int? = null
 )
 
+/**
+ * Ticks not yet confirmed by the server. Each save carries every pick so far (the repository sends them in order), so
+ * a second tick made before the first is saved cannot drop it; the server's list shows again once all have answered.
+ */
+@Stable
+internal class TabPicks {
+    private var pending by mutableStateOf<List<String>?>(null)
+    private var sending by mutableIntStateOf(0)
+
+    fun shown(server: List<String>): List<String> = pending ?: server
+
+    /** The list to save after ticking or clearing [tab]. */
+    fun tap(server: List<String>, tab: String): List<String> {
+        val now = shown(server)
+        val next = if (tab in now) now - tab else now + tab
+        pending = next
+        sending++
+        return next
+    }
+
+    fun answered() {
+        sending--
+        if (sending == 0) pending = null
+    }
+}
+
 /** Up to four tabs, ticked in two columns; at four the rest cannot be ticked, and the last tab cannot be cleared. */
 @Composable
 fun PhoneTabsPicker(choice: TabsChoice, modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf<AppError?>(null) }
     var saved by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val picks = remember { TabPicks() }
+    val chosen = picks.shown(choice.chosen)
     val choose = choice.choose
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (choose == null) {
@@ -64,14 +94,15 @@ fun PhoneTabsPicker(choice: TabsChoice, modifier: Modifier = Modifier) {
         choice.options.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth()) {
                 pair.forEach { (wire, label) ->
-                    val on = wire in choice.chosen
-                    val locked = if (on) choice.chosen.size == 1 else choice.chosen.size >= PhoneTabs.MAX
+                    val on = wire in chosen
+                    val locked = if (on) chosen.size == 1 else chosen.size >= PhoneTabs.MAX
                     TouchTarget(
                         onClick = {
-                            val next = if (on) choice.chosen - wire else choice.chosen + wire
+                            val next = picks.tap(choice.chosen, wire)
                             scope.launch {
                                 error = choose(next).errorOrNull()
                                 saved = error == null
+                                picks.answered()
                             }
                         },
                         modifier = Modifier.weight(1f),

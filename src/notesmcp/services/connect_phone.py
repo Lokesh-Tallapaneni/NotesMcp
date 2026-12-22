@@ -10,6 +10,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 import segno
 
+from notesmcp.security import api_keys as ak
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.api_keys import ExistingKey, LabelledKey
 
@@ -20,19 +21,29 @@ if TYPE_CHECKING:
     from notesmcp.security.api_keys import MintedKey
 
 PHONE_LABEL = "Phone (connected from Settings)"
+SIGNED_IN_PHONE_LABEL = "Phone (signed in with the password)"
 
 
 async def phone_key(
-    agg: AggregatorService, existing: ExistingKey, replaces: str | None = None
+    agg: AggregatorService,
+    existing: ExistingKey,
+    replaces: str | None = None,
+    *,
+    admin: bool = False,
 ) -> LabelledKey:
     """The phone's person key: kept when a phone uses it, unless another phone or a new key is
-    asked for; one from an earlier try that was never used is replaced."""
+    asked for; one from an earlier try that was never used is replaced.
+
+    ``admin`` makes an admin key, which also runs this server's agents (the app then always
+    locks); a write key in use is then replaced, and its phone keeps working until it connects.
+    """
     return await key_service.key_for_label(
         agg,
         label=PHONE_LABEL,
         existing=existing,
         replaces=replaces,
-        make=lambda: _make_phone_key(agg),
+        make=lambda: _make_phone_key(agg, admin=admin),
+        fits=(lambda key: key.scope == "admin") if admin else None,
     )
 
 
@@ -40,12 +51,33 @@ async def mint_phone_key(agg: AggregatorService) -> MintedKey:
     """A new phone key beside any in use (the network changed, a phone may be added); a key
     from an earlier try that was never used is revoked."""
     return await key_service.new_key_for_label(
-        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg)
+        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg, admin=False)
     )
 
 
-def _make_phone_key(agg: AggregatorService) -> Awaitable[MintedKey]:
-    return key_service.mint(agg, label=PHONE_LABEL, scope="write", expires_at=None, kind="person")
+async def signed_in_phone_key(agg: AggregatorService, *, admin: bool) -> MintedKey:
+    """The key for a phone that signed in with the password and a code: a new one each time,
+    listed under Keys beside QR-connected phones."""
+    return await _make_phone_key(agg, admin=admin, label=SIGNED_IN_PHONE_LABEL)
+
+
+async def revoke_signed_in_phones(agg: AggregatorService) -> int:
+    """End every phone key got by signing in with the password; returns how many.
+
+    A password change or "sign out everywhere" must end what the old credentials gave, and those
+    keys never expire. Keys paired from the QR code were handed over on purpose and stay.
+    """
+    phones = await key_service.live_keys(agg, SIGNED_IN_PHONE_LABEL)
+    for key in phones:
+        await ak.revoke(agg.cache, prefix=key.prefix)
+    return len(phones)
+
+
+def _make_phone_key(
+    agg: AggregatorService, *, admin: bool, label: str = PHONE_LABEL
+) -> Awaitable[MintedKey]:
+    scope = "admin" if admin else "write"
+    return key_service.mint(agg, label=label, scope=scope, expires_at=None, kind="person")
 
 
 def deep_link(base_url: str, token: str) -> str:
@@ -55,11 +87,11 @@ def deep_link(base_url: str, token: str) -> str:
     )
 
 
-def qr_svg(text: str) -> str:
+def qr_svg(text: str, *, title: str = "QR code to connect the phone") -> str:
     """The text as an inline SVG QR code (dark on light so any camera reads it in either theme)."""
     return str(
         segno.make(text, error="m").svg_inline(
-            scale=5, border=3, dark="#111111", light="#ffffff", title="QR code to connect the phone"
+            scale=5, border=3, dark="#111111", light="#ffffff", title=title
         )
     )
 

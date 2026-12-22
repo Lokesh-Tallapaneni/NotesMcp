@@ -46,6 +46,8 @@ def _record_board(seeded: Seeded, project: str, ids: dict[str, str]) -> dict[str
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
+        # No live stream: the board must not hear of the other tab's change, so its move is stale.
+        page.route("**/api/v1/events**", lambda route: route.abort())
         page.goto(f"{base}/records/{project}/Deal")
         page.wait_for_selector(".rec-table, .empty")
         page.locator("#rec-display").click()
@@ -294,3 +296,38 @@ async def test_the_board_shows_every_record_even_with_no_or_an_unknown_value(
     assert out["board_sub"].split(" · ")[0] == out["table_sub"].split(" · ")[0] == "4 records"
     # A required field: Shift+Right stops at won, never into No value.
     assert "Acme" in out["won_after"] and "Acme" not in out["none_after"]
+
+
+def _move_with_live(seeded: Seeded, project: str, card: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/records/{project}/Deal")
+        page.wait_for_selector(".rec-table, .empty")
+        page.locator("#rec-display").click()
+        page.locator('#display-menu [data-layout="board"]').click()
+        page.wait_for_selector(".board-card")
+        page.keyboard.press("Escape")
+        page.locator(f'[data-card="{card}"]').focus()
+        page.keyboard.press("Shift+ArrowRight")
+        expect(page.locator(".toast").last).to_contain_text("Moved to won")
+        # Long enough for the server's announcement of this move to arrive.
+        page.wait_for_timeout(1000)
+        focused = page.evaluate("document.activeElement.dataset.card")
+        browser.close()
+        return {"focused": focused == card}
+
+
+async def test_a_board_move_keeps_focus_when_its_own_change_comes_back_live(
+    seeded: Seeded,
+) -> None:
+    project = str((await seeded.svc.create_project("Sales")).id)
+    await record_types.define_type(seeded.svc, project, DEAL, author="seed")
+    made = await records.write_record(
+        seeded.svc, project, "Deal", {"name": "Acme", "stage": "new"}, author="seed"
+    )
+    card = made.record["id"]
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _move_with_live(seeded, project, card)
+    )
+    assert out == {"focused": True}

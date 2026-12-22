@@ -87,4 +87,14 @@ class MarkdownSafetyTest {
     fun `a javascript address written bare is never linked`() {
         assertTrue(Markdown.spans("javascript:alert(1)").all { it.link == null })
     }
+
+    @Test
+    fun `only a plain web address opens an item's source page`() {
+        listOf("https://github.com/o/r/issues/42", "HTTP://jira.example.com/browse/AB-1").forEach {
+            assertTrue(it, isWebLink(it))
+        }
+        listOf("", "mailto:a@b.c", "javascript:alert(1)", " https://x.y", "https://x.y/a b", "intent://x").forEach {
+            assertFalse(it, isWebLink(it))
+        }
+    }
 }

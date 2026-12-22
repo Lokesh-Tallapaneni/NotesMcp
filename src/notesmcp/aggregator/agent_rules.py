@@ -56,7 +56,7 @@ def ensure_may_bulk_review() -> None:
 
 async def rule_values(cache: UnifiedCache) -> dict[str, bool]:
     """Every rule's current value, with defaults for the ones never set."""
-    stored = await cache.get_agent_rules()
+    stored = await cache.agents.get_agent_rules()
     return {name: stored.get(name, default) for name, (default, _) in RULES.items()}
 
 

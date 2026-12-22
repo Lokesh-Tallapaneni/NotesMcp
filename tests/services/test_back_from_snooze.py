@@ -56,3 +56,28 @@ async def test_a_woken_task_that_is_done_is_listed_as_done(
     clock.now = NOON + timedelta(minutes=10)
     await agg.mark_done(ItemId(item))
     assert (await _back(agg)).get(item) is True
+
+
+async def test_today_reads_neither_done_tasks_nor_every_woken_one(
+    agg: AggregatorService, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Today shows no done list and a few snooze returns: neither is read in full."""
+    from notesmcp.cache.unified import NO_LIMIT
+
+    for n in range(4):
+        await _snoozed(agg, f"woke{n}", NOON + timedelta(minutes=n + 1))
+    clock.now = NOON + timedelta(minutes=30)
+    monkeypatch.setattr(today, "BACK_FROM_SNOOZE_SHOWN", 2)
+    real = agg.cache.find_item_rows
+    reads: list[dict[str, object]] = []
+
+    async def spy(**filters: object) -> object:
+        reads.append(filters)
+        return await real(**filters)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(agg.cache, "find_item_rows", spy)
+    got = await today.today_view(agg)
+    assert not [r for r in reads if r.get("done") is True and r.get("done_after") is not None]
+    snoozed = [r for r in reads if r.get("snoozed_between") is not None]
+    assert snoozed and all(r["limit"] != NO_LIMIT for r in snoozed), snoozed
+    assert len(got["back_from_snooze"]) == 2

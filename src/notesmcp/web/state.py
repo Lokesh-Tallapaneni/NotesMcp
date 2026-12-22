@@ -22,7 +22,11 @@ if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
     from notesmcp.security.agent_rate_limit import BroadcastLimiter
+    from notesmcp.security.two_step import PendingSignIns
     from notesmcp.services.agents import SendRefusals
+
+# Set by "do this later" on the setup page: / opens Today in that browser until a password is set.
+SETUP_LATER_COOKIE = "nm_setup_later"
 
 
 def _state(request: Any) -> Any:
@@ -98,6 +102,12 @@ def agent_send_refusals(app: Any) -> SendRefusals:
 def agent_supervisor(app: Any) -> Supervisor | None:
     """The managed-agent supervisor; None outside ``--web`` (stdio never runs agents)."""
     value: Supervisor | None = app.state.get("agent_supervisor")
+    return value
+
+
+def pending_sign_ins(app: Any) -> PendingSignIns:
+    """Sign-ins waiting for their two-step code (always set by ``create_app``)."""
+    value: PendingSignIns = app.state.pending_sign_ins
     return value
 
 

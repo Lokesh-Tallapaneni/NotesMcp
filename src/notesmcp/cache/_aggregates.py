@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from notesmcp.cache._types import (
     SYNCED_ASSIGNEE_SQL,
     ItemTally,
+    ProjectTaskFigures,
     fence_sql,
     instant,
+    search_filters_sql,
     utc_iso,
     visible_items_sql,
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.fence import Fence
+from notesmcp.core.models import SUMMARY_DAY_COLUMNS, SUMMARY_DIMENSIONS, ItemQuery
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -90,6 +94,47 @@ class AggregatesMixin(CacheHost):
             (*fence_params, utc_iso(overdue_before)),
         ) as cur:
             return [dict(r) async for r in cur]
+
+    async def get_project_task_figures(
+        self, project_id: str, *, overdue_before: datetime, week_ends: Sequence[datetime]
+    ) -> ProjectTaskFigures:
+        """Every count the project page shows, in one read over the tasks its lists show
+        (snoozed tasks count; archived tasks and an archived project's do not). Waiting is open,
+        blocked and not overdue: an overdue task that also waits on a blocker is overdue."""
+        overdue, overdue_params = search_filters_sql(ItemQuery(overdue_before=overdue_before))
+        blocked, _ = search_filters_sql(ItemQuery(blocked=True))
+        sums = [
+            "COUNT(*) AS total",
+            "COALESCE(SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END), 0) AS done",
+            f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 1 ELSE 0 END), 0) AS overdue",
+            f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 0 "
+            f"WHEN done = 0 AND {blocked[0]} THEN 1 ELSE 0 END), 0) AS waiting",
+        ]
+        params: list[Any] = [*overdue_params, *overdue_params]
+        for n, end in enumerate(week_ends):
+            sums.append(f"COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS c{n}")
+            sums.append(
+                f"COALESCE(SUM(CASE WHEN done = 1 AND done_at >= ? THEN 1 ELSE 0 END), 0) AS d{n}"
+            )
+            params.extend([utc_iso(end), utc_iso(end)])
+        visible, visible_params = visible_items_sql(include_snoozed=True, fence=self._fence)
+        wheres = ["is_placeholder = 0", *visible, "project_id = ?", "is_task = 1"]
+        params.extend([*visible_params, project_id])
+        async with self._db.query(
+            f"SELECT {', '.join(sums)} FROM items WHERE {' AND '.join(wheres)}", params
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:  # an aggregate without GROUP BY always answers one row
+            raise RuntimeError("project task figures returned no row")
+        weeks = range(len(week_ends))
+        return ProjectTaskFigures(
+            total=int(row["total"]),
+            done=int(row["done"]),
+            overdue=int(row["overdue"]),
+            waiting=int(row["waiting"]),
+            created_after=tuple(int(row[f"c{n}"]) for n in weeks),
+            done_after=tuple(int(row[f"d{n}"]) for n in weeks),
+        )
 
     async def count_items(
         self,
@@ -205,12 +250,22 @@ class AggregatesMixin(CacheHost):
             }
 
     async def count_items_per_tag(
-        self, *, source: str | None = None, include_archived: bool = True
+        self,
+        *,
+        source: str | None = None,
+        include_archived: bool = True,
+        tag_ids: Sequence[str] | None = None,
     ) -> dict[str, int]:
-        """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
+        """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``; ``tag_ids``
+        counts only those tags (a tag write answers its own count without counting all)."""
         db = self._db
         wheres = ["i.is_placeholder = 0"]
         params: list[Any] = []
+        if tag_ids is not None:
+            if not tag_ids:
+                return {}
+            wheres.append(f"it.tag_id IN ({', '.join('?' for _ in tag_ids)})")
+            params.extend(tag_ids)
         if source is not None:
             wheres.append("i.source = ?")
             params.append(source)
@@ -231,12 +286,13 @@ class AggregatesMixin(CacheHost):
     ) -> dict[str, int]:
         """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``.
 
-        Days are calendar days in IANA ``zone``.
+        Days are calendar days in IANA ``zone``. Both columns are stored as UTC text, so the
+        bound is compared as text and the range is read through an index.
         """
         if column not in {"created_at", "done_at"}:
             raise ValidationError(field="column", reason=f"cannot bucket by {column!r}")
         db = self._db
-        wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
+        wheres = ["is_placeholder = 0", "archived = 0", f"{column} >= ?"]
         params: list[Any] = [zone, utc_iso(since)]
         if source is not None:
             wheres.append("source = ?")
@@ -249,25 +305,17 @@ class AggregatesMixin(CacheHost):
         async with db.query(sql, params) as cur:
             return {str(r["day"]): int(r["n"]) async for r in cur}
 
-    SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = (
-        "source",
-        "project",
-        "status",
-        "assignee",
-        "tag",
-        "due_week",
-        "created_month",
-        "done_week",
-    )
+    SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = SUMMARY_DIMENSIONS
 
     async def count_grouped(
         self,
-        dimensions: list[str],
+        dimensions: Sequence[str],
         *,
         day_start: datetime,
         zone: str,
         source: str | None = None,
         is_task: bool | None = None,
+        since: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Counts grouped by up to two dimensions, computed with one SQL ``GROUP BY``.
 
@@ -280,7 +328,9 @@ class AggregatesMixin(CacheHost):
         months are calendar weeks and months in IANA ``zone``. Only what the lists show is
         counted (no archived items, nothing in an archived project, nothing snoozed), and a note
         has the status ``note``, never a task status. ``waiting`` leaves overdue tasks to
-        ``overdue``, as the status and the Tasks tabs do.
+        ``overdue``, as the status and the Tasks tabs do. A day (``created_day``, ``done_day``)
+        is keyed ``YYYY-MM-DD``; ``since`` keeps only items whose grouped day starts at or after
+        it, and needs a day dimension.
         """
         if not 1 <= len(dimensions) <= 2:
             raise ValidationError(field="group_by", reason="group by one or two dimensions")
@@ -289,6 +339,11 @@ class AggregatesMixin(CacheHost):
         unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
         if unknown:
             raise ValidationError(field="group_by", reason=f"unknown dimension {unknown[0]!r}")
+        day_columns = [SUMMARY_DAY_COLUMNS[d] for d in dimensions if d in SUMMARY_DAY_COLUMNS]
+        if since is not None and not day_columns:
+            raise ValidationError(
+                field="days", reason="needs a created_day or done_day dimension in group_by"
+            )
         today = utc_iso(day_start)
         blocked = (
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
@@ -314,7 +369,9 @@ class AggregatesMixin(CacheHost):
             "tag": "COALESCE(tg.name, 'No tag')",
             "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', :zone), 'No due date')",
             "created_month": "local_strftime(i.created_at, '%Y-%m', :zone)",
+            "created_day": "local_strftime(i.created_at, '%Y-%m-%d', :zone)",
             "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', :zone), 'Not done')",
+            "done_day": "COALESCE(local_strftime(i.done_at, '%Y-%m-%d', :zone), 'Not done')",
         }
         # What a label stands for, where the label alone is ambiguous or worded for people.
         keys = {
@@ -343,6 +400,9 @@ class AggregatesMixin(CacheHost):
         if is_task is not None:
             wheres.append("i.is_task = :is_task")
             params["is_task"] = int(is_task)
+        if since is not None:
+            wheres.extend(f"{instant('i.' + c)} >= julianday(:since)" for c in day_columns)
+            params["since"] = utc_iso(since)
         group = ", ".join(f"k{n}, g{n}" for n in range(len(dimensions)))
         by_label = ", ".join(f"g{n}, k{n}" for n in range(len(dimensions)))
         sql = (

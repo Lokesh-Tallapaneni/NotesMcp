@@ -1,7 +1,112 @@
-/* Offline write pause, the offline banner, theme and mobile menu, motion, and the page boot. Loaded last of the shared scripts. */
+/* The sidebar, offline write pause, the offline banner, theme and mobile menu, motion, the status line, and the page boot. Loaded last of the shared scripts. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
+
+  /* --- the sidebar: counts, source states, busy projects and the pages in use ---------- */
+  function setCount(key, n) {
+    document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
+      el.textContent = n > 0 ? n : "";
+    });
+    document.querySelectorAll('[data-count-label="' + key + '"]').forEach(function (el) {
+      el.textContent = NM.countLabel(key, n);
+    });
+  }
+  function renderSources(list) {
+    var host = document.getElementById("side-sources");
+    if (!host) return;
+    host.innerHTML = list
+      .map(function (s) {
+        var words = NM.sourceState(s), shape = words.shape;
+        var note = words.note || (s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs, true) : s.is_remote ? "" : "live");
+        return (
+          '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
+          '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
+        );
+      })
+      .join("");
+  }
+  /* The busiest projects under the five views, each one click away; the one open is marked. */
+  function renderProjects(list) {
+    var host = document.getElementById("side-projects");
+    if (!host) return;
+    var here = location.pathname;
+    host.innerHTML = list
+      .map(function (p) {
+        var href = "/projects/" + encodeURIComponent(p.id);
+        return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
+          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span class="side-label">' + NM.esc(p.name) + "</span></a>";
+      })
+      .join("");
+    host.querySelectorAll(".side-label").forEach(foldPath);
+  }
+  /* A path too long for its line folds its middle ("Data › … › Milestone 9"), so the project's own name stays; the
+     link's title keeps the whole path. Same rule as the Android Menu. */
+  function foldPath(label) {
+    // A collapsed sidebar keeps the label for screen readers only (1 px wide): that one stays whole.
+    if (label.clientWidth < 8) return;
+    var parts = label.textContent.split(" \u203a ");
+    for (var tail = parts.length - 2; tail >= 1 && label.scrollWidth > label.clientWidth; tail--) {
+      label.textContent = [parts[0], "\u2026"].concat(parts.slice(parts.length - tail)).join(" \u203a ");
+    }
+  }
+  /* Review, Agents and Records join the sidebar once they hold something; the open page always shows. */
+  function showPagesInUse(inUse) {
+    document.querySelectorAll("[data-in-use]").forEach(function (link) {
+      link.hidden = inUse.indexOf(link.getAttribute("data-in-use")) < 0 && link.getAttribute("aria-current") !== "page";
+    });
+  }
+  NM.refreshNav = function () {
+    return NM.navCounts({ fresh: true })
+      .then(function (d) {
+        setCount("inbox", d.inbox);
+        setCount("review", d.review);
+        setCount("today", d.today);
+        setCount("agents", d.agents);
+        var dot = document.getElementById("src-dot");
+        if (dot) dot.hidden = !d.sources_attention;
+        // A provider that was never connected holds nothing; Sources is where it is set up.
+        var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
+        NM.sourceNames = connected.map(function (s) { return s.name; });
+        renderSources(connected);
+        renderProjects(d.projects || []);
+        showPagesInUse(d.pages_in_use || []);
+      })
+      .catch(function () {
+        var s = document.getElementById("side-sources");
+        if (s && !s.children.length) s.innerHTML = '<p class="meta s-594705a">Could not load sources.</p>';
+      });
+  };
+
+  /* The page's one hidden status line. Lists, panes and the calendar are not live regions (a screen reader would
+     read every row again on each render), so a page says what changed here: a count, a month, the read chips.
+     Waits 400 ms so typing or a burst of renders says only the last, and never repeats itself. A ``fallback``
+     line (the count line below) gives way to a fuller one the page sent in the same burst. */
+  var lastStatus = "", statusTimer, statusLine = "", statusFull = false;
+  NM.announce = function (text, fallback) {
+    var line = String(text || "").replace(/\s+/g, " ").trim();
+    if (fallback && statusFull) return;
+    statusLine = line;
+    statusFull = !fallback;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () {
+      var el = document.getElementById("sr-status");
+      statusFull = false;
+      if (!el || !statusLine || statusLine === lastStatus) return;
+      lastStatus = statusLine;
+      el.textContent = statusLine;
+    }, 400);
+  };
+  /* Every page writes its count line (#sub) after a load, so that line is what the status says by default. */
+  function announceCountLine() {
+    var sub = document.getElementById("sub");
+    if (!sub || typeof MutationObserver === "undefined") return;
+    new MutationObserver(function () {
+      if (sub.textContent.trim() !== "Loading…") NM.announce(sub.textContent, true);
+    }).observe(sub, { childList: true, characterData: true, subtree: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", announceCountLine);
+  else announceCountLine();
 
   /* Shortcut labels for this platform, and any "open the palette" link. */
   NM.labelShortcuts = function (root) {
@@ -167,7 +272,7 @@
         toggle(false);
       });
       document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") toggle(false);
+        if (e.key === "Escape" && side.classList.contains("open")) { e.preventDefault(); toggle(false); }
       });
     }
     document.addEventListener("click", function (e) {
@@ -207,54 +312,57 @@
     side.addEventListener("scroll", hide, { passive: true });
   }
 
-  /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; this file only decides when ---------- */
-  NM.reduceMotion = function () {
-    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  };
+  /* --- motion (claudedocs/motion-audit.md): NM.reduceMotion and NM.swapIn live in ds.js ---------- */
 
   /* A tab strip or segmented control gets one persistent element that slides to the chosen button:
-     an underline for ".tabs", a thumb for ".seg". The strip may be rebuilt with innerHTML (Tasks does),
+     an underline for ".tabs", a thumb for ".seg" and for a vertical strip (aria-orientation, Settings on
+     a wide screen), which slides up and down. The strip may be rebuilt with innerHTML (Tasks does),
      so the last geometry is kept on the host and a new element starts from it. Only transform moves: a
      thumb that changes width takes the new width at once and eases in from scaleX(old / new). It slides
      only when the chosen button changes, never when a count inside the strip changes its width. */
   NM.ink = (function () {
-    function geometry(host, on) {
-      var seg = host.classList.contains("seg");
-      return seg
+    function geometry(on, thumb) {
+      return thumb
         ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }
         : { x: on.offsetLeft + 8, y: on.offsetTop + on.offsetHeight - 1, w: Math.max(on.offsetWidth - 16, 1), h: 2 };
     }
-    function apply(el, seg, g, scale) {
-      el.style.transform = "translate(" + g.x + "px," + g.y + "px) scaleX(" + (seg ? scale || 1 : g.w) + ")";
-      if (seg) { el.style.width = g.w + "px"; el.style.height = g.h + "px"; }
+    function apply(el, thumb, g, scale) {
+      el.style.transform = "translate(" + g.x + "px," + g.y + "px) scaleX(" + (thumb ? scale || 1 : g.w) + ")";
+      el.style.width = thumb ? g.w + "px" : "";
+      el.style.height = thumb ? g.h + "px" : "";
     }
     function place(host, instant) {
       var seg = host.classList.contains("seg");
+      var upright = !seg && host.getAttribute("aria-orientation") === "vertical";
+      var thumb = seg || upright;
       var cls = seg ? "seg-thumb" : "tab-ink";
       var on = host.querySelector(seg ? '[aria-pressed="true"]' : '[aria-selected="true"]');
       var el = host.querySelector(":scope > ." + cls);
       if (!on || !on.offsetWidth) { if (el) el.remove(); host.classList.remove("has-ink"); host.__ink = null; return; }
-      var target = geometry(host, on), prev = host.__ink;
+      var target = geometry(on, thumb), prev = host.__ink;
+      if (prev && prev.thumb !== thumb) prev = null;
+      target.thumb = thumb;
       if (!el) {
         el = document.createElement("span");
         el.className = cls;
         el.setAttribute("aria-hidden", "true");
         host.insertBefore(el, host.firstChild);
         el.style.transition = "none";
-        apply(el, seg, prev || target);
+        apply(el, thumb, prev || target);
         host.classList.add("has-ink");
         void el.offsetWidth;
       }
+      if (!seg) el.classList.toggle("tab-ink-v", upright);
       var at = Array.prototype.indexOf.call(host.querySelectorAll(seg ? "button" : '[role="tab"]'), on);
       var animate = !instant && prev && host.__inkAt !== at && !NM.reduceMotion();
       host.__inkAt = at;
-      if (animate && seg && prev.w !== target.w) {
+      if (animate && thumb && prev.w !== target.w) {
         el.style.transition = "none";
-        apply(el, seg, { x: prev.x, y: prev.y, w: target.w, h: target.h }, prev.w / target.w);
+        apply(el, thumb, { x: prev.x, y: prev.y, w: target.w, h: target.h }, prev.w / target.w);
         void el.offsetWidth;
       }
       el.style.transition = animate ? "" : "none";
-      apply(el, seg, target);
+      apply(el, thumb, target);
       host.__ink = target;
     }
     function sync(root, instant) {
@@ -275,7 +383,7 @@
           var host = r.target.closest && r.target.closest(".tabs.ink, .seg");
           if (host) later(host);
         });
-      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-pressed"] });
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-pressed", "aria-orientation"] });
       var settle;
       window.addEventListener("resize", function () { clearTimeout(settle); settle = setTimeout(function () { sync(document, true); }, 100); });
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sync(document, true); });
@@ -319,17 +427,6 @@
       if (target) target.focus();
     });
   })();
-
-  /* A list that changes because the user picked another tab enters from that tab's side. Never used
-     for reloads or typing in a filter: those must not move the page. */
-  NM.swapIn = function (el, direction) {
-    if (!el || NM.reduceMotion()) return;
-    el.classList.remove("swap-l", "swap-r");
-    void el.offsetWidth;
-    el.classList.add(direction < 0 ? "swap-l" : "swap-r");
-    clearTimeout(el.__swap);
-    el.__swap = setTimeout(function () { el.classList.remove("swap-l", "swap-r"); }, 260);
-  };
 
   /* Every <dialog> leaves with a short exit instead of vanishing, through the one place they all call:
      close(). Escape takes the same path. A dialog marked data-instant (the command palette, used many

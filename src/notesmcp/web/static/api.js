@@ -22,6 +22,7 @@
   }
   function withQuery(path, params) { var q = params ? query(params) : ""; return get(path + (q ? "?" + q : "")); }
   function uiQuery(path, params) { var q = params ? query(params) : ""; return ui(path + (q ? "?" + q : "")); }
+  function uiPost(path, body) { return NM.api("/api/ui" + path, { body: body }); }
   // every row of a list, following next_cursor, so a picker never silently stops at the page size;
   // the answer is the first page's with all the rows in ``items``
   function allPages(path, params, size) {
@@ -40,88 +41,107 @@
 
   NM.server = {
     agents: {
-      rules: function () { return get("/agents/rules"); },
-      setRule: function (rule, enabled) { return post("/agents/rules", { rule: rule, enabled: enabled }); },
-      list: function () { return allPages("/agents/list", {}, 500); },
-      connectedKeys: function () { return allPages("/agents/connected-keys", {}, 500); },
-      messages: function (limit) { return get("/agents/messages?limit=" + limit); },
-      broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
+      rules: function () { return get("/agent-rules"); },
+      setRule: function (rule, enabled) { return send("PATCH", "/agent-rules/" + enc(rule), { enabled: enabled }); },
+      list: function () { return allPages("/messages/peers", {}, 500); },
+      connectedKeys: function () { return allPages("/api-keys/connected", {}, 500); },
+      messages: function (limit) { return get("/messages?limit=" + limit); },
+      broadcast: function (text) { return post("/messages/broadcast", { body: text }); }
     },
     agentChats: {
-      list: function (params) { return withQuery("/agent-chats", params); },
-      create: function (body) { return post("/agent-chats", body); },
       update: function (id, body) { return send("PATCH", "/agent-chats/" + enc(id), body); },
       post: function (id, body) { return post("/agent-chats/" + enc(id) + "/posts", body); },
       approve: function (ids) { return post("/agent-chats/messages/approve", { ids: ids }); },
       sendEdited: function (id, body) { return post("/agent-chats/messages/" + enc(id) + "/send-edited", { body: body }); },
       read: function (id) { return post("/agent-chats/" + enc(id) + "/read", {}); },
+      sendNow: function (id) { return post("/agent-chats/" + enc(id) + "/send-now", {}); },
+      stopAnswers: function (id) { return post("/agent-chats/" + enc(id) + "/stop-answers", {}); },
+      answerAsk: function (id, askId, allow) { return post("/agent-chats/" + enc(id) + "/asks/" + enc(askId), { allow: allow }); },
       decline: function (id, reason) { return post("/agent-chats/messages/" + enc(id) + "/decline", reason ? { reason: reason } : {}); },
       editQueued: function (id, body) { return send("PATCH", "/agent-chats/messages/" + enc(id), { body: body }); },
       removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
       chats: function () { return ui("/agent-chats/list"); },
       view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); },
       steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); },
-      search: function (q, chatId) { return uiQuery("/agent-chats/search", chatId ? { q: q, chat_id: chatId } : { q: q }); }
+      search: function (q, chatId, within) { return uiQuery("/agent-chats/search", chatId ? { q: q, chat_id: chatId } : within ? { q: q, within: within } : { q: q }); }
+    },
+    agentGroups: {
+      create: function (body) { return post("/agent-groups", body); },
+      update: function (id, body) { return send("PATCH", "/agent-groups/" + enc(id), body); },
+      startConversation: function (id, body) { return post("/agent-groups/" + enc(id) + "/conversations", body); },
+      view: function () { return ui("/agent-groups/view"); },
+      page: function (id) { return ui("/agent-groups/" + enc(id) + "/view"); }
+    },
+    agentConversations: {
+      start: function (agentId, body) { return post("/agents/" + enc(agentId) + "/conversations", body); },
+      agents: function () { return ui("/agents/view"); },
+      agent: function (agentId) { return ui("/agents/" + enc(agentId) + "/view"); },
+      usage: function () { return get("/agents/usage"); },
+      limits: function () { return get("/agents/limits"); },
+      setLimits: function (body) { return send("PATCH", "/agents/limits", body); }
     },
     agentSessions: {
-      list: function () { return get("/agent-sessions"); },
-      get: function (id) { return get("/agent-sessions/" + enc(id)); },
-      create: function (body) { return post("/agent-sessions", body); },
-      update: function (id, body) { return send("PATCH", "/agent-sessions/" + enc(id), body); },
-      remove: function (id) { return send("DELETE", "/agent-sessions/" + enc(id)); },
-      start: function (id) { return post("/agent-sessions/" + enc(id) + "/start", {}); },
-      stop: function (id) { return post("/agent-sessions/" + enc(id) + "/stop", {}); },
-      restart: function (id) { return post("/agent-sessions/" + enc(id) + "/restart", {}); },
-      stopAnswer: function (id) { return post("/agent-sessions/" + enc(id) + "/stop-answer", {}); },
-      resumePair: function (pair) { return post("/agent-sessions/pairs/resume", { pair: pair }); },
-      runtimes: function () { return get("/agent-sessions/runtimes"); }
+      list: function () { return get("/agents"); },
+      get: function (id) { return get("/agents/" + enc(id)); },
+      create: function (body) { return post("/agents", body); },
+      update: function (id, body) { return send("PATCH", "/agents/" + enc(id), body); },
+      remove: function (id) { return send("DELETE", "/agents/" + enc(id)); },
+      start: function (id) { return post("/agents/" + enc(id) + "/start", {}); },
+      stop: function (id) { return post("/agents/" + enc(id) + "/stop", {}); },
+      restart: function (id) { return post("/agents/" + enc(id) + "/restart", {}); },
+      stopAnswer: function (id) { return post("/agents/" + enc(id) + "/stop-answer", {}); },
+      resumePair: function (pair) { return post("/agents/pairs/resume", { pair: pair }); },
+      runtimes: function () { return get("/agents/runtimes"); }
     },
     archive: {
-      empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },
-      remove: function (ids) { return send("DELETE", "/archive/items?" + query({ ids: ids })); }
+      empty: function (confirm) { return post("/archive/purge", { all: true, confirm: confirm }); },
+      remove: function (ids) { return post("/archive/purge", { ids: ids }); }
     },
     attachments: {
       forItem: function (itemId) { return allPages("/items/" + enc(itemId) + "/attachments", {}, 500); },
       upload: function (itemId, body, onProgress) { return NM.upload(P + "/items/" + enc(itemId) + "/attachments", body, onProgress); },
       remove: function (id) { return send("DELETE", "/attachments/" + enc(id)); }
     },
-    bulk: {
-      // One action on many items: {action, ids | query, ...}; answers a result per item with its value before.
-      apply: function (body) { return post("/bulk/apply", body); }
-    },
     dates: {
-      parse: function (text) { return get("/dates/parse?text=" + enc(text)); }
+      parse: function (text) { return ui("/dates/parse?text=" + enc(text)); }
     },
+    // A dependency is a link of type blocks: the blocker must be done before the blocked item.
     dependencies: {
-      add: function (blockerId, blockedId) { return post("/dependencies", { blocker_id: blockerId, blocked_id: blockedId }); },
-      remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies/" + enc(blockerId) + "/" + enc(blockedId)); }
+      add: function (blockerId, blockedId) { return post("/links", { from_item_id: blockerId, to_item_id: blockedId, link_type: "blocks" }); },
+      remove: function (blockerId, blockedId) { return send("DELETE", "/links?" + query({ from_item_id: blockerId, to_item_id: blockedId, link_type: "blocks" })); }
     },
     graph: {
       tree: function (params) { return uiQuery("/tree", params); },
       map: function (projectId) { return uiQuery("/map", { project_id: projectId || null }); },
       clusters: function () { return ui("/map/clusters"); }
     },
-    inbox: {
-      changes: function (cursor) { return withQuery("/inbox/changes", { cursor: cursor }); },
-      accept: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/accept", {}); },
-      revert: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/revert", {}); },
-      restore: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/restore", {}); },
-      activity: function (limit, cursor) { return withQuery("/activity/feed", { limit: limit, cursor: cursor }); }
+    changes: {
+      // One change log: the review queue, the activity feed and an item's history are filters of it.
+      pending: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
+      accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
+      revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
+      restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },
+      // Every waiting change up to the newest one shown, loaded or not; one that arrives later stays for review.
+      acceptAll: function (upToId) { return post("/changes/accept-all", { up_to_id: upToId }); },
+      // filters: who ("agents" | "people"), op ("refused" is every refused write); the server narrows the whole log.
+      activity: function (limit, cursor, filters) { return withQuery("/changes", Object.assign({ days: 30, limit: limit, cursor: cursor }, filters || {})); }
     },
     items: {
+      // One action on many items: {action, ids | query, ...}; answers a result per item with its value before.
+      bulk: function (body) { return post("/items/bulk", body); },
       get: function (id) { return get("/items/" + enc(id)); },
       view: function (id) { return ui("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },
       edit: editItem,
-      history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
+      history: function (id, limit, cursor) { return withQuery("/changes", { item_id: id, limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
-      addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
+      addComment: function (id, text) { return post("/comments", { item_id: id, body: text }); },
       // A kept comment (a local item's) is edited, deleted and restored by its author.
       editComment: function (id, cid, text) { return send("PATCH", "/items/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
       deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
       restoreComment: function (id, cid) { return post("/items/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
-      relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
-      authors: function (ids) { return post("/items/authors", { ids: ids }); },
+      // The item's own read answers its relationships (waits_on, holds_up, children...).
+      relationships: function (id) { return get("/items/" + enc(id)).then(function (d) { return d.relationships; }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
       plan: function (id, day, evening) { return editItem(id, { plan: day, plan_evening: !!evening }); },
       assignee: function (id, assignee) { return editItem(id, { assignee: assignee || null }); },
@@ -130,7 +150,7 @@
     },
     links: {
       add: function (fromId, toId, linkType) { return post("/links", { from_item_id: fromId, to_item_id: toId, link_type: linkType || null }); },
-      remove: function (fromId, toId, linkType) { return send("DELETE", "/links/" + enc(fromId) + "/" + enc(toId) + "/" + enc(linkType)); }
+      remove: function (fromId, toId, linkType) { return send("DELETE", "/links?" + query({ from_item_id: fromId, to_item_id: toId, link_type: linkType })); }
     },
     nav: {
       counts: function () { return ui("/nav/counts"); },
@@ -148,8 +168,8 @@
       all: function (params) { return allPages("/projects", params, 500); },
       create: function (name, parentId) { return post("/projects", { name: name, parent_id: parentId || null }); },
       update: function (projectId, fields) { return send("PATCH", "/projects/" + enc(projectId), fields); },
-      archive: function (projectId) { return post("/projects/" + enc(projectId) + "/archive", {}); },
-      restore: function (projectId) { return post("/projects/" + enc(projectId) + "/restore", {}); },
+      archive: function (projectId) { return send("PATCH", "/projects/" + enc(projectId), { archived: true }); },
+      restore: function (projectId) { return send("PATCH", "/projects/" + enc(projectId), { archived: false }); },
       view: function (projectId) { return ui("/projects/" + enc(projectId) + "/view"); },
       people: function (projectId) { return get("/projects/" + enc(projectId) + "/people"); },
       addPerson: function (projectId, name) { return post("/projects/" + enc(projectId) + "/people", { name: name }); },
@@ -160,10 +180,11 @@
     },
     queries: {
       findItems: function (queryString) { return get("/queries/find-items?" + queryString); },
+      searchItems: function (queryString) { return get("/queries/search?" + queryString); },
       /* ``page``: {sort: "best" | "updated" | "due", cursor} for the search page's own order and its next page. */
       search: function (text, limit, remote, compact, page) {
         page = page || {};
-        return withQuery("/queries/find-items", { q: text, limit: limit, remote: remote, compact: compact ? true : null, sort: page.sort && page.sort !== "best" ? page.sort : null, cursor: page.cursor || null });
+        return withQuery("/queries/search", { q: text, limit: limit, remote: remote, compact: compact ? true : null, sort: page.sort && page.sort !== "best" ? page.sort : null, cursor: page.cursor || null });
       },
       stats: function (days) { return get("/queries/stats" + (days === undefined ? "" : "?days=" + days)); },
       summarize: function (params) { return withQuery("/queries/summarize", params); },
@@ -178,21 +199,25 @@
       types: function (projectId) { return withQuery("/record-types", { project_id: projectId }); },
       type: function (projectId, typeName) { return get("/projects/" + enc(projectId) + "/record-types/" + enc(typeName)); },
       defineType: function (projectId, definition) { return post("/record-types", { project_id: projectId, definition: definition }); },
+      archiveType: function (typeId, archived) { return send("PATCH", "/record-types/" + enc(typeId), { archived: !!archived }); },
       editType: function (typeId, definition, confirmBreaking) { return send("PUT", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
+      // A board's first page of every column, read together; a column's next page is find.
+      board: function (body) { return uiPost("/records/board", body); },
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
       history: function (id, limit, cursor) { return withQuery("/records/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
-      archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
+      // Archiving one record is write_record's archived field; it names the record's project and type.
+      archive: function (id, archived, projectId, typeName) { return post("/records", { project_id: projectId, type_name: typeName, record_id: id, archived: !!archived }); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
       comments: function (id) { return get("/records/" + enc(id) + "/comments"); },
-      addComment: function (id, text) { return post("/records/" + enc(id) + "/comments", { body: text }); },
+      addComment: function (id, text) { return post("/comments", { record_id: id, body: text }); },
       editComment: function (id, cid, text) { return send("PATCH", "/records/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
       deleteComment: function (id, cid) { return send("DELETE", "/records/" + enc(id) + "/comments/" + enc(cid)); },
       restoreComment: function (id, cid) { return post("/records/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       // One action on many records: { ids } or { filters, q }, a result per record.
       bulk: function (body) { return post("/records/bulk", body); },
-      search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
+      search: function (text, limit, cursor) { return uiQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
       // A view belongs to one page: "tasks", or "record_type:<id>" for a record type's table.
@@ -205,16 +230,20 @@
       mcp: function () { return get("/settings/mcp"); },
       database: function () { return get("/settings/database"); },
       sources: function () { return get("/settings/sources"); },
-      disconnectSource: function (name, purgeItems) { return send("DELETE", "/settings/sources/" + enc(name) + (purgeItems ? "?purge_items=true" : "")); },
-      connectSource: function (name, values, clear) { return post("/settings/sources/" + enc(name), clear && clear.length ? { values: values, clear: clear } : { values: values }); },
+      disconnectSource: function (name, purgeItems) { return send("DELETE", "/sources/" + enc(name) + "/credentials" + (purgeItems ? "?purge_items=true" : "")); },
+      connectSource: function (name, values, clear) { return send("PUT", "/sources/" + enc(name) + "/credentials", clear && clear.length ? { values: values, clear: clear } : { values: values }); },
       security: function () { return get("/settings/security"); },
       saveSecurity: function (body) { return send("PUT", "/settings/security", body); },
       signInPassword: function () { return get("/settings/sign-in-password"); },
       setSignInPassword: function (body) { return send("PUT", "/settings/sign-in-password", body); },
-      apiKeys: function () { return allPages("/settings/api-keys", {}, 500); },
-      mintApiKey: function (body) { return post("/settings/api-keys", body); },
-      revokeApiKey: function (prefix) { return send("DELETE", "/settings/api-keys/" + enc(prefix)); },
-      setKeyLimits: function (prefix, limits) { return send("PATCH", "/settings/api-keys/" + enc(prefix) + "/fence", limits); },
+      signInCodes: function () { return get("/settings/sign-in-codes"); },
+      setupSignInCodes: function () { return send("POST", "/settings/sign-in-codes", {}); },
+      confirmSignInCodes: function (code) { return send("PUT", "/settings/sign-in-codes", { code: code }); },
+      signInCodesOff: function (code) { return send("DELETE", "/settings/sign-in-codes", { code: code }); },
+      apiKeys: function () { return allPages("/api-keys", {}, 500); },
+      mintApiKey: function (body) { return post("/api-keys", body); },
+      revokeApiKey: function (prefix) { return send("DELETE", "/api-keys/" + enc(prefix)); },
+      setKeyLimits: function (prefix, limits) { return send("PATCH", "/api-keys/" + enc(prefix) + "/fence", limits); },
       revokeSessions: function () { return send("DELETE", "/settings/sessions"); },
       masterKey: function () { return get("/settings/master-key"); },
       changeMasterKey: function (body) { return post("/settings/master-key", body); },
@@ -223,8 +252,8 @@
       setPhoneTabs: function (tabs) { return send("PUT", "/settings/phone-tabs", { tabs: tabs }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       // existing: "keep" (the default: a tool that uses its key keeps it), "replace" or "another".
-      connectAi: function (client, kind, existing, replaces) { return post("/settings/connect-ai", { client: client, kind: kind || "agent", existing: existing || "keep", replaces: replaces || null }); },
-      connectAiClients: function () { return get("/settings/connect-ai"); },
+      connectAi: function (client, kind, existing, replaces, limits) { return post("/api-keys/ai", Object.assign({ client: client, kind: kind || "agent", existing: existing || "keep", replaces: replaces || null }, limits || {})); },
+      connectAiClients: function () { return get("/api-keys/ai"); },
       reach: function () { return get("/settings/reach"); },
       setReach: function (body) { return send("PUT", "/settings/reach", body); },
       restart: function () { return post("/settings/restart", {}); },
@@ -235,14 +264,14 @@
       installUpdate: function () { return post("/settings/update/install", {}); },
       uninstall: function (deleteData, confirm) { return post("/settings/uninstall", { delete_data: deleteData, confirm: confirm }); },
       setStartAtSignIn: function (enabled) { return send("PUT", "/settings/start-at-sign-in", { enabled: enabled }); },
-      connectPhone: function (existing, replaces) { return post("/settings/connect-phone", { existing: existing || "keep", replaces: replaces || null }); },
-      webhooks: function () { return get("/settings/webhooks"); },
-      addWebhook: function (body) { return post("/settings/webhooks", body); },
-      updateWebhook: function (id, body) { return send("PATCH", "/settings/webhooks/" + enc(id), body); },
-      deleteWebhook: function (id) { return send("DELETE", "/settings/webhooks/" + enc(id)); },
-      rotateWebhookSecret: function (id) { return post("/settings/webhooks/" + enc(id) + "/secret", {}); },
-      testWebhook: function (id) { return post("/settings/webhooks/" + enc(id) + "/test", {}); },
-      webhookAttempts: function (id) { return get("/settings/webhooks/" + enc(id) + "/attempts"); }
+      connectPhone: function (existing, replaces, admin) { return post("/api-keys/phone", { existing: existing || "keep", replaces: replaces || null, admin: !!admin }); },
+      webhooks: function () { return get("/webhooks/outbound"); },
+      addWebhook: function (body) { return post("/webhooks/outbound", body); },
+      updateWebhook: function (id, body) { return send("PATCH", "/webhooks/outbound/" + enc(id), body); },
+      deleteWebhook: function (id) { return send("DELETE", "/webhooks/outbound/" + enc(id)); },
+      rotateWebhookSecret: function (id) { return post("/webhooks/outbound/" + enc(id) + "/secret", {}); },
+      testWebhook: function (id) { return post("/webhooks/outbound/" + enc(id) + "/test", {}); },
+      webhookAttempts: function (id) { return get("/webhooks/outbound/" + enc(id) + "/attempts"); }
     },
     sources: {
       list: function () { return get("/sources"); },
@@ -256,12 +285,13 @@
       // Resolves {status, data}: 201 made the tag, 200 means one by that name already existed.
       create: function (name) { return NM.api(P + "/tags", { body: { name: name }, withStatus: true }); },
       rename: function (tagId, name) { return send("PATCH", "/tags/" + enc(tagId), { name: name }); },
-      merge: function (tagId, intoId) { return post("/tags/" + enc(tagId) + "/merge", { into_id: intoId }); },
+      // A name another tag already has merges into that tag.
+      merge: function (tagId, intoName) { return send("PATCH", "/tags/" + enc(tagId), { name: intoName }); },
       remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }
     },
     tasks: {
-      statuses: function (ids) { return get("/tasks/statuses?ids=" + enc(ids.join(","))); },
-      byProject: function () { return get("/tasks/by-project"); },
+      statuses: function (ids) { return withQuery("/queries/find-items", { ids: ids, with_status: true, compact: true }).then(function (d) { return d.statuses || {}; }); },
+      byProject: function () { return ui("/tasks/by-project"); },
       view: function (params) { return uiQuery("/tasks/view", params); }
     },
     today: {

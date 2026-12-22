@@ -24,7 +24,9 @@ data class ItemEntity(
     /** Whether the server says this task is assigned to the signed-in key's person. */
     val assignedToMe: Boolean = false,
     /** The local assignee's name, free text (synced tasks use [assignedToMe]). */
-    val assignee: String? = null
+    val assignee: String? = null,
+    /** How people quote the item: "#123", or its source's own number ("repo#42"); null until the server says. */
+    val ref: String? = null
 )
 
 @Entity(tableName = "item_status")

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.designsystem.icons
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -12,20 +13,22 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 /** The state of a task or item. Shape first, colour second: every state also has words (its label). */
-enum class ItemStatus(val label: String) {
-    OPEN("Open"),
-    WAITING("Waiting"),
-    OVERDUE("Overdue"),
-    DONE("Done"),
-    PLACEHOLDER("Not visible"),
-    NOTE("Note")
+enum class ItemStatus(@StringRes val label: Int) {
+    OPEN(R.string.status_open),
+    WAITING(R.string.status_waiting),
+    OVERDUE(R.string.status_overdue),
+    DONE(R.string.status_done),
+    PLACEHOLDER(R.string.status_placeholder),
+    NOTE(R.string.status_note)
 }
 
 private const val GRID = 18f
@@ -44,7 +47,7 @@ fun StatusIcon(
     modifier: Modifier = Modifier,
     size: Dp = Sizes.statusIcon,
     /** What a screen reader says: the item status, another meaning (a connect step), or null for decoration. */
-    description: String? = status.label
+    description: String? = stringResource(status.label)
 ) {
     val colors = AppTheme.colors
     val color = when (status) {
@@ -68,7 +71,7 @@ fun DrawScope.statusGlyph(status: ItemStatus, color: Color, mark: Color) {
             ring(color, unit)
             drawCircle(color, radius = 2.2f * unit, center = center)
         }
-        ItemStatus.OVERDUE -> overdue(color, mark, unit)
+        ItemStatus.OVERDUE -> overdue(color, unit)
         ItemStatus.DONE -> done(color, mark, unit)
         ItemStatus.PLACEHOLDER -> ring(color, unit, dashed = true)
         ItemStatus.NOTE -> note(color, unit)
@@ -87,17 +90,21 @@ private fun DrawScope.ring(color: Color, unit: Float, dashed: Boolean = false) {
     )
 }
 
-private fun DrawScope.overdue(color: Color, mark: Color, unit: Float) {
+/**
+ * An outlined diamond with "!" at the ring's weight: the shape says overdue, and a list of overdue rows stays a list,
+ * not a column of solid red blocks.
+ */
+private fun DrawScope.overdue(color: Color, unit: Float) {
     val diamond = Path().apply {
-        moveTo(9f * unit, 1.5f * unit)
-        lineTo(16.5f * unit, 9f * unit)
-        lineTo(9f * unit, 16.5f * unit)
-        lineTo(1.5f * unit, 9f * unit)
+        moveTo(9f * unit, 2.2f * unit)
+        lineTo(15.8f * unit, 9f * unit)
+        lineTo(9f * unit, 15.8f * unit)
+        lineTo(2.2f * unit, 9f * unit)
         close()
     }
-    drawPath(diamond, color)
-    drawLine(mark, Offset(9f * unit, 5f * unit), Offset(9f * unit, 10f * unit), MARK_STROKE * unit, StrokeCap.Round)
-    drawCircle(mark, radius = 1f * unit, center = Offset(9f * unit, 12.4f * unit))
+    drawPath(diamond, color, style = Stroke(RING_STROKE * unit, join = StrokeJoin.Round))
+    drawLine(color, Offset(9f * unit, 5.6f * unit), Offset(9f * unit, 9.4f * unit), RING_STROKE * unit, StrokeCap.Round)
+    drawCircle(color, radius = 0.9f * unit, center = Offset(9f * unit, 12f * unit))
 }
 
 private fun DrawScope.done(color: Color, mark: Color, unit: Float) {

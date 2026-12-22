@@ -8,7 +8,6 @@ import app.notesmcp.android.data.repository.RecordEditor
 import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.model.RecordDetail
-import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
@@ -26,6 +25,8 @@ data class RecordFormState(
     val definition: RecordTypeDefinition? = null,
     val editing: RecordDetail? = null,
     val inputs: Map<String, FieldInput> = emptyMap(),
+    /** The inputs as the form opened, so leaving it can ask before typed changes are lost. */
+    val openedWith: Map<String, FieldInput> = emptyMap(),
     /** The server's sentences for each field it refused, keyed by field name. */
     val fieldErrors: Map<String, String> = emptyMap(),
     /** Rule breaks that are not about one of the form's fields. */
@@ -38,13 +39,14 @@ data class RecordFormState(
     /** How many saves were refused; each one takes the form to [firstInError], as the web's form does. */
     val refusals: Int = 0,
     /** The records a reference field's search found, by field name. */
-    val matches: Map<String, List<RecordRef>> = emptyMap(),
+    val matches: Map<String, FieldMatches> = emptyMap(),
     /** Empty required fields were pointed out once; the next Save sends the record as it is. */
     val warnedMissing: Boolean = false,
     /** The server's time zone: a datetime is typed and shown on its clock. */
     val zone: String = "UTC"
 ) {
     val loading: Boolean get() = definition == null && loadError == null
+    val changed: Boolean get() = inputs != openedWith
 
     /** The first field, in the type's order, that the last refusal named; null when none did. */
     val firstInError: String? get() = definition?.fields?.firstOrNull { it.name in fieldErrors }?.name
@@ -93,6 +95,7 @@ class RecordFormViewModel(
                     definition = definition,
                     editing = record,
                     inputs = inputs,
+                    openedWith = inputs,
                     fieldErrors = breaks.byField,
                     formMessage = breaks.loose
                 )
@@ -102,6 +105,7 @@ class RecordFormViewModel(
 
     fun edit(path: List<String>, input: FieldInput) {
         val field = path.first()
+        if (input is FieldInput.Picked) references.stop(field)
         mutableState.update {
             it.copy(
                 inputs = RecordForm.set(it.inputs, path, input),
@@ -111,12 +115,16 @@ class RecordFormViewModel(
         }
     }
 
+    private val references = ReferenceSearch(viewModelScope, { target, text -> editor.pick(projectId, target, text) }) {
+            field,
+            found
+        ->
+        mutableState.update { it.copy(matches = it.matches + (field to found)) }
+    }
+
     fun search(field: String, text: String) {
         val target = mutableState.value.definition?.fields?.firstOrNull { it.name == field }?.referenceTarget ?: return
-        viewModelScope.launch {
-            val found = (editor.pick(projectId, target, text) as? AppResult.Success)?.value.orEmpty()
-            mutableState.update { it.copy(matches = it.matches + (field to found)) }
-        }
+        references.typed(field, target, text)
     }
 
     fun submit() {

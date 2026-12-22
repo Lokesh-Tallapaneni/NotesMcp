@@ -78,7 +78,8 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
                 connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
                 container.connectLink.value = null
             }
-            ConnectRoute(connect, modifier)
+            val keyLeftWorking by container.signOut.keyLeftWorking.collectAsStateWithLifecycle()
+            ConnectRoute(connect, modifier, keyLeftWorking)
         }
     } else {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
@@ -112,7 +113,6 @@ private fun Shell(
     val opening = remember { ListOpening() }
     var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
-    var quickAddSession by rememberSaveable { mutableStateOf(0) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<AddedItem?>(null) }
@@ -154,8 +154,11 @@ private fun Shell(
         container.openChat.value = null
     }
     val stack = BackStack.decode(stackText)
+    val pages: PageStores = viewModel(key = "pages", factory = viewModelFactory { initializer { PageStores() } })
     var twoPaneShown by remember { mutableStateOf(false) }
-    val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
+    val counts by remember(container) {
+        container.sync.counts.observe()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val inbox = remember(container) { container.readRepository.inboxTasks() }
     // The server's count moving means the Inbox list is behind: read it again, so list and badge agree.
     var seenCounts by remember { mutableStateOf<Int?>(null) }
@@ -166,10 +169,11 @@ private fun Shell(
         seenCounts = now
     }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+    val apiMismatch by container.apiRevision.mismatch.collectAsStateWithLifecycle()
     val phoneTabs by container.phoneTabs.tabs.collectAsStateWithLifecycle()
     val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
     val sourceList = remember(container) { container.readRepository.sources() }
-    val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
+    val sources by remember(sourceList) { sourceList.observe() }.collectAsStateWithLifecycle(initialValue = null)
     // Read once per session so rows know whether a source tag tells anything apart.
     LaunchedEffect(sourceList) { sourceList.refresh() }
 
@@ -229,9 +233,11 @@ private fun Shell(
     }
 
     val openQuickAdd: QuickAddLauncher? = if (account.canWrite && !quickAddOpen) {
-        QuickAddLauncher { asTask, projectId ->
+        QuickAddLauncher { asTask, projectId, text ->
             quickAddAsTask = asTask
             quickAddProject = projectId
+            // Handed to the sheet the way text shared from another app is, so date and tag words still apply.
+            if (text != null) container.sharedText.value = text
             quickAddOpen = true
         }
     } else {
@@ -256,7 +262,8 @@ private fun Shell(
                 connection,
                 keyRejected,
                 account.canAdmin,
-                phoneTabs
+                phoneTabs,
+                apiMismatch
             ),
             // Offline or with a view-only key the bar cannot change, so holding it does nothing.
             chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
@@ -271,10 +278,10 @@ private fun Shell(
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
-            val routes = rememberRouteStates(saveable)
-            LaunchedEffect(stack.size) {
+            val routes = rememberRouteStates(saveable, pages)
+            LaunchedEffect(stackText) {
                 delay(PURGE_STATE_DELAY_MS)
-                routes.dropDeeperThan(stack.size)
+                routes.keepOnly(BackStack.decode(stackText))
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -360,19 +367,22 @@ private fun Shell(
                     }
                 }
             }
-            QuickAdd(
-                container,
-                scope,
-                quickAddSession,
-                quickAddOpen,
-                QuickAddOpening(quickAddAsTask, quickAddProject),
-                onSaved = { added = it }
-            ) {
-                quickAddOpen = false
-                quickAddAsTask = null
-                quickAddProject = null
-                quickAddSession++
-                container.sharedText.value = null
+            // Quick add's view model lives in a store of its own, cleared after a save or an empty close, so the next
+            // one starts empty; closed with words typed, it is kept and the next open shows them.
+            ProvideViewModels(pages.storeFor(QUICK_ADD_STORE), QUICK_ADD_STORE) {
+                QuickAdd(
+                    container,
+                    scope,
+                    quickAddOpen,
+                    QuickAddOpening(quickAddAsTask, quickAddProject),
+                    onSaved = { added = it }
+                ) { keepDraft ->
+                    quickAddOpen = false
+                    quickAddAsTask = null
+                    quickAddProject = null
+                    if (!keepDraft) pages.clear(QUICK_ADD_STORE)
+                    container.sharedText.value = null
+                }
             }
             AddedToast(added, onUndo = { item ->
                 addScope.launch { undoAdded(container, item).errorOrNull()?.let { undoError = it } }
@@ -400,6 +410,7 @@ private class ListOpening {
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
 
 private const val PURGE_STATE_DELAY_MS = 600L
+private const val QUICK_ADD_STORE = "quick-add"
 
 /** The + button: a record on a record type's list, a task on a project's page, else the kind the screen lists. */
 private fun addFrom(

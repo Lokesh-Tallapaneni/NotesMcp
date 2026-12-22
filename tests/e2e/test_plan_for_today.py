@@ -24,7 +24,10 @@ def _flow(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{first}")
         show_property(page, "Plan for").select_option("today")
-        expect(page.locator(".toast.show", has_text="Planned for today")).to_be_visible()
+        # The toast names the item, as every toast does (the phone says the same words).
+        expect(
+            page.locator(".toast.show", has_text="Planned for today: Tidy the desk")
+        ).to_be_visible()
         page.goto(f"{seeded.base_url}/item/{second}")
         show_property(page, "Plan for").select_option("evening")
         expect(page.locator(".toast.show", has_text="this evening")).to_be_visible()
@@ -40,7 +43,7 @@ def _flow(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/item/{first}")
         expect(page.locator("#plan-sel")).to_have_value("today")
         page.locator("#plan-sel").select_option("none")
-        expect(page.locator(".toast.show", has_text="Plan removed")).to_be_visible()
+        expect(page.locator(".toast.show", has_text="Plan removed: Tidy the desk")).to_be_visible()
         page.goto(f"{seeded.base_url}/today")
         page.wait_for_selector("#capture-input")
         page.wait_for_timeout(500)

@@ -90,3 +90,28 @@ async def test_records_with_no_types_shows_one_empty_state(notes_only: str) -> N
     assert out["sub"] == "", out
     # With no project there is nowhere to put a type: no button that leads to a 404 (C-B17).
     assert out["new_type"] == 0 and out["picker"] == 0 and out["start"] == "/projects", out
+
+
+def _upcoming_agenda(base: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.goto(f"{base}/upcoming")
+        empty = page.locator("#cal .empty")
+        expect(empty).to_be_visible()
+        out["title"] = empty.locator(".empty-title").inner_text()
+        empty.get_by_role("button", name="Add a task").click()
+        dialog = page.locator("dialog[open]")
+        expect(dialog).to_be_visible()
+        out["as_task"] = dialog.evaluate("d => d.querySelector('form').elements.kind.value")
+        browser.close()
+    return out
+
+
+async def test_an_empty_upcoming_says_how_to_fill_it_and_offers_add_a_task(
+    notes_only: str,
+) -> None:
+    # The same words as Android's Upcoming (upcoming_empty, upcoming_empty_body, empty_add_task).
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _upcoming_agenda(notes_only))
+    assert out == {"title": "Nothing scheduled", "as_task": "task"}, out

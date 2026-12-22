@@ -17,12 +17,13 @@ from notesmcp.cache._agent_chat_rows import (
 )
 from notesmcp.cache._agent_chats import AgentChatsMixin
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import contains_pattern, fold_function
+from notesmcp.cache._types import chunks, contains_pattern, fold_function
 
 
 class AgentChatPostsMixin(AgentChatsMixin):
     """Posts in chats, on top of the chats themselves."""
 
+    @writes
     async def insert_post(
         self,
         *,
@@ -110,12 +111,20 @@ class AgentChatPostsMixin(AgentChatsMixin):
         return _post(rows) if rows else None
 
     async def search_chat_posts(
-        self, text: str, *, chat_id: str | None, limit: int
+        self,
+        text: str,
+        *,
+        chat_id: str | None,
+        limit: int,
+        kinds: Sequence[str] = (),
+        member: str | None = None,
+        group_id: str | None = None,
     ) -> list[StoredPost]:
         """Posts whose text contains ``text`` (any case), newest first; notices are left out.
 
-        A plain scan: retention keeps the chat tables small, and a word inside a sentence needs
-        a substring match, which no index serves.
+        ``kinds``, ``member`` and ``group_id`` narrow it to chats of those kinds, with that
+        member, or of that group. A plain scan: retention keeps the chat tables small, and a word
+        inside a sentence needs a substring match, which no index serves.
         """
         sql = (
             "SELECT c.post_id, MIN(o.seq) AS first FROM agent_message_chat c "
@@ -127,6 +136,16 @@ class AgentChatPostsMixin(AgentChatsMixin):
         if chat_id is not None:
             sql += " AND c.chat_id = ?"
             params.append(chat_id)
+        if kinds:
+            marks = ", ".join("?" for _ in kinds)
+            sql += f" AND c.chat_id IN (SELECT id FROM agent_chats WHERE kind IN ({marks}))"
+            params.extend(kinds)
+        if member is not None:
+            sql += " AND c.chat_id IN (SELECT chat_id FROM agent_chat_members WHERE prefix = ?)"
+            params.append(member)
+        if group_id is not None:
+            sql += " AND c.chat_id IN (SELECT chat_id FROM agent_chat_groups WHERE group_id = ?)"
+            params.append(group_id)
         params.append(limit)
         async with self._db.query(
             sql + " GROUP BY c.post_id ORDER BY first DESC LIMIT ?", params
@@ -178,6 +197,23 @@ class AgentChatPostsMixin(AgentChatsMixin):
             post_ids = [str(r["post_id"]) async for r in cur]
         return list((await self._posts_by_id(post_ids)).values())
 
+    async def get_last_posts(self, chat_ids: Sequence[str]) -> dict[str, StoredPost]:
+        """Each chat's newest post, for many chats at once (a chat with none is left out)."""
+        newest: dict[str, str] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, post_id FROM (SELECT c.chat_id, c.post_id, ROW_NUMBER() OVER "
+                "(PARTITION BY c.chat_id ORDER BY MIN(o.seq) DESC) AS newest_first "
+                "FROM agent_message_chat c JOIN agent_message_order o "
+                "ON o.message_id = c.message_id "
+                f"WHERE c.chat_id IN ({', '.join('?' for _ in part)}) "
+                "GROUP BY c.chat_id, c.post_id) AS ranked WHERE newest_first = 1",
+                part,
+            ) as cur:
+                newest.update({str(r["chat_id"]): str(r["post_id"]) async for r in cur})
+        posts = await self._posts_by_id(list(newest.values()))
+        return {chat: posts[post] for chat, post in newest.items() if post in posts}
+
     async def get_last_post_seqs(self, chat_id: str) -> dict[str, int]:
         """Each sender's newest message in the chat as its ``seq`` (held and declined left out)."""
         async with self._db.query(
@@ -219,36 +255,46 @@ class AgentChatPostsMixin(AgentChatsMixin):
         async with self._db.query(sql + " ORDER BY o.seq", params) as cur:
             return [_message(r) async for r in cur]
 
-    async def list_open_question_recipients(self, asker: str, *, since: str) -> list[str]:
-        """Who ``asker`` asked something since ``since`` (a new message, not a reply, and not
-        held) and has not written back to it in that chat since (a held or declined answer does
-        not count), first asked first."""
-        async with self._db.query(
-            "SELECT m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
-            "WHERE m.from_prefix = ? AND m.reply_to IS NULL AND c.held IS NULL "
-            "AND c.notice = 0 AND m.created_at >= ? "
-            "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
-            "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
-            "JOIN agent_message_order o2 ON o2.message_id = m2.id "
-            "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
-            "AND m2.to_prefix = m.from_prefix AND c2.held IS NULL AND o2.seq > o.seq) "
-            "GROUP BY m.to_prefix ORDER BY first",
-            (asker, since),
-        ) as cur:
-            return [str(r["to_prefix"]) async for r in cur]
+    async def list_open_question_recipients(
+        self, askers: Sequence[str], *, since: str
+    ) -> dict[str, list[str]]:
+        """For each of ``askers``, who it asked something since ``since`` (a new message, not a
+        reply, and not held) and has not written back to it in that chat since (a held or
+        declined answer does not count), first asked first; an asker with none is left out."""
+        asked: dict[str, list[str]] = {}
+        for part in chunks(askers):
+            async with self._db.query(
+                "SELECT m.from_prefix, m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
+                "JOIN agent_message_chat c ON c.message_id = m.id "
+                "JOIN agent_message_order o ON o.message_id = m.id "
+                f"WHERE m.from_prefix IN ({', '.join('?' for _ in part)}) "
+                "AND m.reply_to IS NULL AND c.held IS NULL "
+                "AND c.notice = 0 AND m.created_at >= ? "
+                "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
+                "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
+                "JOIN agent_message_order o2 ON o2.message_id = m2.id "
+                "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
+                "AND m2.to_prefix = m.from_prefix AND c2.held IS NULL AND o2.seq > o.seq) "
+                "GROUP BY m.from_prefix, m.to_prefix ORDER BY first",
+                (*part, since),
+            ) as cur:
+                async for r in cur:
+                    asked.setdefault(str(r["from_prefix"]), []).append(str(r["to_prefix"]))
+        return asked
 
-    async def count_held_from(self, prefix: str) -> int:
-        """Messages from ``prefix`` waiting for the owner's approval."""
-        async with self._db.query(
-            "SELECT COUNT(*) AS n FROM agent_message_chat c "
-            "JOIN agent_messages m ON m.id = c.message_id "
-            "WHERE c.held = 'approval' AND m.from_prefix = ?",
-            (prefix,),
-        ) as cur:
-            row = await cur.fetchone()
-        return int(row["n"]) if row is not None else 0
+    async def count_held_from(self, prefixes: Sequence[str]) -> dict[str, int]:
+        """Messages from each of ``prefixes`` waiting for the owner's approval (none: left out)."""
+        held: dict[str, int] = {}
+        for part in chunks(prefixes):
+            async with self._db.query(
+                "SELECT m.from_prefix, COUNT(*) AS n FROM agent_message_chat c "
+                "JOIN agent_messages m ON m.id = c.message_id "
+                f"WHERE c.held = 'approval' AND m.from_prefix IN ({', '.join('?' for _ in part)}) "
+                "GROUP BY m.from_prefix",
+                part,
+            ) as cur:
+                held.update({str(r["from_prefix"]): int(r["n"]) async for r in cur})
+        return held
 
     async def count_held(self) -> int:
         async with self._db.query(

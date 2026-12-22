@@ -16,10 +16,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from notesmcp.cache._agent_chat_posts import AgentChatPostsMixin
-from notesmcp.cache._agent_messages import AgentMessagesMixin
-from notesmcp.cache._agent_rules import AgentRulesMixin
-from notesmcp.cache._agent_sessions import AgentSessionsMixin
 from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._api_keys import ApiKeysMixin
 from notesmcp.cache._app_settings import AppSettingsMixin
@@ -31,16 +27,16 @@ from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._host import CacheBase
 from notesmcp.cache._idempotency import IdempotencyMixin
-from notesmcp.cache._item_rows import ROW_EXTRAS, ItemRowsMixin
+from notesmcp.cache._item_columns import ROW_EXTRAS
+from notesmcp.cache._item_rows import ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_people import ProjectPeopleMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
-from notesmcp.cache._record_history import RecordHistoryMixin
-from notesmcp.cache._records import RecordsMixin
 from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._remote_keys import RemoteKeysMixin
@@ -50,6 +46,8 @@ from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
+from notesmcp.cache.agents import AgentStore
+from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
 from notesmcp.core.mentions import mentioned_ids
@@ -84,15 +82,11 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
-    AgentChatPostsMixin,
-    AgentMessagesMixin,
-    AgentSessionsMixin,
     AggregatesMixin,
     ApiKeysMixin,
     AppSettingsMixin,
     AssigneesMixin,
     AttachmentsMixin,
-    AgentRulesMixin,
     CommentsMixin,
     ItemRowsMixin,
     PinsMixin,
@@ -100,8 +94,6 @@ class UnifiedCache(
     ProjectUpdatesMixin,
     PlansMixin,
     PrioritiesMixin,
-    RecordsMixin,
-    RecordHistoryMixin,
     RecurrenceMixin,
     PurgeMixin,
     SavedViewsMixin,
@@ -146,7 +138,19 @@ class UnifiedCache(
         self._source_stores: dict[str, SourceStore] = {}
         # Set on a copy from fenced(): every read it makes keeps to these projects.
         self._fence: Fence | None = None
+        # Agent tables are server-wide: a fenced copy shares this one store.
+        self.agents = AgentStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
+
+    @property
+    def records(self) -> RecordStore:
+        """The record queries on this cache's database and fence (a fenced copy or a read
+        snapshot has its own, so the store is rebuilt when either differs)."""
+        store: RecordStore | None = self.__dict__.get("_record_store")
+        if store is None or store._db is not self._db or store._fence is not self._fence:
+            store = RecordStore(database=self._db, fence=self._fence)
+            self._record_store = store
+        return store
 
     @classmethod
     def open_url(
@@ -176,8 +180,7 @@ class UnifiedCache(
     def get_fenced_copy(self, fence: Fence) -> UnifiedCache:
         """This cache narrowed to a fenced key's projects: shares every connection, opens none.
 
-        Copies are kept for the last few fences, so a request that asks for the cache many times
-        builds one.
+        Copies are kept for the last few fences, so a request asking many times builds one.
         """
         root = cast(UnifiedCache, self._root)
         copy = root._fenced_copies.get(fence)
@@ -337,6 +340,7 @@ class UnifiedCache(
         async with self._db.query(sql) as cur:
             return [row["name"] async for row in cur]
 
+    @writes
     async def verify_write_path(self) -> str | None:
         """Insert, update and delete one probe item and roll everything back.
 
@@ -350,8 +354,8 @@ class UnifiedCache(
                 await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
                 await db.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
                 await db.execute("DELETE FROM items WHERE id = ?", (probe,))
-            except NotesMCPError as exc:
-                return str(exc)
+            except NotesMCPError as exc:  # --doctor shows the database's own words
+                return (exc.driver_detail if isinstance(exc, AdapterError) else None) or str(exc)
         return None
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
@@ -402,13 +406,12 @@ class UnifiedCache(
     async def get_item_by_external(self, *, source: str, external_id: str) -> dict[str, Any] | None:
         """Indexed lookup of a single item via the UNIQUE(source, external_id) key.
 
-        Unfiltered: returns archived and snoozed rows too, since the UNIQUE
-        index covers all rows. Callers reusing an internal id only need
-        identity, not visibility.
+        Unfiltered: archived and snoozed rows too, since the UNIQUE index covers all rows and
+        callers reusing an internal id need identity, not visibility.
         """
         db = self._db
         async with db.query(
-            "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1",
+            f"SELECT *, {ROW_EXTRAS} FROM items WHERE source = ? AND external_id = ? LIMIT 1",
             (source, external_id),
         ) as cur:
             async for row in cur:

@@ -72,7 +72,7 @@ def test_tasks_view_names_its_fields(spec: dict[str, Any]) -> None:
 
 
 def test_tasks_by_project_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/tasks/by-project", "get")
+    schema = response_schema(spec, "/api/ui/tasks/by-project", "get")
     assert set(fields(spec, schema)) == {"open_tasks", "projects", "health"}
     figures = map_value(spec, fields(spec, schema)["projects"])
     assert set(fields(spec, figures)) >= {
@@ -85,19 +85,20 @@ def test_tasks_by_project_names_its_fields(spec: dict[str, Any]) -> None:
     }
 
 
-def test_task_statuses_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/tasks/statuses", "get")
-    entry = map_value(spec, schema)
-    assert set(fields(spec, entry)) == {"status", "days_overdue", "waiting_on"}
+def test_task_statuses_are_named_entries(spec: dict[str, Any]) -> None:
+    schema = response_schema(spec, "/api/v1/queries/find-items", "get")
+    assert "statuses" in fields(spec, schema)
+    entry = spec["components"]["schemas"]["TaskStatusResponse"]
+    assert set(entry["properties"]) == {"status", "days_overdue", "waiting_on"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
     view = client.get("/api/ui/tasks/view", headers=H).json()
     assert view["items"] and set(view["items"][0]) >= {"id", "title", "status", "priority"}
     assert set(view["tab_counts"]) == {"all", "overdue", "today", "waiting", "nodue"}
-    by_project = client.get("/api/v1/tasks/by-project", headers=H).json()
+    by_project = client.get("/api/ui/tasks/by-project", headers=H).json()
     figures = next(iter(by_project["projects"].values()))
     assert figures["open"] == 2 and figures["next_due"]["title"].startswith("T")
-    ids = ",".join(t["id"] for t in view["items"])
-    statuses = client.get(f"/api/v1/tasks/statuses?ids={ids}", headers=H).json()
-    assert {s["status"] for s in statuses.values()} == {"overdue"}
+    ids = "&".join(f"ids={t['id']}" for t in view["items"])
+    found = client.get(f"/api/v1/queries/find-items?{ids}&with_status=true", headers=H).json()
+    assert {s["status"] for s in found["statuses"].values()} == {"overdue"}

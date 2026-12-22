@@ -1,17 +1,11 @@
-"""Server-Sent Events stream and the shared background-task spawner.
-
-``_spawn_bg`` lives here (rather than in each caller) because every
-long-running fan-out — sync-all, per-source sync, webhook-triggered sync,
-dashboard on-access kick — is bounded by the same process-wide semaphore.
-"""
+"""Server-Sent Events stream."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable
-from typing import Any, Final
+from typing import Any
 
 from veloce import (
     APIRouter,
@@ -19,7 +13,6 @@ from veloce import (
     Request,
     Response,
     StreamingResponse,
-    Veloce,
 )
 
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
@@ -28,8 +21,7 @@ from notesmcp.aggregator.events import (
     SUBSCRIBER_RETRY_AFTER_SECS,
 )
 from notesmcp.security.scope import current_actor
-from notesmcp.services.agent_chat_views import sees_agent_chats
-from notesmcp.web import state as app_state
+from notesmcp.services.agent_chat_access import sees_agent_chats
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse
 
@@ -39,50 +31,6 @@ logger = logging.getLogger(__name__)
 SSE_HEARTBEAT_SECS = 30.0
 # How often an idle stream checks that its client is still there.
 SSE_DISCONNECT_POLL_SECS = 2.0
-
-# Concurrency cap on background tasks fanned out by _spawn_bg (sync-all,
-# webhook-triggered syncs, dashboard on-access kicks). A burst of provider
-# webhooks would otherwise create one task per delivery with no ceiling —
-# gate acquisition inside the wrapped coroutine keeps the fleet bounded
-# without stalling the request that scheduled it.
-BG_CONCURRENCY: Final[int] = 8
-
-
-def _log_task_exception(t: asyncio.Task[Any]) -> None:
-    # Surface failed background work — sync-all, webhook sync, dashboard
-    # kick — that would otherwise disappear silently. Cancellation on
-    # shutdown is not an error path.
-    if t.cancelled():
-        return
-    exc = t.exception()
-    if exc is not None:
-        logger.error(
-            "bg_task_failed",
-            extra={"exc_class": type(exc).__name__, "task": t.get_name()},
-            exc_info=exc,
-        )
-
-
-def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> asyncio.Task[Any]:
-    """Run a coroutine in the background, gated by the app-wide background semaphore.
-
-    Returns the task so a caller can wait on it briefly; callers that do not care may ignore it.
-
-    The semaphore + task set live on ``app.state`` so multiple registered
-    modules (webhooks, sources, dashboard) share one bounded fleet.
-    """
-
-    async def _gated() -> Any:
-        async with app_state.bg_semaphore(app):
-            return await coro
-
-    task = asyncio.create_task(_gated())
-    bg = app_state.bg_tasks(app)
-    bg.add(task)
-    task.add_done_callback(bg.discard)
-    task.add_done_callback(_log_task_exception)
-    return task
-
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -115,7 +63,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
             headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
         )
 
-    last_seq = _last_event_id(request)
+    last_event_id = request.headers.get("last-event-id", "").strip() or None
     actor = current_actor()
     fence = actor.fence if actor is not None else None
     agent_events = sees_agent_chats()
@@ -125,7 +73,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
         # that left: the stream must ask. Without this every page load left a subscriber behind
         # until the cap refused new ones.
         loop = asyncio.get_running_loop()
-        async with agg.subscribe_events(last_seq=last_seq) as queue:
+        async with agg.subscribe_events(last_event_id=last_event_id) as queue:
             # Replayed events are numbered up to here; a page that has just refetched skips them.
             yield f"event: connected\ndata: {json.dumps({'seq': agg.event_seq()})}\n\n".encode()
             last_write = loop.time()
@@ -149,7 +97,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
                     # The id lets a reconnecting EventSource ask for what it missed (Last-Event-ID).
-                    frame_id = f"id: {event['seq']}\n" if "seq" in event else ""
+                    frame_id = f"id: {agg.event_id(event['seq'])}\n" if "seq" in event else ""
                     yield f"{frame_id}event: {event_type}\ndata: {payload}\n\n".encode()
 
     return StreamingResponse(
@@ -159,10 +107,4 @@ async def api_events(request: Request, agg: Agg) -> Response:
     )
 
 
-def _last_event_id(request: Request) -> int | None:
-    """The ``seq`` a reconnecting client last saw; a header that is not a count is ignored."""
-    raw = request.headers.get("last-event-id", "").strip()
-    return int(raw) if raw.isdigit() else None
-
-
-__all__ = ["BG_CONCURRENCY", "SSE_HEARTBEAT_SECS", "_spawn_bg", "router"]
+__all__ = ["SSE_HEARTBEAT_SECS", "router"]

@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CatalogEditor
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +28,13 @@ class CatalogActionsViewModelTest {
     private class FakeEditor(var result: AppResult<CatalogDone> = AppResult.Success(CatalogDone.DONE)) : CatalogEditor {
         val performed = mutableListOf<CatalogAction>()
 
-        override suspend fun perform(action: CatalogAction): AppResult<CatalogDone> = result.also {
+        /** While set, an action waits for it: the model stays busy. */
+        var gate: CompletableDeferred<Unit>? = null
+
+        override suspend fun perform(action: CatalogAction): AppResult<CatalogDone> {
             performed += action
+            gate?.await()
+            return result
         }
     }
 
@@ -85,6 +91,26 @@ class CatalogActionsViewModelTest {
         editor.result = AppResult.Failure(AppError.Offline)
         model.onEvent(CatalogEvent.Run(CatalogAction.RenameTag("a", "b")))
         assertEquals(true, (model.state.value.notice as CatalogNotice.Unavailable).offline)
+    }
+
+    @Test
+    fun `while an action runs a tap says to wait, never that the key can only view`() = runTest {
+        admin.value = true
+        val gate = CompletableDeferred<Unit>()
+        editor.gate = gate
+        val model = model()
+        model.onEvent(CatalogEvent.Run(CatalogAction.RenameTag("a", "b")))
+        assertTrue(model.state.value.busy)
+        model.onEvent(CatalogEvent.TappedUnavailable)
+        assertTrue(model.state.value.notice is CatalogNotice.Busy)
+        model.onEvent(CatalogEvent.TappedAdminOnly)
+        assertTrue(model.state.value.notice is CatalogNotice.Busy)
+        model.onEvent(CatalogEvent.Run(CatalogAction.DeleteTag("c")))
+        assertTrue(model.state.value.notice is CatalogNotice.Busy)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf<CatalogAction>(CatalogAction.RenameTag("a", "b")), editor.performed)
+        assertTrue(model.state.value.notice is CatalogNotice.Done)
     }
 
     @Test

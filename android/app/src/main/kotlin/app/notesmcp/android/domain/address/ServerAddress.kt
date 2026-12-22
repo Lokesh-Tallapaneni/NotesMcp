@@ -48,7 +48,10 @@ object ServerAddress {
     private const val PATH_GROUP = 4
 }
 
-/** Which hosts may be reached over plain http: localhost, private ranges, Tailscale and *.local names. */
+/**
+ * Which hosts may be reached over plain http: localhost, private ranges, Tailscale, *.local names, and the IPv6
+ * unique-local (fc00::/7) and link-local (fe80::/10) ranges.
+ */
 object PrivateHosts {
     private const val LOOPBACK_FIRST = 127
     private const val TEN = 10
@@ -62,10 +65,26 @@ object PrivateHosts {
     private const val TAILSCALE_SECOND_HIGH = 127
     private const val OCTET_COUNT = 4
     private const val OCTET_MAX = 255
+    private const val HEXTET_RADIX = 16
+    private const val UNIQUE_LOCAL_MASK = 0xfe00
+    private const val UNIQUE_LOCAL = 0xfc00
+    private const val LINK_LOCAL_MASK = 0xffc0
+    private const val LINK_LOCAL = 0xfe80
 
     fun isPrivate(host: String): Boolean {
         val name = host.lowercase()
-        return name == "localhost" || name == "[::1]" || name.endsWith(".local") || isPrivateV4(name)
+        return name == "localhost" ||
+            name == "[::1]" ||
+            name.endsWith(".local") ||
+            isPrivateV4(name) ||
+            isPrivateV6(name)
+    }
+
+    private fun isPrivateV6(host: String): Boolean {
+        if (!host.startsWith("[") || !host.endsWith("]")) return false
+        val first = host.substring(1, host.length - 1).substringBefore(':')
+        val hextet = first.takeIf { it.isNotEmpty() }?.toIntOrNull(HEXTET_RADIX) ?: return false
+        return hextet and UNIQUE_LOCAL_MASK == UNIQUE_LOCAL || hextet and LINK_LOCAL_MASK == LINK_LOCAL
     }
 
     private fun isPrivateV4(host: String): Boolean {

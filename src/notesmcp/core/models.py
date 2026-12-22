@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 from notesmcp.core import limits
 from notesmcp.core.errors import ConflictError, ValidationError
@@ -88,6 +88,10 @@ class Item:
     assignee_id: str | None = None
     # When it was archived; None while it is not.
     archived_at: datetime | None = None
+    # This server's short number (#123), and how a person refers to the item: the source's own
+    # number where it has one ("repo#42", "AB#1234"), else "#123".
+    number: int | None = None
+    ref: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -227,6 +231,25 @@ OrderBy = Literal["created", "updated", "due", "title"]
 SearchSort = Literal["best", "updated", "due"]
 SEARCH_SORTS: tuple[SearchSort, ...] = ("best", "updated", "due")
 Order = Literal["asc", "desc"]
+# An item's local priority, most pressing first.
+PriorityLevel = Literal["urgent", "high", "medium", "low"]
+PRIORITY_LEVELS: tuple[PriorityLevel, ...] = get_args(PriorityLevel)
+# What find_items-style counts can be grouped by.
+SummaryDimension = Literal[
+    "source",
+    "project",
+    "status",
+    "assignee",
+    "tag",
+    "due_week",
+    "created_month",
+    "created_day",
+    "done_week",
+    "done_day",
+]
+# The day dimensions a summary's ``days`` window applies to, and the column each one reads.
+SUMMARY_DAY_COLUMNS: Mapping[str, str] = {"created_day": "created_at", "done_day": "done_at"}
+SUMMARY_DIMENSIONS: tuple[SummaryDimension, ...] = get_args(SummaryDimension)
 
 # Single source of truth for OrderBy → SQL column and Order → SQL keyword.
 # Adding a new OrderBy/Order literal value here forces a mypy error at every
@@ -241,6 +264,14 @@ ORDER_BY_COLUMN: Mapping[OrderBy, str] = MappingProxyType(
     }
 )
 ORDER_DIRECTION: Mapping[Order, str] = MappingProxyType({"asc": "ASC", "desc": "DESC"})
+
+
+# The wire names of LinkType, for arguments that publish them as an enum.
+LinkTypeName = Literal["related_to", "implements", "references", "duplicates"]
+# What the link routes take: a LinkType, or "blocks", which is a dependency (from must be done
+# before to) and is kept with the dependencies, not with the links.
+BLOCKS: Final[str] = "blocks"
+EdgeTypeName = Literal["related_to", "implements", "references", "duplicates", "blocks"]
 
 
 class LinkType(StrEnum):
@@ -326,6 +357,11 @@ class ItemQuery:
     due_until: datetime | None = None
     no_due: bool = False
     snoozed_after: datetime | None = None
+    # The item numbered this (#123).
+    number: int | None = None
+    # Items a source's own reference names ("repo#42"): (source, external id LIKE pattern) pairs;
+    # an empty tuple matches nothing, so an unknown reference finds no item.
+    ref_matches: tuple[tuple[str, str], ...] | None = None
     # Keyset cursor: (sort value, id) of the last row already seen, in the query ordering.
     after: tuple[str, str] | None = None
     limit: int = 100
@@ -387,6 +423,8 @@ class ItemQuery:
             "due_until": self.due_until,
             "no_due": self.no_due,
             "snoozed_after": self.snoozed_after,
+            "number": self.number,
+            "ref_matches": self.ref_matches,
             "after": self.after,
             "limit": self.limit,
             "offset": self.offset,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 import respx
@@ -10,6 +12,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.todoist.source import TodoistSource
 from tests.databases import make_cache
@@ -29,11 +32,11 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
     await c.close()
 
 
-def _source(cache: UnifiedCache) -> TodoistSource:
+def _source(cache: UnifiedCache, *, clock: Clock = utc_now) -> TodoistSource:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    return TodoistSource(source_context(cache, "todoist", settings))
+    return TodoistSource(source_context(cache, "todoist", settings, clock=clock))
 
 
 def _delta(items: list[dict[str, object]], token: str) -> Response:
@@ -137,3 +140,38 @@ async def test_settling_unlisted_tasks_is_retried_after_a_failed_run(cache: Unif
     assert retried.outcome == "ok"
     row = await cache.get_item_by_external(source="todoist", external_id="task-42")
     assert row is not None and row["done"] == 1
+
+
+async def test_with_a_token_only_the_changed_tasks_are_downloaded(cache: UnifiedCache) -> None:
+    """A run with a usable token reads tasks from the delta, never the whole task list."""
+    edited = {**_OTHER, "content": "Keep me, edited"}
+    full_bodies: list[str] = []
+
+    def answer(request: httpx.Request) -> Response:
+        body = request.content.decode()
+        if "projects" in body:
+            full_bodies.append(body)
+            return Response(
+                200, json=_sync_response([_TASK, _OTHER if len(full_bodies) == 1 else edited])
+            )
+        if "user" in body:
+            return Response(200, json={"user": {}, "sync_token": "open-token"})
+        token = body.split("sync_token=")[1].split("&")[0]
+        return _delta([edited] if token == "T1" else [], "T1" if token == "%2A" else "T2")
+
+    now = [datetime(2026, 6, 3, 9, tzinfo=UTC)]
+    src = _source(cache, clock=lambda: now[0])
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(side_effect=answer)
+        await src.sync(since=None, identity="user-uuid-1")
+        second = await src.sync(since=None, identity="user-uuid-1")
+        # Every few hours the whole list is read again, in case a delta missed something.
+        now[0] += timedelta(hours=7)
+        await src.sync(since=None, identity="user-uuid-1")
+    assert second.outcome == "ok"
+    assert ["items" in b for b in full_bodies] == [True, False, True]
+    row = await cache.get_item_by_external(source="todoist", external_id="task-43")
+    assert row is not None and row["title"] == "Keep me, edited"
+    kept = await cache.get_item_by_external(source="todoist", external_id="task-42")
+    assert kept is not None and kept["done"] == 0
+    assert await cache.get_sync_checkpoint("todoist:sync_token") == "T2"

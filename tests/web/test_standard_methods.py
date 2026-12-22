@@ -2,7 +2,7 @@
 """Revoke, delete, dismiss and the list reads use the standard method of their resource.
 
 ``POST .../revoke`` and ``.../dismiss`` are ``DELETE``, ``POST /settings/sign-in-password`` is a
-``PUT``, ``POST /archive/delete`` and ``/archive/empty`` are ``DELETE``, and the list/summary
+``PUT``, emptying the archive is ``POST /archive/purge`` with ``all``, and the list/summary
 reads (``projects/list``, ``tags/list``, ``queries/summarize``, ``queries/agent-context``) are
 ``GET``. ``records/find`` stays a POST: its filters are objects with typed values.
 """
@@ -68,19 +68,17 @@ def test_the_old_settings_and_dismiss_routes_are_gone(authed_client: TestClient)
 
 def test_delete_revokes_a_key_and_an_unknown_prefix_is_404(authed_client: TestClient) -> None:
     key = asyncio.run(ak.mint(authed_client.app.state.service.cache, label="k", scope="read"))
-    assert (
-        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 204
-    )
-    listed = authed_client.get(f"{API}/settings/api-keys", headers=H).json()["items"]
+    assert authed_client.delete(f"{API}/api-keys/{key.prefix}", headers=H).status_code == 204
+    listed = authed_client.get(f"{API}/api-keys", headers=H).json()["items"]
     assert next(k for k in listed if k["prefix"] == key.prefix)["revoked_at"]
-    assert authed_client.delete(f"{API}/settings/api-keys/nope", headers=H).status_code == 404
+    assert authed_client.delete(f"{API}/api-keys/nope", headers=H).status_code == 404
 
 
 @pytest.mark.parametrize("scope", ["read", "write"])
 def test_revoking_a_key_still_needs_admin(client: TestClient, scope: str) -> None:
     key = asyncio.run(ak.mint(client.app.state.service.cache, label="victim", scope="read"))
     headers = {**H, "Authorization": f"Bearer {_token(client, scope)}"}
-    r = client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=headers)
+    r = client.delete(f"{API}/api-keys/{key.prefix}", headers=headers)
     assert r.status_code == 403
     assert client.delete(f"{API}/settings/sessions", headers=headers).status_code == 403
 
@@ -99,35 +97,48 @@ def test_put_sets_the_sign_in_password(authed_client: TestClient) -> None:
     assert bad.status_code == 422 and bad.json()["details"]["field"] == "confirm"
 
 
-def test_archive_items_are_deleted_by_repeated_ids(client: TestClient) -> None:
+def test_archive_items_are_deleted_by_a_list_of_ids(client: TestClient) -> None:
     a, b = _archived(client, "A"), _archived(client, "B")
-    r = client.delete(f"{API}/archive/items?{urlencode([('ids', a), ('ids', b)])}", headers=H)
+    r = client.post(f"{API}/archive/purge", json={"ids": [a, b]}, headers=H)
     assert r.status_code == 200 and r.json() == {"deleted": [a, b], "skipped": []}
     assert client.get(f"{API}/items/{a}", headers=H).status_code == 404
 
 
 def test_archive_items_needs_ids_and_caps_them(client: TestClient) -> None:
-    none = client.delete(f"{API}/archive/items", headers=H)
+    none = client.post(f"{API}/archive/purge", json={"ids": []}, headers=H)
     assert none.status_code == 422 and none.json()["details"]["field"] == "ids"
-    many = urlencode([("ids", f"id{i}") for i in range(501)])
-    assert client.delete(f"{API}/archive/items?{many}", headers=H).status_code == 422
+    many = [f"id{i}" for i in range(501)]
+    assert client.post(f"{API}/archive/purge", json={"ids": many}, headers=H).status_code == 422
 
 
-def test_delete_archive_empties_it_only_with_the_confirmation(client: TestClient) -> None:
+def test_the_purge_empties_the_archive_only_with_all_and_the_confirmation(
+    client: TestClient,
+) -> None:
     item = _archived(client)
-    wrong = client.delete(f"{API}/archive?confirm=yes", headers=H)
+    purge = f"{API}/archive/purge"
+    wrong = client.post(purge, json={"all": True, "confirm": "yes"}, headers=H)
     assert wrong.status_code == 422 and wrong.json()["details"]["field"] == "confirm"
-    assert client.delete(f"{API}/archive", headers=H).status_code == 422
-    ok = client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=H)
+    assert client.post(purge, json={"all": True}, headers=H).status_code == 422
+    assert client.post(purge, json={}, headers=H).status_code == 422
+    both = {"ids": [item], "all": True, "confirm": "EMPTY ARCHIVE"}
+    assert client.post(purge, json=both, headers=H).status_code == 422
+    assert client.post(purge, json={"all": False}, headers=H).status_code == 422
+    assert client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=H).status_code in (
+        404,
+        405,
+    )
+    ok = client.post(purge, json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=H)
     assert ok.status_code == 200 and ok.json()["deleted"] == [item]
 
 
 def test_delete_archive_routes_need_admin(client: TestClient) -> None:
     headers = {**H, "Authorization": f"Bearer {_token(client, 'write')}"}
-    assert (
-        client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=headers).status_code == 403
+    emptied = client.post(
+        f"{API}/archive/purge", json={"all": True, "confirm": "EMPTY ARCHIVE"}, headers=headers
     )
-    assert client.delete(f"{API}/archive/items?ids=x", headers=headers).status_code == 403
+    assert emptied.status_code == 403
+    purge = client.post(f"{API}/archive/purge", json={"ids": ["x"]}, headers=headers)
+    assert purge.status_code == 403
 
 
 def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:
@@ -138,7 +149,7 @@ def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:
     rest = client.get(f"{API}/projects?limit=2&cursor={first['next_cursor']}", headers=H).json()
     assert len(rest["items"]) == 1
     gone = first["items"][0]["id"]
-    client.post(f"{API}/projects/{gone}/archive", headers=H)
+    client.patch(f"{API}/projects/{gone}", json={"archived": True}, headers=H)
     assert client.get(f"{API}/projects", headers=H).json()["total"] == 2
     assert client.get(f"{API}/projects?include_archived=true", headers=H).json()["total"] == 3
 

@@ -44,7 +44,9 @@ data class MarkdownSpan(
     /** A footnote reference (`[^1]`): its label. */
     val note: String? = null,
     /** An `@[Name](person:id)` mention: the person's id; [text] is "@Name". */
-    val mention: String? = null
+    val mention: String? = null,
+    /** An item quoted by its number (`#123`): the ref as written, opened by the screen that draws it. */
+    val ref: String? = null
 )
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
@@ -59,7 +61,9 @@ private val INLINE = Regex(
         "|(\\[\\[([^\\]|\n]+)(?:\\|([^\\]\n]+))?]])" +
         "|(\\[\\^([^\\]\\s]+)])" +
         "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))" +
-        "|(@\\[([^\\]\n]+)]\\(person:([^)\n]+)\\))"
+        "|(@\\[([^\\]\n]+)]\\(person:([^)\n]+)\\))" +
+        // #123 as a word of its own, as the server links it: not in a URL fragment, an entity or a longer word.
+        "|((?<![\\w&#/])#(\\d{1,9})\\b)"
 )
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 
@@ -104,6 +108,7 @@ private const val IMAGE_ALT_GROUP = 21
 private const val IMAGE_URL_GROUP = 22
 private const val MENTION_NAME_GROUP = 24
 private const val MENTION_ID_GROUP = 25
+private const val REF_NUMBER_GROUP = 27
 
 private fun String.isTableRow() = trimStart().startsWith("|")
 
@@ -190,6 +195,8 @@ object Markdown {
         groups[NOTE_GROUP].isNotEmpty() -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
         groups[MENTION_ID_GROUP].isNotEmpty() ->
             MarkdownSpan("@" + groups[MENTION_NAME_GROUP], mention = groups[MENTION_ID_GROUP])
+        groups[REF_NUMBER_GROUP].isNotEmpty() ->
+            MarkdownSpan("#" + groups[REF_NUMBER_GROUP], ref = "#" + groups[REF_NUMBER_GROUP])
         // A remote image is never fetched: it is a link named by its alt text (or its address).
         else -> MarkdownSpan(
             groups[IMAGE_ALT_GROUP].ifBlank {

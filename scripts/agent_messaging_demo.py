@@ -49,7 +49,7 @@ async def _sign_in(client: httpx.AsyncClient) -> dict[str, str]:
 async def _mint(client: httpx.AsyncClient, owner: dict[str, str], label: str) -> str:
     """Mint an agent key as the owner; returns the full bearer token (shown only once)."""
     r = await client.post(
-        f"{BASE_URL}/api/v1/settings/api-keys",
+        f"{BASE_URL}/api/v1/api-keys",
         json={"label": label, "scope": "write", "kind": "agent"},
         headers=owner,
     )
@@ -96,10 +96,10 @@ async def main() -> None:
         # Both agents register their display names.
         print("[demo] both agents register...")
         claude_reg = await _post(
-            client, claude_token, "/api/v1/agents/register", {"display_name": "Claude"}
+            client, claude_token, "/api/v1/messages/peers/me", {"display_name": "Claude"}
         )
         codex_reg = await _post(
-            client, codex_token, "/api/v1/agents/register", {"display_name": "Codex"}
+            client, codex_token, "/api/v1/messages/peers/me", {"display_name": "Codex"}
         )
         claude_prefix = claude_reg["prefix"]
         codex_prefix = codex_reg["prefix"]
@@ -114,7 +114,7 @@ async def main() -> None:
             return await _post(
                 client,
                 codex_token,
-                "/api/v1/agents/recv",
+                "/api/v1/messages/receive",
                 {"wait_secs": 10},
             )
 
@@ -123,7 +123,7 @@ async def main() -> None:
             sent = await _post(
                 client,
                 claude_token,
-                "/api/v1/agents/send",
+                "/api/v1/messages",
                 {"to_prefix": codex_prefix, "body": "hi codex - claude here"},
             )
             # A new pair chat holds agents' messages for the owner: approve this one, then put
@@ -147,13 +147,13 @@ async def main() -> None:
         # Codex acks and replies.
         print("[demo] Codex acks the message and sends a reply...")
         ack_result = await _post(
-            client, codex_token, "/api/v1/agents/ack", {"message_ids": [msg["id"]]}
+            client, codex_token, "/api/v1/messages/ack", {"message_ids": [msg["id"]]}
         )
         assert ack_result["acked"] == [msg["id"]], ack_result
         reply_result = await _post(
             client,
             codex_token,
-            "/api/v1/agents/send",
+            "/api/v1/messages",
             {
                 "to_prefix": claude_prefix,
                 "body": "hi back - codex here",
@@ -164,7 +164,9 @@ async def main() -> None:
 
         # Claude polls for the reply (async - no wait).
         print("[demo] Claude polls inbox...")
-        claude_inbox = await _post(client, claude_token, "/api/v1/agents/recv", {"wait_secs": 0})
+        claude_inbox = await _post(
+            client, claude_token, "/api/v1/messages/receive", {"wait_secs": 0}
+        )
         reply = claude_inbox["messages"][0]
         assert reply["body"] == "hi back - codex here", reply
         assert reply["reply_to"] == msg["id"], reply
@@ -174,7 +176,7 @@ async def main() -> None:
         # Pagination history check.
         print("[demo] agent_list_messages history check...")
         history = await client.get(
-            f"{BASE_URL}/api/v1/agents/messages",
+            f"{BASE_URL}/api/v1/messages",
             params={"with_prefix": codex_prefix},
             headers={"Authorization": f"Bearer {claude_token}"},
         )

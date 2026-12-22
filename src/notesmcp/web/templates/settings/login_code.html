@@ -1,0 +1,15 @@
+{% extends "authbase.html" %}
+{% block title %}Sign-in code · NotesMCP{% endblock %}
+{% block content %}
+<h1 class="h2 auth-title">Enter your code</h1>
+<p class="meta auth-lede">The six-digit code from your authenticator app, or one of your recovery codes.</p>
+<form method="post" action="/settings/login">
+  <input type="hidden" name="step" value="code">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label class="meta" for="code">Code</label>
+  <input class="field mono" id="code" name="code" autocomplete="one-time-code" inputmode="text" autocapitalize="none" spellcheck="false" maxlength="20" autofocus required{% if error %} aria-invalid="true" aria-describedby="code-err"{% endif %}>
+  {% if error %}<p class="due-over auth-error" id="code-err" role="alert">{{ error }}</p>{% endif %}
+  <button class="btn primary" type="submit">Sign in</button>
+</form>
+<p class="meta auth-foot">Lost your phone and your recovery codes? On the computer that runs NotesMCP, run <span class="mono">notesmcp --reset-password</span>: it also turns the code step off.</p>
+{% endblock %}

@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.CommentBodyDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
+import app.notesmcp.android.data.remote.dto.RecordCommentRequestDto
 import app.notesmcp.android.domain.comment.CommentTarget
 import kotlinx.serialization.json.JsonElement
 
@@ -16,7 +17,14 @@ class CommentsApi(private val client: ApiClient) {
         client.get(Endpoints.recordComments(recordId), mapOf("limit" to LIMIT), CommentsDto.serializer())
 
     suspend fun addToRecord(recordId: String, body: String): AppResult<Unit> =
-        client.post(Endpoints.recordComments(recordId), encode(body), strategy = JsonElement.serializer()).map { }
+        client.post(
+            Endpoints.COMMENTS,
+            ApiClient.defaultJson.encodeToString(
+                RecordCommentRequestDto.serializer(),
+                RecordCommentRequestDto(recordId, body)
+            ),
+            strategy = JsonElement.serializer()
+        ).map { }
 
     suspend fun edit(target: CommentTarget, commentId: String, body: String): AppResult<Unit> =
         client.patch(one(target, commentId), encode(body), JsonElement.serializer()).map { }

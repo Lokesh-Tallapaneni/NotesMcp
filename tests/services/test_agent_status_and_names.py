@@ -56,9 +56,9 @@ async def test_s02_a_project_move_names_the_projects(agg: AggregatorService) -> 
     item = await agg.add_item(title="paint the door", is_task=True)
     with acting_as(AGENT):
         await agg.set_project(item.id, home.id)
-    out = await inbox.unreviewed_changes(agg, 50)
+    out = await inbox.list_changes(agg, limit=50, review="pending")
     assert out["names"] == {str(home.id): "Home"}
-    feed = await inbox.activity_feed(agg, limit=10, days=7)
+    feed = await inbox.list_changes(agg, limit=10, days=7)
     assert feed["names"] == {str(home.id): "Home"}
 
 
@@ -66,7 +66,7 @@ async def test_s02_no_ids_means_no_names(agg: AggregatorService) -> None:
     item = await agg.add_item(title="plain", is_task=True)
     with acting_as(AGENT):
         await agg.update_item(item.id, title="plain, edited")
-    assert (await inbox.unreviewed_changes(agg, 50))["names"] == {}
+    assert (await inbox.list_changes(agg, limit=50, review="pending"))["names"] == {}
 
 
 async def test_s03_a_created_item_comes_with_a_preview(agg: AggregatorService) -> None:
@@ -79,7 +79,7 @@ async def test_s03_a_created_item_comes_with_a_preview(agg: AggregatorService) -
             project_id=home.id,
             due_at=datetime.now(UTC) + timedelta(days=3),
         )
-    (change,) = (await inbox.unreviewed_changes(agg, 50))["items"]
+    (change,) = (await inbox.list_changes(agg, limit=50, review="pending"))["items"]
     preview = change["preview"]
     assert preview["title"] == "Summary of vendor call" and preview["project_name"] == "Home"
     assert preview["is_task"] is True and preview["due_at"]
@@ -93,5 +93,5 @@ async def test_s03_other_edits_have_no_preview(agg: AggregatorService) -> None:
     item = await agg.add_item(title="plain", is_task=True)
     with acting_as(AGENT):
         await agg.update_item(item.id, title="edited")
-    (change,) = (await inbox.unreviewed_changes(agg, 50))["items"]
+    (change,) = (await inbox.list_changes(agg, limit=50, review="pending"))["items"]
     assert change["preview"] is None

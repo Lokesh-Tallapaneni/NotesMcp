@@ -6,12 +6,15 @@ import java.time.ZoneId
 
 /**
  * Opens the quick-add sheet as a task (true), a note (false) or either (null), as the screen lists them, with
- * [projectId] already chosen when it is opened from that project's page.
+ * [projectId] already chosen when it is opened from that project's page and [text] already typed (a search that
+ * found nothing offers to create it).
  */
 fun interface QuickAddLauncher {
-    fun open(asTask: Boolean?, projectId: String?)
+    fun open(asTask: Boolean?, projectId: String?, text: String?)
 
-    fun open(asTask: Boolean?) = open(asTask, null)
+    fun open(asTask: Boolean?, projectId: String?) = open(asTask, projectId, null)
+
+    fun open(asTask: Boolean?) = open(asTask, null, null)
 }
 
 /** The quick-add launcher, or null when the key cannot write: empty states offer "Add" only when it works. */

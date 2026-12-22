@@ -23,24 +23,21 @@ HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 DESTRUCTIVE = (
     "delete_tag",
     "delete_link",
-    "delete_dependency",
-    "archive_project",
-    "unlink_record",
     "bulk_update_items",
     "write_record",
 )
 READ_ONLY = ("find_records",)
-# Tools that reach a provider: find_items text search asks providers live, get_agent_context
-# starts stale syncs. get_health and get_today only read cached state, so they stay closed-world.
+# Tools that reach a provider: search_items asks providers live, get_agent_context
+# starts stale syncs, list_sources(live=true) pings the provider.
 OPEN_WORLD = (
     "sync_sources",
     "import_item",
-    "create_comment",
-    "find_items",
+    "write_comment",
+    "search_items",
     "get_agent_context",
-    "check_source_health",
+    "list_sources",
 )
-CLOSED_WORLD = ("get_health", "get_today")
+CLOSED_WORLD: tuple[str, ...] = ()
 
 
 @pytest.fixture

@@ -39,7 +39,7 @@ def _set_snooze_directly(client: TestClient, item: str, when: datetime | None) -
 def _agent_snoozes(client: TestClient, item: str) -> int:  # noqa: F811
     until = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     client.patch(f"{P}/items/{item}", json={"snoozed_until": until}, headers=_agent(client))
-    changes = client.get(f"{P}/inbox/changes", headers=H).json()["items"]
+    changes = client.get(f"{P}/changes?review=pending", headers=H).json()["items"]
     return int(next(c["id"] for c in changes if c["op"] == "snooze"))
 
 
@@ -53,7 +53,7 @@ def test_reverting_over_a_snooze_that_already_ran_out_unsnoozes_the_item(
     item = _item(client)
     _set_snooze_directly(client, item, datetime.now(UTC) - timedelta(days=2))
     change = _agent_snoozes(client, item)
-    r = client.post(f"{P}/inbox/changes/{change}/revert", json={}, headers=H)
+    r = client.post(f"{P}/changes/{change}/revert", json={}, headers=H)
     assert r.status_code == 200
     assert _snoozed_until(client, item) is None
 
@@ -63,7 +63,7 @@ def test_reverting_a_snooze_over_a_live_one_restores_the_live_one(client: TestCl
     earlier = datetime.now(UTC) + timedelta(days=1)
     _set_snooze_directly(client, item, earlier)
     change = _agent_snoozes(client, item)
-    assert client.post(f"{P}/inbox/changes/{change}/revert", json={}, headers=H).status_code == 200
+    assert client.post(f"{P}/changes/{change}/revert", json={}, headers=H).status_code == 200
     restored = datetime.fromisoformat(_snoozed_until(client, item))
     assert abs((restored - earlier).total_seconds()) < 2
 
@@ -71,5 +71,5 @@ def test_reverting_a_snooze_over_a_live_one_restores_the_live_one(client: TestCl
 def test_reverting_a_snooze_on_an_unsnoozed_item_unsnoozes_it(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     change = _agent_snoozes(client, item)
-    assert client.post(f"{P}/inbox/changes/{change}/revert", json={}, headers=H).status_code == 200
+    assert client.post(f"{P}/changes/{change}/revert", json={}, headers=H).status_code == 200
     assert _snoozed_until(client, item) is None

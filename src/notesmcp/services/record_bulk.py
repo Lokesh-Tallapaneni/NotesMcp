@@ -11,11 +11,10 @@ from notesmcp.aggregator.bulk import BulkItemResult, BulkResult
 from notesmcp.core import limits
 from notesmcp.core.errors import HeldByRuleError, NotesMCPError, ValidationError
 from notesmcp.core.records import FieldKind, RecordTypeDef
-from notesmcp.services import record_changes
 from notesmcp.services._shared import require_project
 from notesmcp.services.record_reads import RecordFilter, matching_records
 from notesmcp.services.record_types import TypeHandle, require_type
-from notesmcp.services.records import _write_locked, guard_record, referrer_refusal
+from notesmcp.services.records import guard_record, referrer_refusal, set_archived, write_locked
 
 BulkAction = Literal["set_field", "archive", "restore", "delete"]
 MAX_RECORDS = limits.MAX_BULK_IDS
@@ -75,10 +74,12 @@ async def _picked(
                 reason=f"bulk operation exceeds limit ({MAX_RECORDS}); narrow your filter",
             )
         return found, []
+    wanted = list(dict.fromkeys(ids))
+    found_by_id = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
     records: list[dict[str, Any]] = []
     missing: list[str] = []
-    for record_id in dict.fromkeys(ids):
-        record = await agg.cache.get_record(record_id)
+    for record_id in wanted:
+        record = found_by_id.get(record_id)
         if record is None or record["type_id"] != handle.row["id"]:
             missing.append(record_id)
         else:
@@ -135,7 +136,7 @@ async def _delete_all(
                     outcome[record_id] = _failed(record_id, refusal)
                     still.append(record)
                     continue
-                await agg.cache.delete_record(record_id)
+                await agg.cache.records.delete_record(record_id)
                 outcome[record_id] = BulkItemResult(item_id=record_id, source="", ok=True)
         if len(still) in (0, len(pending)):
             break
@@ -148,7 +149,7 @@ def _setter(
 ) -> _Apply:
     async def apply(record: dict[str, Any]) -> dict[str, Any]:
         before = record["data"].get(field)
-        await _write_locked(
+        await write_locked(
             agg, project_id, type_name, {field: value}, str(record["id"]), False, author
         )
         return {field: before}
@@ -159,11 +160,7 @@ def _setter(
 def _archiver(agg: AggregatorService, archived: bool) -> _Apply:
     async def apply(record: dict[str, Any]) -> dict[str, Any]:
         before = bool(record["archived"])
-        if before != archived:
-            await agg.cache.set_record_archived(str(record["id"]), archived)
-            await record_changes.log_change(
-                agg, str(record["id"]), "archive" if archived else "restore"
-            )
+        await set_archived(agg, record, archived)
         return {"archived": before}
 
     return apply
@@ -218,6 +215,8 @@ async def bulk_records(
         for i in missing
     )
     applied = sum(1 for r in results if r.ok)
+    if applied:
+        agg.announce_record_change(project_id)
     return BulkResult(
         matched=len(results),
         applied=applied,

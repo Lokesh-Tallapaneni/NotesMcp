@@ -33,14 +33,14 @@ def _view(page: Any, item_id: str) -> dict[str, Any]:
 
 def _record_snooze_edit(request: Any, calls: list[str]) -> None:
     """Note each bulk snooze or wake as ``/items/{id}/snooze`` or ``/items/{id}/unsnooze``."""
-    body = request.post_data_json if request.url.endswith("/api/v1/bulk/apply") else None
+    body = request.post_data_json if request.url.endswith("/api/v1/items/bulk") else None
     if isinstance(body, dict) and body.get("action") in ("snooze", "wake"):
         verb = "unsnooze" if body["action"] == "wake" else "snooze"
         calls.extend(f"/items/{item_id}/{verb}" for item_id in body["ids"])
 
 
 def _choose_tomorrow(page: Any) -> None:
-    page.locator("#snooze-menu button.menu-item").nth(1).click()
+    page.locator("#snooze-menu button.menu-item[data-i]").nth(1).click()
 
 
 def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
@@ -55,7 +55,8 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         )
         page.goto(f"{seeded.base_url}/today")
         row = page.locator(".row", has_text="Overdue S01").first
-        row.get_by_role("button", name="Snooze").click()
+        row.get_by_role("button", name="Hide…").click()
+        out["menu"] = page.locator("#snooze-menu").get_attribute("aria-label")
         _choose_tomorrow(page)
         page.wait_for_selector(".toast.show")
         out["snoozed"] = _view(page, item_id)["snoozed_until"] is not None
@@ -74,6 +75,7 @@ async def test_s01_today_undo_brings_the_task_back_at_once(seeded: Seeded) -> No
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today(seeded, str(item.id)))
     assert out["snoozed"] is True and out["after_undo"] is None
+    assert out["menu"] == "Hide until"  # it stays overdue, so the menu says so
     assert out["calls"] == [f"/items/{item.id}/snooze", f"/items/{item.id}/unsnooze"], out["calls"]
 
 
@@ -114,7 +116,7 @@ def _item_page(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
         page.locator("[data-do=snooze]").click()
-        page.locator("#snooze-menu button.menu-item").last.click()
+        page.locator("#snooze-menu button.menu-item[data-i]").last.click()
         page.wait_for_selector(".toast.show")
         out["changed"] = _view(page, item_id)["snoozed_until"]
         page.locator(".toast .btn").click()

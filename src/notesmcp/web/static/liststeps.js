@@ -134,6 +134,12 @@
     return inner ? (inner.getAttribute("data-key") || inner.getAttribute("data-id") || inner.getAttribute("data-accept") || inner.getAttribute("data-done") || inner.getAttribute("data-restore")) : null;
   }
   NM.reconcile = function (host, html) {
+    // A newer answer replaces a list still fading to its empty state at once.
+    if (host.__emptyTimer) {
+      clearTimeout(host.__emptyTimer);
+      host.__emptyTimer = null;
+      Array.prototype.slice.call(host.children).forEach(function (n) { if (n.classList.contains("row-out")) host.removeChild(n); });
+    }
     var tpl = document.createElement("template");
     tpl.innerHTML = html;
     var fresh = Array.prototype.slice.call(tpl.content.children);
@@ -146,8 +152,22 @@
     var freshKeys = {};
     fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
     var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
+    // The last rows leaving (Complete on the only task left) fade out like any other before the empty state comes in.
+    var keyed = Object.keys(byKey).length;
+    if (!animate && keyed && keyed <= NM.ROW_ANIM_MAX && !fresh.some(function (n) { return rowKey(n); }) && !NM.reduceMotion()) {
+      current.forEach(function (n) {
+        if (!rowKey(n)) return;
+        n.removeAttribute("data-id");
+        n.removeAttribute("data-key");
+        n.setAttribute("aria-hidden", "true");
+        n.classList.add("row-out");
+      });
+      host.__emptyTimer = setTimeout(function () { host.__emptyTimer = null; host.innerHTML = html; }, NM.ROW_EXIT_MS);
+      return;
+    }
     if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
+    var leavingRow = function (n) { var k = rowKey(n); return !!k && !freshKeys[k] && current.indexOf(n) !== -1; };
     // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
     // and a moved row loses keyboard focus.
     var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
@@ -165,9 +185,12 @@
         next.classList.add("row-in");
       }
       var ref = cursor ? cursor.nextSibling : host.firstChild;
+      // Step over rows about to leave: moving the next row in front of one would blur it if it has focus.
+      while (ref && ref !== node && leavingRow(ref)) ref = ref.nextSibling;
       if (node !== ref) host.insertBefore(node, ref);
       cursor = node;
     });
+    var gone = [];
     current.forEach(function (n) {
       var k = rowKey(n);
       if (k && kept[k]) return;
@@ -178,7 +201,36 @@
       n.removeAttribute("data-key");
       n.setAttribute("aria-hidden", "true");
       n.classList.add("row-out");
-      setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, NM.ROW_EXIT_MS);
+      gone.push(n);
     });
+    if (gone.length) setTimeout(function () { closeGaps(host, gone); }, NM.ROW_EXIT_MS);
   };
+  /* Remove faded rows; the rows below slide up into the gap (FLIP: measured, moved back, then let go) instead
+     of jumping, as Android's rows do. Nodes never move in the DOM, so focus stays where it was. */
+  function closeGaps(host, gone) {
+    var stay = Array.prototype.filter.call(host.children, function (n) { return gone.indexOf(n) === -1; });
+    var slide = !NM.reduceMotion() && stay.length <= 200;
+    var before = slide ? stay.map(function (n) { return n.offsetTop; }) : [];
+    gone.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    if (!slide) return;
+    var moved = [];
+    stay.forEach(function (n, i) {
+      var dy = before[i] - n.offsetTop;
+      if (!dy) return;
+      n.style.transition = "none";
+      n.style.transform = "translateY(" + dy + "px)";
+      moved.push(n);
+    });
+    if (!moved.length) return;
+    void host.offsetHeight;
+    moved.forEach(function (n) {
+      n.style.transition = "transform var(--t-base) var(--ease)";
+      n.style.transform = "";
+      n.addEventListener("transitionend", function done(e) {
+        if (e.target !== n) return;
+        n.style.transition = "";
+        n.removeEventListener("transitionend", done);
+      });
+    });
+  }
 })();

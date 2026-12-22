@@ -45,6 +45,7 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
+    follow_cursor,
     is_assigned_to_me,
     sync_tags,
 )
@@ -146,6 +147,7 @@ class NotionSource(BaseSource):
             token=self._token,
             database_id=self._database_id,
             request_timeout=ctx.settings.request_timeout,
+            clock=ctx.clock,
         )
         self._opened = False
         # Dates without a time are days in the server's zone, as every provider reads them.
@@ -189,7 +191,7 @@ class NotionSource(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
         checkpoint = Checkpoint(self._store, self._database_id)
-        async with track_sync(self.name, logger) as state:
+        async with track_sync(self.name, logger, clock=self._clock) as state:
             self._opened = False  # one GET a run, so a renamed or added column is seen
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
@@ -224,8 +226,8 @@ class NotionSource(BaseSource):
                     state.deleted += await self._remove_unlisted(seen)
                 elif await self._listing_due():
                     state.deleted += await self._remove_deleted_pages()
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 
@@ -244,25 +246,25 @@ class NotionSource(BaseSource):
         list is empty and the source card says what to turn on.
         """
         await self._ensure_open()
-        people: list[ProjectPerson] = []
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[ProjectPerson] | None, str | None]:
             path = "/v1/users?page_size=100" + (f"&start_cursor={quote(cursor)}" if cursor else "")
             resp = await self._client.get(path)
             if resp.status_code == 403:
-                self._people_warning = _NO_USER_ACCESS
-                return []
+                return None, None
             self._client.require_ok(resp, "notion users")
             body = self._client.parse_json(resp, expect=(200,), what="users")
             if not isinstance(body, dict):
                 raise AdapterError(backend=self.name, message="users: expected an object")
-            people.extend(_person(u) for u in body.get("results") or [] if _is_person(u))
-            following = body.get("next_cursor") if body.get("has_more") else None
-            if following and following == cursor:
-                raise AdapterError(backend=self.name, message="users: the next page repeats")
-            cursor = following
-            if not cursor:
-                break
+            found = [_person(u) for u in body.get("results") or [] if _is_person(u)]
+            return found, body.get("next_cursor") if body.get("has_more") else None
+
+        people: list[ProjectPerson] = []
+        async for page in follow_cursor(fetch, backend=self.name, what="users"):
+            if page is None:
+                self._people_warning = _NO_USER_ACCESS
+                return []
+            people.extend(page)
         self._people_warning = None
         return people
 
@@ -588,6 +590,9 @@ class NotionSource(BaseSource):
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
         meta = _item_meta(props, self._assignee_prop, self._status_prop).payload()
+        files = _file_properties(props, str(page.get("url") or ""))
+        if files:
+            meta["properties"] = files
         item_id = await self._store.upsert_item(
             id=item_id,
             external_id=external_id,
@@ -628,8 +633,8 @@ class NotionSource(BaseSource):
         await self._ensure_open()
         limit = max(1, min(limit, 100))
         tail: deque[dict[str, Any]] = deque(maxlen=limit)
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             params = {"block_id": external_id, "page_size": "100"}
             if cursor:
                 params["start_cursor"] = cursor
@@ -645,10 +650,11 @@ class NotionSource(BaseSource):
                     ),
                 },
             )
-            tail.extend(c for c in body.get("results", []) if isinstance(c, dict))
-            cursor = body.get("next_cursor") if body.get("has_more") else None
-            if not cursor:
-                break
+            found = [c for c in body.get("results", []) if isinstance(c, dict)]
+            return found, body.get("next_cursor") if body.get("has_more") else None
+
+        async for page in follow_cursor(fetch, backend=self.name, what="comments"):
+            tail.extend(page)
         return [_comment(c) for c in tail]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -966,6 +972,28 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if is_assigned_to_me(_user_key(identity), ids):
             return True
     return False
+
+
+def _file_properties(props: Mapping[str, Any], page_url: str) -> dict[str, Any]:
+    """The page's file properties as ``extract_attachments`` reads them: names and links.
+
+    A file uploaded to Notion has a signed link that expires within an hour, long before the
+    next sync of an unedited page, so it links to its page instead; an external file keeps its own.
+    """
+    out: dict[str, Any] = {}
+    for name, prop in props.items():
+        if not isinstance(prop, Mapping) or prop.get("type") != "files":
+            continue
+        kept = []
+        for entry in prop.get("files") or []:
+            kind = entry.get("type") if isinstance(entry, Mapping) else None
+            if kind in {"file", "external"}:
+                link = entry.get(kind) or {}
+                url = page_url if kind == "file" else link.get("url")
+                kept.append({"name": entry.get("name"), "type": kind, kind: {"url": url}})
+        if kept:
+            out[name] = {"type": "files", "files": kept}
+    return out
 
 
 def _item_meta(props: Mapping[str, Any], assignee_prop: str, status_prop: str) -> ItemMeta:

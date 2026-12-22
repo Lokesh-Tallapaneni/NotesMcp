@@ -55,6 +55,38 @@ class ChoiceSheetTest {
         rule.onNodeWithText("Low").assertIsSelected()
         rule.onNodeWithText("High").assertIsNotSelected().performClick()
         rule.waitForIdle()
-        assertEquals(listOf<ItemActionsEvent>(ItemActionsEvent.Run(ItemAction.SetPriority(Priority.HIGH))), events)
+        val high = ItemAction.SetPriority(Priority.HIGH, undo = ItemAction.SetPriority(Priority.LOW))
+        assertEquals(listOf<ItemActionsEvent>(ItemActionsEvent.Run(high)), events)
+    }
+
+    @Test
+    fun aTaskThatDoesNotRepeatHasDoesNotRepeatChecked() {
+        showRepeat(task)
+        rule.onNodeWithText("Does not repeat").assertIsSelected()
+        rule.onNodeWithText("Repeat daily").assertIsNotSelected()
+    }
+
+    @Test
+    fun aRuleNotInTheListIsShownCheckedAndKeepingItSendsNothing() {
+        showRepeat(task.copy(repeatRule = "days:3", repeatLabel = "Every 3 days"))
+        rule.onNodeWithText("Does not repeat").assertIsNotSelected()
+        rule.onNodeWithText("Every 3 days").assertIsSelected().performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<ItemActionsEvent>(), events)
+    }
+
+    private fun showRepeat(detail: ItemDetail) {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                ItemActionSheets(
+                    detail,
+                    ItemActionsUiState(canWrite = true),
+                    ClockContext(Instant.parse(stamp), ZoneOffset.UTC),
+                    ItemSheet.REPEAT,
+                    open = {},
+                    onEvent = { events += it }
+                )
+            }
+        }
     }
 }

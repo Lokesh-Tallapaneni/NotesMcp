@@ -13,7 +13,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 private const val DAY_PATTERN = "EEE d MMM"
@@ -54,7 +53,7 @@ fun ChangeSentence.text(): String = when (this) {
             ?: stringResource(R.string.change_snoozed)
     ChangeSentence.Woken -> stringResource(R.string.change_woken)
     is ChangeSentence.PriorityChanged ->
-        level?.let { stringResource(R.string.change_priority_set, stringResource(it.rowLabelRes())) }
+        level?.let { stringResource(R.string.change_priority_set, stringResource(it.labelRes())) }
             ?: stringResource(R.string.change_priority_changed)
     ChangeSentence.PriorityRemoved -> stringResource(R.string.change_priority_removed)
     is ChangeSentence.Tagged ->
@@ -96,6 +95,7 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
     ChangeSentence.RemovedFromProject -> R.string.change_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_moved_under
     ChangeSentence.NoLongerUnder -> R.string.change_no_longer_under
+    ChangeSentence.ParentChanged -> R.string.change_parent_changed
     ChangeSentence.Archived -> R.string.change_archived
     ChangeSentence.Restored -> R.string.change_restored
     ChangeSentence.Deleted -> R.string.change_deleted
@@ -131,6 +131,7 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.RemovedFromProject -> R.string.change_group_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_group_moved_under
     ChangeSentence.NoLongerUnder -> R.string.change_group_no_longer_under
+    ChangeSentence.ParentChanged -> R.string.change_group_parent_changed
     ChangeSentence.Archived -> R.string.change_group_archived
     ChangeSentence.Restored -> R.string.change_group_restored
     ChangeSentence.Deleted -> R.string.change_group_deleted
@@ -153,8 +154,8 @@ private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it"
 /** "Fri 27 Nov, 4:00 PM" in the reader's language; just the day when [time] is null. */
 @Composable
 fun dayText(day: LocalDate, time: LocalTime?): String {
-    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-    val clock = time?.let { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(it) }
+    val format = clockFormat()
+    val clock = time?.let { format.format(it) }
     return listOfNotNull(dayText(day), clock).joinToString(", ")
 }
 

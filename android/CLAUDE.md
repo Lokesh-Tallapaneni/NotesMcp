@@ -74,7 +74,7 @@ domain depends on nothing in the app except core.result
 ## 3. Readability
 
 - **Names say what, not how.** `TasksViewModel`, `OutboxWorker`, `StatusIcon`, `ConnectivityMonitor`. Functions are verbs (`refreshTasks`, `enqueueCreate`). Booleans read as predicates (`isOffline`, `hasPending`). No Hungarian prefixes, no `Manager`/`Helper`/`Util`/`Impl` unless there is a real second implementation.
-- **Size limits** (enforced by detekt): functions ≤ 40 lines, files ≤ 300 lines, classes ≤ 250 lines, parameters ≤ 6 (use a data class beyond that), nesting ≤ 3, cyclomatic complexity ≤ 12. A composable counts like a function; split it at layout boundaries.
+- **Size limits:** functions ≤ 40 lines, files ≤ 300 lines, classes ≤ 250 lines, parameters ≤ 6 (use a data class beyond that), nesting ≤ 3, cyclomatic complexity ≤ 12. detekt enforces them for plain functions and classes; it skips composables for length, parameters and complexity (they are laid out, not branched), so keep a composable short by hand and split it at layout boundaries. File length is held by `FileSizeTest`: a new file over 300 lines fails, and the files already over it are listed there until they are split at a real boundary (never just to hit the number).
 - **Comments are rare and explain why**, one line, never what the code obviously does. No task history, no ticket narration, no commented-out code, **no TODO comments** (open a note in `docs/backlog.md` instead).
 - **KDoc** (one line) on every public class and function in `core`, `domain`, `data.repository` and `designsystem`. Not needed on private code or composable screens.
 - **Early returns** over deep nesting. **`when` over long `if` chains.** Prefer immutable `val`, `List`/`Map` (read-only), `data class`.
@@ -150,7 +150,7 @@ Constructor injection only. A class receives what it needs; it never reaches for
 - Avoid allocations in composition (no `listOf(...)` or lambdas that capture changing values in hot paths; use `remember` or stable method references).
 - **Every reusable composable has a `@Preview`** covering light and dark, and, where meaningful, compact and expanded widths, plus every state (loading, empty, error, offline, pending, long text, 200% font).
 - **Navigation** uses one typed route definition; screens receive ids, not objects.
-- **No hardcoded text, colours, dp or sp values inside feature code.** Use `AppTheme` tokens (section 8) and string resources. Detekt custom rules and a lint check fail the build on `Color(0x…)`, raw `.dp`/`.sp` literals outside `designsystem`, and `Text("literal")`.
+- **No hardcoded text, colours, dp or sp values inside feature code.** Use `AppTheme` tokens (section 8) and string resources. Detekt custom rules and a lint check fail the build on `Color(0x…)` and `Text("literal")`; `NoLiteralDpTest` fails on a non-zero `.dp` literal outside `designsystem` (named constants too, which detekt's MagicNumber lets through), so a new size is a `Sizes` token.
 
 ---
 
@@ -188,7 +188,7 @@ The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of th
 - **Titles are plain text.** Row titles and their spoken text come from `Markdown.plainTitle()` (done in the mappers), never the raw title.
 - **Change history is sentences.** Use `ChangeSentences` (never field names, `__created__`, ISO timestamps or `old -> new`). A new field gets a sentence and a unit test.
 - **Toasts name the action and the item** ("Completed: <title>", "Added to Inbox") and keep Undo; a new toast replaces the previous one. No "1 item updated".
-- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
+- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, projects and tags (they have their own New button), map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
 - **First screen:** the first list row starts in the top third on a phone; tab strips are one line (scroll sideways, never wrap); a screen header carries at most search plus one filter control.
 - **Phone navigation** is up to four chosen tabs + Menu, the same choice as the web phone bar (`/settings/phone-tabs`, kept in the Menu's order; Today, Inbox, Tasks, Notes until changed). Hold the bar or use Settings to choose; Menu lists every screen not on the bar; Search is a header icon.
 - **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.

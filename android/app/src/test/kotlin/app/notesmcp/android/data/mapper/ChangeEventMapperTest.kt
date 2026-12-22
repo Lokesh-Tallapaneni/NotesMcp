@@ -4,7 +4,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.ActivityEventDto
 import app.notesmcp.android.data.remote.dto.ChangeEventDto
-import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,7 +55,7 @@ class ChangeEventMapperTest {
 
     @Test
     fun `the captured responses carry is_task on every entry`() {
-        val inbox = Fixtures.load("inbox_changes").let { json.decodeFromString(InboxDto.serializer(), it) }
+        val inbox = Fixtures.load("inbox_changes").let { json.decodeFromString(ReviewDto.serializer(), it) }
         val feed = Fixtures.load("activity_feed").let { json.decodeFromString(ActivityDto.serializer(), it) }
         assertEquals(listOf(false, true, true, true, true, null), inbox.changes.map { it.isTask })
         assertEquals(true, feed.events.any { it.isTask == true })

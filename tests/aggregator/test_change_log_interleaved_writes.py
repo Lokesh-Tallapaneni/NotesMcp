@@ -44,7 +44,7 @@ async def test_a_write_waiting_for_the_lock_does_not_log_the_one_ahead_of_it(
 
     oldest_first = [
         json.loads(str(c["diff"]))
-        for c in reversed(await agg.cache.list_item_changes(str(item.id)))
+        for c in reversed(await agg.cache.list_changes(item_id=str(item.id)))
         if c["op"] == "update_item"
     ]
     assert [set(diff) for diff in oldest_first] == [{"body"}, {"title"}]

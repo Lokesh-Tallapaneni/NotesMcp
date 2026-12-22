@@ -14,6 +14,8 @@ from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.desktop.instance import LOCK_FILE, InstanceLock
 from notesmcp.storage.contract import Backend
 from notesmcp.storage.copy import CopyReport, copy_database
+from notesmcp.storage.file_lock import FileLock
+from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
 from notesmcp.storage.url import DatabaseUrl, describe, parse_database_url, redacted
 
 logger = logging.getLogger(__name__)
@@ -56,6 +58,8 @@ async def run_db_copy(
                 lock = _free_folder(url.path)
                 if lock is not None:
                     stack.callback(lock.release)
+        if to_url.backend is Backend.SQLITE and to_url.path is not None:
+            stack.callback(_free_of_servers(to_url.path).release)
         source_cache = await _opened(stack, from_url)
         target_cache = await _opened(stack, to_url)
         await target_cache.migrate()
@@ -94,6 +98,19 @@ def _free_folder(path: Path) -> InstanceLock | None:
     lock = InstanceLock.acquire(folder)
     if lock is None:
         raise ConfigError(f"the NotesMCP app is running on {path}; quit it, then copy again")
+    return lock
+
+
+def _free_of_servers(path: Path) -> FileLock:
+    """Hold the background-work lock of the target file, or stop when a server is running on it.
+
+    The server running a file's timed syncs and jobs (web, the app, or a stdio session) holds
+    this lock from its first tick, so a copy over a live database is refused before anything is
+    written; holding it keeps a server that starts meanwhile from running that work.
+    """
+    lock = FileLock.acquire(Path(f"{path}{BACKGROUND_LOCK_SUFFIX}"))
+    if lock is None:
+        raise ConfigError(f"a NotesMCP server is running on {path}; stop it, then copy again")
     return lock
 
 

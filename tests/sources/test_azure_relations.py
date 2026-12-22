@@ -67,6 +67,9 @@ async def _sync(cache: UnifiedCache, work_items: list[dict[str, object]]) -> Non
         mock.get("/orgX/projectY/_apis/wit/workitems").mock(
             return_value=Response(200, json={"value": work_items})
         )
+        mock.get("/orgX/projectY/_apis/wit/recyclebin").mock(
+            return_value=Response(200, json={"count": 0, "value": []})
+        )
         result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
 

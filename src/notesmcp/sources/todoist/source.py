@@ -21,7 +21,7 @@ import uuid
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -46,13 +46,14 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
+    follow_cursor,
     is_assigned_to_me,
     resolve_or_mint,
     sync_tags,
 )
 from notesmcp.providers.sync import in_pages, track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.sources._budget import SyncBudget
+from notesmcp.sources._budget import Periodic, SyncBudget
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources.todoist.client import SyncTokenRejected, TodoistClient
 from notesmcp.sources.todoist.spec import TODOIST_SPEC
@@ -78,6 +79,8 @@ class _Delta:
 
     deleted: int = 0
     completed: list[dict[str, Any]] = field(default_factory=list)
+    # Open tasks added or edited since the token.
+    changed: list[dict[str, Any]] = field(default_factory=list)
     # True when there was no usable token: completions since the last run are unknown.
     from_scratch: bool = False
     # Stored only after the run that applies this delta has finished.
@@ -86,6 +89,10 @@ class _Delta:
 
 # Stored as "todoist:sync_token"; the store adds the source name.
 _SYNC_TOKEN = "sync_token"
+# When the whole active task list was last read; deltas carry the changes in between, and the
+# full listing every few hours catches anything a delta missed.
+_FULL_LISTED_AT = "full_listed_at"
+_FULL_LISTING_EVERY = timedelta(hours=6)
 
 
 class TodoistSource(BaseSource):
@@ -100,8 +107,10 @@ class TodoistSource(BaseSource):
         self._settings = ctx.settings
         self._user_id = ctx.cred("user_id")
         self._zone = ctx.zone
+        self._clock = ctx.clock
+        self._full_listing = Periodic(ctx.store, _FULL_LISTED_AT, _FULL_LISTING_EVERY, ctx.clock)
         self._client = TodoistClient(
-            token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout
+            token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout, clock=ctx.clock
         )
         self._people: dict[str, str] | None = None
         self._last_sync_at: datetime | None = None
@@ -129,7 +138,9 @@ class TodoistSource(BaseSource):
             await self._ensure_open()
             delta = await self._read_delta()
             state.deleted += delta.deleted
-            resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
+            full_listing = delta.from_scratch or await self._full_listing.due()
+            types = [t for t in _RESOURCE_TYPES if full_listing or t != "items"]
+            resp = await self._client.sync(sync_token="*", resource_types=types)
             # Read again each run, so a new collaborator's name shows.
             self._people = _names_of(resp)
             # Projects first: tasks reference projects by id, so the mapping
@@ -138,7 +149,8 @@ class TodoistSource(BaseSource):
             listed: set[str] = set()
             tasks: list[dict[str, Any]] = []
             # A full sync lists active tasks only; completions come from the delta.
-            for task in [*(resp.get("items", []) or []), *delta.completed]:
+            active = (resp.get("items", []) or []) if full_listing else delta.changed
+            for task in [*active, *delta.completed]:
                 if task.get("is_deleted") or str(task["id"]) in listed:
                     continue
                 listed.add(str(task["id"]))
@@ -157,8 +169,10 @@ class TodoistSource(BaseSource):
             # Last, so a run that fails anywhere above (or here) re-reads the same delta.
             if delta.next_token and not state.partial:
                 await self._store.set_checkpoint(_SYNC_TOKEN, delta.next_token)
-        if state.last_error is None:
-            self._last_sync_at = datetime.now(UTC)
+                if full_listing:
+                    await self._full_listing.ran()
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 
@@ -189,8 +203,13 @@ class TodoistSource(BaseSource):
                 str(t["id"]) for t in items if t.get("is_deleted")
             )
         )
-        completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
-        return _Delta(deleted=removed, completed=completed, next_token=next_token)
+        kept = [t for t in items if not t.get("is_deleted")]
+        return _Delta(
+            deleted=removed,
+            completed=[t for t in kept if _is_done(t)],
+            changed=[t for t in kept if not _is_done(t)],
+            next_token=next_token,
+        )
 
     async def _settle_unlisted(
         self, listed: set[str], identity: str | None, budget: SyncBudget
@@ -496,8 +515,8 @@ class TodoistSource(BaseSource):
         await self._ensure_open()
         limit = max(1, min(limit, 100))
         tail: deque[dict[str, Any]] = deque(maxlen=limit)
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             params: dict[str, Any] = {"task_id": external_id, "limit": _COMMENT_PAGE}
             if cursor:
                 params["cursor"] = cursor
@@ -507,14 +526,15 @@ class TodoistSource(BaseSource):
                 what="comments",
                 status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
             )
-            tail.extend(
+            found = [
                 c
                 for c in body.get("results", [])
                 if isinstance(c, dict) and not c.get("is_deleted")
-            )
-            cursor = body.get("next_cursor") or None
-            if not cursor:
-                break
+            ]
+            return found, body.get("next_cursor") or None
+
+        async for page in follow_cursor(fetch, backend=self.name, what="comments"):
+            tail.extend(page)
         people = await self._people_names()
         return [_comment(c, people) for c in tail]
 
@@ -524,9 +544,8 @@ class TodoistSource(BaseSource):
         A project nobody shares lists no one, and Todoist assigns only in shared projects.
         """
         await self._ensure_open()
-        people: list[ProjectPerson] = []
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[ProjectPerson], str | None]:
             params: dict[str, Any] = {"limit": 200}
             if cursor:
                 params["cursor"] = cursor
@@ -537,7 +556,7 @@ class TodoistSource(BaseSource):
             body = self._client.parse_json(resp, expect=(200,), what="collaborators")
             if not isinstance(body, dict):
                 raise AdapterError(backend=self.name, message="collaborators: expected an object")
-            people.extend(
+            found = [
                 ProjectPerson(
                     person_id=str(c["id"]),
                     display_name=str(c.get("name") or c.get("email") or c["id"]),
@@ -545,15 +564,13 @@ class TodoistSource(BaseSource):
                 )
                 for c in body.get("results") or []
                 if isinstance(c, dict) and c.get("id")
-            )
-            following = body.get("next_cursor") or None
-            if following and following == cursor:
-                raise AdapterError(
-                    backend=self.name, message="collaborators: the next page repeats"
-                )
-            cursor = following
-            if not cursor:
-                return people
+            ]
+            return found, body.get("next_cursor") or None
+
+        people: list[ProjectPerson] = []
+        async for page in follow_cursor(fetch, backend=self.name, what="collaborators"):
+            people.extend(page)
+        return people
 
     async def _people_names(self) -> dict[str, str]:
         """User id → full name for this account and its collaborators, read once."""

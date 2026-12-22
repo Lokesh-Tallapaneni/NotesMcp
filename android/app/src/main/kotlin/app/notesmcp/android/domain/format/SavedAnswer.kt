@@ -21,6 +21,6 @@ fun savedAnswerTitle(body: String, author: String): String {
 
 /** The answer itself, then where it came from, so the note still makes sense away from the chat. */
 fun savedAnswerBody(body: String, author: String, at: Instant): String =
-    "$body\n\n---\n*Saved from a chat with $author on ${at.toString().take(DATE_CHARS)}.*"
+    "$body\n\n---\n*Saved from a conversation with $author on ${at.toString().take(DATE_CHARS)}.*"
 
 private const val DATE_CHARS = 10

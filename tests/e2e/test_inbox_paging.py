@@ -84,7 +84,7 @@ def _pages(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.route("**/api/v1/inbox/changes*", _review)
+        page.route("**/api/v1/changes?review=pending*", _review)
         page.goto(f"{seeded.base_url}/review")
         expect(page.locator("#list", has_text="Change 2")).to_be_visible()
         out["review_sub"] = page.locator("#sub").inner_text()

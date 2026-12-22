@@ -34,6 +34,12 @@ class BackgroundSync:
         self._woken = asyncio.Event()
         self._requested: set[str] = set()
         self._jobs_requested: set[str] = set()
+        # Whether this process held the database's background work on the last tick.
+        self._owner: bool | None = None
+        # Syncs and job runs started by ticks; the loop never waits for them, so one slow sync or
+        # job delays nothing else, and a source still syncing is not started again.
+        self._work: dict[str, asyncio.Task[None]] = {}
+        self._job_runs: set[asyncio.Task[None]] = set()
 
     def start(self) -> None:
         if self._task is not None:
@@ -60,6 +66,10 @@ class BackgroundSync:
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
         self._task = None
+        started = [*self._work.values(), *self._job_runs]
+        for task in started:
+            task.cancel()
+        await asyncio.gather(*started, return_exceptions=True)
 
     async def _run(self) -> None:
         interval = max(1, int(self._service.settings.background_sync_interval_secs))
@@ -67,7 +77,7 @@ class BackgroundSync:
             while not self._stopping.is_set():
                 try:
                     with with_request_id(f"sync-{new_ulid()[-12:].lower()}"):
-                        await self._tick()
+                        self._start_tick()
                 except Exception:
                     logger.exception("background_sync_tick_failed")
                 if self._stopping.is_set():
@@ -79,17 +89,44 @@ class BackgroundSync:
             raise
 
     async def _tick(self) -> None:
+        """Start one tick's work and wait for it (tests and one-off runs)."""
+        await asyncio.gather(*self._start_tick())
+
+    def _start_tick(self) -> list[asyncio.Task[None]]:
+        """Start the syncs and jobs due now, each as its own task, and return them."""
         now = self._service.clock()
-        names = set(self._service.due_sources(now)) | self._requested
-        self._requested.clear()
+        requested, self._requested = self._requested, set()
         jobs = frozenset(self._jobs_requested)
         self._jobs_requested.clear()
+        # A sync asked for while that source is still syncing runs on a later tick, after it.
+        self._requested |= requested & self._work.keys()
+        if not self._runs_background_work():
+            # Another process on this database syncs on a timer and runs the jobs; a sync asked
+            # for here (a source connected in this session) still runs.
+            return [t for name in sorted(requested) if (t := self._start_sync(name))]
+        names = set(self._service.due_sources(now)) | requested
         # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
         # beside them, and a failing job is logged without stopping a sync.
-        await asyncio.gather(
-            self._run_jobs(now, jobs),
-            *(self._sync_one(name) for name in sorted(names)),
-        )
+        job_run = asyncio.create_task(self._run_jobs(now, jobs), name="scheduled-jobs")
+        self._job_runs.add(job_run)
+        job_run.add_done_callback(self._job_runs.discard)
+        return [job_run, *(t for name in sorted(names) if (t := self._start_sync(name)))]
+
+    def _start_sync(self, name: str) -> asyncio.Task[None] | None:
+        """A task syncing ``name``; None while an earlier tick's sync of it still runs."""
+        if name in self._work:
+            return None
+        task = asyncio.create_task(self._sync_one(name), name=f"background-sync-{name}")
+        self._work[name] = task
+        task.add_done_callback(lambda _t: self._work.pop(name, None))
+        return task
+
+    def _runs_background_work(self) -> bool:
+        owner = self._service.cache.claim_background_work()
+        if owner != self._owner:
+            self._owner = owner
+            logger.info("background_work_here" if owner else "background_work_in_another_process")
+        return owner
 
     async def _run_jobs(self, now: datetime, wanted: frozenset[str]) -> None:
         try:

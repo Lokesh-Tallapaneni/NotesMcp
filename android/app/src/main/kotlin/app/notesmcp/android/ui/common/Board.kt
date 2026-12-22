@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -33,6 +32,7 @@ import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** One card: a title and, when it says something, one muted line under it. */
@@ -63,7 +63,7 @@ data class BoardLane(
 fun Board(lanes: List<BoardLane>, moves: BoardMoves, onOpen: (String) -> Unit, onMove: (BoardCard, String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val laneWidth = minOf(maxWidth * LANE_SHARE, LANE_MAX_WIDTH)
+        val laneWidth = minOf(maxWidth * LANE_SHARE, Sizes.boardLaneMax)
         LazyRow(
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
@@ -72,7 +72,7 @@ fun Board(lanes: List<BoardLane>, moves: BoardMoves, onOpen: (String) -> Unit, o
                 val open = lane.key in expanded
                 // An empty column is only its header, as on the web; neighbours slide over when one empties.
                 val width = if (lane.isEmpty) {
-                    Modifier.widthIn(min = EMPTY_LANE_MIN_WIDTH, max = laneWidth)
+                    Modifier.widthIn(min = Sizes.boardLaneMin, max = laneWidth)
                 } else {
                     Modifier.width(laneWidth)
                 }
@@ -188,8 +188,6 @@ private fun MoveSheet(visible: Boolean, ask: BoardMoveAsk?, onClose: () -> Unit)
 const val LANE_SHOWN = 50
 
 private const val LANE_SHARE = 0.85f
-private val LANE_MAX_WIDTH = 320.dp
 
 // An empty column keeps enough width to read as a column of its own beside the next header.
-private val EMPTY_LANE_MIN_WIDTH = 120.dp
 private const val CARD_TITLE_LINES = 3

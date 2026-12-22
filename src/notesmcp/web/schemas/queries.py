@@ -16,17 +16,6 @@ from notesmcp.web.schemas.tasks import TaskStatusResponse
 # Lists answer R3 (common.PageFields): items, next_cursor, limit and total when it is cheap.
 
 
-class TodayResponse(WireModel):
-    overdue: list[ItemResponse]
-    due_today: list[ItemResponse]
-    snoozed_waking_today: list[ItemResponse]
-    recently_done: list[ItemResponse]
-    planned_today: list[ItemResponse] = Field(default=[])
-    truncated: dict[str, bool]
-    totals: dict[str, int] | None = None
-    next_cursor: dict[str, str | None] = Field(default={})
-
-
 class ReviewResponse(WireModel):
     created: list[ItemResponse]
     completed: list[ItemResponse]
@@ -35,18 +24,6 @@ class ReviewResponse(WireModel):
     truncated: dict[str, bool]
     totals: dict[str, int] | None = None
     next_cursor: dict[str, str | None] = Field(default={})
-
-
-class ActivityEventResponse(WireModel):
-    kind: str
-    item_id: str
-    item_title: str
-    at: str
-    actor: str | None = None
-
-
-class RecentActivityResponse(PageFields):
-    items: list[ActivityEventResponse]
 
 
 class SearchedSourceResponse(WireModel):
@@ -98,6 +75,16 @@ class SummaryResponse(WireModel):
     rows: list[SummaryRowResponse]
 
 
+class ChangeCounts(WireModel):
+    """Changes in the last 7 days by agents and by you, and where the agents' ones stand."""
+
+    agents: int
+    you: int
+    kept: int
+    waiting: int
+    undone: int
+
+
 class StatsResponse(WireModel):
     """Workspace counts for planning: by source/project and created/done per day."""
 
@@ -107,6 +94,7 @@ class StatsResponse(WireModel):
     created_per_day: dict[str, int]
     done_per_day: dict[str, int]
     done_unreviewed: int = 0
+    changes_this_week: ChangeCounts
 
 
 class ItemsListResponse(PageFields):
@@ -114,8 +102,10 @@ class ItemsListResponse(PageFields):
     bound to the words searched for a text search."""
 
     items: list[ItemResponse]
-    # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
+    # With with_status=true: status, days_overdue, waiting_on per task id.
     statuses: dict[str, TaskStatusResponse] | None = None
+    # With with_made_by=true: item id to the agent that created it, for agent-made items only.
+    made_by: dict[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     # A text search (find_items q=) adds the facts below; a plain listing leaves them out.
     searched_sources: list[SearchedSourceResponse] | None = Field(
         default=None, exclude_if=lambda value: value is None

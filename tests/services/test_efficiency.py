@@ -384,19 +384,17 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
     for item in ids:
         client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=agent)
     client.patch(f"/api/v1/items/{ids[0]}", json={"title": "mine"}, headers=H)
-    assert len(client.get("/api/v1/inbox/changes").json()["items"]) == 3
-    done = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
+    assert len(client.get("/api/v1/changes?review=pending").json()["items"]) == 3
+    done = client.post("/api/v1/changes/accept-all", json={}, headers=H)
     assert done.json() == {"accepted": 3}
-    assert client.get("/api/v1/inbox/changes").json() == {
+    assert client.get("/api/v1/changes?review=pending").json() == {
         "total": 0,
         "next_cursor": None,
-        "limit": 100,
+        "limit": 50,
         "items": [],
         "names": {},
     }
-    assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
-        "accepted": 0
-    }
+    assert client.post("/api/v1/changes/accept-all", json={}, headers=H).json() == {"accepted": 0}
 
 
 def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClient) -> None:  # noqa: F811
@@ -408,7 +406,7 @@ def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClie
         client.patch(f"/api/v1/items/{item}", json={"title": f"edit {n}"}, headers=agent)
     cache = client.app.state.service.cache
     assert asyncio.run(cache.accept_unreviewed_changes(limit=2)) == 2
-    assert client.get("/api/v1/inbox/changes").json()["total"] == 1
+    assert client.get("/api/v1/changes?review=pending").json()["total"] == 1
 
 
 # ---------------------------------------------------------------- did you mean
@@ -421,8 +419,72 @@ async def test_did_you_mean_still_suggests_from_titles(agg: AggregatorService) -
     assert await search.did_you_mean(agg, "zzzzzzzz", None) == (None, None)
 
 
+async def test_a_one_word_query_is_not_searched_again_to_check_its_spelling(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The page just searched "quartrly" and found nothing; only the candidates are searched.
+    await agg.add_item(title="Quarterly planning", is_task=True)
+    searched: list[str] = []
+    real_search = agg.search
+
+    async def spy(text: str, *args: Any, **kwargs: Any) -> Any:
+        searched.append(text)
+        return await real_search(text, *args, **kwargs)
+
+    monkeypatch.setattr(agg, "search", spy)
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert searched == ["quarterly"]
+
+
+@pytest.mark.parametrize(
+    ("title", "typed"), [("Pay the rent", "PAY THE"), ("Äpfel kaufen", "äPFEL KAU")]
+)
+async def test_the_substring_fallback_ignores_case_in_any_script(
+    agg: AggregatorService, title: str, typed: str
+) -> None:
+    await agg.add_item(title=title, is_task=True)
+    rows = await agg.cache._list_matching(typed, limit=5, source=None)
+    assert [r["title"] for r in rows] == [title]
+
+
 async def test_a_word_that_finds_items_gets_no_other_spelling(agg: AggregatorService) -> None:
     # "report OR" found nothing because of the OR, never because of how report is spelled.
     await agg.add_item(title="Quarterly report", is_task=True)
     await agg.add_item(title="Export the ledger", is_task=True)
     assert await search.did_you_mean(agg, "report OR", None) == (None, None)
+
+
+async def test_the_spelling_vocabulary_is_read_once_until_a_title_changes(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await agg.add_item(title="Quarterly planning", is_task=True)
+    reads: list[int] = []
+    real = agg.cache.list_item_titles
+
+    async def counted(*, limit: int) -> list[str]:
+        reads.append(limit)
+        return await real(limit=limit)
+
+    monkeypatch.setattr(agg.cache, "list_item_titles", counted)
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert len(reads) == 1
+    await agg.update_item(item.id, title="Yearly planning")
+    assert (await search.did_you_mean(agg, "yearlly", None))[0] == "yearly"
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize(
+    ("title", "typed"), [("Pay the rent", "PAY THE"), ("Äpfel kaufen", "äPFEL KAU")]
+)
+async def test_the_title_fallback_follows_renames_and_deletes(
+    agg: AggregatorService, title: str, typed: str
+) -> None:
+    item = await agg.add_item(title="Something else", is_task=True)
+    found = await agg.cache._list_matching(typed, limit=5, source=None, title_only=True)
+    assert found == []
+    await agg.update_item(item.id, title=title)
+    found = await agg.cache._list_matching(typed, limit=5, source=None, title_only=True)
+    assert [r["title"] for r in found] == [title]
+    await agg.update_item(item.id, title="Gone")
+    assert await agg.cache._list_matching(typed, limit=5, source=None, title_only=True) == []

@@ -17,7 +17,7 @@ data class ItemViewDto(
     @SerialName("project_name") val projectName: String? = null,
     @SerialName("tag_names") val tagNames: List<String> = emptyList(),
     @SerialName("external_url") val externalUrl: String = "",
-    val source: String = "local",
+    val source: String,
     @SerialName("last_changed") val lastChanged: LastChangedDto? = null,
     val links: LinksDto = LinksDto(),
     val relationships: RelationshipsDto? = null,
@@ -25,8 +25,15 @@ data class ItemViewDto(
     val placeholder: Boolean = false,
     val priority: String? = null,
     val status: String? = null,
-    val repeat: RepeatDto? = null
+    val repeat: RepeatDto? = null,
+    /** The day the task is planned for, and whether for that evening; null when it is not planned. */
+    val plan: PlanDto? = null,
+    /** Each "#123" the body quotes that names an item, to its id; other numbers are not links. */
+    @SerialName("item_refs") val itemRefs: Map<String, String> = emptyMap()
 )
+
+@Serializable
+data class PlanDto(val day: String, val evening: Boolean = false)
 
 /** How a task repeats: [label] is the server's phrase ("Weekly"); [managedBy] names a source that repeats it. */
 @Serializable
@@ -63,7 +70,7 @@ data class RelatedDto(
     val id: String,
     val title: String,
     val done: Boolean = false,
-    val source: String = "local",
+    val source: String,
     val status: String? = null
 )
 
@@ -160,7 +167,7 @@ data class ChangeEventDto(
 data class ChangePreviewDto(@SerialName("is_task") val isTask: Boolean? = null)
 
 @Serializable
-data class InboxDto(
+data class ReviewDto(
     @SerialName("total") val count: Int = 0,
     @SerialName("items") val changes: List<ChangeEventDto> = emptyList()
 )
@@ -198,7 +205,7 @@ data class GraphNodeDto(
     val status: String? = null,
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("days_overdue") val daysOverdue: Int = 0,
-    val source: String = "local",
+    val source: String,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
     @SerialName("is_task") val isTask: Boolean = true,
@@ -300,7 +307,7 @@ data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 @Serializable
 data class NextDueDto(
     val id: String,
-    val title: String = "",
+    val title: String,
     @SerialName("due_at") val dueAt: String,
     @SerialName("days_overdue") val daysOverdue: Int = 0
 )
@@ -423,12 +430,12 @@ data class CommentsDto(@SerialName("items") val comments: List<CommentDto> = emp
 @Serializable
 data class TreeNodeDto(
     val id: String,
-    val title: String = "",
+    val title: String,
     val status: String? = null,
     @SerialName("is_task") val isTask: Boolean = true,
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("days_overdue") val daysOverdue: Int = 0,
-    val source: String = "local",
+    val source: String,
     val children: Int = 0,
     @SerialName("done_below") val doneBelow: Int = 0,
     @SerialName("total_below") val totalBelow: Int = 0,

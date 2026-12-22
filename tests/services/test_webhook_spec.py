@@ -10,9 +10,10 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.clock import utc_now
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, WebhookSpec, lookup
-from notesmcp.services import webhooks
+from notesmcp.services import inbound_webhooks as webhooks
 from tests.databases import make_cache
 
 _FAKE = ProviderSpec(
@@ -66,6 +67,7 @@ def _agg(cache: UnifiedCache, secret: str | None) -> Any:
         resolve_credential=resolve_credential,
         get_source=lambda source: object(),
         cache=cache,
+        clock=utc_now,
         asked=asked,
     )
 

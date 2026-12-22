@@ -22,8 +22,8 @@ def _rename(client: TestClient, name: str, new_name: str, headers: dict[str, str
 
 
 def _merge(client: TestClient, name: str, into: str):  # noqa: F811
-    url = f"/api/v1/tags/{tag_id(client, name, H)}/merge"
-    return client.post(url, json={"into_id": tag_id(client, into, H)}, headers=H)
+    """A merge is a rename onto a name another tag already has."""
+    return _rename(client, name, into)
 
 
 def _delete(client: TestClient, name: str):  # noqa: F811
@@ -36,7 +36,7 @@ def _tag_names(client: TestClient) -> list[str]:  # noqa: F811
 
 def _hits(client: TestClient, text: str) -> set[str]:  # noqa: F811
     query = urlencode({"q": text, "limit": 50})
-    found = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()["items"]
+    found = client.get(f"/api/v1/queries/search?{query}", headers=H).json()["items"]
     return {item["title"] for item in found}
 
 
@@ -48,12 +48,29 @@ def test_a_new_name_is_stored_in_the_same_shape_as_every_other_tag(
     assert _tag_names(client) == ["work-stuff"]
 
 
-def test_renaming_onto_a_case_variant_of_an_existing_tag_is_a_conflict(
+def test_renaming_onto_an_existing_tags_name_merges_into_that_tag(
     client: TestClient,  # noqa: F811
 ) -> None:
     _make(client, "one", ["alpha"])
     _make(client, "two", ["beta"])
-    assert _rename(client, "alpha", "BETA").status_code == 409
+    r = _rename(client, "alpha", "BETA")
+    assert r.status_code == 200
+    (event,) = _tag_events(client)
+    assert r.json() == {
+        "id": tag_id(client, "beta", H),
+        "name": "beta",
+        "item_count": 2,
+        "change_id": event["id"],
+    }
+    assert event["op"] == "merge_tag" and _tag_names(client) == ["beta"]
+
+
+def test_the_separate_merge_route_is_gone(client: TestClient) -> None:  # noqa: F811
+    _make(client, "one", ["alpha"])
+    _make(client, "two", ["beta"])
+    url = f"/api/v1/tags/{tag_id(client, 'alpha', H)}/merge"
+    r = client.post(url, json={"into_id": tag_id(client, "beta", H)}, headers=H)
+    assert r.status_code in (404, 405)
     assert sorted(_tag_names(client)) == ["alpha", "beta"]
 
 
@@ -89,7 +106,7 @@ def test_adding_the_new_name_later_finds_the_same_tag(client: TestClient) -> Non
 
 
 def _tag_events(client: TestClient) -> list[dict]:  # noqa: F811
-    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    events = client.get("/api/v1/changes", headers=H).json()["items"]
     return [e for e in events if e["op"].endswith("_tag")]
 
 
@@ -140,6 +157,6 @@ def test_an_agents_tag_change_is_shown_and_undoable_but_not_queued_for_review(
     (event,) = _tag_events(client)
     assert event["is_agent"] and event["diff"] == {"name": ["alpha", "beta"]}
     assert event["revertable"] is True
-    assert client.get("/api/v1/inbox/changes", headers=H).json()["total"] == 0
-    assert client.post(f"/api/v1/inbox/changes/{event['id']}/revert", headers=H).status_code == 200
+    assert client.get("/api/v1/changes?review=pending", headers=H).json()["total"] == 0
+    assert client.post(f"/api/v1/changes/{event['id']}/revert", headers=H).status_code == 200
     assert tag_id(client, "alpha", H)

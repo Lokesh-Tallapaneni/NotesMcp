@@ -113,7 +113,7 @@ def _s01_s06_s12(seeded: Seeded) -> dict[str, Any]:
             out["sam_due"] = item["due_at"] is not None
             out["sam_task"] = item["is_task"]
             out["sam_view"] = _json(page, f"/api/ui/items/{item['id']}/view")
-            events = _json(page, "/api/v1/activity/feed?limit=50")["items"]
+            events = _json(page, "/api/v1/changes?limit=50")["items"]
             out["sam_ops"] = [e["op"] for e in events if e["item_id"] == item["id"]]
         out["writes"] = [r for r in requests if r.startswith(("POST /items", "PATCH"))]
     finally:
@@ -416,3 +416,116 @@ async def test_the_dialog_title_follows_the_kind_chosen_in_it(
         _in_browser_thread, lambda: _headings_while_switching(seeded, path, button)
     )
     assert out == seen
+
+
+def _draft_kept(seeded: Seeded) -> dict[str, Any]:
+    pw, browser, page = _open_today(seeded)
+    try:
+        dlg = page.locator("#new-item")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        dlg.locator("input[name=title]").fill("Half typed")
+        page.keyboard.press("Escape")
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out: dict[str, Any] = {"after_escape": dlg.locator("input[name=title]").input_value()}
+        dlg.get_by_role("button", name="Create", exact=True).click()
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out["after_save"] = dlg.locator("input[name=title]").input_value()
+        page.keyboard.press("Escape")
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out["after_empty_close"] = dlg.locator("input[name=title]").input_value()
+    finally:
+        browser.close()
+        pw.stop()
+    return out
+
+
+async def test_closing_the_dialog_keeps_what_was_typed_until_it_is_saved(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _draft_kept(seeded))
+    assert out == {"after_escape": "Half typed", "after_save": "", "after_empty_close": ""}
+
+
+def _undo_capture(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list").wait_for()
+        page.keyboard.press("c")
+        dialog = page.get_by_role("dialog", name="New item")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Typo capture")
+        dialog.get_by_role("button", name="Create", exact=True).click()
+        row = page.locator(".task", has_text="Typo capture")
+        row.wait_for()
+        page.locator(".toast.show", has_text="Typo capture").get_by_role(
+            "button", name="Undo"
+        ).click()
+        expect(
+            page.locator(".toast.show", has_text="Removed: Typo capture. It is in Archive.")
+        ).to_be_visible()
+        expect(row).to_have_count(0)
+        out["archived"] = [i.get("archived") for i in _items_titled(page, "Typo capture")]
+        browser.close()
+    return out
+
+
+async def test_undoing_a_capture_takes_the_row_off_every_open_list(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _undo_capture(seeded))
+    assert out["archived"] in ([], [True])
+
+
+def _create_from_palette_and_search(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list").wait_for()
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("Call Sam about the qzx invoice #billing")
+        offer = page.locator(
+            "#palette-list .pal-row",
+            has_text="Create task “Call Sam about the qzx invoice #billing”",
+        )
+        offer.wait_for()
+        out["rows"] = page.locator("#palette-list .pal-row").all_inner_texts()
+        offer.click()
+        expect(
+            page.locator(".toast.show", has_text="Call Sam about the qzx invoice")
+        ).to_be_visible()
+        made = _items_titled(page, "Call Sam about the qzx invoice")
+        # Found by the title without "#billing": the tag word was read as a tag, as quick add reads it.
+        out["palette_made"] = [(i.get("is_task"), len(i.get("tag_ids") or [])) for i in made]
+        # A filter is a search, not a title: nothing is offered.
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("tag:nosuchtagqzx")
+        page.wait_for_timeout(600)
+        out["filter_offer"] = page.locator("#palette-list .pal-row", has_text="Create task").count()
+        page.keyboard.press("Escape")
+        # The search page's empty answer offers the same.
+        page.goto(f"{seeded.base_url}/search?q=Paint%20the%20qzx%20fence")
+        button = page.get_by_role("button", name="Create task “Paint the qzx fence”")
+        button.click()
+        expect(page.locator(".toast.show", has_text="Paint the qzx fence")).to_be_visible()
+        out["search_made"] = len(_items_titled(page, "Paint the qzx fence"))
+        browser.close()
+    return out
+
+
+async def test_the_palette_and_an_empty_search_create_what_was_typed(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _create_from_palette_and_search(seeded)
+    )
+    rows = [r for r in out["rows"] if r != "See all results"]
+    assert rows[-1].startswith("Create task"), out["rows"]
+    assert out["palette_made"] == [(True, 1)], out
+    assert out["filter_offer"] == 0
+    assert out["search_made"] == 1

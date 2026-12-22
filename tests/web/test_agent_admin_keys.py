@@ -15,6 +15,8 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
+from notesmcp.security.scope import Actor, PersonKeyRequiredError, acting_as
+from notesmcp.services import api_keys as key_service
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -24,8 +26,13 @@ OWNER_ONLY = [
     ("POST", f"{P}/api-keys", {"label": "escape", "scope": "admin", "kind": "person"}),
     ("POST", f"{P}/api-keys", {"label": "escape", "scope": "read", "kind": "person"}),
     ("POST", f"{P}/connect-phone", None),
+    # "Apply directly" in Connect AI makes a person key too.
+    ("POST", f"{P}/connect-ai", {"client": "cursor", "kind": "person", "existing": "another"}),
     ("DELETE", f"{P}/sessions", None),
     ("DELETE", f"{P}/sources/local", None),
+    # Another account's token would send what agents write somewhere else.
+    ("POST", f"{P}/sources/github", {"values": {}}),
+    ("POST", f"{P}/master-key", {"current": "x", "new_key": "y", "confirm": "y"}),
     # A webhook sends this server's changes to another site, so an agent could copy data out.
     ("GET", f"{P}/webhooks", None),
     ("POST", f"{P}/webhooks", {"url": "https://hooks.example.com/in", "events": ["item.created"]}),
@@ -67,8 +74,11 @@ def test_an_agent_admin_key_is_refused_the_owners_levers(
     assert (status, answer.get("code")) == (403, "person_key_required"), answer
 
 
-def test_an_agent_admin_key_mints_no_person_key_at_all(client: TestClient) -> None:
-    _send(client, *OWNER_ONLY[0], kind="agent")
+@pytest.mark.parametrize("request_index", [0, 3])
+def test_an_agent_admin_key_mints_no_person_key_at_all(
+    client: TestClient, request_index: int
+) -> None:
+    _send(client, *OWNER_ONLY[request_index], kind="agent")
     keys = asyncio.run(ak.list_keys(client.app.state.service.cache))
     assert [k.label for k in keys if k.kind == "person"] == []
 
@@ -97,3 +107,23 @@ def test_an_agent_admin_key_may_revoke_agent_keys_but_not_a_persons(client: Test
     assert status == 204
     alive = {k.label for k in asyncio.run(ak.list_keys(cache)) if k.revoked_at is None}
     assert "phone" in alive and "helper" not in alive
+
+
+@pytest.mark.parametrize("kind", ["person", "agent"])
+def test_the_person_key_rule_holds_for_every_caller_of_the_key_service(
+    client: TestClient, kind: str
+) -> None:
+    # Phone pairing, the CLI and future routes all mint through this service, not a route check.
+    agent = Actor(prefix="nmk_a", label="agent", scope="admin", kind="agent")
+
+    async def mint() -> object:
+        with acting_as(agent):
+            return await key_service.mint(
+                client.app.state.service, label="x", scope="write", expires_at=None, kind=kind
+            )
+
+    if kind == "person":
+        with pytest.raises(PersonKeyRequiredError):
+            asyncio.run(mint())
+    else:
+        assert asyncio.run(mint()) is not None

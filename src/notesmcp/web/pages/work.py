@@ -26,17 +26,17 @@ async def upcoming_page(request: Request) -> Response:
 
 @router.get("/inbox")
 async def inbox_page(request: Request) -> Response:
-    return render_page(request, "miscpage.html", "Inbox", "inbox")
+    return render_page(request, "inboxpage.html", "Inbox", "inbox")
 
 
 @router.get("/review")
 async def review_page(request: Request) -> Response:
-    return render_page(request, "miscpage.html", "Review", "review")
+    return render_page(request, "inboxpage.html", "Review", "review")
 
 
 @router.get("/welcome")
 async def welcome_page(request: Request) -> Response:
-    return render_page(request, "miscpage.html", "Welcome", "welcome")
+    return render_page(request, "connectpage.html", "Welcome", "welcome", kind="welcome")
 
 
 __all__ = ["router"]

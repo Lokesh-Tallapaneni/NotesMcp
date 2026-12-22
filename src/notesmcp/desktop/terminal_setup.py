@@ -18,6 +18,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, config_toml_path
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import load_or_generate
+from notesmcp.desktop.caddy import install_caddy
 from notesmcp.security import api_keys
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services import connect_phone
@@ -117,7 +118,7 @@ async def _reach_ready(
             return mode, via, address
         say("Setting up HTTPS (this downloads Caddy once)...")
         try:
-            await prepare_domain(address, settings.sqlite_path.parent)
+            await prepare_domain(address, settings.sqlite_path.parent, install_caddy)
         except ValidationError as refused:
             say(f"Not saved: {refused.reason}.")
             continue

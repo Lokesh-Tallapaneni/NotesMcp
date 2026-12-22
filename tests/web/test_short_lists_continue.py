@@ -55,8 +55,8 @@ def test_inbox_changes_page_to_the_end(setup: tuple[TestClient, AggregatorServic
     for n in range(5):
         r = client.post("/api/v1/items", json={"title": f"t{n}"}, headers=auth)
         assert r.status_code == 201, r.text
-    count = client.get("/api/v1/inbox/changes", headers=H).json()["total"]
-    seen = _walk(client, "/api/v1/inbox/changes", lambda c: str(c["id"]))
+    count = client.get("/api/v1/changes?review=pending", headers=H).json()["total"]
+    seen = _walk(client, "/api/v1/changes?review=pending", lambda c: str(c["id"]))
     assert len(seen) == len(set(seen)) == count >= 5
 
 

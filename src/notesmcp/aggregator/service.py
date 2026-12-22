@@ -22,6 +22,7 @@ from notesmcp.aggregator.caller_cache import caller_cache
 from notesmcp.aggregator.events import (
     AGENT_EVENT_TYPES,
     MAX_SSE_SUBSCRIBERS,
+    RECORD_EVENT,
     EventBus,
     fenced_event,
 )
@@ -87,6 +88,7 @@ class AggregatorService:
         self.updates: UpdateChannel | None = None
         self._events = EventBus()
         cache.set_change_listener(self._item_changed)
+        cache.agents.clock = clock
         self._hooks = HookRunner(
             [
                 s
@@ -131,6 +133,7 @@ class AggregatorService:
         )
         self._bulk = BulkCollaborator(
             clock=clock,
+            cache=cache,
             views=self._views,
             writes=self._writes,
             events=self._events,
@@ -192,7 +195,7 @@ class AggregatorService:
 
         async def prune_record_failures(at: datetime) -> None:
             cutoff = at - timedelta(days=settings.records_failure_retention_days)
-            await cache.prune_record_failures(
+            await cache.records.prune_record_failures(
                 older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
             )
 
@@ -222,6 +225,7 @@ class AggregatorService:
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
                 prune_agent_messages=prune_agent_messages,
+                refresh_planner_stats=cache.optimize_planner_stats,
             ),
             deliver_webhooks=deliver_webhooks,
             check_updates=check_updates,
@@ -335,6 +339,13 @@ class AggregatorService:
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
+    def announce_record_change(self, project_id: str, record_id: str | None = None) -> None:
+        """Tell open record pages that a record (or, without ``record_id``, a type) changed."""
+        event: dict[str, Any] = {"type": RECORD_EVENT, "project_id": project_id}
+        if record_id is not None:
+            event["record_id"] = record_id
+        self._events.publish_nowait(event)
+
     async def event_for(
         self, event: dict[str, Any], fence: Fence | None, *, agent_events: bool
     ) -> dict[str, Any] | None:
@@ -347,17 +358,23 @@ class AggregatorService:
             return None
         if fence is None:
             return event
+        if event.get("type") == RECORD_EVENT:
+            return event if fence.can_read(str(event.get("project_id"))) else None
         return await fenced_event(self._cache.get_fenced_copy(fence), event)
 
     def event_seq(self) -> int:
         """The ``seq`` of the newest live event; a new stream has seen everything up to it."""
         return self._events.seq
 
+    def event_id(self, seq: int) -> str:
+        """The SSE id of the live event numbered ``seq``."""
+        return self._events.event_id(seq)
+
     @asynccontextmanager
     async def subscribe_events(
-        self, *, last_seq: int | None = None
+        self, *, last_event_id: str | None = None
     ) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
-        async with self._events.subscribe(last_seq=last_seq) as q:
+        async with self._events.subscribe(last_event_id=last_event_id) as q:
             yield q
 
     # --- webhook dispatch ----------------------------------------------
@@ -380,6 +397,7 @@ class AggregatorService:
     people_for_project = Delegate("_people", PeopleCollaborator.people_for_project)
 
     sync_all = Delegate("_sync", SyncCollaborator.sync_all)
+    sync_all_targets = Delegate("_sync", SyncCollaborator.sync_all_targets)
 
     restore_sync_states = Delegate("_sync", SyncCollaborator.restore_sync_states)
 
@@ -400,6 +418,8 @@ class AggregatorService:
     find_assigned_to_me = Delegate("_views", ViewsCollaborator.find_assigned_to_me)
 
     today = Delegate("_views", ViewsCollaborator.today)
+    title_vocabulary = Delegate("_views", ViewsCollaborator.title_vocabulary)
+    today_to_act_on = Delegate("_views", ViewsCollaborator.today_to_act_on)
 
     inbox = Delegate("_views", ViewsCollaborator.inbox)
     inbox_query = Delegate("_views", ViewsCollaborator.inbox_query)
@@ -413,6 +433,7 @@ class AggregatorService:
     get_item = Delegate("_views", ViewsCollaborator.get_item)
 
     list_projects = Delegate("_views", ViewsCollaborator.list_projects)
+    projects_by_ids = Delegate("_views", ViewsCollaborator.projects_by_ids)
 
     list_tags = Delegate("_views", ViewsCollaborator.list_tags)
 
@@ -422,6 +443,8 @@ class AggregatorService:
 
     review = Delegate("_views", ViewsCollaborator.review)
     review_bucket = Delegate("_views", ViewsCollaborator.review_bucket)
+    today_bucket = Delegate("_views", ViewsCollaborator.today_bucket)
+    planned_today = Delegate("_views", ViewsCollaborator.planned_today)
 
     # --- bulk delegates -------------------------------------------------
 
@@ -443,6 +466,14 @@ class AggregatorService:
 
     bulk_tag = Delegate("_bulk", BulkCollaborator.bulk_tag)
 
+    bulk_assign = Delegate("_bulk", BulkCollaborator.bulk_assign)
+
+    bulk_set_priority = Delegate("_bulk", BulkCollaborator.bulk_set_priority)
+
+    bulk_plan = Delegate("_bulk", BulkCollaborator.bulk_plan)
+
+    bulk_pin = Delegate("_bulk", BulkCollaborator.bulk_pin)
+
     # --- write delegates ------------------------------------------------
 
     add_item = Delegate("_writes", WritesCollaborator.add_item)
@@ -451,6 +482,7 @@ class AggregatorService:
 
     duplicate_item = Delegate("_writes", WritesCollaborator.duplicate_item)
     run_once = Delegate("_writes", WritesCollaborator.run_once)
+    run_once_at_least = Delegate("_writes", WritesCollaborator.run_once_at_least)
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
     wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)
@@ -458,6 +490,7 @@ class AggregatorService:
     archive_item = Delegate("_writes", WritesCollaborator.archive_item)
 
     rename_tag = Delegate("_writes", WritesCollaborator.rename_tag)
+    update_tag = Delegate("_writes", WritesCollaborator.update_tag)
 
     merge_tags = Delegate("_writes", WritesCollaborator.merge_tags)
 
@@ -472,8 +505,6 @@ class AggregatorService:
     restore_item = Delegate("_writes", WritesCollaborator.restore_item)
 
     find_item_by_external = Delegate("_views", ViewsCollaborator.find_item_by_external)
-
-    item_history = Delegate("_views", ViewsCollaborator.item_history)
 
     summarize = Delegate("_views", ViewsCollaborator.summarize)
 

@@ -56,7 +56,7 @@
   function rowHtml(w, paths) {
     var project = w.project_id ? paths[w.project_id] || "a removed project" : "Every project";
     var held = w.held_changes ? '<p class="meta">Holding ' + w.held_changes.toLocaleString() + " change-log rows for this webhook until it is on again or deleted.</p>" : "";
-    return '<article class="panel u-pad-16 wh-card" data-wh="' + NM.esc(w.id) + '" data-menu-row>' +
+    return '<article class="panel u-pad-16 wh-card" data-key="' + NM.esc(w.id) + '" data-wh="' + NM.esc(w.id) + '" data-menu-row>' +
       '<div class="hstack wrap wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.esc(statusText(w)) + "</span></div>" +
       '<p class="meta mono wh-url">' + NM.esc(w.url) + "</p>" +
       '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held +
@@ -78,10 +78,26 @@
       html += '<div class="panel s-ec21eec"><b>Signing secret</b><p class="muted">Copy it now; it is shown once. Each delivery carries <span class="mono">X-NotesMCP-Signature: sha256=</span> and the HMAC-SHA256 of the body with this secret.</p>' +
         '<div class="hstack wrap"><input class="field mono s-0466783" readonly value="' + NM.esc(secretShown.secret) + '" aria-label="Signing secret"><button type="button" class="btn" data-wh-copy>Copy</button></div></div>';
     }
-    html += '<h2 class="h2 u-mb-8">Webhooks</h2><div class="hstack wrap wh-top"><p class="meta grow">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>' +
-      (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>Add a webhook</button>' : "") + "</div>";
-    html += d.items.length ? d.items.map(function (w) { return rowHtml(w, paths); }).join("") : '<div class="empty">No webhooks yet.</div>';
-    pane.innerHTML = html;
+    // The same head as API keys: the title with its add button on one ruled line.
+    html += '<div class="section-head head-tools"><h2 class="h2">Webhooks</h2>' +
+      (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>New webhook</button>' : "") + "</div>" +
+      '<p class="meta wh-lede">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>';
+    html += d.items.length ? d.items.map(function (w) { return rowHtml(w, paths); }).join("") : '<div class="empty">No webhooks yet</div>';
+    // Cards are matched by id: a refresh leaves an unchanged card (and its open call log) alone, an added one fades in.
+    NM.reconcile(pane, html);
+  }
+
+  // Opening or closing a call log changes only that card's log; the rest of the pane stays as it is.
+  function showLog(id) {
+    var card = pane.querySelector('[data-wh="' + CSS.escape(id) + '"]');
+    if (!card) return;
+    var toggle = card.querySelector("[data-wh-log]"), old = card.querySelector(".wh-log");
+    toggle.disabled = false;
+    toggle.setAttribute("aria-expanded", String(!!logs[id]));
+    if (old) old.remove();
+    if (!logs[id]) return;
+    card.insertAdjacentHTML("beforeend", logHtml(id));
+    NM.fillIn(card.querySelector(".wh-log"));
   }
 
   function byId(id) { return data.items.filter(function (w) { return w.id === id; })[0]; }
@@ -89,31 +105,31 @@
   function openForm(w) {
     var dlg = dialog(), chosen = w ? w.events : data.events;
     var hint = data.allow_private ? "" : '<span class="meta">Addresses on this computer or its network are refused unless NotesMCP runs with <span class="mono">NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1</span>.</span>';
-    show(dlg, '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-text-18">' + (w ? "Edit webhook" : "Add a webhook") + "</h2>" +
+    show(dlg, '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-dialog-title" id="webhook-dialog-h">' + (w ? "Edit webhook" : "New webhook") + "</h2>" +
       '<label class="s-fae00db"><span>Address</span><input class="field" name="url" type="url" required autocomplete="off" placeholder="https://hooks.example.com/notesmcp" value="' + NM.esc(w ? w.url : "") + '">' + hint + "</label>" +
       '<fieldset class="wh-events"><legend class="s-22f4c29">Send these events</legend>' + data.events.map(function (e) {
         return '<label class="hstack"><input type="checkbox" name="events" value="' + NM.esc(e) + '"' + (chosen.indexOf(e) >= 0 ? " checked" : "") + "> " + NM.esc(EVENT_LABELS[e] || e) + "</label>";
       }).join("") + "</fieldset>" +
       '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Every project</option>' + NM.projectOptions(data.projects, w ? w.project_id : "") + '</select><span class="meta">Sub-projects are included. A deleted item reaches only webhooks for every project.</span></label>' +
       '<p class="due-over" id="webhook-form-err" role="alert"></p>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>");
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>");
     dlg.querySelector("[name=url]").focus();
   }
 
   // A new secret breaks the receiver until it is given the new one, so it asks first and says so.
   function confirmSecret(w) {
     var dlg = dialog();
-    show(dlg, '<h2 class="h2 u-text-18">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
+    show(dlg, '<h2 class="h2 u-dialog-title" id="webhook-dialog-h">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">The current secret stops working at once: ' + NM.esc(w.host) + " rejects every delivery until you paste the new secret into it. The new one is shown once.</p>" +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '"' + (rotating[w.id] ? " disabled" : "") + ">" + (rotating[w.id] ? "Making a new secret…" : "Make a new secret") + "</button></div>");
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '"' + (rotating[w.id] ? " disabled" : "") + ">" + (rotating[w.id] ? "Making a new secret…" : "Make a new secret") + "</button></div>");
     dlg.querySelector("[data-wh-cancel]").focus();
   }
 
   function confirmDelete(w) {
     var dlg = dialog();
-    show(dlg, '<h2 class="h2 u-text-18">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
+    show(dlg, '<h2 class="h2 u-dialog-title" id="webhook-dialog-h">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">Nothing more is sent to <span class="mono">' + NM.esc(w.url) + "</span>. Its call log and signing secret are deleted too. This cannot be undone.</p>" +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
   }
 
   function submit(form) {
@@ -148,9 +164,9 @@
       return;
     }
     if (btn.matches("[data-wh-log]")) {
-      if (logs[id]) { delete logs[id]; paint(pane, data, reload); return; }
+      if (logs[id]) { delete logs[id]; showLog(id); return; }
       btn.disabled = true;
-      NM.server.settings.webhookAttempts(id).then(function (r) { logs[id] = r.items; paint(pane, data, reload); }).catch(function (e) { btn.disabled = false; NM.showError(e); });
+      NM.server.settings.webhookAttempts(id).then(function (r) { logs[id] = r.items; showLog(id); }).catch(function (e) { btn.disabled = false; NM.showError(e); });
       return;
     }
     btn.disabled = true;

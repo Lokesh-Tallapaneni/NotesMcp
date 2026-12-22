@@ -65,8 +65,14 @@ sealed interface DetailRoute {
     /** One chat with agents, opened from the Agents screen; at [postId] when a search found it. */
     data class AgentChat(val id: String, val postId: String? = null) : DetailRoute
 
+    /** One agent's conversations ([group] false) or one group's, opened from its card on the Agents screen. */
+    data class Conversations(val id: String, val group: Boolean) : DetailRoute
+
     /** The Waiting to send list. */
     data object Queue : DetailRoute
+
+    /** The agents' connected keys, review rules and this week's summary, off the daily Agents tab. */
+    data object AgentAdmin : DetailRoute
 
     /** One project's part of a large Map; null is the items without a project. */
     data class MapCluster(val projectId: String?, val title: String) : DetailRoute
@@ -79,7 +85,9 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
+        AgentAdmin -> "agentadmin"
         is AgentChat -> postId?.let { listOf("agentchatpost", it, id).joinToString(FIELD) } ?: "agentchat:$id"
+        is Conversations -> (if (group) "groupconversations:" else "agentconversations:") + id
         is Record -> "record:$id"
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
@@ -93,8 +101,11 @@ sealed interface DetailRoute {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
+            text == "agentadmin" -> AgentAdmin
             text.startsWith("agentchat:") -> AgentChat(text.removePrefix("agentchat:"))
             text.startsWith("agentchatpost$FIELD") -> text.split(FIELD, limit = 3).let { AgentChat(it[2], it[1]) }
+            text.startsWith("agentconversations:") -> Conversations(text.removePrefix("agentconversations:"), false)
+            text.startsWith("groupconversations:") -> Conversations(text.removePrefix("groupconversations:"), true)
             text.startsWith("record:") -> Record(text.removePrefix("record:"))
             text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
             text.startsWith("recordform$FIELD") -> recordFormOf(text)

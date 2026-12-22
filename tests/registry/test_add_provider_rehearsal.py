@@ -108,7 +108,6 @@ async def test_settings_and_env_credentials_resolve_from_the_spec(
     view = settings.provider("acme")
     assert (view.name, view.stale_secs, view.ratelimit_floor) == ("acme", 120, 5)
     assert view.request_timeout == settings.github_request_timeout
-    assert view.cache_path == settings.github_cache_path.with_name("acme_cache.db")
 
     cache = make_cache(":memory:")
     await cache.open()
@@ -150,8 +149,8 @@ async def app(clean_env: Path) -> AsyncIterator[tuple[AggregatorService, AsyncTe
 
 async def _connect(http: AsyncTestClient) -> None:
     with acme_api() as api:
-        saved = await http.post(
-            "/api/v1/settings/sources/acme",
+        saved = await http.put(
+            "/api/v1/sources/acme/credentials",
             json={"values": {"token": "tok", "user": _USER, "webhook_secret": "hush"}},
         )
         assert saved.status_code == 200, saved.text
@@ -168,7 +167,7 @@ async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
 ) -> None:
     svc, http = app
     assert not svc.is_configured("acme")
-    cards = (await http.get("/api/v1/settings/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/settings/sources")).json()["items"]
     card = next(c for c in cards if c["name"] == "acme")
     assert card["title"] == "Acme Tasks"
     assert [(f["key"], f["env_var"], f["state"]) for f in card["fields"]] == [
@@ -178,15 +177,15 @@ async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
     ]
     with respx.mock(base_url=BASE_URL, assert_all_called=False) as api:
         api.get("/v1/me").respond(401)
-        refused = await http.post(
-            "/api/v1/settings/sources/acme", json={"values": {"token": "bad", "user": _USER}}
+        refused = await http.put(
+            "/api/v1/sources/acme/credentials", json={"values": {"token": "bad", "user": _USER}}
         )
     assert refused.status_code >= 400
     assert not svc.is_configured("acme")
 
     await _connect(http)
     assert svc.is_configured("acme")
-    cards = (await http.get("/api/v1/settings/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/settings/sources")).json()["items"]
     states = {f["key"]: f["state"] for c in cards if c["name"] == "acme" for f in c["fields"]}
     assert states == {"token": "saved", "user": "saved", "webhook_secret": "saved"}
 
@@ -219,7 +218,7 @@ async def test_a_sync_lands_items_that_every_read_shows(
 
     status = (await http.get("/api/v1/sources/acme")).json()
     assert (status["name"], status["items_total"], status["error"]) == ("acme", 2, None)
-    cards = (await http.get("/api/v1/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/sources")).json()["items"]
     card = next(c for c in cards if c["name"] == "acme")
     assert (card["state"], card["items_total"], card["assigned_to_me"]) == ("ok", 2, 1)
     assert card["identity"] == _USER
@@ -250,7 +249,12 @@ async def test_a_declared_write_runs_and_an_undeclared_one_is_refused_by_title(
         assert api["reopen"].calls.last.request.url.path == "/v1/tasks/t-1/reopen"
         undeclared = [
             await http.post(
-                f"/api/v1/items/{row['id']}/body/task", json={"line": 0, "checked": True}
+                f"/api/v1/items/{row['id']}/body/task",
+                json={
+                    "line": 0,
+                    "checked": True,
+                    "expected_updated_at": undone.json()["updated_at"],
+                },
             ),
             await http.patch(f"/api/v1/items/{row['id']}", json={"assignee": "them"}),
         ]
@@ -281,7 +285,9 @@ async def test_the_webhook_checks_the_signature_and_ignores_replays(
         accepted = await http.post("/webhooks/acme", content=body, headers=signed)
         assert accepted.status_code == 200, accepted.text
         replay = await http.post("/webhooks/acme", content=body, headers=signed)
-    assert replay.json()["code"] == "webhook_replay"
+    assert replay.status_code == 200
+    assert replay.json()["ok"] is True and replay.json()["replay"] is True
+    assert accepted.json()["replay"] is False
 
 
 class TestAcmeConformance(SourceConformance):

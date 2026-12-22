@@ -26,6 +26,13 @@ data class WhoamiDto(
 )
 
 @Serializable
+data class PhoneSignInRequestDto(val password: String, val code: String, val admin: Boolean)
+
+/** The key a password sign-in made for this phone; [scope] is "write" or "admin". */
+@Serializable
+data class PhoneSignInDto(val key: String, val scope: String)
+
+@Serializable
 data class SourceDto(
     val name: String,
     val identity: String = "",
@@ -43,7 +50,7 @@ data class SourceDto(
 )
 
 @Serializable
-data class SourceListDto(val sources: List<SourceDto>)
+data class SourceListDto(val items: List<SourceDto>)
 
 /** Error body for every non-429 failure: a machine code, a message and optional details. */
 @Serializable

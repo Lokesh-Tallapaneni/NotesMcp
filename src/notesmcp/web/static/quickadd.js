@@ -47,6 +47,8 @@
       if (opts.due) request.due = opts.due;
       else if (when && when.iso) request.due = when.iso;
       if (parsed.priority) request.priority = parsed.priority;
+      // Only a task repeats; the create carries it so the item never exists without it.
+      if (parsed.repeat && request.is_task) request.repeat = parsed.repeat;
       // A project typed in the text wins over the one picked in a form: it is the more specific choice.
       if (project) request.project_id = project.id;
       else if (opts.projectId) request.project_id = opts.projectId;
@@ -75,10 +77,7 @@
             key = NM.uniqueKey();
           }
           prepared.request.idempotency_key = key;
-          return NM.server.items.create(prepared.request).then(function (created) {
-            if (!prepared.parsed.repeat || !prepared.request.is_task) return created;
-            return NM.server.items.repeat(created.id, prepared.parsed.repeat).then(function () { return created; });
-          });
+          return NM.server.items.create(prepared.request);
         });
       inflight = run;
       run.then(
@@ -116,6 +115,37 @@
       var hit = NM.projectTree(list).filter(function (e) { return e.project.id === item.project_id; })[0];
       return NM.addedText(item, hit ? hit.path : "");
     }, function () { return NM.addedText(item); });
+  };
+
+  /* A capture made away from a list (the palette, an empty search): the toast with Undo, the counts, and every
+   * open list told, as the New item dialog does. */
+  quickAdd.announce = function (item) {
+    quickAdd.addedText(item).then(function (text) {
+      NM.toast(text, function () { quickAdd.undoAdded(item); });
+    });
+    NM.refreshNav();
+    document.dispatchEvent(new CustomEvent("nm:created", { detail: item }));
+    document.dispatchEvent(new CustomEvent("nm:changed"));
+  };
+
+  /* Whether typed words can be offered as a new task. A search filter (tag:x, source:x) or a palette mode
+   * (#tag, @person, >command, #12) makes it a search; a #tag or a time later in the words is quick-add syntax.
+   * The filter names are core/search_query.py's; Android's createOffer uses the same rule. */
+  var SEARCH_ONLY = /^[#@>]|\b(source|project|is|assignee|type|state|due|tag|done|assigned|mention):\S/i;
+  quickAdd.offers = function (text) {
+    var typed = String(text || "").trim();
+    return !!typed && !SEARCH_ONLY.test(typed);
+  };
+
+  /* Undo on the "Added" toast: the new item goes to Archive (the archive job clears it later), every open
+   * list drops it, and a toast says where it went. */
+  quickAdd.undoAdded = function (item) {
+    return NM.itemActions.run("archive", [item.id]).then(function (res) {
+      if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error); return; }
+      document.dispatchEvent(new CustomEvent("nm:changed"));
+      NM.refreshNav();
+      NM.toast("Removed: " + NM.plainTitle(item.title || "") + ". It is in Archive.", null);
+    });
   };
 
   quickAdd.busyUi = function (form, input, on) {

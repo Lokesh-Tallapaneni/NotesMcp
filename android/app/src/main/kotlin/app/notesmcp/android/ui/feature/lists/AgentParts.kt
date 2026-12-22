@@ -24,6 +24,8 @@ import app.notesmcp.android.domain.format.elapsedText
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatMember
+import app.notesmcp.android.ui.common.LocalAppClock
+import app.notesmcp.android.ui.common.clockFormat
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -31,7 +33,6 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 private const val TICK_MS = 1_000L
@@ -49,12 +50,13 @@ private fun dashed(length: Float) = PathEffect.dashPathEffect(floatArrayOf(lengt
 /** Seconds since [start], counted every second; null when there is no start. */
 @Composable
 internal fun secondsSince(start: Instant?): Long? {
-    var now by remember(start) { mutableStateOf(Instant.now()) }
+    val clock = LocalAppClock.current
+    var now by remember(start) { mutableStateOf(clock.now()) }
     LaunchedEffect(start) {
         // Cancelled with the row or a new start, which ends the loop at its next delay.
         while (start != null) {
             delay(TICK_MS)
-            now = Instant.now()
+            now = clock.now()
         }
     }
     return start?.let { Duration.between(it, now).seconds }
@@ -122,9 +124,16 @@ internal fun mainActionFor(state: AgentState?): AgentMainAction = when (state) {
     AgentState.STARTING, AgentState.IDLE, AgentState.WORKING, AgentState.LIMITED -> AgentMainAction.STOP
 }
 
+/**
+ * What a direct chat's More sheet offers for its agent: the main action, and Restart beside Stop for a running one.
+ * A stopped or failed agent's main action already starts it, so Restart is not listed twice.
+ */
+internal fun moreActionsFor(state: AgentState?): List<AgentMainAction> = mainActionFor(state).let { main ->
+    if (main == AgentMainAction.STOP) listOf(main, AgentMainAction.RESTART) else listOf(main)
+}
+
 // A start usually takes seconds; past this the words say it is slow, as on the web.
 private const val SLOW_START_S = 30L
-private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** A member's state in words as on the web: how long a start has taken, and until when a usage limit lasts. */
 @Composable
@@ -136,10 +145,20 @@ internal fun memberState(member: ChatMember): String? {
         since != null -> {
             val seconds = secondsSince(since) ?: 0
             val time = elapsedText(seconds)
-            if (seconds >= SLOW_START_S) stringResource(R.string.agents_state_slow, text, time) else "$text $time"
+            stringResource(
+                if (seconds >=
+                    SLOW_START_S
+                ) {
+                    R.string.agents_state_slow
+                } else {
+                    R.string.agents_state_for
+                },
+                text,
+                time
+            )
         }
         resume != null -> {
-            val at = CLOCK.format(resume.atZone(ZoneId.systemDefault()))
+            val at = clockFormat().format(resume.atZone(ZoneId.systemDefault()))
             stringResource(R.string.agents_state_until, text, at)
         }
         else -> text
@@ -152,3 +171,6 @@ internal fun AgentMainAction.label(): Int = when (this) {
     AgentMainAction.RESTART -> R.string.agents_restart
     AgentMainAction.STOP_ANSWER -> R.string.agents_chat_stop_answer
 }
+
+/** How long the agent lists wait after a live event before reading again, so a burst is one read. */
+internal const val LIVE_SETTLE_MS = 300L

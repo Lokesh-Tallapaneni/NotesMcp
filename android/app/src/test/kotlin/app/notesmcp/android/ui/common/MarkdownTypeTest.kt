@@ -19,7 +19,7 @@ class MarkdownTypeTest {
 
     @Test
     fun `a heading is never as large as the title above it`() {
-        assertEquals(24.sp, titleStyle(type).fontSize)
+        assertEquals(28.sp, titleStyle(type).fontSize)
         assertEquals(true, (1..6).all { headingStyle(it, type).fontSize < titleStyle(type).fontSize })
     }
 

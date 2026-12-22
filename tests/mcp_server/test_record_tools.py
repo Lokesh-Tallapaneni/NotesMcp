@@ -21,10 +21,7 @@ TOOLS = {
     "get_record_type",
     "find_records",
     "write_record",
-    "link_record",
-    "unlink_record",
     "bulk_records",
-    "comment_record",
 }
 READER = Actor(prefix="nmk_reader", label="reader", scope="read")
 
@@ -75,25 +72,55 @@ async def test_write_then_find_through_mcp() -> None:
     found = await mcp_call(server, "find_records", project_id=project, type_name="Company")
     assert found["total"] == 1 and found["items"][0]["name"] == "Google"
     described = await mcp_call(server, "list_record_types", project_id=project)
-    assert [t["name"] for t in described["types"]] == ["Company", "Contact", "Job"]
+    assert [t["name"] for t in described["items"]] == ["Company", "Contact", "Job"]
     detail = await mcp_call(server, "get_record_type", project_id=project, type_name="Job")
     assert detail["name"] == "Job" and detail["key_fields"] == ["company", "title"]
 
 
-async def test_link_record_tool_links_and_unlinks_a_note() -> None:
+async def test_the_link_tools_link_and_unlink_a_record_and_a_note() -> None:
     svc, server, project = await _setup()
     made = await mcp_call(
         server, "write_record", project_id=project, type_name="Company", values={"name": "G"}
     )
     note = str((await svc.add_item(title="notes")).id)
     record_id = made["record"]["id"]
-    linked = await mcp_call(server, "link_record", record_id=record_id, item_id=note)
-    assert linked == {"record_id": record_id, "item_id": note, "link_type": "related_to"}
-    assert len(await svc.cache.list_record_item_links(record_id)) == 1
+    linked = await mcp_call(server, "create_link", from_record_id=record_id, to_item_id=note)
+    assert linked == {
+        "from_item_id": None,
+        "from_record_id": record_id,
+        "to_item_id": note,
+        "link_type": "related_to",
+    }
+    assert len(await svc.cache.records.list_record_item_links(record_id)) == 1
     await mcp_call(
-        server, "unlink_record", record_id=record_id, item_id=note, link_type="related_to"
+        server, "delete_link", from_record_id=record_id, to_item_id=note, link_type="related_to"
     )
-    assert await svc.cache.list_record_item_links(record_id) == []
+    assert await svc.cache.records.list_record_item_links(record_id) == []
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [{}, {"from_item_id": "a", "from_record_id": "b"}],
+    ids=["neither", "both"],
+)
+async def test_a_link_comes_from_exactly_one_item_or_record(sources: dict[str, str]) -> None:
+    _, server, _ = await _setup()
+    with pytest.raises(McpToolError) as raised:
+        await mcp_call(server, "create_link", to_item_id="c", **sources)
+    assert raised.value.code == "validation" and "exactly one" in raised.value.message
+
+
+async def test_write_comment_comments_on_a_record() -> None:
+    _, server, project = await _setup()
+    made = await mcp_call(
+        server, "write_record", project_id=project, type_name="Company", values={"name": "G"}
+    )
+    record_id = made["record"]["id"]
+    posted = await mcp_call(server, "write_comment", record_id=record_id, body="Called them")
+    assert posted["body"] == "Called them" and posted["editable"] is True
+    with pytest.raises(McpToolError) as raised:
+        await mcp_call(server, "write_comment", item_id="x", record_id=record_id, body="Both")
+    assert raised.value.code == "validation" and "exactly one" in raised.value.message
 
 
 async def test_write_record_tool_refuses_a_read_only_key() -> None:

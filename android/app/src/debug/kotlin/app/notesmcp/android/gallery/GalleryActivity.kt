@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
@@ -86,7 +87,7 @@ private fun Gallery() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        AppText("Component gallery", style = AppTheme.type.pageTitleCompact)
+        AppText("Component gallery", style = AppTheme.type.pageTitle)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton("Default", {})
             AppButton("Primary", {}, style = ButtonStyle.PRIMARY)
@@ -118,7 +119,16 @@ private fun Gallery() {
         AppTextField("", {}, label = "API key", error = "That key was not accepted")
         Panel {
             ItemStatus.entries.forEach { s ->
-                ListRow(RowContent("${s.label} item", s, listOf("Payments revamp", "Due Nov 14"), source = "local"), {})
+                ListRow(
+                    RowContent(
+                        "${stringResource(s.label)} item",
+                        s,
+                        listOf("Payments revamp", "Due Nov 14"),
+                        source = "local"
+                    ),
+                    {
+                    }
+                )
             }
             ListRow(RowContent("Queued task", ItemStatus.OPEN, listOf("Not sent yet"), pending = true), {})
             // The tap-to-complete circle, on both row kinds, beside a row without it.

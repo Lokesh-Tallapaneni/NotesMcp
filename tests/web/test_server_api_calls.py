@@ -68,6 +68,12 @@ def test_item_reads_are_gets() -> None:
         "method": None,
         "body": None,
     }
+    # An item's relationships come with the item.
+    assert one("NM.server.items.relationships('i1')") == {
+        "path": "/api/v1/items/i1",
+        "method": None,
+        "body": None,
+    }
 
 
 def test_projects_are_resources() -> None:
@@ -82,25 +88,26 @@ def test_projects_are_resources() -> None:
         "body": {"name": "Q"},
     }
     assert one("NM.server.projects.archive('p1')") == {
-        "path": "/api/v1/projects/p1/archive",
-        "method": None,
-        "body": {},
+        "path": "/api/v1/projects/p1",
+        "method": "PATCH",
+        "body": {"archived": True},
     }
     assert one("NM.server.projects.restore('p1')") == {
-        "path": "/api/v1/projects/p1/restore",
-        "method": None,
-        "body": {},
+        "path": "/api/v1/projects/p1",
+        "method": "PATCH",
+        "body": {"archived": False},
     }
 
 
 def test_dependencies_and_links_are_created_and_deleted() -> None:
+    # A dependency is a link of type blocks: from must be done before to.
     assert one("NM.server.dependencies.add('a', 'b')") == {
-        "path": "/api/v1/dependencies",
+        "path": "/api/v1/links",
         "method": None,
-        "body": {"blocker_id": "a", "blocked_id": "b"},
+        "body": {"from_item_id": "a", "to_item_id": "b", "link_type": "blocks"},
     }
     assert one("NM.server.dependencies.remove('a', 'b')") == {
-        "path": "/api/v1/dependencies/a/b",
+        "path": "/api/v1/links?from_item_id=a&to_item_id=b&link_type=blocks",
         "method": "DELETE",
         "body": None,
     }
@@ -110,7 +117,7 @@ def test_dependencies_and_links_are_created_and_deleted() -> None:
         "body": {"from_item_id": "a", "to_item_id": "b", "link_type": None},
     }
     assert one("NM.server.links.remove('a', 'b', 'implements')") == {
-        "path": "/api/v1/links/a/b/implements",
+        "path": "/api/v1/links?from_item_id=a&to_item_id=b&link_type=implements",
         "method": "DELETE",
         "body": None,
     }
@@ -127,10 +134,10 @@ def test_tags_are_changed_by_id() -> None:
         "method": "PATCH",
         "body": {"name": "y"},
     }
-    assert one("NM.server.tags.merge('t1', 't2')") == {
-        "path": "/api/v1/tags/t1/merge",
-        "method": None,
-        "body": {"into_id": "t2"},
+    assert one("NM.server.tags.merge('t1', 'two')") == {
+        "path": "/api/v1/tags/t1",
+        "method": "PATCH",
+        "body": {"name": "two"},
     }
     assert one("NM.server.tags.remove('t1')") == {
         "path": "/api/v1/tags/t1",
@@ -242,19 +249,20 @@ def test_record_types_and_records_are_resources() -> None:
         one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
         is False
     )
-    assert one("NM.server.records.archive('r1', true)") == _call(
-        "/api/v1/records/r1/archive", None, {}
+    # Archiving one record is write_record with archived; a type's is its update.
+    assert one("NM.server.records.archive('r1', true, 'p1', 'Job')") == _call(
+        "/api/v1/records",
+        None,
+        {"project_id": "p1", "type_name": "Job", "record_id": "r1", "archived": True},
     )
-    assert one("NM.server.records.archive('r1', false)") == _call(
-        "/api/v1/records/r1/restore", None, {}
+    assert one("NM.server.records.archiveType('t1', false)") == _call(
+        "/api/v1/record-types/t1", "PATCH", {"archived": False}
     )
     assert one("NM.server.records.remove('r1')") == _call("/api/v1/records/r1", "DELETE", None)
 
 
 def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
-    assert one("NM.server.agents.messages(30)") == _call(
-        "/api/v1/agents/messages?limit=30", None, None
-    )
+    assert one("NM.server.agents.messages(30)") == _call("/api/v1/messages?limit=30", None, None)
 
 
 def _req(path: str, method: str | None = None, body: Any = None) -> dict[str, Any]:
@@ -276,12 +284,12 @@ def test_assignee_and_target_ride_the_consolidated_routes() -> None:
     )
 
 
-def test_search_is_find_items_with_text() -> None:
+def test_search_reads_the_search_route() -> None:
     assert one("NM.server.queries.search('a b', 8, 'off')") == _req(
-        "/queries/find-items?q=a%20b&limit=8&remote=off"
+        "/queries/search?q=a%20b&limit=8&remote=off"
     )
     assert one("NM.server.queries.search('x', 50, 'auto', true)") == _req(
-        "/queries/find-items?q=x&limit=50&remote=auto&compact=true"
+        "/queries/search?q=x&limit=50&remote=auto&compact=true"
     )
 
 
@@ -291,8 +299,12 @@ def test_list_reads_are_gets_with_query_strings() -> None:
     )
     assert one("NM.server.projects.list({ limit: 200 })") == _req("/projects?limit=200")
     assert one("NM.server.tags.list({ cursor: 'abc' })") == _req("/tags?cursor=abc")
-    assert one("NM.server.inbox.changes('abc')") == _req("/inbox/changes?cursor=abc")
-    assert one("NM.server.inbox.changes(null)") == _req("/inbox/changes")
+    assert one("NM.server.changes.pending('abc')") == _req(
+        "/changes?review=pending&limit=100&cursor=abc"
+    )
+    assert one("NM.server.changes.pending(null)") == _req("/changes?review=pending&limit=100")
+    assert one("NM.server.changes.activity(50)") == _req("/changes?days=30&limit=50")
+    assert one("NM.server.items.history('i1', 20)") == _req("/changes?item_id=i1&limit=20")
     assert one("NM.server.tags.list({})") == _req("/tags")
     assert one(
         "NM.server.queries.summarize({ group_by: ['tag', 'status'], is_task: true })"
@@ -303,15 +315,14 @@ def test_list_reads_are_gets_with_query_strings() -> None:
 
 
 def test_removals_use_delete_and_the_password_a_put() -> None:
+    # Emptying the archive is the purge route with all, never a route of its own.
     assert one("NM.server.archive.empty('EMPTY ARCHIVE')") == _req(
-        "/archive?confirm=EMPTY%20ARCHIVE", "DELETE"
+        "/archive/purge", None, {"all": True, "confirm": "EMPTY ARCHIVE"}
     )
     assert one("NM.server.archive.remove(['a', 'b'])") == _req(
-        "/archive/items?ids=a&ids=b", "DELETE"
+        "/archive/purge", None, {"ids": ["a", "b"]}
     )
-    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req(
-        "/settings/api-keys/nmk_x", "DELETE"
-    )
+    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req("/api-keys/nmk_x", "DELETE")
     assert one("NM.server.settings.revokeSessions()") == _req("/settings/sessions", "DELETE")
     assert one("NM.server.settings.setSignInPassword({ password: 'p' })") == _req(
         "/settings/sign-in-password", "PUT", {"password": "p"}

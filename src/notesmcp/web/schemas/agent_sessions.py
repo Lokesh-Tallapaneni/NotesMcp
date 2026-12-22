@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
+from pydantic import Field
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
 
 class AgentPausedThreadResponse(WireModel):
-    # Pass this to POST /agent-sessions/pairs/resume.
+    # Pass this to POST /agents/pairs/resume.
     pair: str
     peer: str
     peer_name: str
 
 
+class AgentModelResponse(WireModel):
+    # What to send as ``model``; the provider's own id or alias.
+    id: str
+    name: str
+    description: str
+
+
 class AgentSessionResponse(WireModel):
     id: str
     name: str
-    # claude, codex or hermes, and how to show it.
+    # A registered runtime name (claude, codex, hermes, ...), and how to show it.
     runtime: str
     runtime_label: str
     workdir: str
-    # read-only, edit or full.
+    # read-only, edit, ask or full.
     permission_mode: str
     model: str | None
     # What the person said it does ("Writes and runs tests"); sent with every turn.
@@ -47,6 +56,15 @@ class AgentSessionResponse(WireModel):
     state_since: str | None = None
     # When a usage limit lets it answer again (state limited); null when the reset is not known.
     resume_at: str | None = None
+    # The provider's models while the agent runs; empty when it lists none or is stopped.
+    models: list[AgentModelResponse] = Field(default_factory=list)
+    # Whether a mode or model change applies without a restart (the session goes on).
+    switches_live: bool = False
+    # False when its provider runs commands and code without asking (Hermes Agent): read-only
+    # and edit then limit only its file edits.
+    asks_before_commands: bool = True
+    # The permission modes it may have; "ask" only where the runtime can ask you.
+    modes: list[str] = Field(default_factory=list)
 
 
 class AgentRuntimeResponse(WireModel):
@@ -55,6 +73,12 @@ class AgentRuntimeResponse(WireModel):
     # Whether its program is installed on the server's computer, and if not, the sentence why.
     available: bool
     reason: str | None
+    # The permission modes its agents may have.
+    modes: list[str] = Field(default_factory=list)
+
+
+class AgentRuntimesResponse(PageFields):
+    items: list[AgentRuntimeResponse]
 
 
 class AgentSessionsResponse(PageFields):
@@ -68,3 +92,7 @@ class AgentSessionsResponse(PageFields):
     pair_limit: int
     # A working-folder hint in the server's own path style (the form's placeholder).
     workdir_example: str
+    # Whether the caller may give an agent full access (only on the server's computer).
+    full_here: bool
+    # The folders agents already work in, most recently changed first (New agent offers them).
+    workdirs: list[str]

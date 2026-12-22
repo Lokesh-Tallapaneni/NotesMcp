@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks, fenced_items_sql, instant
+from notesmcp.cache._types import chunks, fenced_items_sql, utc_iso
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
@@ -112,12 +112,18 @@ class ChangesMixin(CacheHost):
         return int(row["id"]) if row else 0
 
     @writes
-    async def record_sync_changes(
-        self, *, source: str, label: str, changes: list[tuple[str, str, dict[str, Any] | None]]
+    async def record_changes(
+        self,
+        *,
+        actor_prefix: str,
+        actor_label: str,
+        changes: list[tuple[str, str, dict[str, Any] | None]],
+        request_id: str | None = None,
+        by_agent: bool = False,
     ) -> None:
-        """Log what a sync wrote, as ``(item_id, op, diff)``, inside the write that made it.
+        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement.
 
-        No live event per row: the sync tells open pages once, when it has finished.
+        No live event per row: the caller tells open pages once, when it has finished.
         """
         if not changes:
             return
@@ -125,15 +131,17 @@ class ChangesMixin(CacheHost):
         await self._db.executemany(
             "INSERT INTO item_changes "
             "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
-            "VALUES (?, ?, ?, ?, NULL, ?, ?, 0)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     item_id,
                     op,
-                    f"{SOURCE_ACTOR_PREFIX}{source}",
-                    label,
+                    actor_prefix,
+                    actor_label,
+                    request_id,
                     at,
                     json.dumps(diff) if diff else None,
+                    int(by_agent),
                 )
                 for item_id, op, diff in changes
             ],
@@ -153,9 +161,10 @@ class ChangesMixin(CacheHost):
             f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
             # A webhook, on or off, has not read past its cursor yet: keep what it will send.
             "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
-            (cutoff.isoformat(),),
+            (utc_iso(cutoff),),
         )
 
+    @writes
     async def record_refusal(
         self,
         *,
@@ -206,33 +215,17 @@ class ChangesMixin(CacheHost):
         }
         await self.defer_until_commit(lambda: _notify(listener, event))
 
-    async def list_unreviewed_changes(
-        self, *, limit: int = 100, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Changes made by agents that nobody has accepted or reverted, newest first, below
-        ``before_id`` when given (a review between pages cannot skip a row)."""
-        db = self._db
-        below, params = ("AND c.id < ? ", [before_id]) if before_id is not None else ("", [])
-        fence, fence_params = fenced_items_sql(self._fence, "c.item_id")
-        async with db.query(
-            "SELECT c.*, i.title AS item_title, i.source AS item_source, i.is_task AS item_is_task "
-            "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
-            "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
-            f"AND c.{_NOT_TAG}{fence} {below}"
-            "ORDER BY c.id DESC LIMIT ?",
-            (*fence_params, *params, limit),
-        ) as cur:
-            return [dict(r) async for r in cur]
-
     @writes
-    async def accept_unreviewed_changes(self, *, limit: int) -> int:
-        """Accept the newest ``limit`` unreviewed agent changes at once; returns how many."""
+    async def accept_unreviewed_changes(self, *, limit: int, up_to_id: int | None = None) -> int:
+        """Accept the newest ``limit`` unreviewed agent changes at once, none newer than
+        ``up_to_id`` when given; returns how many."""
         db = self._db
+        upto, upto_params = (" AND id <= ?", [up_to_id]) if up_to_id is not None else ("", [])
         changed = await db.execute(
             "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND by_agent = 1 AND {_NOT_TAG} ORDER BY id DESC LIMIT ?)",
-            (datetime.now(UTC).isoformat(), limit),
+            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?)",
+            (datetime.now(UTC).isoformat(), *upto_params, limit),
         )
         return changed
 
@@ -263,8 +256,8 @@ class ChangesMixin(CacheHost):
         async with db.query(
             "SELECT COUNT(DISTINCT c.item_id) FROM item_changes c JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.by_agent = 1 AND c.op = 'mark_done' "
-            f"AND i.done = 1 AND {instant('i.done_at')} >= julianday(?){fence}",
-            (since.isoformat(), *fence_params),
+            f"AND i.done = 1 AND i.done_at >= ?{fence}",
+            (utc_iso(since), *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
@@ -316,15 +309,41 @@ class ChangesMixin(CacheHost):
             )
 
     async def list_changes(
-        self, *, limit: int = 50, before_id: int | None = None, since: datetime | None = None
+        self,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        since: datetime | None = None,
+        item_id: str | None = None,
+        pending_review: bool = False,
+        by_agent: bool | None = None,
+        op: str | None = None,
+        refused: bool = False,
     ) -> list[dict[str, Any]]:
-        """The change log newest first, joined with item titles, for the Activity page."""
+        """The change log newest first, joined with item titles: below ``before_id``, at or after
+        ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet; narrowed to
+        agents or people (``by_agent``), one ``op``, or refused writes."""
         db = self._db
         conditions: list[str] = []
         params: list[Any] = []
+        if item_id is not None:
+            conditions.append("c.item_id = ?")
+            params.append(item_id)
+        if pending_review:
+            conditions.append(
+                f"c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 AND c.{_NOT_TAG}"
+            )
+        if by_agent is not None:
+            conditions.append("c.by_agent = ?")
+            params.append(1 if by_agent else 0)
+        if op is not None:
+            conditions.append("c.op = ?")
+            params.append(op)
+        if refused:
+            conditions.append("c.op LIKE 'refused:%'")
         if since is not None:
             conditions.append("c.at >= ?")
-            params.append(since.isoformat())
+            params.append(utc_iso(since))
         if before_id is not None:
             conditions.append("c.id < ?")
             params.append(before_id)
@@ -336,6 +355,30 @@ class ChangesMixin(CacheHost):
         async with db.query(LIST_CHANGES_SQL.format(where=where), (*params, limit)) as cur:
             return [dict(r) async for r in cur]
 
+    async def count_changes_by_who_since(self, since: datetime) -> dict[str, int]:
+        """Changes logged at or after ``since``: by agents and by people here (a source's own sync
+        is neither), and where the agents' reviewable ones stand. Refused writes are not changes."""
+        db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        reviewable = "by_agent = 1 AND diff IS NOT NULL"
+        async with db.query(
+            "SELECT "
+            "COALESCE(SUM(CASE WHEN by_agent = 1 THEN 1 ELSE 0 END), 0) AS agents, "
+            "COALESCE(SUM(CASE WHEN by_agent = 0 AND actor_prefix NOT LIKE ? THEN 1 ELSE 0 END), 0)"
+            " AS you, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NOT NULL "
+            "AND review_state = 'accepted' THEN 1 ELSE 0 END), 0) AS kept, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NULL THEN 1 ELSE 0 END), 0)"
+            " AS waiting, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NOT NULL "
+            "AND review_state = 'reverted' THEN 1 ELSE 0 END), 0) AS undone "
+            f"FROM item_changes WHERE at >= ? AND op NOT LIKE 'refused:%'{fence}",
+            (f"{SOURCE_ACTOR_PREFIX}%", utc_iso(since), *fence_params),
+        ) as cur:
+            row = await cur.fetchone()
+        keys = ("agents", "you", "kept", "waiting", "undone")
+        return {key: int(row[key]) if row else 0 for key in keys}
+
     async def list_changes_by_actor_since(self, since: datetime) -> dict[str, int]:
         """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
         db = self._db
@@ -343,38 +386,28 @@ class ChangesMixin(CacheHost):
         async with db.query(
             f"SELECT actor_prefix, COUNT(*) AS n FROM item_changes WHERE at >= ?{fence} "
             "GROUP BY actor_prefix",
-            (since.isoformat(), *fence_params),
+            (utc_iso(since), *fence_params),
         ) as cur:
             return {str(r["actor_prefix"]): int(r["n"]) async for r in cur}
 
     async def get_last_change_by_actor(self) -> dict[str, dict[str, Any]]:
         """The most recent change made by each key prefix (for the "connected agents" panel)."""
         db = self._db
-        async with db.query(
-            "SELECT c.* FROM item_changes c JOIN ("
-            "SELECT actor_prefix, MAX(id) AS mid FROM item_changes GROUP BY actor_prefix) m "
-            "ON m.mid = c.id"
-        ) as cur:
-            return {str(r["actor_prefix"]): dict(r) async for r in cur}
-
-    async def list_item_changes(
-        self, item_id: str, *, limit: int = 50, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Changes to one item, newest first; below ``before_id`` when given."""
-        db = self._db
-        below, params = ("AND id < ? ", [before_id]) if before_id is not None else ("", [])
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with db.query(
-            f"SELECT * FROM item_changes WHERE item_id = ?{fence} {below}ORDER BY id DESC LIMIT ?",
-            (item_id, *fence_params, *params, limit),
+            "SELECT c.* FROM item_changes c JOIN ("
+            f"SELECT actor_prefix, MAX(id) AS mid FROM item_changes WHERE TRUE{fence} "
+            "GROUP BY actor_prefix) m ON m.mid = c.id",
+            fence_params,
         ) as cur:
-            return [dict(r) async for r in cur]
+            return {str(r["actor_prefix"]): dict(r) async for r in cur}
 
     async def get_latest_changes_by_ids(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
         """The most recent change per item, for list views that show who touched what."""
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         out: dict[str, dict[str, Any]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
@@ -382,9 +415,9 @@ class ChangesMixin(CacheHost):
             async with db.query(
                 "SELECT c.* FROM item_changes c JOIN ("
                 "SELECT item_id, MAX(id) AS mid FROM item_changes "
-                f"WHERE item_id IN ({placeholders}) AND op NOT LIKE 'refused:%' "
+                f"WHERE item_id IN ({placeholders}) AND op NOT LIKE 'refused:%'{fence} "
                 "GROUP BY item_id) m ON m.mid = c.id",
-                chunk,
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     out[str(row["item_id"])] = dict(row)
@@ -395,13 +428,14 @@ class ChangesMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         out: dict[str, dict[str, Any]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             async with db.query(
                 "SELECT item_id, actor_label, by_agent FROM item_changes WHERE op = 'add_item' "
-                f"AND item_id IN ({','.join('?' * len(chunk))})",
-                chunk,
+                f"AND item_id IN ({','.join('?' * len(chunk))}){fence}",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     out[str(row["item_id"])] = {

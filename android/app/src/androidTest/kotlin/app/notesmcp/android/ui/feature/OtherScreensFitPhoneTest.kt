@@ -6,23 +6,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
-import app.notesmcp.android.domain.model.InboxContent
-import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.Upcoming
-import app.notesmcp.android.ui.feature.inbox.InboxActionsUiState
-import app.notesmcp.android.ui.feature.inbox.inboxSections
 import app.notesmcp.android.ui.feature.lists.archiveRows
 import app.notesmcp.android.ui.feature.lists.sourceRows
 import app.notesmcp.android.ui.feature.lists.tagRows
 import app.notesmcp.android.ui.feature.map.mapRows
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import app.notesmcp.android.ui.feature.projects.archivedRows
+import app.notesmcp.android.ui.feature.review.AlsoWaiting
+import app.notesmcp.android.ui.feature.review.ReviewActionsUiState
+import app.notesmcp.android.ui.feature.review.reviewSections
 import app.notesmcp.android.ui.feature.search.idleRows
 import app.notesmcp.android.ui.feature.upcoming.upcomingRows
 import java.time.LocalDate
@@ -98,8 +98,13 @@ class OtherScreensFitPhoneTest {
     }
 
     private val inbox: LazyListScope.() -> Unit = {
-        val content = InboxContent(listOf(change), listOf(source.copy(error = LONG, health = "red")), listOf(task))
-        inboxSections(content, InboxTab.ALL, onOpen = {}, review = InboxActionsUiState(), onReview = {})
+        reviewSections(
+            ReviewContent(listOf(change)),
+            onOpen = {},
+            review = ReviewActionsUiState(),
+            onReview = {},
+            elsewhere = AlsoWaiting(agents = 12, sources = 3)
+        )
     }
 
     @Test
@@ -141,8 +146,8 @@ class OtherScreensFitPhoneTest {
     fun upcomingRowsFitAtDoubleFont() = showDouble(upcoming)
 
     @Test
-    fun inboxRowsFit() = show(inbox)
+    fun reviewRowsFit() = show(inbox)
 
     @Test
-    fun inboxRowsFitAtDoubleFont() = showDouble(inbox)
+    fun reviewRowsFitAtDoubleFont() = showDouble(inbox)
 }

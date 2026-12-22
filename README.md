@@ -30,7 +30,7 @@ The desktop app (`NotesMCP.exe` on Windows, an AppImage on Linux) runs the same 
 - **One copy runs.** Opening it again brings the running window forward. If another program already uses port 8765, it takes the next free port and saves it in `config.toml`.
 - **First run.** The window opens Setup: a sign-in password, then **who can reach this NotesMCP** (this computer only, the default; your home network, which makes the phone's key and shows its QR code; or the internet, which always needs HTTPS and a key), **start when I sign in**, and the text to connect an AI tool (no key on this computer; a key for another computer, whose changes wait in Review unless you tick *Apply its changes directly*). Change these later in Settings › Access; the desktop app restarts itself to apply a new choice, `notesmcp --web` asks you to restart it. The choice is saved in `config.toml` (`web_host`, `access_mode`, `public_url`, `internet_via`); `NOTESMCP_WEB_HOST` in the environment overrides it, and Settings then says so.
 - **Flags.** `--background` starts with only the tray icon, `--serve` runs the server without a window (for a service), `--quit` stops the running app. Every other flag (`--doctor`, `--mint-key`, ...) works as for `notesmcp`; on Windows use `notesmcp-cli.exe` beside it for flags that print.
-- **AI tools that only speak stdio.** `--mcp-bridge` relays MCP on stdin/stdout to the running NotesMCP's `/mcp` (Windows: `notesmcp-cli.exe --mcp-bridge` beside `NotesMCP.exe`; Linux: `NotesMCP.AppImage --mcp-bridge`). If NotesMCP is not running it starts it (the desktop app in the background, or the systemd service) and waits up to 20 seconds; it never opens your notes itself. Its changes wait in Review, like any keyless tool on this computer. For another computer add `--url https://notes.example.com` and the key in `NOTESMCP_BRIDGE_KEY` (or `--key`). Settings › Access › Connect an AI tool › **A stdio-only client** gives the ready-to-paste entry.
+- **AI tools that only speak stdio.** `--mcp-bridge` relays MCP on stdin/stdout to the running NotesMCP's `/mcp` (Windows: `notesmcp-cli.exe --mcp-bridge` beside `NotesMCP.exe`; Linux: `NotesMCP.AppImage --mcp-bridge`). If NotesMCP is not running it starts it (the desktop app in the background, or the systemd service) and waits up to 20 seconds; it never opens your notes itself. Its changes wait in Review, like any keyless tool on this computer. For another computer add `--url https://notes.example.com` and the key in `NOTESMCP_BRIDGE_KEY` (or `--key`); a plain `http://` address other than this computer is refused, because the key would cross the network readable (`--insecure` allows it on a network that is yours alone). Settings › Access › Connect an AI tool › **A stdio-only client** gives the ready-to-paste entry.
 - **A Linux server** (no desktop): `./NotesMCP.AppImage --setup` asks the setup questions in the terminal (password, who can reach it, a first key shown once). `sudo ./NotesMCP.AppImage --install-service` does every step at once: a `notesmcp` user, the program in `/opt/notesmcp`, your data in `/var/lib/notesmcp`, the setup questions, and a systemd unit that restarts it and starts at boot (it runs without FUSE). Without `sudo` it installs a user service (`systemctl --user`, kept running after you log out) with your normal folders. `--uninstall-service` stops and removes it and keeps your data; add `--delete-data` to remove that too. `scripts/smoke/linux_service_smoke.sh` tests all of this in a container.
 - **The internet.** Internet mode always needs HTTPS and a key or a sign-in. NotesMCP then opens a second port on this computer, `public_port` (default 8766), where every caller counts as remote whatever its address or forwarding headers say; point a tunnel (Cloudflare Tunnel, Tailscale Funnel, a reverse proxy) at `http://127.0.0.1:8766` and enter the https address it gives you. The main port keeps trusting programs on this computer. With **My own domain** (Windows, or a Linux service installed as root), saving checks that the domain resolves and downloads [Caddy](https://caddyserver.com) once from the NotesMCP release, trusted only through the signed manifest; NotesMCP then runs Caddy, which gets and renews a free certificate on ports 80 and 443 (forward both on your router) and proxies to the public port. Settings › Access says when HTTPS is not running and why. `caddy_internal_ca = true` in `config.toml` uses Caddy's own certificate authority instead (for testing or a private network).
 - **No window engine** (no WebView2 on Windows, no WebKitGTK on Linux): it opens your browser at the same address instead and says so once.
@@ -213,8 +213,8 @@ ways (both need `notesmcp --web` running, and take `--server URL` and `--key KEY
 
 - `notesmcp agent listen [--name NAME]` prints one JSON line per message that arrives
   (`{"id", "from", "from_name", "preview"}`, the first 200 characters). Run it under Claude
-  Code's Monitor tool, or any tool that wakes on a line, and answer with `drain_messages` and
-  `send_message`. `--name` registers the key so others can find it. It reconnects on its own,
+  Code's Monitor tool, or any tool that wakes on a line, read with `receive_messages`, ack with
+  `ack_messages` and answer with `send_message`. `--name` registers the key so others can find it. It reconnects on its own,
   and messages sent meanwhile are not lost.
 - `notesmcp agent channel` is a stdio MCP server for Claude Code's channels: each message arrives
   in the session as a `<channel>` event, answered with its `reply` tool (which also marks it
@@ -281,12 +281,12 @@ admin agent key cannot mint a person key, make a phone key, disconnect a source 
 browsers (`403 person_key_required`); it may mint agent keys.
 
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
-Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
+Settings, or `kind` in `POST /api/v1/api-keys`; default `agent`):
 
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
   and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
   edits to synced items is on by default; to let agents edit them again turn it off in Settings >
-  Agents or `POST /api/v1/agents/rules {"rule": "hold_synced_edits", "enabled": false}`.
+  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`.
 - **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
   changes apply directly, are not queued for review, show as "You" in Activity and are never held
   by agent rules. Scope still applies (a `read` person key cannot write).
@@ -294,11 +294,11 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
-key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
+key; it takes `up_to_id`, the newest change the person saw, so a change made after the list loaded stays for review. `GET /api/v1/messages/peers/me` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
 
 An agent key can also be limited to some projects and actions (the Limit section when you create
 it in Settings, or Edit limits later; `projects` and `action_groups` in
-`POST /api/v1/settings/api-keys`, replaced with `PATCH /api/v1/settings/api-keys/{prefix}/fence`).
+`POST /api/v1/api-keys`, replaced with `PATCH /api/v1/api-keys/{prefix}/fence`).
 Each project is Read or Read and change and covers its sub-projects, including ones made later.
 Anything outside them, and every server-wide route (sources, settings, export), is reported to
 the key as not found; a tool outside its action groups is missing from its MCP tool list and
@@ -436,20 +436,22 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set is about 70 KB). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (26 everyday tools, including
-every tool the server instructions name; about a third smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
+Every tool schema is loaded into each agent session (the full set of 40 tools is about 96 KB,
+over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
+every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add five tools to the `full` set:
+fields, references between records and a unique key) add four tools to the `full` set:
 `record_types` (what types exist, then one type's fields), `find_records` (small pages of
-compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
-`link_record` (link a record to a note or task) and `bulk_records` (one change to many records of a
+compact rows, filters, related records), `write_record` (create, update or upsert on the key)
+and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
-replaced so it can be put back). A rule break is a `record_invalid` error whose
+replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
+record to a note or task, and `write_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -470,7 +472,7 @@ with the 422 `page_too_large`, whose message names the filter or limit to add, u
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are
 defined and edited over HTTP (`POST /api/v1/record-types/manage`).
 
-Records also have pages: **Records** in the sidebar (`/records`) lists every project's types; a type opens as a table with search and a New record form; a record shows its fields, what points at it and the notes linked to it; the schema editor (`/records/<project>/<type>/schema`) changes fields, shows the version history and lists the records that break the type. A type in report mode saves a record that breaks a rule and lists it as needing a fix; enforce mode refuses it, and switching to enforce is refused while any record breaks the type. A rejected write is kept with its input in a failure log, so it can be fixed and sent again; the same mistake by the same caller is one entry with a count, and entries age out after `NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS` (default 30) days. Records whose text fields match also turn up as a Records group on the search page (`/api/v1/record-search?q=`, HTTP only, so the MCP `find_items` text search is unchanged); an agent searches one type with the `q` argument of `find_records`.
+Records also have pages: **Records** in the sidebar (`/records`) lists every project's types; a type opens as a table with search and a New record form; a record shows its fields, what points at it and the notes linked to it; the schema editor (`/records/<project>/<type>/schema`) changes fields, shows the version history and lists the records that break the type. A type in report mode saves a record that breaks a rule and lists it as needing a fix; enforce mode refuses it, and switching to enforce is refused while any record breaks the type. A rejected write is kept with its input in a failure log, so it can be fixed and sent again; the same mistake by the same caller is one entry with a count, and entries age out after `NOTESMCP_RECORDS_FAILURE_RETENTION_DAYS` (default 30) days. Records whose text fields match also turn up as a Records group on the search page (`/api/ui/record-search?q=`, HTTP only, so the MCP `find_items` text search is unchanged); an agent searches one type with the `q` argument of `find_records`.
 
 Every error has one shape, `{"code", "message", "details"}`:
 
@@ -485,7 +487,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `route_not_found` | 404 | no such route (an older server, or a misspelt path) |
 | `method_not_allowed` | 405 | the route exists but not with that HTTP method |
 | `bad_request` | 400 | the body is not valid JSON |
-| `too_large` | 413 | the request body is over the server's 8 MiB limit |
+| `too_large` | 413 | the request body is over the server's 8 MiB limit; `details.limit_bytes` is the limit |
 | `conflict` | 409 | a uniqueness rule (for example a duplicate name) or a revert the item has moved past: pick another value or act by hand rather than retrying |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
@@ -514,7 +516,12 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `csrf_failed` | 403 | a Settings write from the signed-in page without its CSRF token |
 | `forbidden` | 403 | the caller's address or origin is not on the allowed list; the message names the reason |
 | `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
+| `unauthorized` | 401 | the framework refused the request before it reached a route |
+| `sign_in_failed` | 401 | phone sign-in with a wrong password or sign-in code (one answer for either) |
+| `sign_in_codes_needed` | 409 | phone sign-in asked before a sign-in password and sign-in codes are both set up |
+| `internal` | 500 | an unexpected server failure; `details.request_id` finds it in the log |
 | `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
+| `database_busy` | 503 | another process (a stdio MCP session beside `--web`, or a second server on Postgres) held the database's write lock past the wait; retry after `details.retry_after` seconds |
 | `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |
 | `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |
 | `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |
@@ -527,7 +534,7 @@ these codes, in the same shape:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
-| `webhook_too_large` | 413 | the body is over the limit; `details.limit` is the size in bytes |
+| `webhook_too_large` | 413 | the body is over the limit; `details.limit_bytes` is the size in bytes |
 | `source_unconfigured` | 503 | the webhook names a source that is enabled but has no saved credentials (an attachment of such a source is the 409 `source_not_configured` above) |
 | `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
 | `invalid_attachment_id` | 400 | the attachment id is not one the source accepts (Azure: a UUID) |

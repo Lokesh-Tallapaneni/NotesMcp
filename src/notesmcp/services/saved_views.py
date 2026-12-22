@@ -206,7 +206,7 @@ async def _record_type(
 ) -> RecordTypeDef:
     type_id = page.removeprefix(RECORD_TYPE)
     missing = f"record type not found: {type_id}"
-    row = await agg.cache.get_record_type(type_id) if type_id else None
+    row = await agg.cache.records.get_record_type(type_id) if type_id else None
     if row is None or row["archived"]:
         raise NotFoundError(missing)
     fence_scope.require_project(row["project_id"], access, missing=missing)
@@ -279,6 +279,8 @@ async def rename_view(agg: AggregatorService, view_id: str, name: str) -> SavedV
 
 
 async def delete_view(agg: AggregatorService, view_id: str) -> None:
-    """Remove a view."""
+    """Remove a view; a key that cannot see it gets not found, as for a rename."""
+    if await agg.cache.get_saved_view(view_id) is None:
+        raise NotFoundError(f"saved view not found: {view_id}")
     if not await agg.cache.delete_saved_view(view_id):
         raise NotFoundError(f"saved view not found: {view_id}")

@@ -62,15 +62,23 @@ private val SAFE_LINK = Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CA
  */
 fun isSafeLink(url: String): Boolean = SAFE_LINK.containsMatchIn(url)
 
+private val WEB_LINK = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
+
+/** An item's link to its source page opens in the browser only when it is a plain web address (as NM.safeUrl). */
+fun isWebLink(url: String): Boolean = WEB_LINK.matches(url)
+
 @Composable
 private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors
     val code = AppTheme.type.codeInline
     val wiki = LocalWikiLinks.current
+    val refs = LocalItemRefs.current
     val files = LocalAttachmentLinks.current
-    return buildAnnotatedString {
-        Markdown.spans(text).forEach { span ->
-            appendSpan(span, InlineLook(colors.selected, code, colors.accent, colors.accentSoft), wiki, files)
+    // Built once per text and look, so a streamed chat answer does not rebuild every finished paragraph per token.
+    return remember(text, colors, code, wiki, refs, files) {
+        buildAnnotatedString {
+            val look = InlineLook(colors.selected, code, colors.accent, colors.accentSoft)
+            Markdown.spans(text).forEach { span -> appendSpan(span, look, Opens(wiki, refs, files)) }
         }
     }
 }
@@ -86,7 +94,7 @@ private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
 )
 
 /** The title a rendered body sits under (an item or note page), as the web's phone title. */
-internal fun titleStyle(type: AppTypography): TextStyle = type.pageTitleCompact
+internal fun titleStyle(type: AppTypography): TextStyle = type.pageTitle
 
 /** Body headings take the web's roles (claudedocs/typography.md), so none is as large as the title. */
 internal fun headingStyle(level: Int, type: AppTypography): TextStyle = when {
@@ -98,30 +106,22 @@ internal fun headingStyle(level: Int, type: AppTypography): TextStyle = when {
 private const val LAST_HEADING_LEVEL = 2
 private const val SUBHEADING_LEVEL = 3
 
-private fun AnnotatedString.Builder.appendSpan(
-    span: MarkdownSpan,
-    look: InlineLook,
-    wiki: ((String) -> Unit)?,
-    files: ((String, String) -> Unit)?
-) {
+/** What a tap on an in-app link opens; a null one leaves its links as plain text. */
+private class Opens(val wiki: ((String) -> Unit)?, val refs: ItemRefLinks?, val files: ((String, String) -> Unit)?)
+
+private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineLook, opens: Opens) {
     val style = look.styleOf(span)
     val linkStyle = TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline))
-    val target = span.wiki
+    if (appendInApp(span, style, linkStyle, opens)) return
     val link = span.link
-    val attachment = link?.let(::attachmentIdOf)
     when {
-        // An attachment link opens the file in the app's viewer; it never becomes a URL.
-        attachment != null -> appendAttachment(span.text, style, linkStyle, attachment, files)
-        // A wiki link opens the note in the app; it never becomes a URL.
-        target != null && wiki != null ->
-            withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
-        target != null -> append(span.text)
         span.note != null -> withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = NOTE_SIZE)) {
             append(span.note)
         }
-        // A mention names a person; there is nothing to open, so it is never a link.
+        // A mention names a person; there is nothing to open, so it is never a link. Colour and tint set it
+        // apart, so it keeps the text's weight.
         span.mention != null -> withStyle(
-            style.merge(SpanStyle(color = look.accent, background = look.accentSoft, fontWeight = FontWeight.SemiBold))
+            style.merge(SpanStyle(color = look.accent, background = look.accentSoft))
         ) {
             append(span.text)
         }
@@ -130,6 +130,30 @@ private fun AnnotatedString.Builder.appendSpan(
         }
         else -> withStyle(style) { append(if (link != null) "${span.text} ($link)" else span.text) }
     }
+}
+
+/** Attachment, wiki and item-number links open inside the app and never become a URL; true when [span] was one. */
+private fun AnnotatedString.Builder.appendInApp(
+    span: MarkdownSpan,
+    style: SpanStyle,
+    linkStyle: TextLinkStyles,
+    opens: Opens
+): Boolean {
+    val attachment = span.link?.let(::attachmentIdOf)
+    val target = span.wiki
+    val refItem = span.ref?.let { opens.refs?.ids?.get(it) }
+    val openRef = opens.refs?.open
+    val wiki = opens.wiki
+    when {
+        attachment != null -> appendAttachment(span.text, style, linkStyle, attachment, opens.files)
+        target != null && wiki != null ->
+            withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
+        target != null -> append(span.text)
+        refItem != null && openRef != null ->
+            withLink(LinkAnnotation.Clickable("ref", linkStyle) { openRef(refItem) }) { append(span.text) }
+        else -> return false
+    }
+    return true
 }
 
 private fun AnnotatedString.Builder.appendAttachment(
@@ -159,8 +183,9 @@ fun MarkdownView(body: String, modifier: Modifier = Modifier, checklist: Checkli
 /** The blocks of [body] without a page's width and padding, for a body inside a card or a chat bubble. */
 @Composable
 fun MarkdownBlocks(body: String, modifier: Modifier = Modifier, checklist: Checklist? = null) {
+    val blocks = remember(body) { Markdown.blocks(body) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Markdown.blocks(body).forEach { block -> BlockView(block, checklist) }
+        blocks.forEach { block -> BlockView(block, checklist) }
     }
 }
 

@@ -66,8 +66,7 @@ class PalettePickerTest {
             }
         }
         rule.onNodeWithText(
-            "Light or dark follows this phone's setting. On: dark mode uses a black page, which uses less power on " +
-                "OLED screens."
+            "Dark mode uses a black page, which saves power on OLED screens."
         ).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Black when dark", substring = true).performScrollTo().performClick()
         rule.waitForIdle()

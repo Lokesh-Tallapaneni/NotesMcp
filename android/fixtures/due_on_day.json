@@ -1,0 +1,40 @@
+{
+  "_about": "A day picked for one item's due date keeps its time of day on the server's clock, else midnight (NM.dueOnDay on the web, PickDate.keepTime on the phone). Not a server answer.",
+  "cases": [
+    {
+      "why": "no time yet: the day starts at midnight",
+      "zone": "Asia/Kolkata",
+      "day": "2026-12-18",
+      "due_at": null,
+      "wall": "2026-12-18T00:00"
+    },
+    {
+      "why": "keeps the time it had",
+      "zone": "Asia/Kolkata",
+      "day": "2026-12-18",
+      "due_at": "2026-12-15T15:30:00+05:30",
+      "wall": "2026-12-18T15:30"
+    },
+    {
+      "why": "a UTC due is read on the server's clock",
+      "zone": "Asia/Kolkata",
+      "day": "2026-12-18",
+      "due_at": "2026-12-15T10:00:00Z",
+      "wall": "2026-12-18T15:30"
+    },
+    {
+      "why": "across a clock change the wall time stays",
+      "zone": "America/New_York",
+      "day": "2027-03-15",
+      "due_at": "2027-03-10T14:00:00Z",
+      "wall": "2027-03-15T09:00"
+    },
+    {
+      "why": "midnight stays midnight",
+      "zone": "Pacific/Auckland",
+      "day": "2026-12-20",
+      "due_at": "2026-12-17T11:00:00Z",
+      "wall": "2026-12-20T00:00"
+    }
+  ]
+}

@@ -7,10 +7,16 @@
 CREATE COLLATION IF NOT EXISTS nocase
   (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 
+-- A value without an offset is UTC, as in SQLite, so the answer never depends on the session's
+-- zone; that makes it IMMUTABLE, and julianday(due_at) and julianday(snoozed_until) indexable.
 CREATE OR REPLACE FUNCTION julianday(value text) RETURNS double precision
-LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN value ~ '^\d{4}-\d{2}-\d{2}'
-    THEN EXTRACT(EPOCH FROM value::timestamptz)::double precision / 86400.0 + 2440587.5 END
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE
+    WHEN value !~ '^\d{4}-\d{2}-\d{2}' THEN NULL
+    WHEN value ~ '\d{2}:\d{2}(:\d{2}(\.\d*)?)?\s*([Zz]|[+-]\d{2}(:?\d{2})?)$'
+      THEN EXTRACT(EPOCH FROM value::timestamptz)::double precision / 86400.0 + 2440587.5
+    ELSE EXTRACT(EPOCH FROM value::timestamp)::double precision / 86400.0 + 2440587.5
+  END
 $$;
 
 -- A string comes back unquoted, true and false as 1 and 0, anything else as JSON text.

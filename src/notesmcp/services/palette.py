@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
-from urllib.parse import urlencode
+from typing import NotRequired, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Project
+from notesmcp.core.paths import PAGES, item_page_url, project_page_url, search_page_url
 from notesmcp.services._shared import project_path
+
+
+class PaletteEntry(TypedDict):
+    """One line of the command palette; ``id`` for an item, ``action`` for a command."""
+
+    kind: str
+    label: str
+    sub: str
+    href: str
+    id: NotRequired[str]
+    action: NotRequired[str]
+    group: NotRequired[str]
+
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
 COMMANDS: tuple[tuple[str, str, str], ...] = (
@@ -24,18 +37,18 @@ def _paths(projects: Sequence[Project]) -> dict[str, str]:
     return {pid: project_path(pid, rows) for pid in rows}
 
 
-def _project_entry(project: Project, paths: dict[str, str]) -> dict[str, Any]:
+def _project_entry(project: Project, paths: dict[str, str]) -> PaletteEntry:
     """A project by its path, opening its own page: sibling projects may share a name."""
     return {
         "kind": "project",
         "id": str(project.id),
         "label": paths[str(project.id)],
         "sub": "",
-        "href": f"/projects/{project.id}",
+        "href": project_page_url(str(project.id)),
     }
 
 
-def _commands(fragment: str) -> list[dict[str, str]]:
+def _commands(fragment: str) -> list[PaletteEntry]:
     frag = fragment.strip().lower()
     return [
         {"kind": "command", "label": label, "sub": hint, "href": f"#cmd-{cid}", "action": cid}
@@ -47,14 +60,14 @@ def _commands(fragment: str) -> list[dict[str, str]]:
 _MAX_ENTRIES = 30
 
 
-async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
+async def palette_entries(svc: AggregatorService, q: str) -> list[PaletteEntry]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
     Capped at _MAX_ENTRIES after de-duplicating by (kind, href); one entry opens the Search page;
     item and note entries carry the item id.
     """
     q = (q or "").strip()
-    items: list[dict[str, str]] = []
+    items: list[PaletteEntry] = []
 
     if q.startswith(">"):
         return _commands(q[1:])
@@ -67,7 +80,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                 "kind": "person",
                 "label": f"Assigned to {who}",
                 "sub": "",
-                "href": "/search?" + urlencode({"q": f"assignee:{who}"}),
+                "href": search_page_url(f"assignee:{who}"),
             }
         ]
 
@@ -79,34 +92,15 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                 "kind": "run",
                 "label": f"Search: {q}",
                 "sub": "Search page",
-                "href": "/search?" + urlencode({"q": q}),
+                "href": search_page_url(q),
             }
         )
 
     # Pages come up as you type; with an empty box the sidebar already lists them all.
-    scopes = [
-        ("today", "Today", "/today"),
-        ("inbox", "Inbox", "/inbox"),
-        ("review", "Review", "/review"),
-        ("tasks", "Tasks", "/tasks"),
-        ("upcoming", "Upcoming", "/upcoming"),
-        ("notes", "Notes", "/notes"),
-        ("projects", "Projects", "/projects"),
-        ("tags", "Tags", "/tags"),
-        ("tree", "Tree", "/tree"),
-        ("map", "Map", "/map"),
-        ("insights", "Insights", "/insights"),
-        ("activity", "Activity", "/activity"),
-        ("agents", "Agents", "/agents"),
-        ("sources", "Sources", "/sources"),
-        ("archive", "Archive", "/archive"),
-        ("welcome", "Get started", "/welcome"),
-        ("settings", "Settings", "/settings"),
-    ]
     ql = q.lower()
-    for _, label, href in scopes:
-        if q and ql in label.lower():
-            items.append({"kind": "scope", "label": label, "sub": "", "href": href})
+    for page in PAGES:
+        if q and ql in page.label.lower():
+            items.append({"kind": "scope", "label": page.label, "sub": "", "href": page.href})
 
     # Tag lookup — `#foo` or bare match
     if q.startswith("#"):
@@ -118,7 +112,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                         "kind": "tag",
                         "label": "#" + t.name,
                         "sub": "",
-                        "href": "/search?" + urlencode({"q": "#" + t.name}),
+                        "href": search_page_url("#" + t.name),
                     }
                 )
     # Project lookup — `project:foo` or bare match against project name
@@ -141,7 +135,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                         "kind": "source",
                         "label": s.name,
                         "sub": "",
-                        "href": "/search?" + urlencode({"q": "source:" + s.name}),
+                        "href": search_page_url("source:" + s.name),
                     }
                 )
     else:
@@ -154,7 +148,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                         "id": str(it.id),
                         "label": it.title,
                         "sub": it.source,
-                        "href": f"/item/{it.id}",
+                        "href": item_page_url(str(it.id)),
                     }
                 )
             # Also match projects/tags by substring so a bare query surfaces facets
@@ -170,7 +164,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
                             "kind": "tag",
                             "label": "#" + t.name,
                             "sub": "",
-                            "href": "/search?" + urlencode({"q": "#" + t.name}),
+                            "href": search_page_url("#" + t.name),
                         }
                     )
 
@@ -178,8 +172,8 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
     # The palette is for jumping and acting; browsing every match is the Search page's job, so
     # its link is the last entry whatever comes before it (kept out of the cap), unless a filter
     # query already offers that same search first.
-    search_href = "/search?" + urlencode({"q": q})
-    more = (
+    search_href = search_page_url(q)
+    more: list[PaletteEntry] = (
         [
             {
                 "kind": "run",
@@ -194,7 +188,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
     )
     room = _MAX_ENTRIES - len(more)
     seen: set[tuple[str, str]] = set()
-    deduped: list[dict[str, str]] = []
+    deduped: list[PaletteEntry] = []
     for entry in items:
         key = (entry["kind"], entry["href"])
         if key in seen:

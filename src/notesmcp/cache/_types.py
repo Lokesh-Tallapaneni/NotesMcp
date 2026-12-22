@@ -52,7 +52,8 @@ def instant(column: str) -> str:
     """SQL for a timestamp column as an instant.
 
     ``due_at`` and ``snoozed_until`` keep the offset the client sent, so comparing their text
-    against a UTC boundary would be off by that offset; ``julianday`` compares the instants.
+    against a UTC boundary would be off by that offset; ``julianday`` compares the instants, and
+    both backends index ``julianday(due_at)`` and ``julianday(snoozed_until)``.
     """
     return f"julianday({column})"
 
@@ -114,6 +115,14 @@ def fenced_items_sql(fence: Fence | None, *columns: str) -> tuple[str, list[Any]
     project, params = fence_sql(fence, "project_id")
     inner = f"SELECT id FROM items WHERE {project[0]}"
     return "".join(f" AND {c} IN ({inner})" for c in columns), params * len(columns)
+
+
+def fenced_records_sql(fence: Fence | None, column: str) -> tuple[str, list[Any]]:
+    """`` AND ...`` keeping the record id in ``column`` inside ``fence``; empty without one."""
+    if fence is None:
+        return "", []
+    project, params = fence_sql(fence, "project_id")
+    return f" AND {column} IN (SELECT id FROM records WHERE {project[0]})", params
 
 
 def in_fence(fence: Fence | None, project_id: object) -> bool:
@@ -233,6 +242,15 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
     if filters.due_until is not None:
         clauses.append(f"{instant(p + 'due_at')} < julianday(?)")
         params.append(utc_iso(filters.due_until))
+    if filters.number is not None:
+        clauses.append(f"{outer_id} IN (SELECT item_id FROM item_numbers WHERE number = ?)")
+        params.append(filters.number)
+    if filters.ref_matches is not None:
+        matches = [f"({p}source = ? AND {p}external_id LIKE ? ESCAPE '!')"] * len(
+            filters.ref_matches
+        )
+        clauses.append(f"({' OR '.join(matches)})" if matches else "1 = 0")
+        params.extend(value for pair in filters.ref_matches for value in pair)
     if filters.no_due:
         clauses.append(f"{p}due_at IS NULL")
     if filters.snoozed_after is not None:
@@ -263,6 +281,19 @@ class ItemTally:
     open_all: int
     open_tasks: int
     done: int
+
+
+@dataclass(slots=True, frozen=True)
+class ProjectTaskFigures:
+    """One project's task counts over what its page lists, counted in one read."""
+
+    total: int
+    done: int
+    overdue: int
+    waiting: int
+    # Per week end: tasks created at or after it, and done tasks finished at or after it.
+    created_after: tuple[int, ...]
+    done_after: tuple[int, ...]
 
 
 @dataclass(slots=True, frozen=True)

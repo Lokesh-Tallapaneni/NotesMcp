@@ -20,7 +20,6 @@ from notesmcp.agents.messaging import (
     MAX_BODY_BYTES,
     MAX_WAIT_SECS,
     ack,
-    drain_inbox,
     list_agents,
     list_messages,
     recv,
@@ -30,7 +29,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError, ValidationError
-from tests.databases import make_cache
+from tests.databases import make_cache, make_sqlite_cache
 
 
 @pytest.fixture
@@ -84,6 +83,37 @@ async def test_recv_wakeup_returns_within_50ms_of_send(
     assert len(inbox) == 1
     # 50ms send delay + reasonable wake-up budget. 500ms total is generous.
     assert elapsed < 0.5, f"wake-up took {elapsed:.3f}s; expected < 0.5s"
+
+
+@pytest.mark.asyncio
+async def test_a_send_from_another_process_reaches_a_waiting_reader_by_the_next_look(
+    tmp_path,
+) -> None:
+    # A stdio session and the web server share the SQLite file but not their wake registries:
+    # the waiter does not hear the send, and finds it on its next look at the inbox.
+    shared = tmp_path / "shared.db"
+    web, stdio = make_sqlite_cache(shared), make_sqlite_cache(shared)
+    await web.open()
+    await web.migrate()
+    await stdio.open()
+    try:
+        await register(web, prefix="claude", display_name="C")
+        await register(web, prefix="codex", display_name="X")
+
+        async def _send_elsewhere() -> None:
+            await asyncio.sleep(0.05)
+            await send(stdio, WakeRegistry(), from_prefix="claude", to_prefix="codex", body="hi")
+
+        task = asyncio.create_task(_send_elsewhere())
+        t0 = time.monotonic()
+        inbox = await recv(web, WakeRegistry(), recipient_prefix="codex", wait_secs=10)
+        elapsed = time.monotonic() - t0
+        await task
+        assert [m.body for m in inbox] == ["hi"]
+        assert elapsed < messaging._REVOCATION_CHECK_SECS + 1.0, elapsed
+    finally:
+        await stdio.close()
+        await web.close()
 
 
 # 3 ---------------------------------------------------------------------------
@@ -423,35 +453,6 @@ async def test_send_without_publisher_is_silent(cache: UnifiedCache, wake: WakeR
     assert msg.body == "hi"
 
 
-@pytest.mark.asyncio
-async def test_drain_inbox_leases_what_it_returns(cache: UnifiedCache, wake: WakeRegistry) -> None:
-    """drain returns every unread message and holds it; a second call does not repeat it."""
-    await register(cache, prefix="a", display_name="A")
-    await register(cache, prefix="b", display_name="B")
-    m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="one")
-    m2 = await send(cache, wake, from_prefix="a", to_prefix="b", body="two")
-
-    drained = await drain_inbox(cache, prefix="b")
-    assert [m.id for m in drained] == [m1.id, m2.id]
-    # Second drain immediately after is empty: the first one's messages are still leased.
-    assert await drain_inbox(cache, prefix="b") == []
-    # Returned under lease, not yet acked: only naming the lease (ack=) acks them.
-    assert all(m.acked_at is None for m in drained)
-
-
-@pytest.mark.asyncio
-async def test_drain_inbox_empty_returns_empty_list(cache: UnifiedCache) -> None:
-    """No pending messages → empty list, not an error."""
-    await register(cache, prefix="b", display_name="B")
-    assert await drain_inbox(cache, prefix="b") == []
-
-
-@pytest.mark.asyncio
-async def test_drain_inbox_rejects_empty_prefix(cache: UnifiedCache) -> None:
-    with pytest.raises(ValidationError):
-        await drain_inbox(cache, prefix="")
-
-
 # --- N-002 regression: ULID monotonicity under same-millisecond bursts -----
 
 
@@ -598,7 +599,7 @@ async def test_an_agent_not_seen_for_a_week_leaves_the_roster(cache) -> None:
     assert {a.prefix for a in everyone} == {"stdio-old", "stdio-new"}
 
 
-async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
+async def test_a_read_key_can_ack_and_read_its_own_inbox(cache, wake) -> None:
     from notesmcp.security.scope import Actor, acting_as
 
     await messaging.register(cache, prefix="sender", display_name="Sender")
@@ -607,7 +608,7 @@ async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
     await messaging.send(cache, wake, from_prefix="sender", to_prefix="reader", body="2")
     with acting_as(Actor(prefix="reader", label="reader", scope="read")):
         acked = await messaging.ack(cache, prefix="reader", message_id=first.id)
-        drained = await messaging.drain_inbox(cache, prefix="reader")
+        drained = await messaging.recv(cache, wake, recipient_prefix="reader")
     assert acked.acked_at is not None
     assert [m.body for m in drained] == ["2"]
 
@@ -688,13 +689,34 @@ async def test_reply_to_a_message_in_the_same_chat_threads_it(
 
 
 @pytest.mark.parametrize(
-    "name", ["The person", "the  PERSON", "The person using NotesMCP on this computer", "NotesMCP"]
+    "name",
+    [
+        "The person",
+        "the  PERSON",
+        "The person using NotesMCP on this computer",
+        "NotesMCP",
+        "The person.",
+        "The-person",
+        "The person (owner)",
+        "Th\u0435 person",  # a Cyrillic e
+        "Th\u00e9 person",
+        "\uff34he person",  # a full-width T
+        "NotesMCP helper",
+        "You",
+    ],
 )
 async def test_an_agent_cannot_take_a_name_that_speaks_for_the_person_or_the_server(
     cache: UnifiedCache, name: str
 ) -> None:
     with pytest.raises(ValidationError, match="display_name"):
         await register(cache, prefix="a", display_name=name)
+
+
+@pytest.mark.parametrize("name", ["Personal helper", "Persona", "Young", "Ren\u00e9e", "Claude"])
+async def test_a_name_that_only_starts_like_a_reserved_word_is_free(
+    cache: UnifiedCache, name: str
+) -> None:
+    assert (await register(cache, prefix="a", display_name=name)).display_name == name
 
 
 async def _agent_key(cache: UnifiedCache, prefix: str) -> None:
@@ -721,7 +743,7 @@ async def test_two_agents_registering_one_name_at_once_get_it_once(
 ) -> None:
     await _agent_key(cache, "a")
     await _agent_key(cache, "b")
-    read = cache.list_keyed_agent_names
+    read = cache.agents.list_keyed_agent_names
     readers: list[None] = []
     both_read = asyncio.Event()
 
@@ -735,7 +757,7 @@ async def test_two_agents_registering_one_name_at_once_get_it_once(
             await asyncio.wait_for(both_read.wait(), 0.3)
         return names
 
-    monkeypatch.setattr(cache, "list_keyed_agent_names", read_then_wait_for_the_other)
+    monkeypatch.setattr(cache.agents, "list_keyed_agent_names", read_then_wait_for_the_other)
     results = await asyncio.gather(
         register(cache, prefix="a", display_name="Reviewer"),
         register(cache, prefix="b", display_name="Reviewer"),

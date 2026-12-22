@@ -35,6 +35,12 @@ class AddButtonTest {
     }
 
     @Test
+    fun `projects and tags have their own New button so the plus that adds a task is not drawn there`() {
+        listOf(Destination.PROJECTS, Destination.TAGS)
+            .forEach { assertFalse(it.name, Destination.showsAddButton(it, null)) }
+    }
+
+    @Test
     fun `an item page hides it whatever is underneath`() {
         assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.Item("a")))
     }
@@ -46,7 +52,7 @@ class AddButtonTest {
 
     @Test
     fun `a map cluster survives being written down, the no-project one included`() {
-        val cluster = DetailRoute.MapCluster("p1", "Eng / Payments")
+        val cluster = DetailRoute.MapCluster("p1", "Eng › Payments")
         assertEquals(cluster, DetailRoute.decode(cluster.encode()))
         val none = DetailRoute.MapCluster(null, "No project")
         assertEquals(none, DetailRoute.decode(none.encode()))

@@ -4,8 +4,8 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.domain.model.ActorKind
@@ -30,7 +30,8 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `a task row without project or tags maps to none`() {
-        val row = """{"items":[{"id":"a","title":"T","status":"open","project_name":null,"tag_names":[]}]}"""
+        val row = """{"items":[{"id":"a","title":"T","status":"open","source":"local",""" +
+            """"project_name":null,"tag_names":[]}]}"""
         val task = decode(row, TaskListDto.serializer()).tasks.single().toTaskSummary()
         assertNull(task.projectName)
         assertTrue(task.tags.isEmpty())
@@ -56,10 +57,10 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `an inbox entry takes is_agent from the server`() {
-        val inbox = decode(Fixtures.load("inbox_changes"), InboxDto.serializer()).toInbox()
+        val inbox = decode(Fixtures.load("inbox_changes"), ReviewDto.serializer()).toPendingChanges()
         assertTrue(inbox.changes.all { it.isAgent })
         val person = """{"total":1,"items":[{"id":1,"item_id":"i","op":"update","actor":"me","is_agent":false}]}"""
-        assertFalse(decode(person, InboxDto.serializer()).toInbox().changes.single().isAgent)
+        assertFalse(decode(person, ReviewDto.serializer()).toPendingChanges().changes.single().isAgent)
     }
 
     @Test
@@ -73,7 +74,8 @@ class OneNamePerFactMapperTest {
     @Test
     fun `a pinned item carries when it was pinned`() {
         val note = decode(
-            """{"id":"n","title":"t","body":"","is_task":false,"done":false,"created_at":"x","updated_at":"x",""" +
+            """{"id":"n","title":"t","source":"local","body":"","is_task":false,"done":false,""" +
+                """"created_at":"x","updated_at":"x",""" +
                 """"pinned":true,"pinned_at":"2026-11-12T08:00:00+00:00"}""",
             ItemDto.serializer()
         ).toNoteSummary()
@@ -84,9 +86,9 @@ class OneNamePerFactMapperTest {
     fun `a source card carries one state and the light follows it`() {
         fun card(state: String, remote: Boolean = true) =
             decode(
-                """{"sources":[{"name":"s","is_remote":$remote,"state":"$state","error":null}]}""",
+                """{"items":[{"name":"s","is_remote":$remote,"state":"$state","error":null}]}""",
                 SourceListDto.serializer()
-            ).sources.single().toSummary()
+            ).items.single().toSummary()
         val ok = card("ok")
         assertEquals("green", ok.health)
         assertFalse(ok.unconfigured)
@@ -100,7 +102,7 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `the recorded sources card reads as healthy`() {
-        val summary = decode(Fixtures.load("sources"), SourceListDto.serializer()).sources.single().toSummary()
+        val summary = decode(Fixtures.load("sources"), SourceListDto.serializer()).items.single().toSummary()
         assertEquals("green", summary.health)
         assertFalse(summary.unconfigured)
         assertEquals("Local notes", summary.title)

@@ -1,8 +1,9 @@
-"""Task statuses for icon rows, and search snippets that are plain text."""
+"""Task statuses for icon rows (find_items by ids with_status), and plain-text search snippets."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 
 import pytest
 from veloce import TestClient
@@ -23,10 +24,15 @@ def _due(client: TestClient, item: str, delta: timedelta) -> None:  # noqa: F811
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
 
 
+def _by_ids(client: TestClient, ids: list[str]):  # noqa: F811
+    query = urlencode({"ids": ids, "with_status": "true"}, doseq=True)
+    return client.get(f"/api/v1/queries/find-items?{query}", headers=H)
+
+
 def _statuses(client: TestClient, *ids: str) -> dict[str, dict[str, object]]:  # noqa: F811
-    r = client.get("/api/v1/tasks/statuses", params={"ids": ",".join(ids)}, headers=H)
-    assert r.status_code == 200
-    return r.json()
+    r = _by_ids(client, list(ids))
+    assert r.status_code == 200, r.text
+    return r.json()["statuses"]
 
 
 def test_each_task_reports_overdue_waiting_open_or_done(client: TestClient) -> None:  # noqa: F811
@@ -39,8 +45,8 @@ def test_each_task_reports_overdue_waiting_open_or_done(client: TestClient) -> N
     )
     _due(client, late, timedelta(days=-4))
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
         headers=H,
     )
     client.patch(f"/api/v1/items/{finished}", json={"done": True}, headers=H)
@@ -58,22 +64,13 @@ def test_notes_and_unknown_ids_are_left_out(client: TestClient) -> None:  # noqa
     assert list(got) == [task]
 
 
-def test_no_ids_means_an_empty_answer(client: TestClient) -> None:  # noqa: F811
-    assert _statuses(client) == {}
-
-
 def test_more_than_a_hundred_ids_are_refused(client: TestClient) -> None:  # noqa: F811
-    ids = [f"id{n}" for n in range(101)]
-    r = client.get("/api/v1/tasks/statuses", params={"ids": ",".join(ids)}, headers=H)
+    r = _by_ids(client, [f"id{n}" for n in range(101)])
     assert r.status_code == 422 and "100" in r.text
 
 
 def test_exactly_a_hundred_ids_are_accepted(client: TestClient) -> None:  # noqa: F811
-    ids = [f"id{n}" for n in range(100)]
-    assert (
-        client.get("/api/v1/tasks/statuses", params={"ids": ",".join(ids)}, headers=H).status_code
-        == 200
-    )
+    assert _by_ids(client, [f"id{n}" for n in range(100)]).status_code == 200
 
 
 # ---------------------------------------------------------------- snippets
@@ -119,7 +116,7 @@ def test_search_returns_a_plain_snippet_with_the_match_marked(client: TestClient
         "Wallets item",
         body="Apple Pay.\n\n## Acceptance\n- [x] Button appears\n- [ ] Merchant validation",
     )
-    r = client.get("/api/v1/queries/find-items?q=button&limit=5", headers=H).json()
+    r = client.get("/api/v1/queries/search?q=button&limit=5", headers=H).json()
     snippet = r["items"][0]["snippet"]
     assert "[Button]" in snippet
     assert "##" not in snippet and "[x]" not in snippet and "- " not in snippet

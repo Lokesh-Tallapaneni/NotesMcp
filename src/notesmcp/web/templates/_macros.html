@@ -1,10 +1,10 @@
-{#- The header every page opens with: an optional line above the title, the title, an optional subtitle that a
-    script fills in (``sub_id``), and optional actions (the call block). -#}
 {#- First-run setup: where you are among its three steps (reach.js moves aria-current). -#}
 {% macro setup_steps(current) -%}
 <ol class="setup-steps" aria-label="Setup steps">{% for label in ["Sign-in", "Network access", "AI tools"] %}<li{% if loop.index == current %} aria-current="step"{% endif %}>{{ label }}</li>{% endfor %}</ol>
 {%- endmacro %}
 
+{#- The header every page opens with: an optional line above the title, the title, an optional subtitle that a
+    script fills in (``sub_id``), and optional actions (the call block). -#}
 {% macro page_head(title, sub="Loading…", sub_id="sub", title_id=none, before="") -%}
 <header class="page-head">
   <div>
@@ -19,4 +19,18 @@
 {# A "⋯" button that opens NM.rowMenu; the same dots as NM.MORE_ICON. #}
 {% macro more_button(label, cls="") -%}
 <button type="button" class="btn quiet row-more {{ cls }}" data-row-more aria-haspopup="menu" aria-label="{{ label }}"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button>
+{%- endmacro %}
+
+{#- Save this view: a name for the current filters, used by Tasks and Records (saved views). -#}
+{% macro view_dialog(hint, example) -%}
+<dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
+  <form id="view-form" method="dialog">
+    <h2 class="h2 u-dialog-title" id="vd-h">Save this view</h2>
+    <p class="meta s-c8ccf97" id="vd-hint">{{ hint }}</p>
+    <label class="meta s-95eb79a" for="vd-name">Name</label>
+    <input class="field s-0466783" id="vd-name" maxlength="60" autocomplete="off" placeholder="{{ example }}">
+    <p id="vd-err" class="due-over" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
+  </form>
+</dialog>
 {%- endmacro %}

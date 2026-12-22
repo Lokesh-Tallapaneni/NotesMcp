@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.SingleFlight
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -9,6 +10,7 @@ import app.notesmcp.android.data.local.SnapshotEntity
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -27,6 +29,13 @@ class DispatchedResource<D>(private val inner: Resource<D>, private val work: Co
     override fun observe(): Flow<Cached<D>?> = inner.observe().flowOn(work)
 
     override suspend fun refresh(): AppResult<Unit> = withContext(work) { inner.refresh() }
+}
+
+/** A paged list's refreshes, one at a time through [flight], so the newest page count is what is stored last. */
+class OneAtATime<D>(private val inner: Resource<D>, private val flight: SingleFlight<AppResult<Unit>>) : Resource<D> {
+    override fun observe(): Flow<Cached<D>?> = inner.observe()
+
+    override suspend fun refresh(): AppResult<Unit> = flight.run { inner.refresh() }
 }
 
 /** One read-only endpoint whose answer is saved so the screen can be drawn offline. */
@@ -53,7 +62,8 @@ class CachedResource<R, D>(
     private val toDomain: (R) -> D,
     private val forgetWhenGone: Boolean = false
 ) : Resource<D> {
-    override fun observe(): Flow<Cached<D>?> = snapshots.observe(cacheKey).map { row ->
+    // Room re-emits on any save to the table; only a changed row is decoded again.
+    override fun observe(): Flow<Cached<D>?> = snapshots.observe(cacheKey).distinctUntilChanged().map { row ->
         row?.let { decode(it) }
     }
 

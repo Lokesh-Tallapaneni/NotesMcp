@@ -69,6 +69,7 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 | `MAX_PROJECT_UPDATE_CHARS` | One project update | 2000 characters |
 | `MAX_MESSAGE_BYTES` | One agent-to-agent message | 65536 bytes (64 KiB) |
 | `MAX_ATTACHMENT_BYTES` | One uploaded attachment | 5242880 bytes (5 MiB) |
+| `MAX_REQUEST_BYTES` | One request body; a larger one is refused before it is read (`413 too_large`, `details.limit_bytes`) | 8388608 bytes (8 MiB) |
 | `MAX_REMOTE_IMAGE_BYTES` | A picture fetched for a note through the media proxy | 5242880 bytes (5 MiB) |
 | `MAX_BLOB_BYTES` | The stored document of a Dropbox, S3 or Google Drive source | 26214400 bytes (25 MiB) |
 | `MAX_REMOTE_ATTACHMENT_BYTES` | One Azure DevOps attachment downloaded through the attachment proxy | 26214400 bytes (25 MiB) |
@@ -95,3 +96,26 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 | `MAX_RECORD_CHANGES` | Changes kept in one record's History | 200 changes |
 
 **File types.** Uploads are accepted as any type; the type is decided from the file's own bytes, not its name or the type the client claims. PNG, JPEG, GIF, WebP and PDF can be shown inline; SVG is deliberately never shown inline; everything else is a download. File names are reduced to a plain name (no folders, no control characters, at most 120 characters).
+
+## 5. How many processes may use one database
+
+- **Postgres: one server.** The server takes an advisory lock on the database; a second `notesmcp --web` on the same database refuses to start. Stdio MCP sessions cannot use Postgres on Windows (run them through `--web` with `--mcp-bridge`).
+- **SQLite: one `--web` server, plus any stdio MCP sessions on the same file.** They share the data but not their in-memory state:
+  - Timed syncs and scheduled jobs run in one process only (the lock file `<db>.background.lock`); when that process ends, another takes over on its next tick.
+  - A message sent from another process is found by a waiting reader on its next look at the inbox, within 2 s (an agent run by this server: within 5 s), rather than at once.
+  - A write waits up to 5 s while another process holds the write lock. After that it is refused with `503 database_busy` and a `Retry-After` header; nothing is half written, so the caller can simply try again.
+- **One server per database is a design choice, not a gap.** The live updates browsers and phones receive, the per-source sync locks, agent wake-ups and the job runner all live in the server's memory; a second server would need a shared channel for each (on Postgres, `LISTEN/NOTIFY` and leases). One server covers a person's or a small team's use, so connect every client to it, and on Postgres let the advisory lock refuse a second one.
+
+Pinned by `tests/storage/test_sqlite_busy.py`, `tests/web/test_database_busy_shape.py` and `tests/agents/test_messaging.py`.
+
+## 6. Provider plugins are trusted code
+
+`NOTESMCP_PLUGINS=1` loads every installed package that registers a provider in the
+`notesmcp.providers` entry-point group. A plugin runs inside the server process, with the same
+access as the built-in sources: it can read the database and the decrypted credentials of every
+source. Install only plugins you would run as this server's own code. Leave the setting off
+(the default) when you do not need one.
+
+A plugin is checked when the server starts: a name or short code that clashes with a built-in
+provider, a module that fails to import, or a capability declared without its methods (for
+example `set_due` for "set due dates") stops startup and names the plugin.

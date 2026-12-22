@@ -11,8 +11,8 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
 SIGNED_IN = "Only people who are signed in"
 WHAT_IT_DOES = (
-    "Every page asks for your password, also on this computer. Programs on this computer can "
-    "still use the API and MCP without a key; other computers always need a key."
+    "Every page asks for your password, on this computer too. Programs here still reach the API "
+    "and MCP without a key."
 )
 
 

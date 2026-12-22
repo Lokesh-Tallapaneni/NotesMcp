@@ -7,6 +7,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.repository.TreeRepository
+import app.notesmcp.android.domain.freshness.Freshness
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,7 +66,7 @@ class TreeViewModelTest {
     private fun page(ids: List<String>, total: Int, next: String?, loose: Int? = null): MockResponse {
         val cursor = next?.let { "\"$it\"" } ?: "null"
         val rows = ids.joinToString(",") {
-            """{"id":"$it","title":"$it","status":"open","children":2,"total_below":2}"""
+            """{"id":"$it","title":"$it","status":"open","source":"local","children":2,"total_below":2}"""
         }
         return MockResponse().setBody(
             """{"total":$total,"next_cursor":$cursor,"loose_total":${loose ?: "null"},"items":[$rows]}"""
@@ -78,6 +79,12 @@ class TreeViewModelTest {
             Thread.sleep(10)
         }
         error("no page: ${vm.state.value}")
+    }
+
+    @Test
+    fun theTreeSaysHowOldItIsForTheFooterItsRefreshLivesIn() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        assertEquals(Freshness.JustNow, awaitPaged(viewModel()).freshness)
     }
 
     @Test
@@ -181,5 +188,29 @@ class TreeViewModelTest {
         vm.refreshIfStale()
         awaitRefreshed(vm)
         assertEquals(listOf("a", "b"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+    }
+
+    @Test
+    fun aNestedLineIsKeyedByItsPathFromTheTop() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/ui/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        vm.toggle("a")
+        val paths = awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.path }
+        assertEquals(listOf("a", "a/a1", "b"), paths)
+    }
+
+    @Test
+    fun aRefreshKeepsThePagesAlreadyRead() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 3, next = "c2")
+        answers["/api/ui/tree?cursor=c2&limit=200"] = page(listOf("c"), total = 3, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        vm.more("<root>")
+        assertEquals(listOf("a", "b", "c"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+        vm.refresh()
+        repeat(200) { if (!vm.refreshing.value) return@repeat else Thread.sleep(10) }
+        assertEquals(listOf("a", "b", "c"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
     }
 }

@@ -16,9 +16,10 @@ from veloce import APIRouter, Body, Query, Request, Response
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.services import agent_chat_export as chat_export
+from notesmcp.services import agent_chat_search as chat_search
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
-from notesmcp.services.agent_chat_views import ChatSummary
+from notesmcp.services.pagination import clip_limit
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
 from notesmcp.web.deps import (
@@ -32,6 +33,7 @@ from notesmcp.web.deps import (
     read_flag,
 )
 from notesmcp.web.schemas import (
+    AgentChatAskAnsweredResponse,
     AgentChatListResponse,
     AgentChatPostResponse,
     AgentChatResponse,
@@ -39,10 +41,12 @@ from notesmcp.web.schemas import (
     AgentChatSearchResponse,
     AgentChatsResponse,
     AgentChatStepsResponse,
+    AgentChatStoppedResponse,
     AgentChatViewResponse,
     AgentHeldMessageResponse,
     OkResponse,
 )
+from notesmcp.web.serialization import serialize_chat_summary
 
 router = APIRouter(prefix="/agent-chats", tags=["agents"])
 ui_router = APIRouter(prefix="/agent-chats", tags=["agents"])
@@ -50,41 +54,37 @@ ui_router = APIRouter(prefix="/agent-chats", tags=["agents"])
 _PERSON = needs_person("use agent chats")
 
 
-def _chat(summary: ChatSummary) -> AgentChatResponse:
-    return AgentChatResponse.model_validate(asdict(summary))
-
-
 @router.get("", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_list(
-    request: Request, archived: Annotated[bool, Query()] = False
-) -> AgentChatsResponse:
-    """Every chat with the agents, newest activity first, then the older ones (or the archived)."""
-    cache, _wake = get_cache_and_wake(request)
-    if archived:
-        chats = await views.list_archived(cache)
-    else:
-        found = await views.list_chats(cache)
-        chats = [*found.recent, *found.older]
-    return AgentChatsResponse(
-        items=[_chat(c) for c in chats], next_cursor=None, limit=len(chats), total=len(chats)
-    )
-
-
-@router.post("", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_chats_create(
     request: Request,
-    name: Annotated[str, Body(embed=True)],
-    members: Annotated[list[str], Body(embed=True)],
-    mode: Annotated[str, Body("approve", embed=True)] = "approve",
-) -> AgentChatResponse:
-    """Start a group chat with some agents; it starts in Approve each unless told otherwise."""
-    require_text(name, "name")
+    archived: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query()] = 50,
+    cursor: Annotated[str | None, Query()] = None,
+) -> AgentChatsResponse:
+    """Chats with the agents, newest activity first, a page at a time (the archived ones alone
+    with ``archived``); ``next_cursor`` reads the next page."""
     cache, _wake = get_cache_and_wake(request)
-    chat = await service.create_group(
-        cache, name=name, members=members, mode=mode, publish_event=get_event_publisher(request)
+    size = clip_limit(limit, views.MAX_CHATS)
+    chats, next_cursor = await views.page_chats(
+        cache,
+        app_state.agent_supervisor(request.app),
+        archived=archived,
+        limit=size,
+        cursor=cursor,
     )
-    answer_created()
-    return _chat(await views.get_chat_summary(cache, chat.id))
+    return AgentChatsResponse(
+        items=[serialize_chat_summary(c) for c in chats],
+        next_cursor=next_cursor,
+        limit=size,
+        total=None,
+    )
+
+
+@router.get("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_get(request: Request, chat_id: str) -> AgentChatResponse:
+    """One chat as the list shows it."""
+    cache, _wake = get_cache_and_wake(request)
+    return serialize_chat_summary(await views.get_chat_summary(cache, chat_id))
 
 
 @router.patch("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
@@ -98,22 +98,23 @@ async def agent_chats_update(
     archived: Annotated[Flag, Body(None, embed=True)] = None,
     paused: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> AgentChatResponse:
-    """Rename, change members, archive, switch Approve each and Auto, or resume after a pause."""
-    if paused is True:
-        raise ValidationError(field="paused", reason="a chat pauses itself; send false to resume")
+    """Rename, change members, archive, switch Approve each and Auto, pause or resume."""
     cache, wake = get_cache_and_wake(request)
     publish = get_event_publisher(request)
-    if name is not None or members is not None or archived is not None:
-        await service.change_chat(
-            cache, chat_id, name=name, members=members, archived=archived, publish_event=publish
-        )
-    if mode is not None:
-        send = read_flag(send_waiting, "send_waiting", default=False)
-        await service.set_mode(cache, wake, chat_id, mode, send_waiting=send, publish_event=publish)
-    if paused is False:
-        sup = app_state.agent_supervisor(request.app)
-        await service.set_paused(cache, sup, chat_id, publish_event=publish)
-    return _chat(await views.get_chat_summary(cache, chat_id))
+    await service.update_chat(
+        cache,
+        wake,
+        app_state.agent_supervisor(request.app),
+        chat_id,
+        name=name,
+        members=members,
+        archived=archived,
+        mode=mode,
+        send_waiting=read_flag(send_waiting, "send_waiting", default=False),
+        paused=paused,
+        publish_event=publish,
+    )
+    return serialize_chat_summary(await views.get_chat_summary(cache, chat_id))
 
 
 @router.post("/{chat_id}/posts", dependencies=[needs_scope("admin"), _PERSON])
@@ -145,6 +146,7 @@ async def agent_chats_post(
             publish_event=get_event_publisher(request),
             mentions=mentions,
         )
+        await service.start_recipients(cache, app_state.agent_supervisor(request.app), sent)
         view = await views.read_post(cache, sent.post_id)
         return AgentChatPostResponse.model_validate(asdict(view))
 
@@ -159,6 +161,40 @@ async def agent_chats_post(
     )
     answer_created()
     return posted
+
+
+@router.post("/{chat_id}/send-now", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_send_now(request: Request, chat_id: str) -> AgentChatStoppedResponse:
+    """Stop the answer being written in this chat so your queued messages go next (409 when
+    no agent here is answering in this chat)."""
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    return AgentChatStoppedResponse(stopped=await service.send_queued_now(cache, sup, chat_id))
+
+
+@router.post("/{chat_id}/stop-answers", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_stop_answers(request: Request, chat_id: str) -> AgentChatStoppedResponse:
+    """Stop every answer being written in this chat, keeping what each agent wrote (409 when
+    none is)."""
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    return AgentChatStoppedResponse(stopped=await service.stop_answers(cache, sup, chat_id))
+
+
+@router.post("/{chat_id}/asks/{ask_id}", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_answer_ask(
+    request: Request,
+    chat_id: str,
+    ask_id: str,
+    allow: Annotated[Flag, Body(None, embed=True)] = None,
+) -> AgentChatAskAnsweredResponse:
+    """Allow or deny the tool call an agent in this chat waits on (permissions "Ask me"); 409
+    when it no longer waits."""
+    allowed = read_flag(allow, "allow")
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    await service.answer_ask(cache, sup, chat_id, ask_id, allow=allowed)
+    return AgentChatAskAnsweredResponse(allow=allowed)
 
 
 @router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])
@@ -233,11 +269,11 @@ async def agent_chats_remove_queued(request: Request, message_id: str) -> None:
 async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
     """The Agents page's chat list: recent chats, then Older chats, then the archived ones."""
     cache, _wake = get_cache_and_wake(request)
-    found = await views.list_chats(cache)
+    found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
     return AgentChatListResponse(
-        recent=[_chat(c) for c in found.recent],
-        older=[_chat(c) for c in found.older],
-        archived=[_chat(c) for c in found.archived],
+        recent=[serialize_chat_summary(c) for c in found.recent],
+        older=[serialize_chat_summary(c) for c in found.older],
+        archived=[serialize_chat_summary(c) for c in found.archived],
         held=[AgentHeldMessageResponse(**asdict(h)) for h in found.held],
     )
 
@@ -264,11 +300,18 @@ async def agent_chats_search(
     request: Request,
     q: Annotated[str, Query()],
     chat_id: Annotated[str | None, Query()] = None,
+    within: Annotated[str | None, Query()] = None,
 ) -> AgentChatSearchResponse:
-    """Posts that contain ``q`` across every chat, or in ``chat_id`` alone, newest first."""
+    """Posts that contain ``q``, newest first: across every chat, in ``chat_id`` alone, or
+    ``within`` agents, groups, ``agent:<id>`` or ``group:<id>`` (a tab or one page's chats)."""
     cache, _wake = get_cache_and_wake(request)
-    hits = await views.search_posts(cache, q, chat_id=chat_id)
-    return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
+    hits = await chat_search.search_posts(cache, q, chat_id=chat_id, within=within)
+    return AgentChatSearchResponse(
+        items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits],
+        next_cursor=None,
+        limit=chat_search.SEARCH_LIMIT,
+        total=len(hits),
+    )
 
 
 @ui_router.get("/{chat_id}/export", dependencies=[needs_scope("admin"), _PERSON])

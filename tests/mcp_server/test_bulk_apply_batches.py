@@ -20,7 +20,11 @@ async def _server_with(n: int):  # type: ignore[no-untyped-def]
 async def test_query_limit_takes_only_the_first_matches() -> None:
     _, server = await _server_with(5)
     out = await mcp_call(
-        server, "bulk_update_items", action="tag", query={"is_task": True, "limit": 2}, add=["x"]
+        server,
+        "bulk_update_items",
+        action="tag",
+        query={"is_task": True, "limit": 2},
+        add_tags=["x"],
     )
     assert out["matched"] == 2 and out["applied"] == 2 and len(out["results"]) == 2
 
@@ -28,7 +32,7 @@ async def test_query_limit_takes_only_the_first_matches() -> None:
 async def test_without_a_limit_every_match_is_applied() -> None:
     _, server = await _server_with(5)
     out = await mcp_call(
-        server, "bulk_update_items", action="tag", query={"is_task": True}, add=["x"]
+        server, "bulk_update_items", action="tag", query={"is_task": True}, add_tags=["x"]
     )
     assert out["matched"] == 5 and sorted(r["id"] for r in out["results"] if r["ok"]) == sorted(
         i["id"] for i in (await mcp_call(server, "find_items", tags=["x"]))["items"]
@@ -48,7 +52,7 @@ async def test_held_items_are_skipped_and_the_rest_still_apply() -> None:
     svc, _ = await _server_with(0)
     note = await svc.add_item(title="note", is_task=False)
     task = await svc.add_item(title="task", is_task=True)
-    await svc.cache.set_agent_rule("hold_deletes", True)
+    await svc.cache.agents.set_agent_rule("hold_deletes", True)
     from notesmcp.core.models import ItemQuery
 
     with acting_as(AGENT):

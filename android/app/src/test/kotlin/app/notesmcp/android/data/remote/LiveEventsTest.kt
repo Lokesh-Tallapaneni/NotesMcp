@@ -2,6 +2,7 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -9,7 +10,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -61,7 +61,8 @@ class LiveEventsTest {
             event: agent_progress
             data: {"type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:Kp3Lr7Qa",
             data: "text": "Hel", "thinking": "", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            data: "more_steps": 0, "part": 4, "done": false, "html": "<p>x</p>", "stable_lines": 2, "seq": 9}
+            data: "more_steps": 0, "part": 4, "done": false, "html": "<p>x</p>", "stable_lines": 2,
+            data: "asking": {"id": "k1", "label": "Run npm test", "detail": "npm test"}, "seq": 9}
 
             id: 10
             event: agent_session
@@ -81,10 +82,10 @@ class LiveEventsTest {
         assertEquals("Hel", progress.text)
         assertEquals(4, progress.part)
         assertEquals(2, progress.stableLines)
+        assertEquals(ToolAsk("k1", "Run npm test", "npm test"), progress.asking)
         assertEquals(StepOutcome.DONE, progress.steps.single().outcome)
         assertEquals(LiveEvent.AgentSession("a1", "working"), frames[3].event)
-        assertEquals("11", frames[4].id)
-        assertNull(frames[4].event)
+        assertEquals(LiveFrame("11", LiveEvent.ItemsChanged), frames[4])
     }
 
     @Test
@@ -103,6 +104,14 @@ class LiveEventsTest {
         assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
         assertEquals("12", request.getHeader("Last-Event-ID"))
         assertEquals("text/event-stream", request.getHeader("Accept"))
+    }
+
+    @Test
+    fun `a key the server turns away, or a server without the stream, is told apart from a busy server`() = runTest {
+        listOf(401, 403, 404).forEach {
+            server.enqueue(MockResponse().setResponseCode(it).setBody("{}"))
+            assertEquals(it.toString(), StreamEnd.REJECTED, read().first)
+        }
     }
 
     @Test

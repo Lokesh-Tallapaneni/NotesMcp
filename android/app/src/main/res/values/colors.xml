@@ -1,5 +1,6 @@
 <resources>
     <color name="app_background">#FFF4F3EF</color>
+    <color name="accent">#FF2F5BD3</color>
     <color name="brand_ink">#FF12100E</color>
     <color name="brand_mark">#FFFFFFFF</color>
 </resources>

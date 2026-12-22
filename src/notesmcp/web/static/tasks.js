@@ -226,7 +226,7 @@
       '<div class="s-3922d32"><a class="t-title" href="/item/' + encodeURIComponent(t.id) + '" tabindex="-1" draggable="false">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
-      '<div class="t-src">' + NM.srcTag(t.source, t.ref, t.external_url) + "</div></div>"
+      '<div class="t-src">' + NM.refTag(t.ref) + NM.srcTag(t.source, t.external_url) + "</div></div>"
     );
   }
 
@@ -359,7 +359,7 @@
 
   function renderBulk() {
     var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
-    bar.hidden = state.sel.size === 0;
+    NM.showBulkbar(bar, state.sel.size > 0);
     if (panel) panel.classList.toggle("selecting", state.sel.size > 0);
     // Picked rows another tab or filter hides still count; the bar says so, so an action never surprises.
     var hidden = Array.from(state.sel).filter(function (id) { return !document.querySelector('.task[data-id="' + CSS.escape(id) + '"]'); }).length;
@@ -377,10 +377,18 @@
     var s = peekSheet();
     if (e.matches || !s || !s.open) return;
     s.close();
-    peek(state.focus); renderList();
-    var row = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    var row = focusRow(state.focus);
     if (row) row.focus();
   });
+  /* The cursor moves by its two rows' marks, never a rebuild: J held down repeats about 30 times a second. */
+  function focusRow(id) {
+    var was = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    if (was) was.setAttribute("aria-current", "false");
+    peek(id);
+    var row = id && document.querySelector('.task[data-id="' + CSS.escape(id) + '"]');
+    if (row) row.setAttribute("aria-current", "true");
+    return row;
+  }
   function peek(id) {
     state.focus = id;
     var narrow = NARROW.matches;
@@ -390,13 +398,14 @@
     document.getElementById(narrow ? "peek" : "peek-sheet-body").innerHTML = "";
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; if (narrow) closePeekSheet(); return; }
     host.innerHTML =
-      '<div class="s-a3d12b9">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
+      '<div class="peek-head">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
       (narrow ? '<button type="button" class="btn quiet" data-close-peek>Close</button>' : "") + "</div>" +
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
-      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      (t.ref ? "<dt>ID</dt><dd>" + NM.refTag(t.ref) + "</dd>" : "") +
+      (NM.srcTag(t.source) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);
@@ -509,7 +518,7 @@
     var title = titleFor(ids);
     return NM.itemActions.run(kind, ids).then(function (res) {
       if (!res.ok.length) untick();
-      NM.itemActions.report(res, load, { title: title, countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
+      NM.itemActions.report(res, load, { title: title, countLabel: "task", keepSelectedNote: true, retry: function () { act(kind, ids); } });
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });
@@ -605,7 +614,7 @@
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); if (NARROW.matches) openPeekSheet(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { focusRow(id); if (NARROW.matches) openPeekSheet(); }
     }
   });
 
@@ -675,11 +684,13 @@
       searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
     }
   });
-  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them. */
+  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them.
+     A narrow window is often a tablet or a touch screen, so it gets the button from the start. */
   var KEYS_USED = "nm-task-keys-used";
   function keysUsed() { try { return localStorage.getItem(KEYS_USED) === "1"; } catch (_) { return false; } }
   function rememberKeysUsed() { try { localStorage.setItem(KEYS_USED, "1"); } catch (_) { /* nothing to keep it in */ } }
-  if (keysUsed()) {
+  var roomForHints = NM.atLeast("panes").matches;
+  if (keysUsed() || !roomForHints) {
     document.getElementById("task-keys").hidden = true;
     document.querySelector("[data-open-keymap]").hidden = false;
   }
@@ -691,9 +702,9 @@
   }
   document.addEventListener("keydown", function (e) {
     if (state.data && isRowKey(e) && !keysUsed()) rememberKeysUsed();
-    if (e.key === "Escape") { var opener = closePops(); if (opener) { opener.focus(); return; } }
+    if (e.key === "Escape") { var opener = closePops(); if (opener) { e.preventDefault(); opener.focus(); return; } }
     // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
-    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
+    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { e.preventDefault(); state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;
     if (NM.isTyping(e)) return;
     // On the board the arrow keys walk the cards; the list's row keys would act on rows out of sight.
@@ -702,7 +713,8 @@
     var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
     if (e.key === "j" || e.key === "k") {
       var n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)))];
-      if (n) { peek(n.getAttribute("data-id")); renderList(); var f = document.querySelector('.task[data-id="' + state.focus + '"]'); if (f) f.scrollIntoView({ block: "nearest" }); }
+      var f = n && focusRow(n.getAttribute("data-id"));
+      if (f) f.scrollIntoView({ block: "nearest" });
     } else if ((e.key === "x" || e.key === "X") && state.focus && e.shiftKey) {
       // Shift X picks the row for bulk actions; plain X completes it, as on Today, Inbox and a project.
       if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
@@ -712,7 +724,7 @@
       var tick = document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"] [data-act="done"]');
       if (tick) act("done", [state.focus], null, tick);
     } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
-      e.preventDefault(); peek(t.getAttribute("data-id")); renderList(); if (NARROW.matches) openPeekSheet();
+      e.preventDefault(); focusRow(t.getAttribute("data-id")); if (NARROW.matches) openPeekSheet();
     } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }
     else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
   });
@@ -720,7 +732,7 @@
   /* ---------------- row menu: right-click a task (or press H to snooze) ---------------- */
   var ROW_ACTIONS = [
     ["open", "Open", "↵"],
-    ["done", "Mark done", "X"],
+    ["done", "Complete", "X"],
     ["snooze", "Snooze…", "H"],
     ["link", "Copy link", "Ctrl C"],
     ["archive", "Archive", "E"],

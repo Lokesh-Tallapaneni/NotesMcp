@@ -6,7 +6,6 @@ import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.swipe.toItemAction
 import app.notesmcp.android.ui.designsystem.components.SwipeRow
-import java.time.Instant
 import java.time.ZoneId
 
 /** What the two swipe directions do on this phone (Settings > Swipe actions). */
@@ -22,14 +21,17 @@ val LocalSwipeConfig = compositionLocalOf { SwipeConfig(SwipeAction.DEFAULT_STAR
 fun SwipeableTaskRow(
     enabled: Boolean,
     run: (ItemAction) -> Unit,
+    dueAt: String? = null,
     content: @Composable () -> Unit
 ) {
     val config = LocalSwipeConfig.current
+    // The app's clock, so a swipe's "tomorrow" is the same day the Snooze and Due sheets offer.
+    val clock = LocalAppClock.current
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     SwipeRow(
         startAction = config.start,
         endAction = config.end,
         enabled = enabled,
-        onSwipe = { action -> action.toItemAction(Instant.now(), zone)?.let(run) }
+        onSwipe = { action -> action.toItemAction(clock.now(), zone, dueAt)?.let(run) }
     ) { content() }
 }

@@ -3,14 +3,17 @@ and upserts items into UnifiedCache. Identity is unused (blob is single-user).""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 import pytest
 
+from notesmcp.adapters.blob.store import BlobStat
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
+from notesmcp.core.limits import MAX_BLOB_BYTES
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.blob.source import BlobSource
 from tests.databases import make_cache
@@ -18,7 +21,8 @@ from tests.providers._context import source_context
 
 
 class FakeBlobStore:
-    """In-memory BlobStore that returns a fixed JSON payload."""
+    """In-memory BlobStore that returns a fixed JSON payload; a subclass changes the file by
+    overriding ``_bytes``, which both ``stat`` and ``download`` read."""
 
     name = "fake"
 
@@ -33,6 +37,7 @@ class FakeBlobStore:
         self._raise = raise_on_download
         self.opened = 0
         self.closed = 0
+        self.downloads = 0
 
     async def open(self) -> None:
         self.opened += 1
@@ -40,16 +45,22 @@ class FakeBlobStore:
     async def close(self) -> None:
         self.closed += 1
 
-    async def download(self) -> bytes | None:
+    def _bytes(self) -> bytes | None:
         if self._raise is not None:
             raise self._raise
         if self._payload is None:
             return None
         return json.dumps(self._payload, sort_keys=True).encode("utf-8")
 
-    async def size(self) -> int | None:
-        data = await self.download()
-        return None if data is None else len(data)
+    async def download(self) -> bytes | None:
+        self.downloads += 1
+        return self._bytes()
+
+    async def stat(self) -> BlobStat | None:
+        data = self._bytes()
+        if data is None:
+            return None
+        return BlobStat(size=len(data), revision=hashlib.sha256(data).hexdigest())
 
     async def upload(self, data: bytes) -> None:
         raise NotImplementedError
@@ -155,7 +166,7 @@ async def test_blob_sync_missing_blob_returns_ok_zero(cache: UnifiedCache) -> No
 @pytest.mark.asyncio
 async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None:
     class _Corrupt(FakeBlobStore):
-        async def download(self) -> bytes | None:
+        def _bytes(self) -> bytes | None:
             return b"not-json{"
 
     store = _Corrupt(None)
@@ -420,3 +431,35 @@ async def test_blob_sync_with_a_dangling_reference_fails_before_writing_anything
     assert result.outcome == "failed", where
     assert await cache.find_item_rows(source="dropbox", include_archived=True) == []
     assert await cache.list_project_rows(source="dropbox") == []
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_of_an_unchanged_file_does_not_download_it_again(
+    cache: UnifiedCache,
+) -> None:
+    store = FakeBlobStore(_payload([_item_row(id="01ULID0001", title="Hello")]))
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
+    await src.sync(since=None, identity=None)
+    again = await src.sync(since=None, identity=None)
+    assert store.downloads == 1 and again.outcome == "ok" and again.items_upserted == 0
+    store._payload = _payload([_item_row(id="01ULID0001", title="Hello again")])
+    await src.sync(since=None, identity=None)
+    assert store.downloads == 2
+    rows = await cache.find_item_rows(source="dropbox", include_archived=True)
+    assert [r["title"] for r in rows] == ["Hello again"]
+
+
+class _HugeBlobStore(FakeBlobStore):
+    async def stat(self) -> BlobStat | None:
+        return BlobStat(size=MAX_BLOB_BYTES + 1, revision="r1")
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_refuses_a_file_over_the_limit_before_downloading_it(
+    cache: UnifiedCache,
+) -> None:
+    store = _HugeBlobStore(_payload([]))
+    src = BlobSource(source_context(cache, "dropbox", Settings()), store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome != "ok" and "over the" in (result.error or "")
+    assert store.downloads == 0

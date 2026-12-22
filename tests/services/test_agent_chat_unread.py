@@ -74,7 +74,7 @@ async def test_the_persons_own_message_does_not_make_a_chat_unread(
 async def test_agents_talking_to_each_other_do_not_make_it_unread(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    pair = await cache.ensure_pair_chat(
+    pair = await cache.agents.ensure_pair_chat(
         "code", "plan", mode="auto", now="2026-12-14T10:00:00+00:00"
     )
     await messaging.send_post(cache, wake, from_prefix="code", to_prefixes=["plan"], body="ok?")

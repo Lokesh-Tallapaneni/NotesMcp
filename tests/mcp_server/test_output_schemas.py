@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from tests.mcp_server._helpers import make_server, make_service
 
-NO_BODY = frozenset({"delete_dependency", "delete_link", "unlink_record"})
+NO_BODY = frozenset({"delete_link"})
 
 
 async def test_every_tool_but_the_deletes_has_an_output_schema() -> None:

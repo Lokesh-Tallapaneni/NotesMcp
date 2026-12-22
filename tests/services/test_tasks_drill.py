@@ -102,3 +102,14 @@ async def test_a_due_week_and_the_due_today_tab_both_hold(agg: AggregatorService
     page = await tasks_service.tasks_view(agg, due_week=ids["week"], tab="today")
     assert page["items"] == [] and page["tab_counts"]["today"] == 0
     assert page["tab_counts"]["all"] == 1
+
+
+async def test_the_done_tab_lists_only_finished_tasks(agg: AggregatorService) -> None:
+    """The phone reads finished tasks on their own instead of every task again."""
+    await agg.add_item(title="still open", is_task=True)
+    finished = await agg.add_item(title="finished", is_task=True)
+    await agg.mark_done(finished.id)
+    await agg.add_item(title="a note")
+    page = await tasks_service.tasks_view(agg, tab="done")
+    assert [t["title"] for t in page["items"]] == ["finished"]
+    assert page["total"] == 1

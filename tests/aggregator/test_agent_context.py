@@ -316,4 +316,4 @@ async def test_the_briefing_inbox_is_the_owners_inbox(svc) -> None:
     await svc.add_item(title="filed", is_task=True, project_id=project.id)
     ctx = await agent_context(svc)
     assert [i.title for i in ctx.inbox] == ["sort me"]
-    assert ctx.counts.inbox == 1 == (await nav.nav_counts(svc))["unsorted"]
+    assert ctx.counts.inbox == 1 == (await nav.nav_counts(svc))["inbox"]

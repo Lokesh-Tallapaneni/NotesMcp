@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ApiMismatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.settings.PhoneTabs
@@ -36,6 +37,7 @@ import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.ConnectionChip
 import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
+import app.notesmcp.android.ui.common.connectionChipShown
 import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
@@ -46,6 +48,7 @@ import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
 import app.notesmcp.android.ui.designsystem.components.LocalStatusChipShown
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
+import app.notesmcp.android.ui.designsystem.components.NavSection
 import app.notesmcp.android.ui.designsystem.components.SheetTracker
 import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -61,7 +64,8 @@ data class ShellState(
     val connection: ConnectionState,
     val keyRejected: Boolean,
     val canAdmin: Boolean = true,
-    val phoneTabs: List<String> = PhoneTabs.DEFAULT
+    val phoneTabs: List<String> = PhoneTabs.DEFAULT,
+    val apiMismatch: ApiMismatch? = null
 )
 
 /**
@@ -86,7 +90,6 @@ fun AppShell(
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
     val pagesInUse = state.counts?.pagesInUse
-    val all = navEntries(Destination.reachable(state.canAdmin, pagesInUse, state.destination), state.counts)
     val barDestinations = Destination.phoneBar(state.phoneTabs, state.canAdmin)
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts, barDestinations)
     val onKey: (String) -> Unit = { key ->
@@ -98,23 +101,26 @@ fun AppShell(
             StatusBanners(state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
                 val addShown = onQuickAdd != null && sheets.open == 0
-                val chipShown = state.connection != ConnectionState.ONLINE
+                val chipShown = connectionChipShown(state.connection, state.apiMismatch)
                 CompositionLocalProvider(
                     LocalAddButtonShown provides addShown,
                     LocalStatusChipShown provides chipShown
                 ) { content() }
-                // The chip keeps clear of the + button, which is wider when it names what it adds.
+                // The chip keeps clear of the + button, which is wider when it names what it adds; with no button
+                // (an item or record page) it may use the whole width, so its words are not cut short.
                 val density = LocalDensity.current
                 var fabWidth by remember { mutableStateOf(Sizes.fab) }
+                val fabDrawn = onQuickAdd != null && addShown
                 ConnectionChip(
                     state.connection,
                     Modifier.align(Alignment.BottomStart).padding(
                         start = Spacing.lg,
-                        end = Spacing.lg + fabWidth + Spacing.lg,
+                        end = if (fabDrawn) Spacing.lg + fabWidth + Spacing.lg else Spacing.lg,
                         bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
-                    )
+                    ),
+                    state.apiMismatch
                 )
-                if (onQuickAdd != null && addShown) {
+                if (onQuickAdd != null && fabDrawn) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
                         description = addLabel ?: stringResource(R.string.quick_add_title),
@@ -136,9 +142,15 @@ fun AppShell(
             // whatever the width, so its saved state (scroll position, open dialogs, the page read) survives a
             // rotation or a fold that switches between bottom bar, rail and sidebar.
             Row(Modifier.fillMaxSize()) {
-                if (windowSize == WindowSize.MEDIUM) NavRail(all, state.destination.name, onKey)
+                // The rail is the phone's bar (your tabs and Menu); the sidebar is the Menu laid open, with projects.
+                if (windowSize == WindowSize.MEDIUM) NavRail(phoneEntries, phoneSelected, onKey)
                 if (windowSize == WindowSize.EXPANDED) {
-                    Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                    val sections = menuSections(state, pagesInUse, bar = emptyList()).map { section ->
+                        NavSection(section.title?.let { stringResource(it) }, section.entries)
+                    } + NavSection(null, navEntries(listOf(Destination.MENU_PINNED), state.counts))
+                    Sidebar(stringResource(R.string.app_name), sections, state.destination.name, { key ->
+                        MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onKey(key)
+                    })
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // The bar already covers this much of the screen's bottom (navigation bar included), so the
@@ -184,7 +196,7 @@ private fun menuSections(
     bar: List<Destination>
 ): List<MenuSection> {
     val projects = state.counts?.projects.orEmpty().map {
-        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects)
+        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects, nested = true)
     }
     return Destination.menuGroups(state.canAdmin, pagesInUse, state.destination, bar).map { group ->
         val entries = navEntries(group.destinations, state.counts)

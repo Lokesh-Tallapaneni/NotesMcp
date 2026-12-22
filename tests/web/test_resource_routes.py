@@ -31,6 +31,9 @@ REMOVED = [
     ("POST", "/api/v1/projects/create"),
     ("POST", "/api/v1/dependencies/add"),
     ("POST", "/api/v1/bulk/archive"),
+    # A dependency is a link of type blocks.
+    ("POST", "/api/v1/dependencies"),
+    ("DELETE", "/api/v1/dependencies"),
 ]
 
 
@@ -63,9 +66,9 @@ def test_a_project_is_created_changed_archived_and_restored(client: TestClient) 
     assert renamed.json()["parent_id"] == pid
     root = client.patch(f"/api/v1/projects/{cid}", json={"parent_id": None}, headers=H)
     assert root.json()["parent_id"] is None and root.json()["name"] == "Renamed"
-    archived = client.post(f"/api/v1/projects/{cid}/archive", headers=H)
+    archived = client.patch(f"/api/v1/projects/{cid}", json={"archived": True}, headers=H)
     assert archived.status_code == 200 and archived.json()["archived"] is True
-    restored = client.post(f"/api/v1/projects/{cid}/restore", headers=H)
+    restored = client.patch(f"/api/v1/projects/{cid}", json={"archived": False}, headers=H)
     assert restored.status_code == 200 and restored.json()["archived"] is False
 
 
@@ -85,26 +88,35 @@ def test_a_project_patch_clears_only_with_null(
 def test_an_empty_project_patch_changes_nothing(client: TestClient) -> None:
     made = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()
     r = client.patch(f"/api/v1/projects/{made['id']}", json={}, headers=H)
-    assert r.status_code == 200 and r.json() == made
+    assert r.status_code == 200 and r.json() == {**made, "moved_to_root": False}
 
 
 def test_a_dependency_is_created_and_deleted(client: TestClient) -> None:
     a, b = _task(client, "a"), _task(client, "b")
-    made = client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b}, headers=H)
-    assert made.status_code == 201 and made.json() == {"blocker_id": a, "blocked_id": b}
-    gone = client.delete(f"/api/v1/dependencies/{a}/{b}", headers=H)
+    body = {"from_item_id": a, "to_item_id": b, "link_type": "blocks"}
+    made = client.post("/api/v1/links", json=body, headers=H)
+    assert made.status_code == 201 and made.json() == {**body, "from_record_id": None}
+    edge = f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=blocks"
+    gone = client.delete(edge, headers=H)
     assert gone.status_code == 204 and gone.content == b""
-    assert client.delete(f"/api/v1/dependencies/{a}/{b}", headers=H).status_code == 404
+    assert client.delete(edge, headers=H).status_code == 404
 
 
 def test_a_link_is_created_and_deleted(client: TestClient) -> None:
     a, b = _task(client, "a"), _task(client, "b")
     body = {"from_item_id": a, "to_item_id": b, "link_type": "implements"}
     made = client.post("/api/v1/links", json=body, headers=H)
-    assert made.status_code == 201 and made.json() == body
-    gone = client.delete(f"/api/v1/links/{a}/{b}/implements", headers=H)
+    assert made.status_code == 201 and made.json() == {**body, "from_record_id": None}
+    gone = client.delete(
+        f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=implements", headers=H
+    )
     assert gone.status_code == 204
-    assert client.delete(f"/api/v1/links/{a}/{b}/implements", headers=H).status_code == 404
+    assert (
+        client.delete(
+            f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=implements", headers=H
+        ).status_code
+        == 404
+    )
 
 
 def test_a_link_type_is_given_or_left_out_never_empty(client: TestClient) -> None:
@@ -125,10 +137,10 @@ def test_a_tag_is_created_renamed_merged_and_deleted_by_id(client: TestClient) -
     one, two = _tag_id(client, "one"), _tag_id(client, "two")
     renamed = client.patch(f"/api/v1/tags/{one}", json={"name": "uno"}, headers=H)
     assert renamed.status_code == 200 and renamed.json()["name"] == "uno"
-    clash = client.patch(f"/api/v1/tags/{one}", json={"name": "two"}, headers=H)
-    assert clash.status_code == 409
-    merged = client.post(f"/api/v1/tags/{one}/merge", json={"into_id": two}, headers=H)
-    assert merged.status_code == 200 and merged.json()["name"] == "two"
+    # A name another tag has merges into it.
+    merged = client.patch(f"/api/v1/tags/{one}", json={"name": "two"}, headers=H)
+    assert merged.status_code == 200 and merged.json()["id"] == two
+    assert merged.json()["name"] == "two"
     assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 200
     assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 404
 
@@ -137,10 +149,10 @@ def test_bulk_apply_covers_archive_snooze_and_tag(client: TestClient) -> None:
     client.post("/api/v1/items", json={"title": "bulk me", "is_task": True}, headers=H)
     query = {"is_task": True}
     for body in (
-        {"action": "tag", "query": query, "add": ["triage"]},
+        {"action": "tag", "query": query, "add_tags": ["triage"]},
         {"action": "snooze", "query": query, "until": "2099-01-01"},
         {"action": "archive", "query": {"is_task": True, "include_snoozed": True}},
     ):
-        r = client.post("/api/v1/bulk/apply", json=body, headers=H)
+        r = client.post("/api/v1/items/bulk", json=body, headers=H)
         assert r.status_code == 200, (body["action"], r.text)
         assert r.json()["applied"] >= 1

@@ -19,9 +19,8 @@ from tests.web.conftest import _build_aggregator
 H = {"X-Requested-With": "NotesMCP"}
 
 READS = [
-    ("today", {}),
+    ("agent-context", {}),
     ("review", {"since": "2020-01-01"}),
-    ("recent-activity", {}),
     ("find-items", {"is_task": "true"}),
 ]
 
@@ -65,12 +64,21 @@ def test_a_link_is_added_and_removed(client: TestClient) -> None:
     a, b = _two_items(client)
     added = _add(client, from_item_id=a, to_item_id=b, link_type="references")
     assert added.status_code == 201, added.text
-    assert added.json() == {"from_item_id": a, "to_item_id": b, "link_type": "references"}
+    assert added.json() == {
+        "from_item_id": a,
+        "from_record_id": None,
+        "to_item_id": b,
+        "link_type": "references",
+    }
     again = _add(client, from_item_id=a, to_item_id=b, link_type="references")
     assert again.status_code == 201  # a repeated link is idempotent
-    removed = client.delete(f"/api/v1/links/{a}/{b}/references", headers=H)
+    removed = client.delete(
+        f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=references", headers=H
+    )
     assert removed.status_code == 204
-    nothing = client.delete(f"/api/v1/links/{a}/{b}/references", headers=H)
+    nothing = client.delete(
+        f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=references", headers=H
+    )
     assert nothing.status_code == 404
 
 
@@ -82,5 +90,7 @@ def test_adding_a_link_without_a_type_uses_the_default(client: TestClient) -> No
 
 def test_removing_a_link_needs_a_known_type(client: TestClient) -> None:
     a, b = _two_items(client)
-    r = client.delete(f"/api/v1/links/{a}/{b}/nonsense", headers=H)
+    r = client.delete(
+        f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=nonsense", headers=H
+    )
     assert r.status_code == 422, r.text

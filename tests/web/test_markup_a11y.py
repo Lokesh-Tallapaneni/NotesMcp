@@ -32,7 +32,10 @@ def test_a_bar_is_either_labelled_as_an_image_or_hidden(name: str, tag: str) -> 
 @pytest.mark.parametrize("template", ["shell.html", "authbase.html"])
 def test_every_page_head_declares_an_icon(template: str) -> None:
     head = (WEB / "templates" / template).read_text("utf-8").split("</head>")[0]
-    assert '<link rel="icon"' in head
+    # The NotesMCP mark in the browser tab (an empty ``data:,`` left the tab blank).
+    assert '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">' in head
+    svg = (WEB / "static" / "favicon.svg").read_text("utf-8")
+    assert svg.startswith("<svg") and "<path" in svg
 
 
 def test_the_saved_view_delete_button_is_not_a_child_of_the_tablist_for_assistive_tech() -> None:

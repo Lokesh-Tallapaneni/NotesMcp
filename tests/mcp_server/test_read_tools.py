@@ -54,13 +54,13 @@ async def test_search(server_and_service) -> None:  # type: ignore[no-untyped-de
     server, svc = server_and_service
     await add_item_via_service(svc, title="apple")
     await add_item_via_service(svc, title="banana")
-    out = await mcp_call(server, "find_items", q="apple")
+    out = await mcp_call(server, "search_items", q="apple")
     assert len(out["items"]) == 1
 
 
 async def test_today_shape(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, _svc = server_and_service
-    out = await mcp_call(server, "get_today")
+    out = await mcp_call(server, "get_agent_context")
     assert {"overdue", "due_today", "snoozed_waking_today", "recently_done"} <= set(out)
 
 

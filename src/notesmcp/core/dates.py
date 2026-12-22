@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import calendar
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
@@ -58,8 +58,9 @@ DATE_HELP = (
 # claudedocs/round4-contract.md section 4 lists the same table, and the web capture parser
 # (NM.parseCapture in static/ds.js) uses the same pattern. Tests hold all three together.
 #
-#   today | tomorrow                         weekday ("fri", "friday")
+#   today | tomorrow | tmrw                  weekday ("fri", "friday")
 #   next|this + weekday ("next fri")          in N days | in N weeks
+#   next week (the Monday that starts it)
 #   month day [year]   ("dec 4", "december 4th", "dec 4 2027", "december 4th, 2027")
 #   day month [year]   ("4 dec", "4th of december", "4 dec 2027")
 #   an ISO date        ("2026-12-01")
@@ -77,8 +78,11 @@ _WEEKDAY = (
 )
 # The phrase alone (anchored): what the capture box lifts out of a title and sends here.
 CAPTURE_DATE_PHRASE = re.compile(
-    r"^(?:today|tomorrow|(?:next|this)\s+" + _WEEKDAY + r"|" + _WEEKDAY + r"|in\s+\d{1,3}\s+"
-    r"(?:days?|weeks?)|"
+    r"^(?:today|tomorrow|tmrw|next\s+week|\d{4}-\d{2}-\d{2}|(?:next|this)\s+"
+    + _WEEKDAY
+    + r"|"
+    + _WEEKDAY
+    + r"|in\s+\d{1,3}\s+(?:days?|weeks?)|"
     + _MONTH
     + r"\s+"
     + _DAY_NUMBER
@@ -154,6 +158,21 @@ def _end_of(value: str, day: LocalDay) -> datetime | None:
     return datetime(last.year, last.month, last.day, tzinfo=day.zone)
 
 
+# Words dateparser reads otherwise or not at all: "next week" is the Monday that starts it (as
+# Android, the snooze presets and common task apps read it), "tmrw" is tomorrow.
+_NEXT_WEEK = re.compile(r"^next\s+week$", re.IGNORECASE)
+_TMRW = re.compile(r"\btmrw\b", re.IGNORECASE)
+
+
+def _next_week(value: str, day: LocalDay) -> datetime | None:
+    """Local midnight on the Monday of next week for "next week", else None."""
+    if _NEXT_WEEK.match(value) is None:
+        return None
+    today = day.today()
+    monday = today + timedelta(days=7 - today.weekday())
+    return datetime(monday.year, monday.month, monday.day, tzinfo=day.zone)
+
+
 # dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
 _NEXT_WEEKDAY = re.compile(
     r"^(?:next|this)\s+(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|"
@@ -185,9 +204,14 @@ def _read_when(value: str, day: LocalDay) -> datetime:
         pass
     if _LOOSE_OFFSET.search(value):
         raise ValueError(f"a UTC offset needs an ISO 8601 date and time: {value!r}")
+    value = _TMRW.sub("tomorrow", value)
     keeps_time = bool(_HAS_TIME.search(value))
     if not keeps_time:
-        exact = _month_day(value.strip(), day) or _end_of(value.strip(), day)
+        exact = (
+            _month_day(value.strip(), day)
+            or _end_of(value.strip(), day)
+            or _next_week(value.strip(), day)
+        )
         if exact is not None:
             return exact
     value = _NEXT_WEEKDAY.sub(r"\1", value.strip())  # the upcoming such day, as a bare name reads

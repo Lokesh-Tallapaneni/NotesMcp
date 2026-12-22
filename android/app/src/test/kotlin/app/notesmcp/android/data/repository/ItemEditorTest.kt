@@ -68,6 +68,20 @@ class ItemEditorTest {
     private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
+    fun `a change for later is queued even online and never waits on the server`() = runTest {
+        assertEquals(AppResult.Success(Unit), editor.performLater("item1", ItemAction.Complete()))
+        assertEquals(listOf("item1" to ItemAction.Complete()), queued)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a change for later is still refused for a read only key`() = runTest {
+        canWrite = false
+        assertTrue(editor.performLater("item1", ItemAction.Complete()) is AppResult.Failure)
+        assertTrue(queued.isEmpty())
+    }
+
+    @Test
     fun `completing is one edit that sets done and then refreshes what shows the item`() = runTest {
         reply(200, Fixtures.load("item_done"))
         val result = editor.perform("item1", ItemAction.Complete())
@@ -337,6 +351,15 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `a new comment is posted to comments naming its item`() = runTest {
+        reply(201, "{}")
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Comment("Paid", "k1")))
+        val post = server.takeRequest()
+        assertEquals("POST /api/v1/comments", "${post.method} ${post.path}")
+        assertEquals("""{"item_id":"item1","body":"Paid","idempotency_key":"k1"}""", post.body.readUtf8())
+    }
+
+    @Test
     fun `an emptied comment is refused before it is sent`() = runTest {
         val result = editor.perform("item1", ItemAction.EditComment("c1", "  ", "Paid"))
         assertEquals(AppError.Validation("body", "must not be empty"), result.errorOrNull())
@@ -346,7 +369,7 @@ class ItemEditorTest {
     @Test
     fun `a link goes from this item to the chosen one and a dependency makes this item wait`() = runTest {
         reply(201, Fixtures.load("links_add"))
-        reply(201, """{"blocker_id":"blocker","blocked_id":"me"}""")
+        reply(201, """{"from_item_id":"blocker","from_record_id":null,"to_item_id":"me","link_type":"blocks"}""")
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
         val link = server.takeRequest()
@@ -356,8 +379,12 @@ class ItemEditorTest {
             link.body.readUtf8()
         )
         val dependency = server.takeRequest()
-        assertEquals("POST /api/v1/dependencies", "${dependency.method} ${dependency.path}")
-        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+        // A dependency is a link of type blocks: the blocker must be done first.
+        assertEquals("POST /api/v1/links", "${dependency.method} ${dependency.path}")
+        assertEquals(
+            """{"from_item_id":"blocker","to_item_id":"me","link_type":"blocks"}""",
+            dependency.body.readUtf8()
+        )
     }
 
     @Test
@@ -367,9 +394,15 @@ class ItemEditorTest {
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveWaitsOn("blocker")))
         val link = server.takeRequest()
-        assertEquals("DELETE /api/v1/links/me/other/references", "${link.method} ${link.path}")
+        assertEquals(
+            "DELETE /api/v1/links?from_item_id=me&to_item_id=other&link_type=references",
+            "${link.method} ${link.path}"
+        )
         val dependency = server.takeRequest()
-        assertEquals("DELETE /api/v1/dependencies/blocker/me", "${dependency.method} ${dependency.path}")
+        assertEquals(
+            "DELETE /api/v1/links?from_item_id=blocker&to_item_id=me&link_type=blocks",
+            "${dependency.method} ${dependency.path}"
+        )
     }
 
     @Test
@@ -378,8 +411,8 @@ class ItemEditorTest {
         reply(204, "")
         editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
         editor.perform("me", ItemAction.RemoveLink("other"))
-        assertEquals("/api/v1/links/me/other/mentions", server.takeRequest().path)
-        assertEquals("/api/v1/links/me/other/references", server.takeRequest().path)
+        assertEquals("/api/v1/links?from_item_id=me&to_item_id=other&link_type=mentions", server.takeRequest().path)
+        assertEquals("/api/v1/links?from_item_id=me&to_item_id=other&link_type=references", server.takeRequest().path)
     }
 
     @Test
@@ -394,12 +427,23 @@ class ItemEditorTest {
     @Test
     fun `ticking a body checkbox sends the line and the new state and a bad line is a validation error`() = runTest {
         reply(200, Fixtures.load("item_done"))
-        assertEquals(AppResult.Success(Unit), editor.perform("n1", ItemAction.TickBodyTask(4, true)))
+        assertEquals(
+            AppResult.Success(Unit),
+            editor.perform("n1", ItemAction.TickBodyTask(4, true, "2026-12-18T09:00:00+00:00"))
+        )
         val request = server.takeRequest()
         assertEquals("/api/v1/items/n1/body/task", request.path)
-        assertEquals("""{"line":4,"checked":true}""", request.body.readUtf8())
+        assertEquals(
+            """{"line":4,"checked":true,"expected_updated_at":"2026-12-18T09:00:00+00:00"}""",
+            request.body.readUtf8()
+        )
         reply(422, Fixtures.load("error_422_validation"))
-        assertTrue(editor.perform("n1", ItemAction.TickBodyTask(99, false)).errorOrNull() is AppError.Validation)
+        assertTrue(
+            editor.perform(
+                "n1",
+                ItemAction.TickBodyTask(99, false, "2026-12-18T09:00:00+00:00")
+            ).errorOrNull() is AppError.Validation
+        )
     }
 
     @Test

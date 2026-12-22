@@ -92,15 +92,18 @@ def where_sql(
     if search is not None and search[1]:
         text, names = search
         marks = ",".join("?" * len(names))
-        # Each word in any order, field or case; OR and NOT read as in item search.
+        # Each word in any order, field or case; OR and NOT read as in item search. All of a
+        # record's text values (record_search_text) rule it out before its JSON is parsed.
         word = (
+            "(instr(ulower((SELECT s.text FROM record_search_text s "
+            "WHERE s.record_id = records.id)), ulower(?)) > 0 AND "
             "EXISTS (SELECT 1 FROM json_each(data_json) WHERE type = 'text' "
-            f"AND key IN ({marks}) AND instr(ulower(value), ulower(?)) > 0)"
+            f"AND key IN ({marks}) AND instr(ulower(value), ulower(?)) > 0))"
         )
         for left_out, alternatives in parse_search(text, lambda chunk: [chunk]):
             either = " OR ".join(" AND ".join([word] * len(words)) for words in alternatives)
             clauses.append(f"NOT ({either})" if left_out else f"({either})")
-            params.extend(p for words in alternatives for w in words for p in (*names, w))
+            params.extend(p for words in alternatives for w in words for p in (w, *names, w))
     return " AND ".join(clauses), params
 
 

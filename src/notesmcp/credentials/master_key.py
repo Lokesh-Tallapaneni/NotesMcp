@@ -29,11 +29,11 @@ from pathlib import Path
 import platformdirs
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.secure_file import write_private
 
 logger = logging.getLogger(__name__)
 
 _KEY_BYTES = 32
-_FILE_MODE = 0o600
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,39 +62,8 @@ def _read_file(path: Path) -> str | None:
 
 
 def _write_file(path: Path, key: str) -> None:
-    """Write ``key`` to ``path`` with ``0o600`` mode, creating parents.
-
-    POSIX ``os.open`` ignores the ``mode`` argument when the file already
-    exists, so rotating an existing key file via straight open/write would
-    briefly leave the new contents on disk under the old (possibly
-    permissive) perms. We chmod BEFORE writing so the bytes are never
-    readable to anyone but the owner — even by the narrow window between
-    a fresh write and a post-hoc chmod.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # If the file already exists, tighten perms before truncating so the new
-    # contents are never observable under stale mode bits. New files inherit
-    # _FILE_MODE from os.open's mode argument (umask-filtered, then re-locked
-    # below).
-    if path.exists():
-        try:
-            os.chmod(path, _FILE_MODE)
-        except OSError:
-            logger.warning("master_key_chmod_failed", extra={"path": str(path), "when": "pre"})
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _FILE_MODE)
-    try:
-        os.write(fd, key.encode("utf-8") + b"\n")
-    finally:
-        os.close(fd)
-    # Belt-and-braces: re-tighten in case umask widened the create mode for a
-    # freshly created file.
-    try:
-        os.chmod(path, _FILE_MODE)
-    except OSError:
-        # Windows: chmod is best-effort. The risk surface (a multi-user
-        # Windows host with hostile peer users) is unusual; we log and
-        # continue rather than refuse to start.
-        logger.warning("master_key_chmod_failed", extra={"path": str(path), "when": "post"})
+    """Write ``key`` to ``path``, its owner's alone, creating parents."""
+    write_private(path, key + "\n")
 
 
 def generate() -> str:

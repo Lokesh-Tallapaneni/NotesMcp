@@ -30,6 +30,7 @@ DISTRIBUTION = {
     "aiosqlite": "aiosqlite",
     "cryptography": "cryptography",
     "dateparser": "dateparser",
+    "psutil": "psutil",
     "httpx": "httpx",
     "jinja2": "jinja2",
     "markdown_it": "markdown-it-py",

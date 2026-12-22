@@ -9,13 +9,16 @@
     var meta = [];
     if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
-    meta.push(NM.srcTag(t.source, t.ref, t.external_url));
+    meta.push(NM.refTag(t.ref), NM.srcTag(t.source, t.external_url));
     if (t.project_name) meta.push(NM.esc(t.project_name));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     // No tags on Today: the due text and the project are what order the day.
-    // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
-    var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>' : "";
+    // The circle completes the task; the rest show on hover or focus (always on touch screens). An overdue task can
+    // be moved to a new day, which ends its overdue; Snooze only hides it until then.
+    var id = NM.esc(t.id), late = t.status === "overdue";
+    var move = late ? '<button class="btn quiet" data-act="tomorrow" data-id="' + id + '">Tomorrow</button><button class="btn quiet" data-act="date" data-id="' + id + '">Date…</button>' : "";
+    var btns = actions ? '<div class="row-actions">' + move + '<button class="btn quiet" data-act="snooze" data-id="' + id + '">' + (late ? "Hide…" : "Snooze") + "</button></div>" : "";
     var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" : NM.status(t.status);
     return (
       '<div class="row" data-key="' + NM.esc(t.id) + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
@@ -63,19 +66,23 @@
     var soon = d.rest_of_week.length;
     $("see-upcoming").hidden = !soon;
     $("see-upcoming").textContent = soon ? "See upcoming: " + soon + " due in the next 7 days" : "";
-    $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); // day first, as every date here
     // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
     var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
     // An empty Act now is one sentence, not a heading with "0 items" over it.
-    $("act-n").textContent = actTotal ? actTotal + " item" + (actTotal === 1 ? "" : "s") : "";
+    $("act-n").textContent = actTotal ? String(actTotal) : "";
     $("h-act").hidden = !actTotal;
     var act = capturedFirst(d.act_now), actRows = act.slice(0, actShown);
     NM.reconcile($("act"), act.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (act.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (act.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
-      $(g[0] + "-sec").hidden = !g[1].length;
-      $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
+      var sec = $(g[0] + "-sec"), had = !sec.hidden && !!$(g[0]).querySelector("[data-key]");
+      if (g[1].length) $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
       NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
+      // A section emptied by Complete hides once its last row has faded out, not under it.
+      if (g[1].length) sec.hidden = false;
+      else if (had) setTimeout(function () { if (!$(g[0]).querySelector("[data-key]")) sec.hidden = true; }, NM.ROW_EXIT_MS);
+      else sec.hidden = true;
     });
 
     // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.
@@ -84,7 +91,7 @@
     var shown = chain.slice(0, CHAIN_ROWS), hidden = chain.length - shown.length;
     $("hold").innerHTML = chain.length < 2 ? "" : '<ol class="chain">' + shown.map(function (n, i) {
       var last = i === chain.length - 1;
-      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span></a></li>";
+      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span>" + NM.refTag(n.ref) + "</a></li>";
     }).join("") + "</ol>" + '<p class="muted">' + (hidden ? hidden + " more in the chain · " : "") + '<a class="link" href="/map">Open map</a></p>';
 
     $("recent-sec").hidden = !d.recent.length;
@@ -133,6 +140,7 @@
   function openCloseDay() {
     var dlg = $("close-dialog");
     $("close-body").innerHTML = '<div class="skeleton s-69a0fd5"></div>';
+    NM.watchSkeleton($("close-body").firstChild);
     $("close-slip").hidden = true;
     if (!dlg.open) dlg.showModal();
     return NM.server.today.close().then(function (c) {
@@ -146,13 +154,19 @@
     if (e.target.closest("#close-done")) { $("close-dialog").close(); return; }
     var slip = e.target.closest("#close-slip");
     if (!slip || !closeData) return;
-    var ids = closeData.slipped.filter(function (r) { return !r.deadline; }).map(function (r) { return r.id; });
+    var was = {};
+    closeData.slipped.forEach(function (r) { if (!r.deadline) was[r.id] = r.plan; });
+    var ids = Object.keys(was);
     slip.disabled = true;
     NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "tomorrow"); }).then(function (res) {
       slip.disabled = false;
       var moved = res.ok.length;
+      // Undo puts back the plan each moved task had (today, or an earlier day, evening or not); a failed move is left alone.
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, null); }).then(load);
+        NM.eachLimited(res.ok, function (id) { var p = was[id]; return NM.server.items.plan(id, p ? p.day : null, p && p.evening); }).then(function (back) {
+          if (back.failed.length) NM.toast("Could not put back " + back.failed.length + (back.failed.length === 1 ? " task" : " tasks") + ": " + back.failed[0].error.message);
+          return load();
+        });
       } : null);
       $("close-dialog").close();
       return load();
@@ -177,8 +191,13 @@
     var b = e.target.closest("[data-act]");
     if (!b) return;
     var id = b.getAttribute("data-id"), kind = b.getAttribute("data-act");
+    if (kind === "tomorrow") { moveDue(id, NM.addDays(NM.todayKey(), 1), b); return; }
+    if (kind === "date") {
+      NM.pickDate(b, { label: "Due date", clearable: false, min: NM.todayKey() }).then(function (c) { if (c && c.date) moveDue(id, c.date, b); });
+      return;
+    }
     if (kind === "snooze") {
-      NM.pickSnooze(b).then(function (c) {
+      NM.pickSnooze(b, b.textContent === "Hide…" ? "Hide until" : "Snooze until").then(function (c) {
         if (!c) return;
         snoozeTask(id, c.until);
       });
@@ -187,11 +206,24 @@
     complete(id, b);
   });
 
-  /* The title of a task on the page, so its toast can name it. */
-  function titleOf(id) {
-    if (!lastData) return "";
-    var hit = lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0];
-    return hit ? hit.title : "";
+  /* A task on the page, so its toast can name it. */
+  function taskOf(id) {
+    if (!lastData) return null;
+    return lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0] || null;
+  }
+  function titleOf(id) { var t = taskOf(id); return t ? t.title : ""; }
+
+  /* A new day for one task keeps its time of day (NM.dueOnDay); Undo puts the old due date back. */
+  function moveDue(id, key, b) {
+    var t = taskOf(id), was = t ? t.due_at : null;
+    b.disabled = true;
+    NM.server.items.edit(id, { due: NM.dueOnDay(key, was) }).then(function () {
+      var when = key === NM.addDays(NM.todayKey(), 1) ? "tomorrow" : NM.day(NM.atInZone(key, 12, 0).toISOString());
+      NM.toast("Due " + when + (t ? ": " + NM.plainTitle(t.title) : ""), function () {
+        NM.server.items.edit(id, { due: was }).then(function () { load(); NM.refreshNav(); }, NM.showError);
+      });
+      load(); NM.refreshNav();
+    }).catch(function (err) { b.disabled = false; NM.reportError(err, function () { moveDue(id, key, b); }); });
   }
 
   function snoozeTask(id, until) {
@@ -227,7 +259,7 @@
       input.value = "";
       captureChips.reset();
       NM.quickAdd.addedText(it).then(function (text) {
-        NM.toast(text, function () { NM.itemActions.run("archive", [it.id]).then(load); });
+        NM.toast(text, function () { NM.quickAdd.undoAdded(it); });
       });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })

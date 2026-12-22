@@ -24,8 +24,8 @@ class RecordTypeBriefResponse(WireModel):
     violations: int | None = omit_none()
 
 
-class RecordTypesResponse(WireModel):
-    types: list[RecordTypeBriefResponse]
+class RecordTypesResponse(PageFields):
+    items: list[RecordTypeBriefResponse]
 
 
 class RecordTypeDetailResponse(WireModel):
@@ -109,6 +109,21 @@ class RecordFindResponse(PageFields):
     items: list[dict[str, Any]]
     # With include=["violations"]: what each broken row breaks, by record id.
     violations: dict[str, list[dict[str, Any]]] | None = omit_none()
+
+
+class RecordBoardColumnResponse(WireModel):
+    # An option, "" for "No value", null for "Other values".
+    key: str | None
+    total: int
+    next_cursor: str | None
+    items: list[dict[str, Any]]
+
+
+class RecordBoardResponse(WireModel):
+    """Every column of a board grouped by one enum field: its first page and total."""
+
+    field: str
+    columns: list[RecordBoardColumnResponse]
 
 
 class RecordPageTypeResponse(WireModel):
@@ -195,14 +210,6 @@ class RecordResponse(LooseModel):
     archived: bool
     created_at: str
     updated_at: str
-
-
-class RecordLinkResponse(WireModel):
-    """A record linked to a note or task."""
-
-    record_id: str
-    item_id: str
-    link_type: str
 
 
 class RecordWriteResponse(WireModel):

@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,6 +18,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.model.ItemComment
@@ -35,6 +35,7 @@ import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -53,7 +54,6 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import kotlinx.coroutines.launch
 
 /** Values of a row's own fields shown after its title; more would wrap on a phone. */
 private const val ROW_VALUES = 2
@@ -66,7 +66,11 @@ fun RecordsRoute(
     modifier: Modifier = Modifier
 ) {
     ResourceRoute(viewModel, stringResource(R.string.records_title), modifier) { overview ->
-        if (overview.projects.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.records_empty)) }
+        if (overview.projects.isEmpty()) {
+            item(key = "empty") {
+                EmptyState(stringResource(R.string.records_empty), body = stringResource(R.string.records_empty_body))
+            }
+        }
         overview.projects.forEach { project ->
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
@@ -96,7 +100,7 @@ fun RecordTypeRoute(
     definition: ResourceViewModel<RecordTypeDefinition>,
     views: ResourceViewModel<List<RecordView>>,
     rows: @Composable (RecordTableQuery) -> ResourceViewModel<RecordRows>,
-    onLoadMore: suspend (RecordTableQuery) -> Unit,
+    onLoadMore: suspend (RecordTableQuery) -> AppResult<Unit>,
     title: String,
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
@@ -117,8 +121,6 @@ fun RecordTypeRoute(
     val query = RecordTableQuery.decode(saved).let { asked -> type?.let { asked.keepOffered(it) } ?: asked }
     val change = { next: RecordTableQuery -> saved = next.encode() }
     var sheet by rememberSaveable { mutableStateOf<RecordTableSheet?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     // The layout and its field, like the web's ?layout=board&by=; a type without an enum field has only the table.
     var boardAsked by rememberSaveable { mutableStateOf(false) }
     var groupBy by rememberSaveable { mutableStateOf<String?>(null) }
@@ -172,16 +174,7 @@ fun RecordTypeRoute(
             }
             if (page.hasMore) {
                 item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(page.total - page.rows.size, loading) {
-                        scope.launch {
-                            loading = true
-                            try {
-                                onLoadMore(query)
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    }
+                    LoadMoreRow(page.total - page.rows.size) { onLoadMore(query) }
                 }
             }
         }
@@ -224,7 +217,13 @@ fun RecordRoute(
         writing = true
     }
     Box(modifier) {
-        RecordPage(viewModel, actions, thread.comments, onBack, onOpenRecord, onOpenItem, onEdit, headerEnd)
+        RecordPage(
+            viewModel,
+            RecordPageActions(actions, thread.canWrite, onBack, onOpenRecord, onOpenItem, onEdit),
+            thread.comments,
+            shown?.title,
+            headerEnd
+        )
         if (shown != null && writing) {
             RecordCommentBox(shown.projectId, editing, comments) {
                 writing = false
@@ -235,36 +234,46 @@ fun RecordRoute(
     }
 }
 
+/** What a record's page does; [canEdit] is false offline or with a read-only key, like the comment buttons. */
+private class RecordPageActions(
+    val comments: CommentThreadActions,
+    val canEdit: Boolean,
+    val onBack: () -> Unit,
+    val onOpenRecord: (String) -> Unit,
+    val onOpenItem: (String) -> Unit,
+    val onEdit: (RecordDetail) -> Unit
+)
+
 @Composable
 private fun RecordPage(
     viewModel: ResourceViewModel<RecordDetail>,
-    commentActions: CommentThreadActions,
+    actions: RecordPageActions,
     comments: List<ItemComment>,
-    onBack: () -> Unit,
-    onOpenRecord: (String) -> Unit,
-    onOpenItem: (String) -> Unit,
-    onEdit: (RecordDetail) -> Unit,
+    title: String?,
     headerEnd: (@Composable () -> Unit)?
 ) {
+    // The record's own title heads the page; its type and project are the line under it.
     ResourceRoute(
         viewModel,
-        stringResource(R.string.record_title),
+        title ?: stringResource(R.string.record_title),
         Modifier,
-        onBack,
+        actions.onBack,
         subtitle = { "${Names.human(it.typeName)} · ${it.projectName}" },
         headerEnd = headerEnd
     ) { detail ->
-        item(key = "heading") { SectionHeader(detail.title) }
         item(key = "edit") {
-            AppButton(
-                stringResource(R.string.action_edit),
-                { onEdit(detail) },
-                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-            )
+            Guarded(actions.canEdit, actions.comments.onExplain) {
+                AppButton(
+                    stringResource(R.string.action_edit),
+                    { actions.onEdit(detail) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    enabled = actions.canEdit
+                )
+            }
         }
         recordFields(detail)
-        recordLinks(detail, onOpenRecord, onOpenItem)
-        commentThread("record-comments", comments, commentActions)
+        recordLinks(detail, actions.onOpenRecord, actions.onOpenItem)
+        commentThread("record-comments", comments, actions.comments)
     }
 }
 

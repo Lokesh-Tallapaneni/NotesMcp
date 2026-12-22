@@ -16,7 +16,6 @@ import pytest
 from veloce import LiveServer
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.ids import ItemId
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.security.test_mcp_tool_scopes import _ACCEPT, _result_of, live  # noqa: F401
@@ -74,7 +73,7 @@ async def test_a_streamed_write_is_recorded_as_the_calling_key(
     assert not made.get("isError"), made
     item_id = made["structuredContent"]["id"]
     history = await client.get(
-        f"/api/v1/items/{item_id}/history", headers={"X-NotesMCP-API-Key": key.token}
+        f"/api/v1/changes?item_id={item_id}", headers={"X-NotesMCP-API-Key": key.token}
     )
     assert [c["actor"] for c in history.json()["items"]] == ["streaming agent"]
 
@@ -121,5 +120,5 @@ async def test_a_streamed_write_on_the_native_transport_is_recorded_as_the_calli
     key = await ak.mint(svc.cache, label="native agent", scope="write")
     made = await _native_streamed_call(server, key.token, "create_item", {"title": "streamed"})
     assert not made.get("isError"), made
-    history = await svc.item_history(ItemId(made["structuredContent"]["id"]))
+    history = await svc.cache.list_changes(item_id=made["structuredContent"]["id"])
     assert [str(c["actor_label"]) for c in history] == ["native agent"]

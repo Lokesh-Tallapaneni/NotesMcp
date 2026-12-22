@@ -8,13 +8,14 @@ for the host to have ended it (a scale-to-zero host) is checked and replaced, no
 
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from importlib import resources
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import psycopg
 from psycopg.pq import TransactionStatus
@@ -74,6 +75,11 @@ def _statement(sql: str, params: Params) -> tuple[str, Any]:
     if not params:
         return sql, None
     return to_pyformat(sql), params
+
+
+# Rows a streamed read fetches per round trip.
+_STREAM_PAGE_ROWS = 500
+_stream_ids = itertools.count()
 
 
 class _PgCursor:
@@ -167,6 +173,13 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     @property
     def search(self) -> PostgresSearch:
         return PostgresSearch(self)
+
+    async def refresh_planner_stats(self) -> None:
+        """Nothing: autovacuum already analyzes each table as it changes."""
+
+    def claim_background_work(self) -> bool:
+        """Always: ``open`` already holds the lock that keeps every other server off this one."""
+        return True
 
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
@@ -303,9 +316,31 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     async def _iterate(
         self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
     ) -> AsyncIterator[Row]:
-        async with self._query(conn, sql, params) as cur:
-            async for row in cur:
+        # A server-side cursor, so a large table arrives a page at a time; it lives only
+        # inside a transaction, so an idle connection gets one for the read.
+        if conn.info.transaction_status is TransactionStatus.IDLE:
+            async with conn.transaction():
+                async for row in self._server_rows(conn, sql, params):
+                    yield row
+        else:
+            async for row in self._server_rows(conn, sql, params):
                 yield row
+
+    async def _server_rows(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
+    ) -> AsyncIterator[Row]:
+        query, args = _statement(sql, params)
+        cur = conn.cursor(name=f"notesmcp_stream_{next(_stream_ids)}")
+        cur.itersize = _STREAM_PAGE_ROWS
+        try:
+            try:
+                await cur.execute(query, args)
+            except psycopg.Error as e:
+                raise translate(e, backend=self.label) from e
+            async for row in _PgCursor(cur, self.label):
+                yield row
+        finally:
+            await cur.close()
 
     def _split_script(self, sql: str) -> list[str]:
         # Postgres runs a whole script in one simple-protocol call.
@@ -333,6 +368,14 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             reason="a Postgres database is backed up by its host (pg_dump or the provider's "
             "snapshots); notesmcp --backup copies a SQLite file only",
         )
+
+    @asynccontextmanager
+    async def migration_block(self, *, rebuild: bool) -> AsyncIterator[Self]:
+        # Postgres changes constraints in place, so a rebuild needs nothing more; a large
+        # table rewrite must not hit the connection's 30 s statement limit.
+        async with self.transaction():
+            await self.execute("SET LOCAL statement_timeout = 0")
+            yield self
 
     async def backup_before_migrate(self, target_version: int) -> str | None:
         # The host keeps the copies (snapshots, point-in-time restore); there is no file to copy.

@@ -45,8 +45,8 @@ async def test_peers_whose_copy_waits_for_approval_are_listed_as_held(
 async def test_a_peer_revoked_during_the_fan_out_is_skipped_and_the_rest_still_get_it(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await cache.ensure_pair_chat("zed", "amy", mode="auto", now=NOW)
-    await cache.ensure_pair_chat("zed", "bob", mode="auto", now=NOW)
+    await cache.agents.ensure_pair_chat("zed", "amy", mode="auto", now=NOW)
+    await cache.agents.ensure_pair_chat("zed", "bob", mode="auto", now=NOW)
     listed = messaging.list_agents
 
     async def list_then_revoke(c: UnifiedCache, **kw: object) -> list[messaging.Agent]:

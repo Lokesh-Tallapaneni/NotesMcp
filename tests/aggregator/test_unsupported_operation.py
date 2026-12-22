@@ -60,7 +60,7 @@ class FakeBlobStore:
     async def download(self) -> bytes | None:
         return None
 
-    async def size(self) -> int | None:
+    async def stat(self) -> None:
         return None
 
 

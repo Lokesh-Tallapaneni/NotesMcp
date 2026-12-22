@@ -25,13 +25,11 @@ def _key(client: TestClient, kind: str, scope: str = "write", label: str = "") -
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/inbox/changes").json()["items"]
+    return client.get("/api/v1/changes?review=pending").json()["items"]
 
 
 def _set_rule(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F811
-    r = client.post(
-        "/api/v1/agents/rules", json={"rule": rule, "enabled": enabled}, headers=HEADERS
-    )
+    r = client.patch(f"/api/v1/agent-rules/{rule}", json={"enabled": enabled}, headers=HEADERS)
     assert r.status_code == 200
 
 
@@ -54,9 +52,7 @@ def test_person_key_changes_are_not_queued_and_show_as_you(client: TestClient) -
     item = _create_edit_archive(client, _key(client, "person", label="my-phone"))
     assert _changes(client) == []
     assert client.get("/api/ui/nav/counts").json()["review"] == 0
-    events = [
-        e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
-    ]
+    events = [e for e in client.get("/api/v1/changes").json()["items"] if e["item_id"] == item]
     assert {e["op"] for e in events} == {"add_item", "update_item", "archive_item"}
     assert all(e["is_agent"] is False and e["revertable"] is False for e in events)
     assert {e["actor"] for e in events} == {"my-phone"}
@@ -66,9 +62,7 @@ def test_agent_key_changes_are_still_queued_and_show_as_ai(client: TestClient) -
     item = _create_edit_archive(client, _key(client, "agent", label="claude-laptop"))
     assert len(_changes(client)) == 3
     assert client.get("/api/ui/nav/counts").json()["review"] == 3
-    events = [
-        e for e in client.get("/api/v1/activity/feed").json()["items"] if e["item_id"] == item
-    ]
+    events = [e for e in client.get("/api/v1/changes").json()["items"] if e["item_id"] == item]
     assert len(events) == 3 and all(e["is_agent"] is True for e in events)
 
 
@@ -98,9 +92,9 @@ def test_a_person_key_can_review_agent_changes_one_by_one_and_all_at_once(
     for n in range(3):
         client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
     first, *_ = _changes(client)
-    r = client.post(f"/api/v1/inbox/changes/{first['id']}/accept", json={}, headers=person)
+    r = client.post(f"/api/v1/changes/{first['id']}/accept", json={}, headers=person)
     assert r.status_code == 200
-    r = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=person)
+    r = client.post("/api/v1/changes/accept-all", json={}, headers=person)
     assert r.json() == {"accepted": 2} and _changes(client) == []
 
 
@@ -108,7 +102,7 @@ def test_a_read_only_person_key_still_cannot_write_or_review(client: TestClient)
     reader = _key(client, "person", scope="read")
     r = client.post("/api/v1/items", json={"title": "x"}, headers=reader)
     assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
-    r = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=reader)
+    r = client.post("/api/v1/changes/accept-all", json={}, headers=reader)
     assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
 
 
@@ -121,20 +115,20 @@ def test_whoami_reports_the_keys_scope_and_kind(
     kind: str,
     scope: str,
 ) -> None:
-    me = client.get("/api/v1/agents/whoami", headers=_key(client, kind, scope=scope)).json()
+    me = client.get("/api/v1/messages/peers/me", headers=_key(client, kind, scope=scope)).json()
     assert (me["scope"], me["kind"]) == (scope, kind)
     assert me["registered"] is False and len(me["prefix"]) == 8
 
 
 def test_whoami_on_the_dashboard_is_you_with_full_access(client: TestClient) -> None:  # noqa: F811
-    me = client.get("/api/v1/agents/whoami").json()
+    me = client.get("/api/v1/messages/peers/me").json()
     assert (me["scope"], me["kind"]) == ("admin", "person")
 
 
 def test_connected_keys_list_each_keys_kind(client: TestClient) -> None:  # noqa: F811
     _key(client, "person", label="my-phone")
     _key(client, "agent", label="claude-laptop")
-    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys/connected").json()["items"]
     assert {k["label"]: k["kind"] for k in keys} == {"my-phone": "person", "claude-laptop": "agent"}
 
 
@@ -198,7 +192,7 @@ async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rul
         await upgraded.migrate()
         (key,) = await ak.list_keys(upgraded)
         assert (key.label, key.kind) == ("claude", "agent")
-        queued = {r["actor_prefix"] for r in await upgraded.list_unreviewed_changes()}
+        queued = {r["actor_prefix"] for r in await upgraded.list_changes(pending_review=True)}
         assert queued == {"oldkey01", "anonymous"}
         assert await upgraded.count_unreviewed_changes() == 2
     finally:

@@ -55,7 +55,7 @@ class ItemExtras(
     val checklist: Checklist,
     val relations: RelationEdits,
     val commentActions: CommentThreadActions,
-    /** The item's project by full path ("Payments / Ledger"), when the project list is saved. */
+    /** The item's project by full path ("Payments › Ledger"), when the project list is saved. */
     val projectPath: String? = null,
     /** Sets (or with null clears) the assignee; null when the item takes none here (a note, archived, synced). */
     val onAssign: ((String?) -> Unit)? = null,
@@ -104,10 +104,36 @@ fun LazyListScope.commentsSection(extras: ItemExtras) = commentThread(
     extras.commentActions
 )
 
+/** Files, then comments; with neither, no empty headings, only their two buttons on one row. */
+fun LazyListScope.filesAndComments(extras: ItemExtras) {
+    if (extras.files.list.isNotEmpty() || extras.comments.isNotEmpty()) {
+        attachmentsSection(extras)
+        commentsSection(extras)
+        return
+    }
+    item(key = "attach-and-comment", contentType = "actions") {
+        Row(
+            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Guarded(extras.canEdit, extras.onExplain) {
+                AppButton(stringResource(R.string.item_add_attachment), extras.files.onAttach, enabled = extras.canEdit)
+            }
+            val comment = extras.commentActions
+            Guarded(comment.canWrite, comment.onExplain) {
+                AppButton(stringResource(R.string.item_add_comment), comment.onAdd, enabled = comment.canWrite)
+            }
+        }
+    }
+}
+
 fun LazyListScope.attachmentsSection(extras: ItemExtras) {
     val files = extras.files
-    item(key = "attachments-title", contentType = "section") {
-        SectionHeader(stringResource(R.string.item_attachments), count = files.list.size.toString())
+    // A heading only over files: "Attachments 0" was a section with nothing in it.
+    if (files.list.isNotEmpty()) {
+        item(key = "attachments-title", contentType = "section") {
+            SectionHeader(stringResource(R.string.item_attachments), count = files.list.size.toString())
+        }
     }
     items(files.list.size, key = { "attachment:${files.list[it].id}" }, contentType = { "attachment" }) {
         AttachmentRow(files.list[it], extras)

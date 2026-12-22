@@ -27,7 +27,7 @@ class EditingModule(
     sync: SyncModule,
     outbox: () -> OutboxRepository
 ) {
-    internal val refresh = WriteRefresh(reads, sync.tasks, sync.today, sync.counts)
+    internal val refresh = WriteRefresh(sync.scheduler, sync.counts)
 
     private val canWrite = { session.account.value?.canWrite == true }
     private val isOnline = { connectivity.isOnline }
@@ -37,7 +37,7 @@ class EditingModule(
         people = PeopleApi(client),
         canWrite = canWrite,
         isOnline = isOnline,
-        afterWrite = { id, action -> refresh.afterEdit(id, action) },
+        afterWrite = { _, _ -> refresh.afterWrite() },
         queue = { id, action -> outbox().queueChange(id, action) }
     )
 
@@ -45,7 +45,7 @@ class EditingModule(
         api = api,
         canWrite = canWrite,
         isOnline = isOnline,
-        afterReview = { reverted -> refresh.afterReview(reverted) }
+        afterReview = { _ -> refresh.afterWrite() }
     )
 
     val catalog: CatalogEditor = DefaultCatalogEditor(
@@ -57,5 +57,5 @@ class EditingModule(
         canAdmin = { session.account.value?.canAdmin == true }
     )
 
-    val batch: BatchEditor = DefaultBatchEditor(items, api.bulk) { refresh.afterBatch() }
+    val batch: BatchEditor = DefaultBatchEditor(items, api.bulk) { refresh.afterWrite() }
 }

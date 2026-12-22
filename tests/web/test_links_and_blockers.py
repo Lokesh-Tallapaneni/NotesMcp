@@ -47,14 +47,16 @@ def test_a_link_made_by_hand_can_still_be_removed(client: TestClient) -> None:  
     target = _make(client, "Target page")
     source = _make(client, "Source", body="see [[Target page]]")
     _link(client, source, target)
-    gone = client.delete(f"/api/v1/links/{source}/{target}/references", headers=H)
+    gone = client.delete(
+        f"/api/v1/links?from_item_id={source}&to_item_id={target}&link_type=references", headers=H
+    )
     assert gone.status_code == 204
     assert _outgoing(client, source) == []
 
 
 def _depends(client: TestClient, blocker: str, blocked: str) -> None:  # noqa: F811
-    body = {"blocker_id": blocker, "blocked_id": blocked}
-    assert client.post("/api/v1/dependencies", json={**body}, headers=H).status_code == 201
+    body = {"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"}
+    assert client.post("/api/v1/links", json={**body}, headers=H).status_code == 201
 
 
 def test_an_archived_blocker_does_not_stop_a_task_being_completed(

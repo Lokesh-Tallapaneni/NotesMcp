@@ -11,8 +11,8 @@ from veloce import TestClient
 
 from notesmcp.services import connect_phone as cp
 
-AI = "/api/v1/settings/connect-ai"
-PHONE = "/api/v1/settings/connect-phone"
+AI = "/api/v1/api-keys/ai"
+PHONE = "/api/v1/api-keys/phone"
 HOST = {"Host": "127.0.0.1:8765"}
 
 
@@ -24,7 +24,7 @@ def _found(addresses: list[str]) -> Callable[[], Awaitable[list[str]]]:
 
 
 def _live(client: TestClient, label_part: str) -> list[str]:
-    keys = client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys").json()["items"]
     return [k["prefix"] for k in keys if label_part in k["label"] and not k["revoked_at"]]
 
 
@@ -120,7 +120,7 @@ def test_other_tools_keep_their_own_keys(authed_client: TestClient) -> None:
 def test_an_unknown_choice_is_refused(authed_client: TestClient, existing: object) -> None:
     answer = authed_client.post(AI, json={"client": "cursor", "existing": existing})
     assert answer.status_code == 422
-    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
+    assert authed_client.get("/api/v1/api-keys").json()["items"] == []
 
 
 @pytest.fixture

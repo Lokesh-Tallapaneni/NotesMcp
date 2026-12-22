@@ -15,6 +15,8 @@ MAX_BODY_BYTES: Final[int] = 256 * 1024
 MAX_PROJECT_UPDATE_CHARS: Final[int] = 2000
 MAX_MESSAGE_BYTES: Final[int] = 64 * 1024
 MAX_ATTACHMENT_BYTES: Final[int] = 5 * 1024 * 1024
+# The largest request body the server reads; a larger one is refused as too_large.
+MAX_REQUEST_BYTES: Final[int] = 8 * 1024 * 1024
 MAX_REMOTE_IMAGE_BYTES: Final[int] = 5 * 1024 * 1024
 MAX_BLOB_BYTES: Final[int] = 25 * 1024 * 1024
 MAX_REMOTE_ATTACHMENT_BYTES: Final[int] = 25 * 1024 * 1024

@@ -23,22 +23,22 @@
   function bodySnippet(i) {
     var plain = String(i.snippet || "").replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
     // A snippet that is only the start of the title repeats the line above it.
-    return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta s-d2de418">' + snippet(i.snippet) + "</div>" : "";
+    return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta search-snippet">' + snippet(i.snippet) + "</div>" : "";
   }
   /* Sources named under the search: all of them when there are two or more, else only one that is behind. */
   function freshness(list) {
     var several = list.length > 1;
     return list.filter(function (x) { return several || x.state !== "ok"; }).map(function (x) {
-      var words = NM.sourceState(x), tone = words.shape === "done" || words.shape === "open" ? "var(--positive)" : words.shape === "waiting" ? "var(--wait)" : "var(--signal)";
+      var words = NM.sourceState(x), tone = words.shape === "done" || words.shape === "open" ? "ok" : words.shape === "waiting" ? "wait" : "bad";
       var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
-      return '<span class="meta s-4676fd4"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (words.note ? " · " + NM.esc(words.note) : "") + age + "</span>";
+      return '<span class="meta s-4676fd4"><span aria-hidden="true" class="src-dot ' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (words.note ? " · " + NM.esc(words.note) : "") + age + "</span>";
     }).join("");
   }
   function hitInfo(i) { return (found && found.statuses && found.statuses[i.id]) || null; }
   function hitRow(i) {
     var info = hitInfo(i), late = info && info.status === "overdue";
     var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
-    return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + right + "</div>";
   }
   /* A group's heading counts every hit of its kind, as its tab does, the top result included. */
   function section(label, list, total, row) {
@@ -68,7 +68,7 @@
     if (d.records.length) chips.push(["records", "Records", d.records_total]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
     $("sub").textContent = everything + (d.next_cursor ? "+" : "") + " result" + (everything === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state.replace("_", " "); }).join(", ") + ", so results may be incomplete" : "");
-    var head = '<div class="s-a38e67e"><div class="tabs s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
+    var head = '<div class="s-a38e67e"><div class="tabs ink s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
       return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
     }).join("") + '</div><label class="meta s-5b2be1d">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="updated"' + (searchSort === "updated" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div class="s-a2f6666" data-search-sources>' + freshness(d.searched_sources) + "</div>";
     // The server sorts (every page in the same order), so the list here is shown as it came.
@@ -80,7 +80,8 @@
       body += '<div class="search-plain">' + shown.map(hitRow).join("") + "</div>";
     } else if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source, ""), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
+      // The best match is a row like the others under a caption, not a headline; Enter still opens it.
+      body += '<div class="top-hit"><div class="meta">Top result</div>' + hitRow(top) + "</div>";
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       // The item pages step through the results as listed here; records have their own pages and stay out.
       NM.listContext.remember([top].concat(t, n).map(function (i) { return i.id; }));
@@ -102,7 +103,9 @@
     var none = "No matches for “" + NM.esc(found.query) + "”.";
     if (found.did_you_mean) none += ' <p class="u-mt-8">Did you mean <a class="link" href="/search?q=' + encodeURIComponent(found.did_you_mean) + '" data-suggest="' + NM.esc(found.did_you_mean) + '">' + NM.esc(found.did_you_mean) + "</a>? " + found.did_you_mean_count + " result" + (found.did_you_mean_count === 1 ? "" : "s") + ".</p>";
     if (found.hidden_matches) none += ' <p class="meta u-mt-8">' + hiddenLine(found.hidden_matches) + "</p>";
+    if (NM.quickAdd.offers(found.query)) none += '<p class="u-mt-8"><button type="button" class="btn" data-create-from-search>Create task “' + NM.esc(found.query.trim()) + "”</button></p>";
     host.innerHTML = head + (body || '<div class="panel"><div class="empty s-6be0d8b">' + none + "</div></div>");
+    NM.ink.sync(host);
   }
   /* Search hides what every list hides; an empty answer still says such matches exist (the server stops at 100). */
   function hiddenLine(n) {
@@ -114,11 +117,10 @@
   /* A changed sort keeps the tab and dims the list in place while the server answers; a new query starts over. */
   function doSearch(q, resorting) {
     var mine = ++newest;
-    $("err").textContent = "";
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     if (resorting && found) markSearching(true);
-    else host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>';
+    else { host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'; NM.watchSkeleton(host.querySelector(".skeleton")); }
     var sort = searchSort;
     return Promise.all([
       NM.server.queries.search(q, PAGE, "auto", true, { sort: sort }),
@@ -137,7 +139,7 @@
       markSearching(false);
       host.innerHTML = "";
       if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
-      else fail(e);
+      else NM.loadFailed(host, e, function () { doSearch(q, resorting); }, "results");
     });
   }
 
@@ -203,6 +205,13 @@
     if (more && found) { moreRecords(found, more); return; }
     var moreItems = e.target.closest("#more-hits");
     if (moreItems && found) { moreHits(found, moreItems); return; }
+    var make = e.target.closest("[data-create-from-search]");
+    if (make && found) {
+      make.disabled = true;
+      NM.quickAdd.session().submit(found.query, {}).then(function (item) { if (item) NM.quickAdd.announce(item); })
+        .catch(function (err) { make.disabled = false; NM.reportError(err); });
+      return;
+    }
     var sug = e.target.closest("[data-suggest]");
     if (sug) { e.preventDefault(); $("q").value = sug.getAttribute("data-suggest"); history.replaceState(null, "", "/search?q=" + encodeURIComponent($("q").value)); doSearch($("q").value); return; }
     var sin = e.target.closest("[data-search-in]");

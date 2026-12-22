@@ -8,6 +8,7 @@ from notesmcp.cache._agent_chat_rows import (
     direct_chat_id,
     pair_chat_id,
 )
+from notesmcp.cache._agent_groups import StoredChatSession, StoredGroup
 from notesmcp.cache._agent_sessions import ReplyTurn, StoredManagedAgent, StoredTurn
 from notesmcp.cache._comments import CommentTarget, StoredComment
 from notesmcp.cache._project_people import StoredPerson
@@ -23,7 +24,9 @@ __all__ = [
     "StoredAttempt",
     "StoredChat",
     "StoredChatMessage",
+    "StoredChatSession",
     "StoredComment",
+    "StoredGroup",
     "StoredManagedAgent",
     "StoredMember",
     "StoredPerson",

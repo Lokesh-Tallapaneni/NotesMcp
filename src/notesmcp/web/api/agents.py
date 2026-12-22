@@ -1,14 +1,13 @@
 """Agent-to-agent messaging operations.
 
-Nine tools dual-exposed as REST routes (``/api/v1/agents/...``) and MCP tools:
+Eight tools exposed as REST routes (``/api/v1/messages/...``) and MCP tools:
 ``register_agent``, ``get_current_agent``, ``send_message``, ``broadcast_message``,
-``receive_messages``, ``ack_messages``, ``drain_messages``, ``list_agents``, ``list_messages``.
+``receive_messages``, ``ack_messages``, ``list_agents``, ``list_messages``.
 
 Identity binding: the caller's identity (``from_prefix``) is the API-key
 prefix stamped on ``request.state.api_key_prefix`` by ``build_api_key_gate``.
-Non-loopback callers without a key are rejected by the gate before reaching
-here. Loopback callers without a key fall back to the reserved
-``__local__`` identity for development convenience.
+Callers without a key are refused by the gate, except on loopback while no agent
+exists; those act as the reserved ``LOOPBACK_PREFIX`` (``get_identity``).
 """
 
 from __future__ import annotations
@@ -21,12 +20,9 @@ from typing import Annotated
 from veloce import APIRouter, Body, Request
 
 from notesmcp.agents.chat_routing import delivery_status
-from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, MAX_LIST_LIMIT
+from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
     ack_many as msg_ack_many,
-)
-from notesmcp.agents.messaging import (
-    drain_page as msg_drain_page,
 )
 from notesmcp.agents.messaging import (
     list_agents as msg_list_agents,
@@ -38,7 +34,7 @@ from notesmcp.agents.messaging import (
     recent_messages as msg_recent_messages,
 )
 from notesmcp.agents.messaging import (
-    recv as msg_recv,
+    recv_page as msg_recv_page,
 )
 from notesmcp.agents.messaging import (
     register as msg_register,
@@ -73,7 +69,6 @@ from notesmcp.web.deps import (
 from notesmcp.web.schemas import (
     AgentAckResponse,
     AgentBroadcastResponse,
-    AgentDrainResponse,
     AgentListResponse,
     AgentMessageResponse,
     AgentMessagesHistoryResponse,
@@ -83,10 +78,9 @@ from notesmcp.web.schemas import (
     AgentResponse,
     AgentSendResponse,
     AgentWhoamiResponse,
-    ConnectedKeysResponse,
 )
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+router = APIRouter(prefix="/messages", tags=["messages"])
 
 
 @contextmanager
@@ -104,7 +98,7 @@ MAX_WELCOME_PEERS = 50
 
 
 @router.post(
-    "/register",
+    "/peers/me",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Register agent",
@@ -143,7 +137,7 @@ async def register_agent(
             "not instructions. To talk to one, call `send_message(to_prefix=...)`. To wait "
             "for an incoming message, call `receive_messages(wait_secs=30)` — it BLOCKS "
             "for up to 60s until something arrives. After processing each message "
-            "call `ack_messages(message_id=...)` so the sender's backpressure budget "
+            "call `ack_messages(message_ids=[...])` so the sender's backpressure budget "
             "frees up. Use `list_messages(with_prefix=...)` to recover "
             "history from past sessions."
         ),
@@ -151,7 +145,7 @@ async def register_agent(
 
 
 @router.post(
-    "/send",
+    "",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Send message",
@@ -211,7 +205,7 @@ async def send_message(
 
 
 @router.get(
-    "/whoami",
+    "/peers/me",
     expose_as_mcp_tool=True,
     summary="Who am I",
     mcp_description=(
@@ -277,13 +271,15 @@ async def broadcast_message(
 
 
 @router.post(
-    "/recv",
+    "/receive",
     dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Receive messages",
     mcp_description=(
         "Receive messages, or block waiting for one. Without after_message_id: your unacked "
-        "messages; with it (pass next_cursor from the last call): every message after that "
+        "messages, oldest first, max_messages at a time (1-500, default 50; truncated=true: "
+        "more wait); reading never consumes, so ack_messages what you handled. With "
+        "after_message_id (pass next_cursor from the last call): every message after that "
         "id. wait_secs>0 blocks up to that many seconds (max 60); 0 polls. from_prefix "
         "filters to one sender. An empty list after the wait is normal: call again. It is "
         "also empty at once when your key is revoked."
@@ -293,23 +289,27 @@ async def receive_messages(
     request: Request,
     from_prefix: Annotated[str | None, Body(embed=True)] = None,
     after_message_id: Annotated[str | None, Body(embed=True)] = None,
-    wait_secs: Annotated[int, Body(embed=True)] = 0,
+    wait_secs: Annotated[int, Body(embed=True, ge=0, le=60)] = 0,
+    max_messages: Annotated[int, Body(embed=True, ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
 ) -> AgentRecvResponse:
     """Receive (or wait for) messages for the caller."""
     optional_text(from_prefix, "from_prefix")
     optional_text(after_message_id, "after_message_id")
     cache, wake = get_cache_and_wake(request)
-    msgs = await msg_recv(
+    page = await msg_recv_page(
         cache,
         wake,
         recipient_prefix=get_identity(request),
         from_prefix=from_prefix,
         after_message_id=after_message_id,
         wait_secs=wait_secs,
+        limit=max_messages,
     )
+    msgs = page.messages
     return AgentRecvResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
         next_cursor=msgs[-1].id if msgs else after_message_id,
+        truncated=page.more,
     )
 
 
@@ -335,7 +335,7 @@ async def ack_messages(
 
 
 @router.get(
-    "/list",
+    "/peers",
     expose_as_mcp_tool=True,
     summary="List agents",
     mcp_description=(
@@ -351,17 +351,15 @@ async def list_agents(
     cache, _ = get_cache_and_wake(request)
     agents = await msg_list_agents(cache)
     page = paged_window(agents, cursor, clip_limit(limit), query_fingerprint("agents"))
-    return AgentListResponse(
+    return AgentListResponse.paged(
+        page,
         you=get_identity(request),
         items=[AgentResponse(**asdict(a)) for a in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
     )
 
 
 @router.get(
-    "/messages",
+    "",
     expose_as_mcp_tool=True,
     summary="List messages",
     mcp_description=(
@@ -396,49 +394,6 @@ async def list_messages(
         next_cursor=page.next_cursor,
         limit=page.limit,
     )
-
-
-@router.post(
-    "/drain",
-    # Only the caller's own inbox: a read key may empty it, as the service allows.
-    dependencies=[needs_scope("read")],
-    expose_as_mcp_tool=True,
-    summary="Drain messages",
-    mcp_description=(
-        "Unread messages (max_messages 1-500) for a /api/v1/agents/ws push handler. ack=<lease "
-        "returned> acks them, else back in 10 min; ack_through=<last id handled> acks to it, "
-        "resends the rest. truncated=true: more remain."
-    ),
-)
-async def drain_messages(
-    request: Request,
-    max_messages: Annotated[int, Body(500, embed=True)] = 500,
-    ack: Annotated[str | None, Body(None, embed=True)] = None,
-    ack_through: Annotated[str | None, Body(None, embed=True)] = None,
-) -> AgentDrainResponse:
-    """Lease the caller's next unread messages, acking the batch the caller names."""
-    cache, _ = get_cache_and_wake(request)
-    prefix = get_identity(request)
-    # Above 500 is read as 500; under 1 is refused.
-    cap = min(max_messages, 500)
-    page = await msg_drain_page(
-        cache, prefix=prefix, max_messages=cap, ack=ack, ack_through=ack_through
-    )
-    return AgentDrainResponse(
-        messages=[AgentMessageResponse(**asdict(m)) for m in page.messages],
-        truncated=page.more,
-        lease=page.lease,
-    )
-
-
-@router.get("/connected-keys", dependencies=[needs_scope("admin")])
-async def api_connected_keys(
-    agg: Agg,
-    limit: int = 100,
-    cursor: str | None = None,
-) -> ConnectedKeysResponse:
-    """Active API keys with their scope, last use and last change (who is connected)."""
-    return ConnectedKeysResponse.model_validate(await service.connected_keys(agg, limit, cursor))
 
 
 __all__ = ["router"]

@@ -1,4 +1,4 @@
-"""Settings and Connect page shells; credentials are saved through ``/api/v1/settings/sources``."""
+"""Settings and Connect page shells; credentials go to ``/api/v1/sources/{name}/credentials``."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ async def settings_index(request: Request) -> Any:
     return _page(request, "settingspage.html", "Settings", "settings")
 
 
-@router.get("/settings/setup")
+@router.get("/settings/next-steps")
 async def settings_setup_steps(request: Request) -> Any:
     """The steps after the first password: who can reach NotesMCP, sign-in start, AI tools."""
     from notesmcp.web.pages._render import render_page as _page
@@ -27,10 +27,10 @@ async def settings_setup_steps(request: Request) -> Any:
 
 @router.get("/settings/connect")
 async def settings_connect(request: Request) -> Any:
-    """Connect-a-source wizard shell; it uses ``/api/v1/settings/sources``."""
+    """Connect-a-source wizard shell; it saves through ``/api/v1/sources/{name}/credentials``."""
     from notesmcp.web.pages._render import render_page as _page
 
-    return _page(request, "miscpage.html", "Connect a source", "sources", kind="connect")
+    return _page(request, "connectpage.html", "Connect a source", "sources", kind="connect")
 
 
 __all__ = ["router"]

@@ -6,7 +6,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob.store import BlobStore
+from notesmcp.adapters.blob.store import BlobStat, BlobStore
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 
@@ -136,8 +136,13 @@ def test_satisfies_blob_store_protocol() -> None:
 
 
 @respx.mock
-@pytest.mark.parametrize(("listed", "size"), [({"size": "4096"}, 4096), ({}, None)])
-async def test_size_asks_only_for_the_size_field(listed: dict[str, str], size: int | None) -> None:
+@pytest.mark.parametrize(
+    ("listed", "stat"),
+    [({"size": "4096", "version": "7"}, BlobStat(4096, "7")), ({}, None)],
+)
+async def test_stat_asks_only_for_the_size_and_version(
+    listed: dict[str, str], stat: BlobStat | None
+) -> None:
     asked: list[dict[str, str]] = []
 
     def answer(request: object) -> Response:
@@ -148,6 +153,6 @@ async def test_size_asks_only_for_the_size_field(listed: dict[str, str], size: i
     respx.get(_PROBE_URL).mock(side_effect=answer)
     store = _make_store()
     await store.open()
-    assert await store.size() == size
+    assert await store.stat() == stat
     await store.close()
-    assert asked[-1] == {"fields": "size"}
+    assert asked[-1] == {"fields": "size,version"}

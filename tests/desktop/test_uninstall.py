@@ -7,15 +7,15 @@ from pathlib import Path
 import pytest
 
 from notesmcp.config import Settings
-from notesmcp.desktop.uninstall import delete_data
+from notesmcp.desktop.uninstall import cleaned_folders, delete_data
+
+_ATTACHMENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0DX"
+_AGENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0AG"
 
 
 @pytest.fixture
 def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     data, config = tmp_path / "data", tmp_path / "config"
-    folders = (data, config, data / "attachments" / "ab", data / "logs", data / "caddy" / "data")
-    for folder in folders:
-        folder.mkdir(parents=True)
     for name in (
         "notes.db",
         "notes.db-wal",
@@ -23,11 +23,20 @@ def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
         "notes.db.pre-migrate-v40-20261201.bak",
         "runtime.json",
         "notesmcp.lock",
-        "attachments/ab/file.pdf",
+        f"attachments/{_ATTACHMENT}",
         "logs/notesmcp.log",
-        "caddy/data/notes.example.com.key",
+        "logs/notesmcp.log.1",
+        "caddy/Caddyfile",
+        "caddy/caddy.log",
+        "caddy/data/caddy/certificates/notes.example.com.key",
+        "caddy/config/caddy/autosave.json",
+        f"agents/{_AGENT}/claude-mcp.json",
+        f"agents/{_AGENT}/direct_{_AGENT}/claude-mcp.json",
+        f"agents/{_AGENT}/direct_{_AGENT}/codex-ws-token",
     ):
+        (data / name).parent.mkdir(parents=True, exist_ok=True)
         (data / name).write_text("x", encoding="utf-8")
+    config.mkdir()
     (config / "config.toml").write_text("web_port = 8765\n", encoding="utf-8")
     (config / "master.key").write_text("key", encoding="utf-8")
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(data / "notes.db"))
@@ -91,3 +100,39 @@ def test_the_open_log_file_is_let_go_before_it_is_deleted(
         assert not (data / "logs").exists()
     finally:
         logging.getLogger().removeHandler(handler)
+
+
+@pytest.mark.parametrize("folder", ["logs", "caddy", "agents", "attachments"])
+def test_the_persons_own_files_in_a_notesmcp_named_folder_stay(
+    folders: tuple[Path, Path], config_toml: None, folder: str
+) -> None:
+    # A custom NOTESMCP_SQLITE_PATH such as ~/notes.db puts these folder names in the home folder.
+    data, _config = folders
+    mine = data / folder / "my-own-file.txt"
+    mine.write_text("mine", encoding="utf-8")
+    assert delete_data(Settings()) == []
+    assert mine.read_text(encoding="utf-8") == "mine"
+    assert [p.name for p in (data / folder).iterdir()] == ["my-own-file.txt"]
+
+
+def test_a_custom_attachments_folder_keeps_its_other_files(
+    folders: tuple[Path, Path], config_toml: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    documents = tmp_path / "Documents"
+    (documents / "taxes").mkdir(parents=True)
+    (documents / "taxes" / "2026.pdf").write_text("mine", encoding="utf-8")
+    (documents / "README.txt").write_text("mine", encoding="utf-8")
+    (documents / _ATTACHMENT).write_text("x", encoding="utf-8")
+    monkeypatch.setenv("NOTESMCP_ATTACHMENTS_PATH", str(documents))
+    assert delete_data(Settings()) == []
+    assert sorted(p.name for p in documents.iterdir()) == ["README.txt", "taxes"]
+    assert (documents / "taxes" / "2026.pdf").exists()
+
+
+def test_the_folders_cleaned_are_named_for_the_confirm_dialog(
+    folders: tuple[Path, Path], config_toml: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, config = folders
+    assert cleaned_folders(Settings()) == [data, config]
+    monkeypatch.setenv("NOTESMCP_ATTACHMENTS_PATH", str(tmp_path / "Documents"))
+    assert cleaned_folders(Settings()) == [data, config, tmp_path / "Documents"]

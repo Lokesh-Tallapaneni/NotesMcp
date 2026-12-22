@@ -139,7 +139,9 @@ class AppSettingsStore:
     async def instance_id(self) -> str:
         """This server's random id, made on first use and kept in the database for good."""
         if self._instance_id is None:
-            self._instance_id = await self._cache.ensure_app_setting(
+            # Read first: only the very first call needs the writer.
+            stored = await self._cache.get_app_setting(_INSTANCE_KEY)
+            self._instance_id = stored or await self._cache.ensure_app_setting(
                 _INSTANCE_KEY, uuid.uuid4().hex
             )
         return self._instance_id
@@ -169,7 +171,7 @@ class AppSettingsStore:
                 for key, (until, _ts) in values.items()
                 if key.startswith(_SIGNED_OUT_PREFIX) and int(until or 0) >= time.time()
             ),
-            agents_present=await self._cache.has_managed_agents(),
+            agents_present=await self._cache.agents.has_managed_agents(),
         )
 
 

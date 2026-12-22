@@ -2,6 +2,8 @@ package app.notesmcp.android.ui.feature.item
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,7 +40,6 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
@@ -47,6 +50,8 @@ import app.notesmcp.android.ui.common.CommentDialog
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.ItemRefLinks
+import app.notesmcp.android.ui.common.LocalItemRefs
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
@@ -58,6 +63,9 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.dueDetail
+import app.notesmcp.android.ui.common.isWebLink
+import app.notesmcp.android.ui.common.labelRes
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.titleStyle
 import app.notesmcp.android.ui.common.toItemStatus
@@ -65,12 +73,15 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.ItemRef
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SourceTag
 import app.notesmcp.android.ui.designsystem.components.showsSourceTag
+import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -149,7 +160,11 @@ fun ItemRoute(
         checklist = Checklist(
             available = canAct,
             onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
-            onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
+            onTick = { line, checked ->
+                detail?.let { read ->
+                    actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked, read.updatedAt)))
+                }
+            }
         ),
         relations = RelationEdits(
             removeLink = { id ->
@@ -198,6 +213,8 @@ fun ItemRoute(
             viewModel = viewModel,
             title = headerTitle(detail),
             onBack = onBack,
+            // The item's own title below is the page's one 28 sp heading; "Task" or "Note" only labels it.
+            titleStyle = AppTheme.type.sectionTitle,
             subtitle = { null },
             headerEnd = headerEnd,
             // The list ends at the keyboard, so bringing an open editor into view lifts Cancel and Save above it.
@@ -224,6 +241,7 @@ fun ItemRoute(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.itemContent(
     detail: ItemDetail,
     onOpenItem: (String) -> Unit,
@@ -232,8 +250,11 @@ fun LazyListScope.itemContent(
     actionBar: @Composable () -> Unit = {}
 ) {
     item(key = "headline", contentType = "headline") { Headline(detail, extras.edits) }
-    item(key = "actions", contentType = "actions") { actionBar() }
-    notes(detail, extras)
+    // Pinned under the header once scrolled past, so Complete and Due stay in reach at the end of a long note.
+    stickyHeader(key = "actions", contentType = "actions") {
+        Box(Modifier.fillMaxWidth().background(AppTheme.colors.bg)) { actionBar() }
+    }
+    notes(detail, extras, onOpenItem)
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }
     tagChips(detail, extras)
@@ -243,10 +264,10 @@ fun LazyListScope.itemContent(
     related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
     links("links", R.string.item_links, detail.links, onOpenItem, extras, extras.onRemoveLink)
     links("backlinks", R.string.item_linked_from, detail.backlinks, onOpenItem)
-    attachmentsSection(extras)
-    commentsSection(extras)
+    filesAndComments(extras)
     historySection(extras.history)
-    detail.lastChange?.let { change ->
+    // History already starts with the last change; the line stands in only when History is not there.
+    detail.lastChange?.takeIf { extras.history.isEmpty() }?.let { change ->
         item(key = "last-change") {
             MutedText(
                 stringResource(
@@ -265,7 +286,7 @@ fun LazyListScope.itemContent(
  * is not a link, a box or a button edits them in place; with none, "Add notes…" starts them. A cut-off body is
  * only read here, since saving it would drop the part that was not sent.
  */
-private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras) {
+private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras, onOpenItem: (String) -> Unit) {
     val edits = extras.edits
     val editable = edits.available && !detail.bodyTruncated
     when {
@@ -273,11 +294,15 @@ private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras) {
         detail.body.isNotBlank() -> {
             items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
                 val top = Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
-                MarkdownBlockView(
-                    detail.blocks[index],
-                    extras.checklist,
-                    if (editable) top.editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) } else top
-                )
+                // #123 links only where the server named the item, and opens it whether or not it is saved here.
+                val tapped = if (editable) {
+                    top.editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) }
+                } else {
+                    top
+                }
+                CompositionLocalProvider(LocalItemRefs provides ItemRefLinks(detail.itemRefs, onOpenItem)) {
+                    MarkdownBlockView(detail.blocks[index], extras.checklist, tapped)
+                }
             }
             if (detail.bodyTruncated) {
                 item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
@@ -335,6 +360,7 @@ private fun Headline(detail: ItemDetail, edits: InlineEdits) {
                 color = AppTheme.colors.ink3
             )
         }
+        detail.ref?.let { ItemRef(it, Modifier.padding(end = Spacing.sm)) }
         if (showsSourceTag(LocalSourceCount.current)) SourceTag(detail.source)
     }
     if (edits.editing == EditField.TITLE) {
@@ -396,13 +422,36 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
                 FieldRow(stringResource(R.string.item_project), name)
             }
         }
-        detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
+        detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dueDetail(it)) }
         detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
         detail.repeatLabel?.let { FieldRow(stringResource(R.string.repeat_title), it) }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
-        FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
-        if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
+        // An item never changed would say the same time twice.
+        if (detail.updatedAt !=
+            detail.createdAt
+        ) {
+            FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
+        }
+        SourceLink(detail)
+    }
+}
+
+/** "Open in GitHub", as on the web: a synced item is changed in its source, so the page links there. */
+@Composable
+private fun SourceLink(detail: ItemDetail) {
+    val url = detail.externalUrl
+    if (isWebLink(url)) {
+        val browser = LocalUriHandler.current
+        AppButton(
+            stringResource(R.string.item_open_in_source, sourceName(detail.source, LocalSources.current)),
+            { browser.openUri(url) },
+            Modifier.padding(horizontal = Spacing.sm),
+            style = ButtonStyle.LINK,
+            iconRes = R.drawable.ic_open_with
+        )
+    } else if (url.isNotBlank()) {
+        FieldRow(stringResource(R.string.item_external), url)
     }
 }
 
@@ -410,30 +459,21 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
 @Composable
 private fun AssigneeRow(assignee: String?, projectId: String?, extras: ItemExtras) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    FieldRow(stringResource(R.string.item_assignee), assignee ?: stringResource(R.string.item_assignee_nobody))
-    val assign = extras.onAssign ?: return
-    Guarded(extras.canEdit, extras.checklist.onExplain) {
-        AppButton(
-            stringResource(R.string.item_assignee_change),
-            { editing = true },
-            Modifier.padding(horizontal = Spacing.sm),
-            style = ButtonStyle.LINK,
-            enabled = extras.canEdit
-        )
+    val label = stringResource(R.string.item_assignee)
+    val value = assignee ?: stringResource(R.string.item_assignee_nobody)
+    val assign = extras.onAssign
+    if (assign == null) {
+        FieldRow(label, value)
+        return
     }
+    // The row itself changes the assignee, so the details keep their two columns.
+    Guarded(extras.canEdit, extras.checklist.onExplain) { FieldRow(label, value, onClick = { editing = true }) }
     if (editing) {
         AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, projectId, { name ->
             editing = false
             assign(name)
         }, { editing = false })
     }
-}
-
-internal fun Priority.labelRes(): Int = when (this) {
-    Priority.URGENT -> R.string.priority_urgent
-    Priority.HIGH -> R.string.priority_high
-    Priority.MEDIUM -> R.string.priority_medium
-    Priority.LOW -> R.string.priority_low
 }
 
 private fun LazyListScope.related(
@@ -483,7 +523,7 @@ private fun LazyListScope.links(
             link.title,
             linkStatus(link),
             source = link.source,
-            kicker = link.type.replace('_', ' ').ifBlank { null },
+            kicker = link.type.takeIf { it != DEFAULT_LINK_TYPE }?.replace('_', ' ')?.ifBlank { null },
             titleLines = LINK_TITLE_LINES
         )
         if (extras != null && onRemove != null) {

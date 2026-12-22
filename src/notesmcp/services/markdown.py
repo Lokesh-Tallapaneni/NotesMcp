@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
@@ -22,7 +23,7 @@ from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.mentions import Mention, replace_mentions
-from notesmcp.core.paths import attachment_file_url, media_proxy_url
+from notesmcp.core.paths import attachment_file_url, item_page_url, media_proxy_url
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
@@ -57,14 +58,21 @@ def safe_url(url: object) -> str:
     return ""
 
 
+# Highlighting costs about 5 ms per KB of code: past this a block is shown plain.
+_HIGHLIGHT_MAX_CHARS = 20_000
+# Past this length a body is rendered on a worker thread, so it cannot stall other requests.
+_INLINE_RENDER_MAX_CHARS = 4_000
+
+
 def _highlight(code: str, lang: str | None, attrs: object = None) -> str:
     """Render a code block with pygments highlighting.
 
     When a language IS declared, run pygments. When it isn't, DON'T call
     guess_lexer — it's CPU-heavy on large blocks and can loop on
-    pathological input. Plain <pre><code> is fine for unlanguaged code.
+    pathological input. Plain <pre><code> is fine for unlanguaged code,
+    and for a block too long to highlight quickly.
     """
-    if not lang:
+    if not lang or len(code) > _HIGHLIGHT_MAX_CHARS:
         return f"<pre><code>{escape(code)}</code></pre>"
     try:
         lexer = get_lexer_by_name(lang)
@@ -166,6 +174,35 @@ def _internal_link_html(kind: str, ulid: str) -> str:
 
 def _link_internal_refs(tokens: list[Token]) -> None:
     """Turn ``[[item:ULID]]`` in text into links; code and existing link text are left alone."""
+    _link_matches(tokens, _INTERNAL, lambda m: _internal_link_html(m.group(1), m.group(2)))
+
+
+# "#123" as a word of its own: not inside a URL fragment, an HTML entity or a longer word.
+ITEM_NUMBER = re.compile(r"(?<![\w&#/])#(\d{1,9})\b")
+
+
+def item_numbers_in(text: str) -> list[int]:
+    """The item numbers a body quotes (#123), to look up before rendering it."""
+    return sorted({int(m.group(1)) for m in ITEM_NUMBER.finditer(text)})
+
+
+def _link_item_numbers(tokens: list[Token], numbers: Mapping[int, str]) -> None:
+    """Turn ``#123`` into a link to that item; a number no item has (a colour, say) stays text."""
+
+    def link(match: re.Match[str]) -> str | None:
+        item_id = numbers.get(int(match.group(1)))
+        if item_id is None:
+            return None
+        href = escape(item_page_url(item_id))
+        return f'<a class="item-ref-link" href="{href}">#{match.group(1)}</a>'
+
+    _link_matches(tokens, ITEM_NUMBER, link)
+
+
+def _link_matches(
+    tokens: list[Token], pattern: re.Pattern[str], html_for: Callable[[re.Match[str]], str | None]
+) -> None:
+    """Replace each match in text with ``html_for(match)``; code, link text and None stay as is."""
     for block in tokens:
         if not block.children:
             continue
@@ -173,17 +210,20 @@ def _link_internal_refs(tokens: list[Token]) -> None:
         in_link = 0
         for child in block.children:
             in_link += {"link_open": 1, "link_close": -1}.get(child.type, 0)
-            if child.type != "text" or in_link or not _INTERNAL.search(child.content):
+            if child.type != "text" or in_link or not pattern.search(child.content):
                 rebuilt.append(child)
                 continue
             pos = 0
-            for match in _INTERNAL.finditer(child.content):
+            for match in pattern.finditer(child.content):
+                html = html_for(match)
+                if html is None:
+                    continue
                 if match.start() > pos:
                     plain = Token("text", "", 0)
                     plain.content = child.content[pos : match.start()]
                     rebuilt.append(plain)
                 link = Token("html_inline", "", 0)
-                link.content = _internal_link_html(match.group(1), match.group(2))
+                link.content = html
                 rebuilt.append(link)
                 pos = match.end()
             if pos < len(child.content):
@@ -225,7 +265,7 @@ def _wikilink_html(title: str, ids: Sequence[str], *, create_missing: bool = Tru
     if not ids and not create_missing:
         return escape(f"[[{title}]]")
     if len(ids) == 1:
-        return f'<a class="wikilink" href="/item/{escape(ids[0])}">{label}</a>'
+        return f'<a class="wikilink" href="{escape(item_page_url(ids[0]))}">{label}</a>'
     if ids:
         return (
             f'<a class="wikilink ambiguous" href="/console?q={quote(title)}" '
@@ -357,23 +397,43 @@ def render_markdown(
     wikilinks: Mapping[str, Sequence[str]] | None = None,
     *,
     create_missing: bool = True,
+    numbers: Mapping[int, str] | None = None,
 ) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
     ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
     becomes a link (one match), a disambiguation link (several) or a "create" affordance (none);
     ``create_missing=False`` leaves an unmatched one as text, for a page with no way to create it.
+    ``numbers`` maps the item numbers the text quotes (``item_numbers_in``) to item ids; each
+    ``#123`` found there links to its item.
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
     marked, marks = _mark_mentions(text)
     tokens = _MD.parse(marked)
     _show_mentions(tokens, marks)
     _link_internal_refs(tokens)
+    if numbers:
+        _link_item_numbers(tokens, numbers)
     _demote_headings(tokens)
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
         _expand_wikilinks(tokens, wikilinks, create_missing=create_missing)
     return str(_MD.renderer.render(tokens, _MD.options, {}))
+
+
+async def render_markdown_off_loop(
+    text: str,
+    wikilinks: Mapping[str, Sequence[str]] | None = None,
+    *,
+    create_missing: bool = True,
+    numbers: Mapping[int, str] | None = None,
+) -> str:
+    """:func:`render_markdown`, on a worker thread when ``text`` is long (it is CPU-bound)."""
+    if len(text) <= _INLINE_RENDER_MAX_CHARS:
+        return render_markdown(text, wikilinks, create_missing=create_missing, numbers=numbers)
+    return await asyncio.to_thread(
+        render_markdown, text, wikilinks, create_missing=create_missing, numbers=numbers
+    )
 
 
 def task_lines(body: str) -> frozenset[int]:

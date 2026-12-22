@@ -1,0 +1,91 @@
+{
+  "agent": {
+    "agent": {
+      "prefix": "Kp3Lr7Qa",
+      "name": "Planner",
+      "agent_id": "01JF0AGENTPLANNER000000000",
+      "state": "idle",
+      "state_text": "Waiting for Builder",
+      "workdir": "C:/work/launch",
+      "waiting_for": "Waiting for Builder"
+    },
+    "runtime_label": "Claude Code",
+    "conversations": 2,
+    "running": 1,
+    "waiting": 0,
+    "unread": true,
+    "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
+    "preview": "Done: the plan is in the Notes project.",
+    "can_remember": true,
+    "usage": {
+      "cpu_percent": 12.4,
+      "memory_bytes": 220200960
+    }
+  },
+  "conversations": [
+    {
+      "chat": {
+        "id": "direct:Kp3Lr7Qa:01JF0CONVRELEASE000000000",
+        "kind": "direct",
+        "title": "Release notes",
+        "mode": "auto",
+        "paused": false,
+        "archived": false,
+        "members": [
+          {
+            "prefix": "Kp3Lr7Qa",
+            "name": "Planner",
+            "agent_id": "01JF0AGENTPLANNER000000000",
+            "state": "idle",
+            "state_text": "Waiting for Builder",
+            "workdir": "C:/work/launch",
+            "waiting_for": "Waiting for Builder"
+          }
+        ],
+        "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
+        "preview": "Drafting the notes.",
+        "preview_author": "Planner",
+        "waiting": 0,
+        "unread": true
+      },
+      "title": "Release notes",
+      "running": true,
+      "waiting_for_room": false,
+      "usage": {
+        "cpu_percent": 12.4,
+        "memory_bytes": 220200960
+      }
+    },
+    {
+      "chat": {
+        "id": "direct:Kp3Lr7Qa",
+        "kind": "direct",
+        "title": "Planner",
+        "mode": "auto",
+        "paused": false,
+        "archived": false,
+        "members": [
+          {
+            "prefix": "Kp3Lr7Qa",
+            "name": "Planner",
+            "agent_id": "01JF0AGENTPLANNER000000000",
+            "state": "idle",
+            "state_text": "Waiting for Builder",
+            "workdir": "C:/work/launch",
+            "waiting_for": "Waiting for Builder"
+          }
+        ],
+        "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
+        "preview": "Done: the plan is in the Notes project.",
+        "preview_author": "Planner",
+        "waiting": 0,
+        "unread": false
+      },
+      "title": "First conversation",
+      "running": false,
+      "waiting_for_room": true,
+      "usage": null
+    }
+  ],
+  "archived": []
+}

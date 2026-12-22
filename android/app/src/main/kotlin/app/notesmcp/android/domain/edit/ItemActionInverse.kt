@@ -1,13 +1,17 @@
 package app.notesmcp.android.domain.edit
 
 /**
- * The action that takes this one back, for Undo; null when there is nothing to restore to (the previous snooze or
- * priority is not known here). Only the pairs that are exact opposites are listed.
+ * The action that takes this one back, for Undo; null when there is nothing to restore to (the previous snooze is
+ * not known here). Only the pairs that are exact opposites are listed; a due date, priority or plan set where the
+ * previous value was known carries its own undo.
  */
 fun ItemAction.inverse(): ItemAction? = when (this) {
     is ItemAction.Complete -> ItemAction.Reopen
     ItemAction.Reopen -> ItemAction.Complete()
     is ItemAction.Snooze -> ItemAction.Unsnooze
+    is ItemAction.SetDue -> undo
+    is ItemAction.SetPriority -> undo
+    is ItemAction.SetPlan -> undo
     ItemAction.Archive -> ItemAction.Restore
     ItemAction.Restore -> ItemAction.Archive
     ItemAction.Pin -> ItemAction.Unpin

@@ -49,3 +49,22 @@ async def test_key_hints_give_way_to_a_button_once_a_key_is_used(seeded: Seeded)
     assert out["next_visit"] == (False, True)
     assert out["opens"] is True
     assert out["question_mark"] is True
+
+
+def _narrow(seeded: Seeded) -> tuple[bool, bool]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 760, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list .task").first.wait_for()
+        out = (
+            page.locator("#task-keys").is_visible(),
+            page.get_by_role("button", name="Keyboard shortcuts").is_visible(),
+        )
+        browser.close()
+    return out
+
+
+async def test_a_narrow_window_gets_the_button_not_the_hint_row(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _narrow(seeded))
+    assert out == (False, True)

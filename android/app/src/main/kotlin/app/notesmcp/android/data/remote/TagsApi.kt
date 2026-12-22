@@ -4,7 +4,6 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
-import app.notesmcp.android.data.remote.dto.MergeTagRequestDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TagNameRequestDto
 import kotlinx.serialization.json.JsonElement
@@ -19,16 +18,8 @@ class TagsApi(private val client: ApiClient, private val tags: suspend () -> App
         ).map { }
     }
 
-    /** Folds the tag [name] into the existing tag [into]; both are looked up by name. */
-    suspend fun mergeTag(name: String, into: String): AppResult<Unit> = tagId(name).flatMap { id ->
-        tagId(into).flatMap { intoId ->
-            client.post(
-                Endpoints.tagMerge(id),
-                ApiClient.defaultJson.encodeToString(MergeTagRequestDto.serializer(), MergeTagRequestDto(intoId)),
-                strategy = JsonElement.serializer()
-            ).map { }
-        }
-    }
+    /** Folds the tag [name] into the existing tag [into]: the server merges a rename onto a name in use. */
+    suspend fun mergeTag(name: String, into: String): AppResult<Unit> = renameTag(name, into)
 
     suspend fun deleteTag(name: String): AppResult<Unit> = tagId(name).flatMap { id ->
         client.delete(Endpoints.tag(id), strategy = JsonElement.serializer()).map { }

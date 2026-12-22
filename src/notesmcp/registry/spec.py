@@ -202,6 +202,12 @@ class ProviderSpec:
     load_settings: Callable[[], type[BaseModel]] | None = field(default=None, compare=False)
     # A file feed is read-only: the file is the truth, and each sync rebuilds its copy.
     kind: SourceKind = SourceKind.SERVICE
+    # How an item's own number reads where it comes from ("repo#42", "AB#1234"), from its external
+    # id; None (or a None answer) shows this server's number (#123) instead.
+    item_ref: Callable[[str], str | None] | None = field(default=None, compare=False)
+    # The reverse, for search: the external ids (a LIKE pattern, ``ESCAPE '!'``) that a typed
+    # reference names, or None when the reference is not this provider's.
+    item_ref_pattern: Callable[[str], str | None] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _check_name(self.name)

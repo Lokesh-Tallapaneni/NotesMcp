@@ -1,5 +1,7 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.connectivity.API_REVISION_HEADER
+import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
@@ -48,7 +50,8 @@ class ApiClient(
     private val gate: RateGate = RateGate(SystemAppClock),
     private val observer: RequestObserver = RequestObserver.None,
     private val json: Json = defaultJson,
-    private val serverTime: ServerTimeClock? = null
+    private val serverTime: ServerTimeClock? = null,
+    private val apiRevision: ApiRevisionWatch? = null
 ) {
     suspend fun <T> get(
         path: String,
@@ -63,9 +66,11 @@ class ApiClient(
         path: String,
         bodyJson: String = "{}",
         query: Map<String, String> = emptyMap(),
-        strategy: DeserializationStrategy<T>
-    ): AppResult<T> = execute(strategy) { base ->
-        Request.Builder().url(url(base, path, query)).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+        strategy: DeserializationStrategy<T>,
+        authenticated: Boolean = true
+    ): AppResult<T> = execute(strategy, exemptFromLimit = !authenticated) { base ->
+        val body = bodyJson.toRequestBody(JSON_MEDIA)
+        Request.Builder().url(url(base, path, query)).post(body).auth(authenticated).build()
     }
 
     suspend fun <T> patch(
@@ -182,6 +187,7 @@ class ApiClient(
         val result = try {
             http.newCall(build(base)).await().use { response ->
                 response.headers.getDate("Date")?.let { serverTime?.heard(it.toInstant()) }
+                apiRevision?.heard(response.header(API_REVISION_HEADER))
                 decode(response, strategy)
             }
         } catch (e: IOException) {

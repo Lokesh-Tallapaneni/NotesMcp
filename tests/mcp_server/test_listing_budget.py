@@ -13,15 +13,36 @@ from tests.mcp_server._helpers import make_server, make_service
 # Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
 # by 50 when send_message named the waiting_for_usage_limit status, and by 350 when the tag rename,
 # merge and delete answers gained change_id (the change that undoes them), and to 102,600 when
-# item answers gained archived_at (when the item was archived, which the purge countdown runs from).
-LISTING_MAX_CHARS = 102_600
+# item answers gained archived_at (when the item was archived, which the purge countdown runs from),
+# and to 103,850 when item answers gained number and ref (the short id people quote, #123), and to
+# 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N), and
+# to 104,600 when write_record, comment_record and bulk_update_items took idempotency_key (an
+# agent's retry writes once), and to 105,000 when list_sources and list_record_types answered the
+# shared page envelope (items, next_cursor, limit, total) like every other list, and to 105,400
+# when closed value sets became enums (the prose lists they replaced were shorter than the enums),
+# and down to 102,700 when get_today folded into get_agent_context (102,244 measured),
+# and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067),
+# and to 100,300 when get_health and check_source_health folded into list_sources and get_source,
+# and to 99,100 when drain_messages folded into receive_messages (98,683 measured),
+# and down to 96,400 when the record link and comment tools and archive_project folded into
+# create_link, delete_link, create_comment and update_project (95,999 measured),
+# and to 101,700 when text search left find_items for its own search_items: find_items went
+# from 7,558 to 7,170 and search_items is 5,746, 4,462 of it the item list output schema the
+# two share (101,269 measured), and to 101,900 when list_activity gained who and op, so
+# Activity's Who tab and action list filter the whole log on the server (101,813 measured),
+# and down to 101,200 when rename_tag and merge_tags became update_tag (101,075 measured),
+# and to 100,000 when create_dependency and delete_dependency became link_type=blocks on
+# create_link and delete_link (99,925 measured), and to 99,200 when get_project became
+# list_projects(ids=...) (99,085 measured), and to 96,700 when get_item_relationships left
+# (get_item answers the same relationships; 96,607 measured), and to 96,600 when get_source
+# became list_sources(source=, live=), each row gaining its rate-limit fields (96,511), and
+# to 95,800 when create_comment and update_comment became write_comment (95,720 measured).
+LISTING_MAX_CHARS = 95_800
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
     "find_records",
     "write_record",
-    "link_record",
-    "unlink_record",
     "bulk_records",
 }
 RECORD_TOOL_MAX_CHARS = 3_500
@@ -56,63 +77,49 @@ NEW_TOOL_MAX_CHARS = 3_000
 # 1,787, the full listing 100,835.
 # Item answers say when an item was archived (archived_at): create_item 3,212, import_item 2,508,
 # get_today 3,716, get_review 3,601, the full listing 102,541.
+# Item answers carry their short id (number, ref): get_item 5,553, update_item 4,950,
+# duplicate_item 2,785, find_items 7,558, get_agent_context 5,313, the full listing 103,783.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
-    "archive_project": 1_200,
     "broadcast_message": 950,
     "bulk_records": 3_000,
-    "bulk_update_items": 4_550,
-    "check_source_health": 900,
-    "comment_record": 1_000,
-    "create_comment": 1_300,
-    "create_dependency": 1_100,
-    "create_item": 3_400,
-    "create_link": 1_050,
+    "bulk_update_items": 5_000,
+    "create_item": 3_550,  # repeat joined the create (XL-002): 3,507
+    "create_link": 1_850,  # link_type=blocks, the dependency, with expected_updated_at
     "create_project": 1_300,
     "create_tag": 700,
-    "delete_dependency": 650,
-    "delete_link": 550,
+    "delete_link": 950,  # link_type is an enum; blocks removes a dependency
     "delete_tag": 700,
-    "drain_messages": 1_550,
-    "duplicate_item": 2_650,
-    "edit_comment": 1_000,
+    "duplicate_item": 2_950,
     "find_items": 7_550,
+    "search_items": 6_050,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
-    "get_agent_context": 5_200,
+    "get_agent_context": 7_250,  # its source cards carry the rate-limit fields (6,873)
     "get_current_agent": 900,
-    "get_health": 1_100,
-    "get_item": 5_550,
-    "get_item_relationships": 2_700,
-    "get_project": 1_050,
+    "get_item": 5_850,
     "get_record_type": 1_650,
     "get_review": 3_800,
-    "get_source": 1_300,
-    "get_stats": 1_350,
-    "get_today": 3_950,
     "import_item": 2_650,
-    "link_record": 1_000,
-    "list_activity": 1_300,
+    "list_activity": 3_050,  # the change log with item, review, day, who and op filters
     "list_agents": 1_450,
-    "list_comments": 1_450,
-    "list_item_history": 1_850,
+    "list_comments": 1_650,  # gained the cursor argument when kept threads began to page
     "list_links": 1_850,
     "list_messages": 1_650,
-    "list_projects": 1_600,
-    "list_record_types": 1_350,
-    "list_sources": 1_550,
+    "list_projects": 1_850,  # ids: projects by id, which get_project did
+    "list_record_types": 1_500,  # the page envelope
+    "list_sources": 3_000,  # the page, database, instance_id, rate limits; source and live
     "list_tags": 1_250,
-    "merge_tags": 850,
-    "receive_messages": 1_700,
+    "receive_messages": 2_000,  # max_messages and truncated, from drain_messages
     "register_agent": 1_600,
-    "rename_tag": 900,
     "send_message": 1_650,
-    "summarize_items": 1_550,
+    "summarize_items": 1_750,  # group_by is an enum
     "sync_sources": 1_450,
-    "unlink_record": 500,
-    "update_item": 4_850,
-    "update_project": 1_650,
-    "write_record": 1_850,
+    "update_tag": 1_000,  # rename_tag and merge_tags in one (938 measured)
+    "write_comment": 1_700,  # create_comment, and update_comment as comment_id (1,606)
+    "update_item": 5_200,
+    "update_project": 2_050,
+    "write_record": 2_000,
 }
 
 

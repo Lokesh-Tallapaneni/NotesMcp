@@ -11,7 +11,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.web.app import create_app
-from tests.web._openapi import fields, list_item, map_value, response_schema
+from tests.web._openapi import fields, list_item, response_schema
 from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -23,7 +23,6 @@ VIEW = {
     "external_url",
     "external_id",
     "source",
-    "meta",
     "last_changed",
     "links",
     "relationships",
@@ -36,6 +35,7 @@ VIEW = {
     "mentioned_in",
     "created_by",
     "rendered_body",
+    "item_refs",
     "status",
     "can",
 }
@@ -82,11 +82,9 @@ def test_item_view_names_its_fields(spec: dict[str, Any]) -> None:
     }
 
 
-def test_authors_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/items/authors", "post")
-    assert set(fields(spec, schema)) == {"authors"}
-    entry = map_value(spec, fields(spec, schema)["authors"])
-    assert set(fields(spec, entry)) == {"actor", "is_agent"}
+def test_find_items_names_the_agent_behind_each_item(spec: dict[str, Any]) -> None:
+    schema = response_schema(spec, "/api/v1/queries/find-items", "get")
+    assert "made_by" in fields(spec, schema)
 
 
 def test_attachment_routes_name_their_fields(spec: dict[str, Any]) -> None:
@@ -110,8 +108,8 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         "outgoing": [],
         "incoming": [],
     }
-    authors = client.post("/api/v1/items/authors", json={"ids": [made]}, headers=H).json()
-    assert set(authors) == {"authors"}
+    found = client.get(f"/api/v1/queries/find-items?ids={made}&with_made_by=true", headers=H)
+    assert found.json()["made_by"] == {}
     body = {"file_name": "a.txt", "content_base64": base64.b64encode(b"hello").decode()}
     up = client.post(f"/api/v1/items/{made}/attachments", json=body, headers=H).json()
     assert set(up) == ATTACHMENT

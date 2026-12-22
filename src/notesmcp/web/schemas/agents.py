@@ -29,6 +29,7 @@ class AgentContextResponse(WireModel):
     generated_at: str
     overdue: list[ItemResponse]
     due_today: list[ItemResponse]
+    planned_today: list[ItemResponse]
     snoozed_waking_today: list[ItemResponse]
     recently_done: list[ItemResponse]
     inbox: list[ItemResponse]
@@ -36,6 +37,10 @@ class AgentContextResponse(WireModel):
     stale: list[ItemResponse]
     sources: list[SourceCardResponse]
     counts: AgentContextCountsResponse
+    # Today's buckets only, by name: whether it was cut, its full size, the cursor resuming it.
+    truncated: dict[str, bool]
+    totals: dict[str, int]
+    next_cursor: dict[str, str | None]
     partial: bool
     # What this key is limited to ({projects: [{project_id, path, access}], action_groups:
     # [{key, label, state}] | null, reach}); null when it reaches everything its scope allows.
@@ -98,17 +103,12 @@ class AgentRegisterResponse(AgentResponse):
 class AgentRecvResponse(WireModel):
     messages: list[AgentMessageResponse]
     next_cursor: str | None
+    # More unread messages wait past max_messages (unacked reads only).
+    truncated: bool
 
 
 class AgentAckResponse(WireModel):
     acked: list[str]
-
-
-class AgentDrainResponse(WireModel):
-    messages: list[AgentMessageResponse]
-    truncated: bool
-    # Pass as ``ack`` on the next drain to ack these messages; None when none were returned.
-    lease: str | None
 
 
 class AgentListResponse(PageFields):

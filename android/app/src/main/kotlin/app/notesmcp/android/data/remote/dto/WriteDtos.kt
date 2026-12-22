@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** The body of POST items. Due date and priority are not accepted here; they are separate follow-up calls. */
+/** The body of POST items: the item with its due date, priority and repeat, stored together or not at all. */
 @Serializable
 data class CreateItemRequestDto(
     val title: String,
@@ -16,7 +16,10 @@ data class CreateItemRequestDto(
     @SerialName("project_id") val projectId: String? = null,
     val tags: List<String> = emptyList(),
     @SerialName("is_task") val isTask: Boolean,
-    @SerialName("idempotency_key") val idempotencyKey: String
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    val due: String? = null,
+    val priority: String? = null,
+    val repeat: String? = null
 )
 
 @Serializable
@@ -74,20 +77,28 @@ data class ItemPatchDto(
     }
 }
 
+/** Keep all: every waiting change up to [upToId], the newest one shown; a later one stays for review. */
 @Serializable
-data class CommentRequestDto(val body: String, @SerialName("idempotency_key") val idempotencyKey: String)
+data class AcceptAllRequestDto(@SerialName("up_to_id") val upToId: Long)
 
-/** A kept comment's new text, or a record's new comment (records take no idempotency key). */
+@Serializable
+data class CommentRequestDto(
+    @SerialName("item_id") val itemId: String,
+    val body: String,
+    @SerialName("idempotency_key") val idempotencyKey: String
+)
+
+/** A kept comment's new text. */
 @Serializable
 data class CommentBodyDto(val body: String)
+
+/** POST comments: a new comment on a record (records take no idempotency key). */
+@Serializable
+data class RecordCommentRequestDto(@SerialName("record_id") val recordId: String, val body: String)
 
 /** POST tags and PATCH tags/{id}: the tag's name. */
 @Serializable
 data class TagNameRequestDto(val name: String)
-
-/** POST tags/{id}/merge: the tag the merged one folds into. */
-@Serializable
-data class MergeTagRequestDto(@SerialName("into_id") val intoId: String)
 
 /** POST links: one typed link from [fromItemId] to [toItemId]. */
 @Serializable
@@ -97,15 +108,16 @@ data class LinkRequestDto(
     @SerialName("link_type") val linkType: String
 )
 
-/** POST dependencies: the edge that makes [blockedId] wait on [blockerId]. */
 @Serializable
-data class DependencyRequestDto(
-    @SerialName("blocker_id") val blockerId: String,
-    @SerialName("blocked_id") val blockedId: String
-)
+data class RuleRequestDto(val enabled: Boolean)
 
+/** Archived items to delete for good, by id (at most 500). */
 @Serializable
-data class RuleRequestDto(val rule: String, val enabled: Boolean)
+data class PurgeRequestDto(val ids: List<String>)
+
+/** Every archived local item to delete for good: [all] with the exact [confirm] phrase. */
+@Serializable
+data class EmptyArchiveRequestDto(val all: Boolean, val confirm: String)
 
 /** One sync request: a [source] name, or none for every source. */
 @Serializable
@@ -115,12 +127,27 @@ data class SyncRequestDto(val source: String? = null)
 @Serializable
 data class SyncResultDto(val outcome: String, val error: String? = null)
 
+/** What a disconnect did; a sign-in set in the server's environment keeps the source connected ([envOverrides]). */
+@Serializable
+data class DisconnectSourceDto(
+    @SerialName("items_purged") val itemsPurged: Int,
+    @SerialName("env_overrides") val envOverrides: List<EnvOverrideDto>
+)
+
+@Serializable
+data class EnvOverrideDto(@SerialName("env_var") val envVar: String)
+
 /** The sync answer: one result per source that was synced, by source name. */
 @Serializable
 data class SyncResultsDto(val results: Map<String, SyncResultDto> = emptyMap())
 
+/** Ticks one checkbox line of the note as it was read: the server refuses it (409) once the note has changed. */
 @Serializable
-data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
+data class BodyTaskRequestDto(
+    val line: Int,
+    val checked: Boolean,
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String
+)
 
 @Serializable
 data class AttachmentUploadDto(

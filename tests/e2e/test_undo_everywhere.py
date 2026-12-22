@@ -67,10 +67,10 @@ def _priority_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
         show_property(page, "Priority").select_option("high")
-        toast = page.locator(".toast.show", has_text="Priority high")
+        toast = page.locator(".toast.show", has_text="Priority high: Prio B7")
         expect(toast).to_be_visible()
         toast.get_by_role("button", name="Undo").click()
-        expect(page.locator(".toast.show", has_text="Priority cleared")).to_be_visible()
+        expect(page.locator(".toast.show", has_text="Priority cleared: Prio B7")).to_be_visible()
         out["select"] = page.locator("#prio-sel").input_value()
         out["server"] = page.request.get(
             f"{seeded.base_url}/api/ui/items/{item_id}/view", headers=HDR

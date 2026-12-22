@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import ContextVar
-from typing import Any, ClassVar, Generic, Self, TypeVar
+from typing import Any, ClassVar, Final, Generic, Self, TypeVar
 
 from notesmcp.core.errors import AdapterError
 from notesmcp.storage.contract import Backend, Cursor, Params, Row
@@ -62,18 +62,35 @@ _active_transaction: ContextVar[TransactionBlock[Any] | None] = ContextVar(
 _active_reader: ContextVar[tuple[object, Any] | None] = ContextVar("notesmcp_reader", default=None)
 
 
-class ReaderPool(Generic[C]):
-    """Reader connections lent out one per top-level read and handed back when it ends."""
+# How long a read waits for a free reader before it fails, as the Postgres pool does.
+READER_WAIT_S: Final[float] = 10.0
 
-    def __init__(self, conns: list[C]) -> None:
+
+class ReaderPool(Generic[C]):
+    """Reader connections lent out one per top-level read and handed back when it ends.
+
+    A read waits at most ``wait_s`` for one, so readers held by something stuck turn into an
+    error the caller sees instead of every read in the app hanging behind them.
+    """
+
+    def __init__(self, conns: list[C], *, label: str, wait_s: float = READER_WAIT_S) -> None:
         self.all = conns
+        self._label = label
+        self._wait_s = wait_s
         self._idle: asyncio.Queue[C] = asyncio.Queue()
         for conn in conns:
             self._idle.put_nowait(conn)
 
     @asynccontextmanager
     async def lend(self) -> AsyncIterator[C]:
-        conn = await self._idle.get()
+        try:
+            conn = await asyncio.wait_for(self._idle.get(), self._wait_s)
+        except TimeoutError:
+            raise AdapterError(
+                backend=self._label,
+                message=f"all {len(self.all)} read connections stayed busy for "
+                f"{self._wait_s:.0f} s",
+            ) from None
         try:
             yield conn
         finally:
@@ -132,7 +149,9 @@ class DriverBase(ABC, Generic[C]):
         readers = self._reader_count()
         if readers:
             self._writer = await self._connect()
-            self._readers = ReaderPool([await self._connect() for _ in range(readers)])
+            self._readers = ReaderPool(
+                [await self._connect() for _ in range(readers)], label=self.label
+            )
 
     async def close(self) -> None:
         if self._readers is not None:

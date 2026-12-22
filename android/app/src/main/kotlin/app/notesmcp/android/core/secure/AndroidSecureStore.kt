@@ -2,8 +2,6 @@ package app.notesmcp.android.core.secure
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 private const val FILE_NAME = "notesmcp_session"
 private const val KEY_URL = "server_url"
@@ -16,20 +14,15 @@ private const val KEY_ZONE = "server_timezone"
 private const val KEY_INSECURE = "allow_insecure"
 private const val KEY_IDEMPOTENCY = "idempotency_days"
 private const val KEY_INSTANCE = "instance_id"
+private const val KEY_ZONE_SOURCE = "server_timezone_source"
 private const val NO_DAYS = -1
 
-/** [SecureStore] on EncryptedSharedPreferences (AES-256, master key in the Android Keystore). */
-class AndroidSecureStore(context: Context) : SecureStore {
-    private val prefs: SharedPreferences by lazy {
-        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        EncryptedSharedPreferences.create(
-            context,
-            FILE_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
+/**
+ * [SecureStore] on [EncryptedPrefs]. A saved sign-in this phone cannot open is dropped, so the app starts signed
+ * out instead of crashing at every launch.
+ */
+class AndroidSecureStore(private val context: Context) : SecureStore {
+    private val prefs: SharedPreferences by lazy { EncryptedPrefs.open(context, FILE_NAME) }
 
     @Volatile
     private var cached: StoredSession? = null
@@ -57,6 +50,7 @@ class AndroidSecureStore(context: Context) : SecureStore {
             .putBoolean(KEY_INSECURE, session.allowInsecure)
             .putInt(KEY_IDEMPOTENCY, session.idempotencyDays ?: NO_DAYS)
             .putString(KEY_INSTANCE, session.instanceId)
+            .putString(KEY_ZONE_SOURCE, session.timezoneSource)
             .apply()
         cached = session
         loaded = true
@@ -81,7 +75,8 @@ class AndroidSecureStore(context: Context) : SecureStore {
             serverTimezone = prefs.getString(KEY_ZONE, null),
             allowInsecure = prefs.getBoolean(KEY_INSECURE, false),
             idempotencyDays = prefs.getInt(KEY_IDEMPOTENCY, NO_DAYS).takeIf { it != NO_DAYS },
-            instanceId = prefs.getString(KEY_INSTANCE, null)
+            instanceId = prefs.getString(KEY_INSTANCE, null),
+            timezoneSource = prefs.getString(KEY_ZONE_SOURCE, null)
         )
     }
 }

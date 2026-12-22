@@ -56,7 +56,7 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         view.focus()
         page.keyboard.press("Enter")
         expect(box).to_be_focused()
-        page.locator("#crumbs b").click()
+        page.locator("#h-hist").click()
         expect(box).to_be_hidden()
         out["no_toast_without_change"] = page.locator(".toast.show", has_text="Saved").count()
         browser.close()

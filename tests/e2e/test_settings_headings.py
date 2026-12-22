@@ -46,6 +46,6 @@ async def test_settings_panels_have_matching_titles(unlocked: Server) -> None:  
     # Network and Sign-in are two tabs, each asking one question.
     assert [h[0] for h in out["network"]] == ["Where can NotesMCP be reached from?"], out
     assert [h[0] for h in out["signin"]] == ["Who can open NotesMCP?", "Signed-in browsers"], out
-    assert [h[0] for h in out["profile"]] == ["Your name", "Sign-in password"]
+    assert [h[0] for h in out["profile"]] == ["Your name", "Sign-in password", "Sign-in codes"]
     sizes = {(h[1], h[2]) for tab in out.values() for h in tab}
     assert len(sizes) == 1, out

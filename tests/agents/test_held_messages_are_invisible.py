@@ -30,8 +30,8 @@ async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
 
 
 async def _held_from_amy_to_zed(cache: UnifiedCache, held: str) -> str:
-    chat = await cache.ensure_pair_chat("amy", "zed", mode="approve", now=NOW)
-    ok = await cache.insert_post(
+    chat = await cache.agents.ensure_pair_chat("amy", "zed", mode="approve", now=NOW)
+    ok = await cache.agents.insert_post(
         chat_id=chat.id, post_id="h1", message_ids=["h1"], to_prefixes=["zed"],
         from_prefix="amy", body="secret", reply_to=None, mentions=None, held=held,
         notice=False, created_at=NOW, max_unacked=100,
@@ -58,9 +58,9 @@ async def test_held_message_invisible_to_recv_with_cursor(cache: UnifiedCache, h
 
 
 @HELD
-async def test_held_message_invisible_to_drain_inbox(cache: UnifiedCache, held: str) -> None:
+async def test_held_message_invisible_to_an_unacked_read(cache: UnifiedCache, held: str) -> None:
     await _held_from_amy_to_zed(cache, held)
-    assert await messaging.drain_inbox(cache, prefix="zed") == []
+    assert await messaging.recv(cache, WakeRegistry(), recipient_prefix="zed") == []
     assert await messaging.has_unacked(cache, prefix="zed") is False
 
 

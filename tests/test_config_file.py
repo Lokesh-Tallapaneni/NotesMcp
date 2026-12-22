@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,3 +61,16 @@ def test_a_file_that_is_not_toml_is_refused_and_left_alone(tmp_path: Path) -> No
     with pytest.raises(ConfigError, match=r"config\.toml"):
         update_config_toml({"web_port": 8770}, path=path)
     assert path.read_text(encoding="utf-8") == "web_port = = 1\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+@pytest.mark.parametrize("before", [None, 0o600, 0o644])
+def test_the_written_file_is_its_owners_alone(tmp_path: Path, before: int | None) -> None:
+    # It may hold a provider's token; a Settings save must never widen it again.
+    path = tmp_path / "config.toml"
+    if before is not None:
+        path.write_text(WRITTEN, encoding="utf-8")
+        path.chmod(before)
+    update_config_toml({"access_mode": "home"}, path=path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not path.with_name("config.toml.tmp").exists()

@@ -23,6 +23,10 @@ enum class ChatMode { APPROVE, AUTO }
 enum class MessageStatus {
     SENDING,
     FAILED,
+
+    /** You stopped the agent's answer before it wrote anything; your choice, not a failure. */
+    STOPPED,
+
     WAITING_FOR_APPROVAL,
     NOT_SENT,
     WAITING,
@@ -37,7 +41,8 @@ enum class MessageStatus {
 enum class HeldReason { APPROVAL, DECLINED }
 
 /** One step an agent took while answering. */
-enum class StepOutcome { RUNNING, DONE, FAILED, UNKNOWN }
+/** STOPPED: still running when its turn ended (you stopped it, or a time limit did). */
+enum class StepOutcome { RUNNING, DONE, FAILED, STOPPED, UNKNOWN }
 
 data class ChatMember(
     val prefix: String,
@@ -66,6 +71,9 @@ data class ChatMember(
 /** The newest message for you that you have not opened: what an alert about the chat names. */
 data class UnreadAnswer(val id: String, val at: Instant, val author: String, val preview: String)
 
+/** An agent in the chat waiting since [at] for your Allow or Deny on a tool call ("Run npm test"); [id] answers it. */
+data class ChatAsking(val id: String, val author: String, val label: String, val at: Instant)
+
 data class Chat(
     val id: String,
     val kind: ChatKind,
@@ -82,7 +90,11 @@ data class Chat(
     /** A message for you that you have not opened yet: a bold row with a dot, never a count. */
     val unread: Boolean = false,
     /** That message; the preview is the chat's latest post, which may be your own. */
-    val unreadAnswer: UnreadAnswer? = null
+    val unreadAnswer: UnreadAnswer? = null,
+    /** You paused it (Pause in the chat's menu), rather than the reply limit. */
+    val pausedByYou: Boolean = false,
+    /** A tool call waiting for your answer: it needs you like a message to approve. */
+    val asking: ChatAsking? = null
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }
@@ -151,6 +163,8 @@ data class ChatPost(
     val steps: Int,
     /** The agent wrote this answer on its second try, after its session was restarted. */
     val afterRestart: Boolean = false,
+    /** You stopped this answer part way; the body is what the agent wrote by then. */
+    val stopped: Boolean = false,
     /** The queue row of a message this phone has not sent yet; null once the server has it. */
     val queuedOnPhone: Long? = null,
     /** The server refused it, so it waits in the queue for you to retry or discard it. */
@@ -172,7 +186,20 @@ data class ChatPost(
         }
 }
 
-data class TurnStep(val id: String, val label: String, val outcome: StepOutcome)
+/**
+ * One step of an answer: a tool call, or a helper agent the agent started ([helper]). A helper's own tool calls name
+ * it as their [parent].
+ */
+data class TurnStep(
+    val id: String,
+    val label: String,
+    val outcome: StepOutcome,
+    val helper: Boolean = false,
+    val parent: String = ""
+)
+
+/** A tool call waiting for your Allow or Deny (permissions "Ask me"): "Run npm test" and the exact command or paths. */
+data class ToolAsk(val id: String, val label: String, val detail: String)
 
 /** What an agent has written and done so far in the turn it is answering. */
 data class TurnProgress(
@@ -187,7 +214,8 @@ data class TurnProgress(
     /** How many live events this holds: the next one to apply is [part] + 1. */
     val part: Int,
     /** How many lines of [text] are finished blocks, drawn as markdown. */
-    val stableLines: Int = 0
+    val stableLines: Int = 0,
+    val asking: ToolAsk? = null
 )
 
 /** One open chat: its posts oldest first, your queued messages, approvals and answers in progress. */

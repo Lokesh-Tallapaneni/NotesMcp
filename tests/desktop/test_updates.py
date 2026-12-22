@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import stat
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from notesmcp.core.release_manifest import (
+from notesmcp.core.errors import ReleaseVerificationError
+from notesmcp.desktop.updates import (
+    Updater,
+    _version_key,
+    fetch_release_file,
+    manifest_name,
+    unsafe_folder,
+)
+from notesmcp.security.release_manifest import (
     build_manifest,
     new_signing_key,
     public_key_of,
     sign_manifest,
 )
-from notesmcp.desktop.updates import Updater, manifest_name
 
 FILE = "NotesMCP-1.3.0-full.nupkg"
 
@@ -61,11 +71,13 @@ def key() -> bytes:
     return new_signing_key()
 
 
-def _feed(tmp_path: Path, key: bytes, body: bytes = b"the real package") -> Path:
+def _feed(
+    tmp_path: Path, key: bytes, body: bytes = b"the real package", *, version: str = "1.3.0"
+) -> Path:
     feed = tmp_path / "feed"
     feed.mkdir(parents=True, exist_ok=True)
     (feed / FILE).write_bytes(body)
-    signed = sign_manifest(build_manifest({FILE: feed / FILE}, version="1.3.0"), key)
+    signed = sign_manifest(build_manifest({FILE: feed / FILE}, version=version), key)
     (feed / manifest_name()).write_bytes(signed)
     return feed
 
@@ -253,3 +265,76 @@ async def test_the_desktop_app_restarts_itself_after_a_pending_update(
     again, _ = _updater(tmp_path, key, manager)
     assert again.apply_verified_at_start()
     assert manager.applied == [(FILE, True)]
+
+
+async def test_a_manifest_signed_for_an_older_release_is_refused(
+    tmp_path: Path, key: bytes
+) -> None:
+    # The feed calls an old signed release 1.3.0 to roll the install back.
+    manager = _FakeManager(tmp_path / "packages", b"the real package")
+    updater, _ = _updater(tmp_path, key, manager)
+    _feed(tmp_path, key, version="1.1.0")
+    status = await updater.check()
+    assert status.refused == "the release manifest is for 1.1.0, not the offered 1.3.0"
+    assert not (manager.packages / FILE).exists() and status.downloaded is False
+
+
+async def test_a_release_that_is_not_newer_is_refused(tmp_path: Path, key: bytes) -> None:
+    manager = _FakeManager(tmp_path / "packages", b"the real package", offered="1.2.0")
+    updater, _ = _updater(tmp_path, key, manager)
+    _feed(tmp_path, key, version="1.2.0")
+    status = await updater.check()
+    assert status.refused == "1.2.0 is not newer than the running 1.2.0"
+
+
+async def test_a_package_swapped_after_the_check_is_not_installed(
+    tmp_path: Path, key: bytes
+) -> None:
+    manager = _FakeManager(tmp_path / "packages", b"the real package")
+    updater, exits = _updater(tmp_path, key, manager)
+    assert (await updater.check()).downloaded
+    (manager.packages / FILE).write_bytes(b"swapped in later")
+    await updater.apply()
+    assert manager.applied == [] and exits == []
+    assert updater.status().refused == f"{FILE} differs from the signed release manifest"
+    assert not (manager.packages / FILE).exists()
+
+
+async def test_a_server_rechecks_the_package_at_its_install_hour(
+    tmp_path: Path, key: bytes
+) -> None:
+    manager = _FakeManager(tmp_path / "packages", b"the real package")
+    updater, exits = _updater(tmp_path, key, manager, headless=True)
+    await updater.check()
+    (manager.packages / FILE).write_bytes(b"swapped in later")
+    await updater.tick(datetime(2026, 12, 18, 4, 0, tzinfo=UTC))
+    assert manager.applied == [] and exits == []
+
+
+def _stat(uid: int, mode: int) -> os.stat_result:
+    return os.stat_result((mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+
+@pytest.mark.parametrize(
+    ("uid", "mode", "unsafe"),
+    [
+        (1000, stat.S_IFDIR | 0o700, False),
+        (1000, stat.S_IFDIR | 0o755, False),
+        (0, stat.S_IFDIR | 0o755, False),
+        (1000, stat.S_IFDIR | 0o775, True),  # the group may swap the package
+        (1000, stat.S_IFDIR | 0o777, True),
+        (0, stat.S_IFDIR | stat.S_ISVTX | 0o777, False),  # /var/tmp: others cannot touch ours
+        (2000, stat.S_IFDIR | 0o755, True),  # another user owns it and may rename what is in it
+    ],
+)
+def test_a_folder_another_user_can_change_is_unsafe(uid: int, mode: int, unsafe: bool) -> None:
+    assert unsafe_folder(_stat(uid, mode), 1000) is unsafe
+
+
+def test_a_plain_http_feed_is_refused_before_any_request() -> None:
+    with pytest.raises(ReleaseVerificationError, match="must use https"):
+        fetch_release_file("http://updates.example.com/feed", "1.3.0", "x.nupkg")
+
+
+def test_a_pre_release_comes_before_its_release() -> None:
+    assert _version_key("1.3.0-beta.1") < _version_key("1.3.0") < _version_key("1.10.0")

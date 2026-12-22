@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import in_fence
+from notesmcp.cache._types import fence_sql, in_fence
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -132,7 +132,10 @@ class ProjectUpdatesMixin(CacheHost):
     async def list_project_targets(self) -> list[dict[str, Any]]:
         """Every project's target date (for the export)."""
         db = self._db
+        fence, fence_params = fence_sql(self._fence, "project_id")
+        where = f" WHERE {fence[0]}" if fence else ""
         async with db.query(
-            "SELECT project_id, target_at FROM project_targets ORDER BY project_id"
+            f"SELECT project_id, target_at FROM project_targets{where} ORDER BY project_id",
+            fence_params,
         ) as cur:
             return [dict(r) async for r in cur]

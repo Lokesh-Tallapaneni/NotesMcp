@@ -117,6 +117,6 @@ def test_a_notes_filter_says_which_notes_it_read_and_links_to_the_full_search() 
 
 
 def test_the_archive_author_chip_uses_the_shared_actor_helpers() -> None:
-    js = (STATIC / "lists.js").read_text(encoding="utf-8")
+    js = (STATIC / "archive.js").read_text(encoding="utf-8")
     assert "NM.actorBadge(a)" in js and "NM.actorName(a)" in js
     assert '"You"' not in js

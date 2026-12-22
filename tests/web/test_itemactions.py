@@ -26,7 +26,7 @@ var item = function (id) { return server.items[id] || (server.items[id] = { snoo
 var FIELD = { snooze: "snoozed_until", wake: "snoozed_until", complete: "done", reopen: "done", archive: "archived", restore: "archived" };
 NM.api = function (path, opts) {
   var body = opts && opts.body;
-  if (path !== "/api/v1/bulk/apply" || !body || !body.ids) return Promise.reject(new Error("unexpected " + path));
+  if (path !== "/api/v1/items/bulk" || !body || !body.ids) return Promise.reject(new Error("unexpected " + path));
   server.calls.push({ path: path, body: body, label: body.ids.map(function (id) { return id + "/" + (body.action === "wake" ? "unsnooze" : body.action); }).join(",") });
   if (body.action === "wake" && server.failWake) return Promise.reject(new Error("boom"));
   var results = body.ids.map(function (id) {
@@ -188,8 +188,8 @@ await r.undo();
 return server.calls.map(function (c) { return { path: c.path, body: c.body }; });
 """)
     assert out == [
-        {"path": "/api/v1/bulk/apply", "body": {"ids": ["a"], "action": "complete"}},
-        {"path": "/api/v1/bulk/apply", "body": {"ids": ["a"], "action": "reopen"}},
+        {"path": "/api/v1/items/bulk", "body": {"ids": ["a"], "action": "complete"}},
+        {"path": "/api/v1/items/bulk", "body": {"ids": ["a"], "action": "reopen"}},
     ]
 
 
@@ -223,7 +223,7 @@ NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
 NM.reportError = function (err) { toasts.push({ error: err.message }); };
 var r = await NM.itemActions.run("done", ["a"]);
 NM.itemActions.report(r, function () {});
-NM.itemActions.report(r, function () {}, { countLabel: true });
+NM.itemActions.report(r, function () {}, { countLabel: "task" });
 server.refuse = {};
 NM.api = function () { return Promise.reject(Object.assign(new Error("nope"), { status: 400 })); };
 var bad = await NM.itemActions.run("done", ["x"]);
@@ -260,7 +260,7 @@ return toasts;
 """)
     assert out == [
         {"text": "Completed: Call Sam", "undo": True},
-        {"text": "Archived 2 tasks", "undo": True},
+        {"text": "Archived 2 items", "undo": True},
     ]
 
 
@@ -423,5 +423,5 @@ return toasts;
     assert out == [
         {"text": "Completed: Water plants. Next one due tomorrow.", "undo": True},
         {"text": "Completed: Pay rent. Next one due Tue 4 Mar.", "undo": True},
-        {"text": "Completed 2 tasks", "undo": True},
+        {"text": "Completed 2 items", "undo": True},
     ]

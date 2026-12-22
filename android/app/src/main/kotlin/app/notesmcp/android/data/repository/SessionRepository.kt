@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.secure.StoredSession
 import app.notesmcp.android.data.remote.Connection
@@ -24,6 +25,13 @@ sealed interface ConnectOutcome {
     data class ConfirmDiscard(val unsent: Int) : ConnectOutcome
 }
 
+/** A password sign-in: the key the server made for this phone, or why it did not make one. */
+sealed interface SignInOutcome {
+    data class Key(val key: String) : SignInOutcome
+
+    data class Failed(val failure: ConnectFailure) : SignInOutcome
+}
+
 interface SessionRepository {
     /** The signed-in account, or null when signed out. */
     val account: StateFlow<Account?>
@@ -40,6 +48,19 @@ interface SessionRepository {
         discardUnsent: Boolean = false,
         progress: ConnectProgress
     ): ConnectOutcome
+
+    /**
+     * Trades the sign-in password and a code from the authenticator app for a key at [addressInput]. Nothing is
+     * stored: the caller connects with the key, which runs the usual test. [admin] asks for a key that also runs
+     * this server's agents.
+     */
+    suspend fun signIn(
+        addressInput: String,
+        password: String,
+        code: String,
+        admin: Boolean,
+        allowInsecure: Boolean
+    ): SignInOutcome
 
     /**
      * Asks the server again what the stored key may do (its scope can change after sign-in), and notes a key the
@@ -79,6 +100,29 @@ class DefaultSessionRepository(
         if (mutableAccount.value != null) mutableKeyRejected.value = true
     }
 
+    override suspend fun signIn(
+        addressInput: String,
+        password: String,
+        code: String,
+        admin: Boolean,
+        allowInsecure: Boolean
+    ): SignInOutcome {
+        val address = ServerAddress.parse(addressInput, allowInsecure)
+        if (address is AddressResult.Invalid) return SignInOutcome.Failed(ConnectFailure.BadAddress(address.reason))
+        val baseUrl = (address as AddressResult.Valid).baseUrl
+        val api = candidateApi.create(
+            object : Connection {
+                override fun baseUrl() = baseUrl
+
+                override fun apiKey(): String? = null
+            }
+        )
+        return when (val result = api.phoneSignIn(password, code.trim(), admin)) {
+            is AppResult.Success -> SignInOutcome.Key(result.value.key)
+            is AppResult.Failure -> SignInOutcome.Failed(result.error.toSignInFailure())
+        }
+    }
+
     override suspend fun connect(
         addressInput: String,
         apiKey: String,
@@ -106,7 +150,8 @@ class DefaultSessionRepository(
 
     /**
      * Another address for the same server (same instance id) keeps the saved copies and the queue. A different or
-     * unknown server wipes them, but asks first when that would lose unsent actions.
+     * unknown server wipes them, but asks first when that would lose unsent actions; so does the same address now
+     * answered by a different server (reinstalled, with a new instance id), whose ids the old copies would not find.
      */
     private suspend fun adopt(
         account: Account,
@@ -115,7 +160,7 @@ class DefaultSessionRepository(
         discardUnsent: Boolean
     ): ConnectOutcome {
         val previous = mutableAccount.value
-        if (previous != null && previous.serverUrl != account.serverUrl && !previous.isSameServerAs(account)) {
+        if (previous != null && previous.isOtherServerThan(account)) {
             val unsent = unsentActions()
             if (unsent > 0 && !discardUnsent) return ConnectOutcome.ConfirmDiscard(unsent)
             wiper.wipe()

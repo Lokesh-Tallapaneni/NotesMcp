@@ -39,16 +39,16 @@ def wake() -> WakeRegistry:
 
 
 async def _group(cache: UnifiedCache, mode: str = "approve") -> str:
-    chat = await cache.create_group_chat("Team", ["amy", "zed", "bob"], mode=mode, now=NOW)
+    chat = await cache.agents.create_group_chat("Team", ["amy", "zed", "bob"], mode=mode, now=NOW)
     return chat.id
 
 
 async def _recipients(cache: UnifiedCache, post_id: str) -> list[str]:
-    msg = await cache.get_chat_message(post_id)
+    msg = await cache.agents.get_chat_message(post_id)
     assert msg is not None
     [post] = [
         p
-        for p in await cache.list_chat_posts(msg.chat_id, before=None, limit=50)
+        for p in await cache.agents.list_chat_posts(msg.chat_id, before=None, limit=50)
         if p.post_id == post_id
     ]
     return sorted(m.to_prefix for m in post.messages)
@@ -104,16 +104,16 @@ async def test_owner_posts_are_never_held_even_in_approve_chat(
         cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Planner go", reply_to=None
     )
     assert post.held is None
-    assert await cache.count_held() == 0
+    assert await cache.agents.count_held() == 0
 
 
 async def test_owner_post_clears_the_chat_pause(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _group(cache, mode="auto")
-    await cache.update_chat(chat_id, reply_count=20, paused_at=NOW)
+    await cache.agents.update_chat(chat_id, reply_count=20, paused_at=NOW)
     await agent_chats.post_from_owner(
         cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="carry on", reply_to=None
     )
-    chat = await cache.get_chat(chat_id)
+    chat = await cache.agents.get_chat(chat_id)
     assert chat is not None
     assert (chat.reply_count, chat.paused_at) == (0, None)
 
@@ -129,7 +129,7 @@ async def test_agent_send_with_chat_param_uses_it(cache: UnifiedCache, wake: Wak
 async def test_agent_send_to_a_chat_it_is_not_in_is_refused(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    chat = await cache.create_group_chat("Two", ["amy", "bob"], mode="auto", now=NOW)
+    chat = await cache.agents.create_group_chat("Two", ["amy", "bob"], mode="auto", now=NOW)
     with pytest.raises(ValidationError):
         await messaging.send_post(
             cache, wake, from_prefix="amy", to_prefixes=["zed"], body="hi", chat_id=chat.id
@@ -143,11 +143,11 @@ async def test_agent_send_uses_the_chat_its_turn_came_from(
     asked = await agent_chats.post_from_owner(
         cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Builder ask Build", reply_to=None
     )
-    agent = await cache.add_managed_agent(
+    agent = await cache.agents.add_managed_agent(
         agent_id="ag1", name="Builder", runtime="claude", workdir=".",
         permission_mode="read-only", key_prefix="amy", settings={},
     )  # fmt: skip
-    await cache.add_agent_turn(
+    await cache.agents.add_agent_turn(
         agent.id, message_id=asked.post_id, peer=LOCAL, attempt=1, prune_ended_before=NOW
     )
     sent = await messaging.send_post(
@@ -180,14 +180,14 @@ async def test_send_status_reports_waiting_for_approval(
 async def test_send_status_says_the_agent_waits_out_a_usage_limit(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    await cache.add_managed_agent(
+    await cache.agents.add_managed_agent(
         agent_id="ag-amy", name="Builder", runtime="claude", workdir=".",
         permission_mode="read-only", key_prefix="amy", settings={},
     )  # fmt: skip
-    await cache.update_managed_agent("ag-amy", state="limited")
+    await cache.agents.update_managed_agent("ag-amy", state="limited")
     sent = await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="hi")
     assert await chat_routing.delivery_status(cache, sent) == "waiting_for_usage_limit"
-    await cache.update_managed_agent("ag-amy", state="idle")
+    await cache.agents.update_managed_agent("ag-amy", state="idle")
     again = await messaging.send_post(
         cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="yo"
     )
@@ -203,7 +203,7 @@ async def test_broadcast_is_held_per_pair_chat_in_approve(
         cache, wake, from_prefix="zed", body="anyone?", publish_event=None
     )
     assert (sent.sent_to, sorted(sent.held)) == ([], ["amy", "bob"])
-    assert await cache.count_held() == 2
+    assert await cache.agents.count_held() == 2
     assert await messaging.recv(cache, wake, recipient_prefix="amy") == []
 
 
@@ -232,7 +232,7 @@ async def test_messages_between_two_people_have_no_chat(
 
 
 async def _reads_for_member_names(cache: UnifiedCache, members: list[str]) -> int:
-    chat = await cache.create_group_chat(f"G{len(members)}", members, mode="auto", now=NOW)
+    chat = await cache.agents.create_group_chat(f"G{len(members)}", members, mode="auto", now=NOW)
     reads = 0
     query = cache._db.query
 
@@ -293,5 +293,5 @@ async def test_a_typed_all_still_reaches_everyone(cache: UnifiedCache, wake: Wak
 async def test_a_pick_outside_the_chat_is_refused(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _group(cache)
     await messaging.register(cache, prefix="eve", display_name="Outsider")
-    with pytest.raises(ValidationError, match="Outsider is not in this chat"):
+    with pytest.raises(ValidationError, match="Outsider is not in this conversation"):
         await _post_picked(cache, wake, chat_id, "@Outsider hi", ["eve"])

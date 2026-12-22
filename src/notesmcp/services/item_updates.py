@@ -5,16 +5,23 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, Final
+from typing import Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import DATE_HELP, parse_when, require_when
-from notesmcp.core.errors import ConflictError, HeldByRuleError, NotesMCPError, ValidationError
+from notesmcp.core.errors import (
+    ConflictError,
+    HeldByRuleError,
+    NotesMCPError,
+    StaleWriteError,
+    ValidationError,
+)
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
 from notesmcp.services import pins, plans, priorities, recurrence
 from notesmcp.services._shared import require_item
+from notesmcp.services.markdown import toggle_task_line
 
 
 def parse_expected(value: str | None) -> datetime | None:
@@ -29,14 +36,16 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def with_expected(
-    svc: AggregatorService, value: str | None
-) -> tuple[AggregatorService, dict[str, Any]]:
-    """The service to call and the ``expected_updated_at`` keyword for a guarded write."""
+class ExpectedKwargs(TypedDict, total=False):
+    """The keyword a guarded write takes, absent when the caller sent no version."""
+
+    expected_updated_at: datetime
+
+
+def expected_kwargs(value: str | None) -> ExpectedKwargs:
+    """The ``expected_updated_at`` keyword for a guarded write; none when nothing was sent."""
     expected = parse_expected(value)
-    if expected is None:
-        return svc, {}
-    return svc, {"expected_updated_at": expected}
+    return {} if expected is None else {"expected_updated_at": expected}
 
 
 def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
@@ -60,8 +69,7 @@ async def _set_archived(
     svc: AggregatorService, item_id: ItemId, archived: bool, expected_updated_at: str | None
 ) -> None:
     if archived:
-        target, checked = with_expected(svc, expected_updated_at)
-        await target.archive_item(item_id, **checked)
+        await svc.archive_item(item_id, **expected_kwargs(expected_updated_at))
         return
     await svc.restore_item(item_id, expected_updated_at=parse_expected(expected_updated_at))
 
@@ -314,11 +322,11 @@ async def update_item_fields(
         expected, expected_updated_at = None, None  # that write carried the check
 
     async def apply_done(check: str | None) -> None:
-        target, checked = with_expected(svc, check)
+        checked = expected_kwargs(check)
         if done:
-            await steps.run("done", partial(target.mark_done, iid, force=force, **checked))
+            await steps.run("done", partial(svc.mark_done, iid, force=force, **checked))
         else:
-            await steps.run("done", partial(target.mark_undone, iid, **checked))
+            await steps.run("done", partial(svc.mark_undone, iid, **checked))
 
     # A note turned into a task in this edit is a task before it is marked done or reopened.
     done_first = done is not None and is_task is not True
@@ -392,3 +400,20 @@ async def update_item_fields(
         )
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item
+
+
+async def toggle_body_task(
+    svc: AggregatorService, item_id: ItemId, line: int, checked: bool, expected: datetime
+) -> Item:
+    """Set the Markdown checkbox on a 0-based body ``line`` of the note as the caller read it.
+
+    A line number names a checkbox only in the version it was read from, so a note changed since
+    is refused (stale) before the line is looked at, never ticked on whatever line moved there.
+    """
+    current = (await svc.get_item(item_id)).item
+    if current.updated_at != expected:
+        raise StaleWriteError(
+            resource_id=str(item_id), current_updated_at=current.updated_at.isoformat()
+        )
+    updated = toggle_task_line(current.body, line, checked)
+    return await svc.set_body(item_id, updated, expected_updated_at=expected)

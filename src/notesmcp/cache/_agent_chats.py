@@ -26,7 +26,16 @@ from notesmcp.cache._agent_chat_rows import (
 )
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import chunks
 from notesmcp.core.ulid import new_ulid
+
+# Rows for the person (the loopback prefix, bound first, or a person key) after their read mark.
+_UNREAD_FOR_PERSON = (
+    "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
+    "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
+    "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
+    "AND revoked_at IS NULL))"
+)
 
 
 class AgentChatsMixin(AgentMessagesMixin):
@@ -52,10 +61,12 @@ class AgentChatsMixin(AgentMessagesMixin):
         assert chat is not None
         return chat
 
+    @writes
     async def ensure_direct_chat(self, prefix: str, *, now: str) -> StoredChat:
         """The owner's chat with one agent, created on first use (always Auto)."""
         return await self._ensure_chat(direct_chat_id(prefix), "direct", "auto", [prefix], now)
 
+    @writes
     async def ensure_pair_chat(self, a: str, b: str, *, mode: str, now: str) -> StoredChat:
         """The chat of two agents, created on first use in ``mode``."""
         return await self._ensure_chat(pair_chat_id(a, b), "pair", mode, sorted((a, b)), now)
@@ -83,16 +94,20 @@ class AgentChatsMixin(AgentMessagesMixin):
         return _chat(row) if row is not None else None
 
     async def list_chats(
-        self, *, before: str | None, limit: int, include_archived: bool
+        self,
+        *,
+        before: tuple[str, str] | None,
+        limit: int,
+        archived: bool,
     ) -> list[StoredChat]:
-        """Chats by latest activity, newest first; ``before`` is a ``last_activity_at`` cursor."""
+        """The open chats (or the archived ones) by latest activity, newest first, after the
+        ``(last_activity_at, id)`` cursor ``before``."""
         sql = [f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE TRUE"]
         params: list[object] = []
-        if not include_archived:
-            sql.append("AND archived_at IS NULL")
+        sql.append("AND archived_at IS NOT NULL" if archived else "AND archived_at IS NULL")
         if before is not None:
-            sql.append("AND last_activity_at < ?")
-            params.append(before)
+            sql.append("AND (last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
+            params.extend([before[0], before[0], before[1]])
         sql.append("ORDER BY last_activity_at DESC, id DESC LIMIT ?")
         params.append(limit)
         async with self._db.query(" ".join(sql), params) as cur:
@@ -105,14 +120,32 @@ class AgentChatsMixin(AgentMessagesMixin):
         Held rows are the Waiting for you queue, not unread messages.
         """
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
-            "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
-            "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
-            "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
-            "AND revoked_at IS NULL)) ORDER BY o.seq ASC",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} {_UNREAD_FOR_PERSON} ORDER BY o.seq ASC",
             (loopback,),
         ) as cur:
             return {row.chat_id: row async for row in (_message(r) async for r in cur)}
+
+    async def get_newest_unread(self, chat_id: str, loopback: str) -> StoredChatMessage | None:
+        """:meth:`get_newest_unread_by_chat` for one chat, without reading the others."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} {_UNREAD_FOR_PERSON} AND c.chat_id = ? "
+            "ORDER BY o.seq DESC LIMIT 1",
+            (loopback, chat_id),
+        ) as cur:
+            row = await cur.fetchone()
+        return _message(row) if row is not None else None
+
+    async def get_chats(self, chat_ids: Sequence[str]) -> dict[str, StoredChat]:
+        """The chats among ``chat_ids`` that exist, by id, in one read per chunk."""
+        found: dict[str, StoredChat] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                f"SELECT {_CHAT_COLUMNS} FROM agent_chats "
+                f"WHERE id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                found.update({chat.id: chat async for chat in (_chat(r) async for r in cur)})
+        return found
 
     @writes
     async def mark_chat_seen(self, chat_id: str) -> None:
@@ -125,13 +158,6 @@ class AgentChatsMixin(AgentMessagesMixin):
             (chat_id, chat_id),
         )
 
-    async def count_archived_chats(self) -> int:
-        async with self._db.query(
-            "SELECT COUNT(*) AS n FROM agent_chats WHERE archived_at IS NOT NULL"
-        ) as cur:
-            row = await cur.fetchone()
-        return int(row["n"]) if row is not None else 0
-
     @writes
     async def update_chat(self, chat_id: str, /, **fields: object) -> None:
         unknown = set(fields) - _CHAT_FIELDS
@@ -143,6 +169,39 @@ class AgentChatsMixin(AgentMessagesMixin):
         await self._db.execute(
             f"UPDATE agent_chats SET {sets} WHERE id = ?", (*fields.values(), chat_id)
         )
+        # Every resume, whatever paused the chat, ends a pause by the person too.
+        if "paused_at" in fields and fields["paused_at"] is None:
+            await self._db.execute(
+                "DELETE FROM agent_chat_paused_by_you WHERE chat_id = ?", (chat_id,)
+            )
+
+    @writes
+    async def set_chat_paused_by_you(self, chat_id: str, *, now: str) -> None:
+        """Pause ``chat_id`` for the person: no agent takes a message in it until resumed."""
+        await self._db.execute("UPDATE agent_chats SET paused_at = ? WHERE id = ?", (now, chat_id))
+        await self._db.execute(
+            "INSERT INTO agent_chat_paused_by_you (chat_id, at) VALUES (?, ?) "
+            "ON CONFLICT (chat_id) DO NOTHING",
+            (chat_id, now),
+        )
+
+    async def list_chats_paused_by_you(self, chat_ids: Sequence[str]) -> set[str]:
+        """Which of ``chat_ids`` the person paused, in one read per chunk."""
+        paused: set[str] = set()
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id FROM agent_chat_paused_by_you "
+                f"WHERE chat_id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                paused.update([str(r["chat_id"]) async for r in cur])
+        return paused
+
+    async def is_chat_paused_by_you(self, chat_id: str) -> bool:
+        async with self._db.query(
+            "SELECT 1 FROM agent_chat_paused_by_you WHERE chat_id = ?", (chat_id,)
+        ) as cur:
+            return await cur.fetchone() is not None
 
     @writes
     async def set_chat_members(self, chat_id: str, members: Sequence[str]) -> None:
@@ -163,6 +222,19 @@ class AgentChatsMixin(AgentMessagesMixin):
                 "ON CONFLICT DO NOTHING",
                 (chat_id, prefix),
             )
+
+    async def list_members_of_chats(self, chat_ids: Sequence[str]) -> dict[str, list[str]]:
+        """Each chat's member prefixes, sorted, for many chats at once."""
+        members: dict[str, list[str]] = {c: [] for c in chat_ids}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, prefix FROM agent_chat_members "
+                f"WHERE chat_id IN ({', '.join('?' for _ in part)}) ORDER BY prefix",
+                part,
+            ) as cur:
+                async for r in cur:
+                    members[str(r["chat_id"])].append(str(r["prefix"]))
+        return members
 
     async def list_chat_members(self, chat_id: str) -> list[StoredMember]:
         async with self._db.query(
@@ -211,10 +283,22 @@ class AgentChatsMixin(AgentMessagesMixin):
             (message_id, chat_id, prefix),
         )
 
-    async def get_current_turn_chat(self, prefix: str) -> str | None:
-        """The chat of the message the managed agent with key ``prefix`` is answering now."""
+    async def get_current_turn_chats(self, prefix: str) -> list[str]:
+        """The chats the managed agent with key ``prefix`` is answering in now, one per running
+        conversation."""
         async with self._db.query(
-            "SELECT c.chat_id FROM agent_turns t "
+            "SELECT DISTINCT c.chat_id FROM agent_turns t "
+            "JOIN managed_agents a ON a.id = t.agent_id "
+            "JOIN agent_message_chat c ON c.message_id = t.message_id "
+            "WHERE a.key_prefix = ? AND t.outcome = 'working' ORDER BY c.chat_id",
+            (prefix,),
+        ) as cur:
+            return [str(r["chat_id"]) async for r in cur]
+
+    async def get_current_turn(self, prefix: str) -> tuple[str, str] | None:
+        """The id and chat of the turn the managed agent with key ``prefix`` is running now."""
+        async with self._db.query(
+            "SELECT t.id, c.chat_id FROM agent_turns t "
             "JOIN managed_agents a ON a.id = t.agent_id "
             "JOIN agent_message_chat c ON c.message_id = t.message_id "
             "WHERE a.key_prefix = ? AND t.outcome = 'working' "
@@ -222,7 +306,21 @@ class AgentChatsMixin(AgentMessagesMixin):
             (prefix,),
         ) as cur:
             row = await cur.fetchone()
-        return str(row["chat_id"]) if row is not None else None
+        return (str(row["id"]), str(row["chat_id"])) if row is not None else None
+
+    async def list_queued_senders(self, chat_id: str, *, to_prefix: str) -> list[str]:
+        """Who has messages in ``chat_id`` that ``to_prefix`` has not taken yet; a message a
+        running turn took stays unacknowledged until it ends, and is not queued."""
+        async with self._db.query(
+            "SELECT DISTINCT m.from_prefix FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "WHERE c.chat_id = ? AND m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM agent_turns t WHERE t.outcome = 'working' AND "
+            "(t.message_id = m.id OR EXISTS (SELECT 1 FROM agent_turn_messages tm "
+            "WHERE tm.turn_id = t.id AND tm.message_id = m.id)))",
+            (chat_id, to_prefix),
+        ) as cur:
+            return [str(r["from_prefix"]) async for r in cur]
 
     async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
         """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.

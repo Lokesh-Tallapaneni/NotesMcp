@@ -39,7 +39,7 @@ def test_pages_render_the_shell_with_assets_and_no_inline_data(client, path, mar
 
 
 def test_root_redirects_to_today(client) -> None:  # noqa: F811
-    r = client.get("/", follow_redirects=False)
+    r = client.get("/", follow_redirects=False, headers={"Cookie": "nm_setup_later=1"})
     assert r.status_code == 307 and r.headers["location"] == "/today"
 
 
@@ -52,8 +52,8 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker, "blocked_id": blocked},
+        "/api/v1/links",
+        json={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
     )
 
     data = client.get("/api/ui/tasks/view").json()
@@ -102,10 +102,20 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
-    client.post("/api/v1/dependencies", json={"blocker_id": b, "blocked_id": c})
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
+    client.post("/api/v1/links", json={"from_item_id": b, "to_item_id": c, "link_type": "blocks"})
     chain = client.get("/api/ui/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
+
+
+def test_each_task_in_the_waiting_chain_carries_its_ref(client) -> None:  # noqa: F811
+    """Undated chain tasks are in no other Today list; the chain row is where their id shows."""
+    a, b = _make(client, "A"), _make(client, "B")
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
+    refs = {i: client.get(f"/api/v1/items/{i}").json()["item"]["ref"] for i in (a, b)}
+    chain = client.get("/api/ui/today/view").json()["holding_up"]
+    assert [(n["id"], n["ref"]) for n in chain] == [(a, refs[a]), (b, refs[b])]
+    assert all(r and r.startswith("#") for r in refs.values())
 
 
 # --- /api/ui/nav/counts ------------------------------------------------------------------------
@@ -200,7 +210,7 @@ def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F
     client.patch(f"/api/v1/projects/{created['id']}", json={"name": "Beta"})
     names = [p["name"] for p in client.get("/api/v1/projects").json()["items"]]
     assert names == ["Beta"]
-    client.post(f"/api/v1/projects/{created['id']}/archive")
+    client.patch(f"/api/v1/projects/{created['id']}", json={"archived": True})
     assert client.get("/api/v1/projects").json()["items"] == []
     everything = client.get("/api/v1/projects?include_archived=true").json()
     assert everything["items"][0]["archived"] is True
@@ -216,23 +226,22 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
     uno = tag_id(client, "one")
     ok = client.patch(f"/api/v1/tags/{uno}", json={"name": "uno"})
     assert ok.status_code == 200
-    clash = client.patch(f"/api/v1/tags/{uno}", json={"name": "two"})
-    assert clash.status_code == 409
+    # A name another tag has merges into it, so uno is gone.
+    merged = client.patch(f"/api/v1/tags/{uno}", json={"name": "two"})
+    assert merged.status_code == 200 and merged.json()["id"] == tag_id(client, "two")
     missing = client.delete("/api/v1/tags/01NOSUCHTAG0000000000000000")
     assert missing.status_code == 404
-    assert client.delete(f"/api/v1/tags/{uno}").status_code == 200
+    assert client.delete(f"/api/v1/tags/{uno}").status_code == 404
     names = {t["name"] for t in client.get("/api/v1/tags").json()["items"]}
     assert names == {"two"}
 
 
-def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: F811
+def test_the_change_log_pages_and_reports_truncation(client) -> None:  # noqa: F811
     for n in range(7):
         client.post("/api/v1/items", json={"title": f"item {n}"})
-    first = client.get("/api/v1/queries/recent-activity?limit=5").json()
+    first = client.get("/api/v1/changes?limit=5").json()
     assert len(first["items"]) == 5 and first["next_cursor"] is not None
-    rest = client.get(
-        "/api/v1/queries/recent-activity", params={"limit": 5, "cursor": first["next_cursor"]}
-    ).json()
+    rest = client.get("/api/v1/changes", params={"limit": 5, "cursor": first["next_cursor"]}).json()
     assert len(rest["items"]) == 2 and rest["next_cursor"] is None
 
 
@@ -253,9 +262,9 @@ def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  #
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
-    hits = client.get("/api/v1/queries/find-items?q=roadmap&limit=10").json()["items"]
+    hits = client.get("/api/v1/queries/search?q=roadmap&limit=10").json()["items"]
     assert hits and "[roadmap]" in hits[0]["snippet"].lower()
-    miss = client.get("/api/v1/queries/find-items?q=zzzzqqq&limit=10").json()
+    miss = client.get("/api/v1/queries/search?q=zzzzqqq&limit=10").json()
     assert miss["items"] == []
 
 
@@ -265,7 +274,7 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
     from notesmcp.security import api_keys as ak
 
     asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
-    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys/connected").json()["items"]
     assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
 
 

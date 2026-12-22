@@ -26,10 +26,14 @@ class SettingsSectionsTest {
     private val events = mutableListOf<LocalSettingsEvent>()
     private val account = Account("https://notes.example", "nm_abc", null, KeyScope.WRITE, null, "UTC")
 
-    private fun show(palette: PaletteChoice? = null, tabs: TabsChoice? = null) = rule.setContent {
+    private fun show(
+        palette: PaletteChoice? = null,
+        tabs: TabsChoice? = null,
+        state: SettingsUiState = SettingsUiState(account = account)
+    ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             SettingsScreen(
-                SettingsUiState(account = account),
+                state,
                 {},
                 local = LocalSettingsUiState(),
                 onLocal = { events += it },
@@ -41,6 +45,19 @@ class SettingsSectionsTest {
 
     private fun top(text: String): Float =
         rule.onNodeWithText(text).performScrollTo().fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun signingOutOfflineSaysTheKeyKeepsWorking() {
+        show(state = SettingsUiState(account = account, confirmingSignOut = true, offline = true))
+        rule.onNodeWithText("this phone's key will keep working", substring = true).assertExists()
+        rule.onNodeWithText("This ends this phone's key", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun signingOutOnlineSaysTheKeyEnds() {
+        show(state = SettingsUiState(account = account, confirmingSignOut = true))
+        rule.onNodeWithText("This ends this phone's key", substring = true).assertExists()
+    }
 
     @Test
     fun yourSettingsComeBeforeTheConnection() {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.ui.designsystem.components.SEGMENT_THUMB_TAG
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
@@ -98,6 +99,27 @@ class SlidingIndicatorTest {
         assertTrue("moved right: $before -> $after", after > before)
         assertTrue("was in flight: $before < $during < $after", during > before && during < after)
         assertTrue("under Gamma", after >= target.left - 12.dp && after <= target.right)
+    }
+
+    @Test
+    fun aCountThatWidensTheChosenTabMovesTheInkAtOnce() {
+        var count by mutableStateOf<Int?>(null)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = false) {
+                TabStrip(listOf(TabItem("a", "Alpha", count), TabItem("b", "Beta")), "a", onSelect = {})
+            }
+        }
+        rule.waitForIdle()
+        val before = rule.onNodeWithTag(TAB_INDICATOR_TAG).getBoundsInRoot().width
+        rule.mainClock.autoAdvance = false
+        count = 12345
+        repeat(SNAP_FRAMES) { rule.mainClock.advanceTimeByFrame() }
+        val soon = rule.onNodeWithTag(TAB_INDICATOR_TAG).getBoundsInRoot().width
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val settled = rule.onNodeWithTag(TAB_INDICATOR_TAG).getBoundsInRoot().width
+        assertTrue("the tab grew: $before -> $settled", settled > before)
+        assertNear(settled, soon, "ink width a few frames after the count changed")
     }
 
     @Test

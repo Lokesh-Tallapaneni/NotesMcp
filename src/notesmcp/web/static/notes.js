@@ -3,7 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, authors: {} };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null };
 
   function bucket(iso) {
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
@@ -26,7 +26,7 @@
   function renderList() {
     var q = state.q.toLowerCase();
     var list = state.items.filter(function (i) { return !q || haystack(i).indexOf(q) !== -1; });
-    $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
+    $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 && !pager.next ? " note" : " notes");
     // A filter only reads the loaded notes; when more exist it says so and offers the full search.
     var widen = q && pager.next
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
@@ -45,7 +45,7 @@
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(madeBy(i.id)) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
   }
 
@@ -57,7 +57,7 @@
     // A phone keeps the bar to the actions plus one line, so tags stop at two then "+n" as on rows.
     var narrow = NM.below("panes").matches;
     var i = v.item, tags = NM.tagLine(v.tag_names, narrow ? 2 : v.tag_names.length);
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.refTag(i.ref), NM.srcTag(v.source), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? "" : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
@@ -164,7 +164,7 @@
       });
     });
   }
-  function fitBody() { var el = $("note-body"); if (!el) return; el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; }
+  function fitBody() { NM.fitText($("note-body"), 0, 2); }
   function focusReading() { var a = document.querySelector("#note-pane article.doc.editable"); if (a) a.focus(); }
   NM.bodyEditor.session({
     root: function () { return $("note-form"); },
@@ -179,7 +179,7 @@
       var t = theirs.item, latest = typed();
       // What was typed after the failed save is the person's latest version: show and keep that one.
       if (latest && latest.id === t.id) { mineTitle = latest.title || mineTitle; mineBody = latest.body; }
-      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-text-18">' + NM.title(t.title) + " changed while you were editing.</h2>" +
+      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-dialog-title">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div class="s-de3b1c6"><div class="panel s-cc79f7e"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel s-cc781ba"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
         '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
       state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };
@@ -206,8 +206,10 @@
     state.conflict = null;
     history.replaceState(null, "", "/notes?note=" + id);
     document.querySelector(".notes-wrap").classList.add("reading");
+    document.body.classList.add("reading-note");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton s-9d3f963"></div>';
+    NM.watchSkeleton($("note-pane").firstChild);
     return NM.server.items.view(id).then(function (v) {
       var i = v.item;
       state.view = v;
@@ -235,17 +237,10 @@
   }
 
   // Rows show a snippet and the filter reads title and preview; the full note loads when opened.
-  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true", 200);
+  // with_made_by marks an AI-written note in the list without a second request.
+  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true&with_made_by=true", 200);
+  function madeBy(id) { var agent = (NM.madeBy || {})[id]; return agent ? { actor: agent, is_agent: true } : null; }
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
-  /* Who made each note, so an AI-written one is marked in the list. One request per page of notes. */
-  function fetchAuthors(items) {
-    var missing = items.map(function (i) { return i.id; }).filter(function (id) { return !(id in state.authors); }).slice(0, 200);
-    if (!missing.length) return;
-    NM.server.items.authors(missing).then(function (r) {
-      missing.forEach(function (id) { state.authors[id] = r.authors[id] || null; });
-      renderList();
-    }).catch(function () { /* the chip is a hint; the list still works without it */ });
-  }
   function fetchNotes() { return pager.load(); }
   function paintNotes(r) {
     var d = r;
@@ -253,7 +248,6 @@
     // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
     if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
     renderList();
-    fetchAuthors(d.items);
     // Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top.
     if (state.sel && !state.editing && openNoteChanged()) return open(state.sel);
     if (!state.sel && d.items.length && NM.atLeast("panes").matches) return open(d.items[0].id);
@@ -285,6 +279,7 @@
       state.sel = null; state.view = null; state.editing = false;
       history.replaceState(null, "", "/notes");
       document.querySelector(".notes-wrap").classList.remove("reading");
+      document.body.classList.remove("reading-note");
       renderList();
       return;
     }

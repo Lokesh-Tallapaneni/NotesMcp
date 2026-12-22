@@ -9,10 +9,13 @@ private const val UI = "api/ui"
 internal object Endpoints {
     const val HEALTH = "healthz"
     const val API_HEALTH = "$API/health"
+
+    /** Sign in with the password and a code from an authenticator app; answers a key. */
+    const val PHONE_SIGN_IN = "settings/login/phone"
     const val NAV_COUNTS = "$UI/nav/counts"
     const val TODAY = "$UI/today/view"
     const val PALETTE = "$UI/palette"
-    const val GRAPH = "$API/graph"
+    const val GRAPH = "$UI/graph"
     const val MAP = "$UI/map"
     const val MAP_CLUSTERS = "$UI/map/clusters"
     const val TREE = "$UI/tree"
@@ -20,43 +23,51 @@ internal object Endpoints {
     const val SOURCES = "$API/sources"
     const val SYNC_SOURCES = "$API/sources/sync"
     const val TASKS = "$UI/tasks/view"
-    const val TASKS_BY_PROJECT = "$API/tasks/by-project"
+    const val TASKS_BY_PROJECT = "$UI/tasks/by-project"
+    const val RECORDS_BOARD = "$UI/records/board"
     const val SAVED_VIEWS = "$API/saved-views"
-    const val ACTIVITY_FEED = "$API/activity/feed"
     const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
+    const val API_KEYS = "$API/api-keys"
+    const val OWN_KEY = "$API_KEYS/current"
+    const val SETTINGS_SESSIONS = "$API/settings/sessions"
     const val LINKS = "$API/links"
-    const val DEPENDENCIES = "$API/dependencies"
-    const val ARCHIVE_ITEMS = "$API/archive/items"
-    const val ARCHIVE = "$API/archive"
+    const val COMMENTS = "$API/comments"
+    const val ARCHIVE_PURGE = "$API/archive/purge"
 
     const val FIND_ITEMS = "$API/queries/find-items"
+    const val SEARCH_ITEMS = "$API/queries/search"
     const val STATS = "$API/queries/stats"
 
-    const val AGENT_CONNECTED_KEYS = "$API/agents/connected-keys"
-    const val AGENT_WHOAMI = "$API/agents/whoami"
-    const val AGENT_RULES = "$API/agents/rules"
-    const val AGENT_SESSIONS = "$API/agent-sessions"
+    const val AGENT_CONNECTED_KEYS = "$API_KEYS/connected"
+    const val AGENT_WHOAMI = "$API/messages/peers/me"
+    const val AGENT_RULES = "$API/agent-rules"
+    const val AGENT_SESSIONS = "$API/agents"
     const val AGENT_CHATS = "$API/agent-chats"
     const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
     const val AGENT_CHAT_SEARCH = "$UI/agent-chats/search"
     const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
+    const val AGENT_GROUPS = "$API/agent-groups"
+    const val AGENT_CONVERSATION_LIMITS = "$API/agents/limits"
+    const val AGENTS_VIEW = "$UI/agents/view"
+    const val AGENT_GROUPS_VIEW = "$UI/agent-groups/view"
 
-    const val INBOX_CHANGES = "$API/inbox/changes"
-    const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
+    /** The change log: activity, the review queue and an item's history are filters of it. */
+    const val CHANGES = "$API/changes"
+    const val CHANGES_ACCEPT_ALL = "$CHANGES/accept-all"
 
     const val ITEMS = "$API/items"
     const val PROJECTS = "$API/projects"
     const val TAGS = "$API/tags"
 
-    const val BULK_APPLY = "$API/bulk/apply"
+    const val ITEMS_BULK = "$API/items/bulk"
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
     const val RECORDS_BULK = "$API/records/bulk"
     const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
-    const val RECORD_SEARCH = "$API/record-search"
+    const val RECORD_SEARCH = "$UI/record-search"
 
     fun agentSessionStart(id: String) = "$AGENT_SESSIONS/$id/start"
 
@@ -67,6 +78,22 @@ internal object Endpoints {
     fun agentSessionStopAnswer(id: String) = "$AGENT_SESSIONS/$id/stop-answer"
 
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
+
+    fun sourceCredentials(name: String) = "$API/sources/$name/credentials"
+
+    fun apiKey(prefix: String) = "$API_KEYS/$prefix"
+
+    fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
+
+    fun agentRule(rule: String) = "$AGENT_RULES/$rule"
+
+    fun agentGroup(groupId: String) = "$AGENT_GROUPS/$groupId"
+
+    fun agentGroupConversations(groupId: String) = "$AGENT_GROUPS/$groupId/conversations"
+
+    fun agentView(id: String) = "$UI/agents/$id/view"
+
+    fun agentGroupView(groupId: String) = "$UI/agent-groups/$groupId/view"
 
     fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
 
@@ -81,14 +108,16 @@ internal object Endpoints {
     fun agentChatMessageSendEdited(messageId: String) = "$AGENT_CHATS/messages/$messageId/send-edited"
 
     fun agentChatRead(chatId: String) = "$AGENT_CHATS/$chatId/read"
+    fun agentChatSendNow(chatId: String) = "$AGENT_CHATS/$chatId/send-now"
+    fun agentChatStopAnswers(chatId: String) = "$AGENT_CHATS/$chatId/stop-answers"
+    fun agentChatAsk(chatId: String, askId: String) = "$AGENT_CHATS/$chatId/asks/$askId"
     fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
 
     fun item(id: String) = "$ITEMS/$id"
 
     fun itemView(id: String) = "$UI/items/$id/view"
 
-    fun itemHistory(id: String) = "$ITEMS/$id/history"
-
+    /** GET only: a new comment is posted to [COMMENTS]. */
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 
     fun itemComment(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId"
@@ -105,21 +134,11 @@ internal object Endpoints {
 
     fun projectView(id: String) = "$UI/projects/$id/view"
 
-    fun projectArchive(id: String) = "$PROJECTS/$id/archive"
-
     fun recordType(projectId: String, typeName: String) = "$PROJECTS/$projectId/record-types/$typeName"
-
-    fun projectRestore(id: String) = "$PROJECTS/$id/restore"
 
     fun projectStar(id: String) = "$PROJECTS/$id/star"
 
     fun tag(id: String) = "$TAGS/$id"
-
-    fun tagMerge(id: String) = "$TAGS/$id/merge"
-
-    fun link(fromId: String, toId: String, type: String) = "$LINKS/$fromId/$toId/$type"
-
-    fun dependency(blockerId: String, blockedId: String) = "$DEPENDENCIES/$blockerId/$blockedId"
 
     fun attachment(id: String) = "$API/attachments/$id"
 
@@ -127,15 +146,16 @@ internal object Endpoints {
 
     fun savedView(id: String) = "$SAVED_VIEWS/$id"
 
-    fun inboxAccept(changeId: Long) = "$INBOX_CHANGES/$changeId/accept"
+    fun changeAccept(changeId: Long) = "$CHANGES/$changeId/accept"
 
-    fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
+    fun changeRevert(changeId: Long) = "$CHANGES/$changeId/revert"
 
     /** Puts an undone change back; it waits in Review again. */
-    fun inboxRestore(changeId: Long) = "$INBOX_CHANGES/$changeId/restore"
+    fun changeRestore(changeId: Long) = "$CHANGES/$changeId/restore"
 
     fun record(id: String) = "$RECORDS/$id"
 
+    /** GET only: a new comment is posted to [COMMENTS]. */
     fun recordComments(id: String) = "$RECORDS/$id/comments"
 
     fun recordComment(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId"

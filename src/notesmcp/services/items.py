@@ -3,46 +3,37 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.change_log import actor_kind
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import as_item_id
+from notesmcp.core.models import Item, validate_assignee
 from notesmcp.core.recurrence import parse_rule
 from notesmcp.core.relationships import ItemRelationships
 from notesmcp.core.views import ItemView
+from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
 )
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.markdown import item_numbers_in, render_markdown_off_loop
 from notesmcp.services.recurrence import remote_repeat
+from notesmcp.sources._remote_attachments import remote_attachments
 
 
 async def item_exists(svc: AggregatorService, item_id: str) -> bool:
     """Whether ``item_id`` names an item the item page can show (archived ones included)."""
-    from notesmcp.core.errors import NotFoundError
-    from notesmcp.core.ids import as_item_id
-
     try:
         await svc.get_item(as_item_id(item_id))
     except NotFoundError:
         return False
     return True
-
-
-MAX_AUTHOR_IDS = 200
-
-
-async def item_authors(svc: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Who created each of up to 200 items, from the change log."""
-    from notesmcp.core.errors import ValidationError
-
-    if len(ids) > MAX_AUTHOR_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
-    return await svc.cache.get_creators_by_ids(ids)
 
 
 class Planning(TypedDict):
@@ -107,61 +98,66 @@ async def item_detail(svc: AggregatorService, item_id: str) -> ItemDetail:
     )
 
 
-async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
+class MentionedIn(TypedDict):
+    """An item whose text names this one without linking it."""
+
+    id: str
+    title: str
+    is_task: bool
+    done: bool
+
+
+class ItemPage(Planning):
+    """Everything the item page shows; ``item`` and ``relationships`` are domain objects."""
+
+    item: Item
+    relationships: ItemRelationships
+    project_name: str | None
+    tag_names: list[str]
+    external_url: str
+    external_id: str
+    source: str
+    placeholder: bool
+    status: str
+    days_overdue: int
+    last_changed: LastChange | None
+    created_by: dict[str, Any] | None
+    links: dict[str, list[dict[str, Any]]]
+    mentioned_in: list[MentionedIn]
+    remote_attachments: list[dict[str, Any]]
+    rendered_body: str
+    # Quoted numbers ("#12") that are real items, to their ids: the phone renders the body itself.
+    item_refs: dict[str, str]
+
+
+async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 
     ``item`` and ``relationships`` are domain objects; the route shapes them for the wire.
     """
-    import json
-
-    from notesmcp.core.wikilinks import extract_wikilink_titles
-    from notesmcp.services.markdown import render_markdown
-    from notesmcp.sources._remote_attachments import remote_attachments
-
     detail = await item_detail(svc, item_id)
     view = detail.view
     item = view.item
     now = svc.local_day.now()
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
-    out: dict[str, Any] = {
-        "item": item,
-        "project_name": view.project_name,
-        "tag_names": list(view.tag_names),
-        "external_url": "",
-        "external_id": "",
-        "source": "local",
-        "meta": {},
-        "last_changed": detail.last_changed,
-        "links": {"outgoing": [], "incoming": []},
-        "days_overdue": days_overdue(row, now),
-        "placeholder": False,
-        "remote_attachments": [],
-        "priority": None,
-        "repeat": None,
-        "plan": None,
-        "mentioned_in": [],
-        "created_by": None,
-    }
     raw = await svc.cache.get_item_row(item_id) or {}
     wikilinks = await svc.resolve_titles(
         await asyncio.to_thread(extract_wikilink_titles, item.body)
     )
+    # The source's own record stays on the server, as in an export: only what is read from it
+    # (a repeat rule, attachments) is answered.
+    provider: dict[str, Any] = {}
     if raw.get("raw_payload"):
         try:
             parsed = json.loads(str(raw["raw_payload"]))
-            out["meta"] = parsed if isinstance(parsed, dict) else {}
+            provider = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
-            out["meta"] = {}
+            provider = {}
     relationships = detail.relationships
-    waiting = len(relationships.waits_on)
-    out["relationships"] = relationships
-    out["links"] = await svc.list_links(item_id)
-    out["external_url"] = raw.get("external_url") or ""
-    out["external_id"] = raw.get("external_id") or ""
-    out["source"] = raw.get("source") or "local"
-    out["placeholder"] = bool(raw.get("is_placeholder"))
-    out.update((await planning_among(svc, [item_id]))[item_id])
-    out["mentioned_in"] = [
+    source = str(raw.get("source") or "local")
+    placeholder = bool(raw.get("is_placeholder"))
+    planning = (await planning_among(svc, [item_id]))[item_id]
+    mentioned_in: list[MentionedIn] = [
         {
             "id": str(r["id"]),
             "title": r["title"],
@@ -170,14 +166,30 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
         }
         for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
     ]
-    author = (await svc.cache.get_creators_by_ids([item_id])).get(item_id)
-    out["created_by"] = author
-    if out["repeat"] is None:
-        out["repeat"] = remote_repeat(out["source"], out.get("meta") or {})
-    out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
-    out["rendered_body"] = render_markdown(item.body, wikilinks)
-    out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
-    return out
+    numbers = await svc.cache.find_item_ids_by_number(item_numbers_in(item.body))
+    waiting = len(relationships.waits_on)
+    return {
+        "item": item,
+        "relationships": relationships,
+        "project_name": view.project_name,
+        "tag_names": list(view.tag_names),
+        "external_url": str(raw.get("external_url") or ""),
+        "external_id": str(raw.get("external_id") or ""),
+        "source": source,
+        "placeholder": placeholder,
+        "status": "placeholder" if placeholder else task_status(row, waiting, now),
+        "days_overdue": days_overdue(row, now),
+        "last_changed": detail.last_changed,
+        "created_by": (await svc.cache.get_creators_by_ids([item_id])).get(item_id),
+        "links": await svc.list_links(item_id),
+        "mentioned_in": mentioned_in,
+        "priority": planning["priority"],
+        "repeat": planning["repeat"] or remote_repeat(source, provider),
+        "plan": planning["plan"],
+        "remote_attachments": remote_attachments(source, provider),
+        "rendered_body": await render_markdown_off_loop(item.body, wikilinks, numbers=numbers),
+        "item_refs": {f"#{n}": quoted for n, quoted in numbers.items()},
+    }
 
 
 async def my_name(agg: AggregatorService) -> dict[str, str]:
@@ -187,8 +199,6 @@ async def my_name(agg: AggregatorService) -> dict[str, str]:
 
 async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
     """Store the owner's name (trimmed, at most 100 characters; empty clears it)."""
-    from notesmcp.core.models import validate_assignee
-
     clean = validate_assignee(name, "name") or ""
     await agg.cache.set_my_name(clean)
     return {"name": clean}

@@ -69,27 +69,28 @@
     return slot;
   }
   // One page of rows under ``key`` (a parent id, or "__loose"), written only into the tree that asked.
-  function fetchPart(key, query, put) {
+  // ``quiet`` leaves the drawing to the caller, which draws once after a batch of parts.
+  function fetchPart(key, query, put, quiet) {
     var t = tree;
     if (t.loading[key]) return Promise.resolve();
     t.loading[key] = true;
     return NM.server.graph.tree(query).then(function (d) { if (t === tree) put(d); })
       .catch(function (e) { if (t === tree) document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { if (t !== tree) return; t.loading[key] = false; render(); });
+      .then(function () { if (t !== tree) return; t.loading[key] = false; if (!quiet) render(); });
   }
-  function fetchKids(id, more) {
+  function fetchKids(id, more, quiet) {
     var have = tree.kids[id];
     return fetchPart(id, treeQuery({ parent_id: id }, more && have ? have.next : null), function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
       openMatches(d.items);
-    });
+    }, quiet);
   }
-  function fetchLoose(more) {
+  function fetchLoose(more, quiet) {
     var have = tree.loose;
     return fetchPart("__loose", treeQuery({ loose: "true" }, more && have ? have.next : null), function (d) {
       tree.loose = more ? addPage(have, d) : addPage(null, d);
-    });
+    }, quiet);
   }
   function fetchTree(more) {
     var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
@@ -100,7 +101,9 @@
     if (more) tree.top = addPage(tree.top, d);
     else {
       // A new answer starts a new tree, so parts still on their way for the old one are dropped.
+      var shown = tree.top ? tree.scope : null;
       tree = newTree(tree.autoOpen);
+      tree.scope = [project, filter, treeQ].join("|");
       tree.top = addPage(null, d);
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
@@ -109,9 +112,16 @@
       }
       if (treeQ && d.loose_total) open.__loose = true;
       openMatches(d.items);
-      // A refresh re-reads what was open, so the rows a person opened stay open.
-      Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
-      if (open.__loose) fetchLoose(false);
+      // A refresh re-reads what was open, so the rows a person opened stay open. A refresh of the tree on screen reads
+      // them all at once and draws once, keeping the rows shown until then; a new project, filter or search draws at once.
+      var batch = shown === tree.scope;
+      var parts = Object.keys(open).filter(function (id) { return open[id] && id !== "__loose"; }).map(function (id) { return fetchKids(id, false, batch); });
+      if (open.__loose) parts.push(fetchLoose(false, batch));
+      if (batch && parts.length) {
+        var asked = tree;
+        Promise.all(parts).then(function () { if (asked === tree) render(); });
+        return;
+      }
     }
     render();
   }
@@ -129,9 +139,13 @@
     }
     function row(n, depth) {
       var toggle = n.children ? '<button class="btn quiet s-54fd089" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
-      var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
+      // An empty bar says nothing, so the bar is drawn once something below is done; the count stays as text.
+      var bar = n.done_below ? '<div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div>' : "";
+      var prog = n.total_below ? '<div class="hstack center">' + bar + '<span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      // On a phone the due date, ref and progress go in a meta line under the title, so the arrow, icon and title share one line.
+      var phoneMeta = [due(n), NM.refTag(n.ref), n.total_below ? n.done_below + "/" + n.total_below : ""].filter(Boolean).join(" · ");
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181 tree-line">' + toggle + icon(n) + '<div class="tree-text"><a class="title link link-quiet" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a> <span class="tree-ref">' + NM.refTag(n.ref) + "</span>" + (phoneMeta ? '<div class="meta tree-meta">' + phoneMeta + "</div>" : "") + '</div></div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -142,7 +156,6 @@
       if (k.next != null) out += moreRow("data-more-kids", n.id, k.total - k.nodes.length, depth + 1);
       return out;
     }
-    document.getElementById("sub").textContent = "Epics, features, stories and tasks. Progress counts the tasks underneath.";
     var body = tree.top.nodes.map(function (n) { return walk(n, 0); }).join("");
     if (tree.top.next != null) body += moreRow("data-more-top", "1", tree.top.total - tree.top.nodes.length, 0);
     var looseTotal = tree.top.loose_total || 0;
@@ -217,7 +230,7 @@
   }
   function listView(related, blockers, L) {
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
-      return "<tr><td>" + icon(n) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta prose">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
+      return '<tr><td><div class="map-line">' + icon(n) + '<a class="title link link-quiet" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></div></td><td class="meta prose">Waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link link-quiet" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
     return '<div class="panel"><table class="grid stack-grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
   }
@@ -234,7 +247,7 @@
     });
     var related = D.nodes.filter(function (n) { return hasEdge[n.id]; });
     var unrelated = D.nodes.length - related.length;
-    document.getElementById("sub").textContent = "What must finish before what. Read left to right.";
+    document.getElementById("sub").textContent = "";
     var back = clusters ? '<p class="u-mb-12"><button type="button" class="btn quiet" data-clusters>← All projects</button></p>' : "";
     if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies' + (project ? " in this project" : " yet") + '. Mark one item as blocking another to see the map.</div></div>'; return; }
     if (view === "list") { host.innerHTML = back + listView(related, blockers, L); return; }
@@ -266,7 +279,7 @@
         var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + icon(n) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
         return chip + (idx < chain.length - 1 ? '<span class="meta prose">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
-      banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="s-0e184ba">' + pieces.join("") + "</div></div>";
+      banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="wait-chain">' + pieces.join("") + "</div></div>";
     }
     // A board of hundreds of cards is tens of thousands of pixels tall; draw the ones that matter most.
     var drawn = related;

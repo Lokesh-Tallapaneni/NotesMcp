@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -318,7 +319,7 @@ async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
     assert out["bar_hidden_initially"] is True
     assert out["headers"] == ["", "Item", "Archived by", "When", "Source", "Removed in", ""]
     assert "2 selected" in str(out["bar_text"])
-    assert out["after"] == "Nothing archived."
+    assert out["after"].startswith("Nothing archived") and "." not in out["after"].split("\n")[0]
 
 
 def _calendar(seeded: Seeded) -> dict[str, object]:
@@ -473,7 +474,7 @@ def _search_and_palette(seeded: Seeded) -> dict[str, object]:
                 headers=hdr,
             )
         page.goto(f"{seeded.base_url}/search?q=payment")
-        page.locator(".panel .meta", has_text="Top result").wait_for()
+        page.locator(".top-hit .meta", has_text="Top result").wait_for()
         out["chips"] = [
             c.split("\n")[0] for c in page.locator("[data-search-in]").all_inner_texts()
         ]
@@ -662,7 +663,11 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
         chip.focus()
         page.keyboard.press("d")
         later = today + timedelta(days=2)
-        page.locator("#date-pick").fill(later.strftime("%Y-%m-%d"))
+        # D opens the same picker as the agenda's Reschedule.
+        picker = page.get_by_role("dialog", name="Due date")
+        picker.get_by_role("textbox", name="Type a date").fill(later.strftime("%Y-%m-%d"))
+        expect(picker.locator("#dp-preview")).not_to_be_empty()
+        picker.get_by_role("textbox", name="Type a date").press("Enter")
         page.locator(".toast.show").wait_for()
         due = page.request.get(f"{seeded.base_url}/api/v1/items/{made}", headers=hdr).json()[
             "item"
@@ -836,6 +841,14 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         toast.get_by_role("button", name="Undo").click()
         expect(page.get_by_role("button", name="Merge #payment into #payments")).to_be_visible()
         out["after_undo"] = names()
+        # Renaming onto a name another tag has merges into it, and the toast says so.
+        page.get_by_role("button", name=re.compile(r"^Actions for #payment,")).click()
+        page.get_by_role("menuitem", name="Rename").click()
+        page.get_by_label("New tag name").fill("payments")
+        page.get_by_role("button", name="Save").click()
+        merged = page.locator(".toast.show", has_text="Merged #payment into #payments")
+        expect(merged).to_be_visible()
+        out["after_rename"] = names()
         browser.close()
     return out
 
@@ -844,6 +857,7 @@ async def test_merging_similar_tags_names_both_and_can_be_undone(seeded: Seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _merge_tags(seeded))
     assert out["after_merge"] == ["payments"]
     assert out["after_undo"] == ["payment", "payments"]
+    assert out["after_rename"] == ["payments"]
 
 
 def _snooze(seeded: Seeded) -> dict[str, object]:
@@ -889,7 +903,12 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Snooze", exact=True).click()
         menu.wait_for()
         later = datetime.now(UTC) + timedelta(days=5)
-        page.locator("#snooze-date").fill(later.strftime("%Y-%m-%d"))
+        # Any other day is the shared date picker, here with typed text.
+        menu.get_by_role("menuitem", name="Pick a date…").click()
+        picker = page.get_by_role("dialog", name="Snooze until")
+        picker.get_by_role("textbox", name="Type a date").fill(later.strftime("%Y-%m-%d"))
+        sync_api.expect(picker.locator("#dp-preview")).not_to_be_empty()
+        picker.get_by_role("textbox", name="Type a date").press("Enter")
         page.locator(".toast.show", has_text="Snoozed until").wait_for()
         picked = page.request.get(f"{base}/api/v1/items/{ids[1]}", headers=hdr).json()["item"][
             "snoozed_until"
@@ -902,7 +921,8 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
 
 async def test_snooze_menu_offers_when_and_applies_the_choice(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _snooze(seeded))
-    assert out["choices"][-2:] == ["Tomorrow", "Next week"]  # type: ignore[index]
+    # The set times, then any other day in the shared date picker.
+    assert out["choices"][-3:] == ["Tomorrow", "Next week", "Pick a date…"]  # type: ignore[index]
     assert out["untouched"] is None
     assert out["stored"] == out["expected"] and "until" in str(out["toast"])
     assert out["picked"] == out["picked_expected"]
@@ -957,10 +977,10 @@ def _hidden_search(seeded: Seeded) -> str:
             for n in range(3)
         ]
         page.request.post(
-            f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": made[:1]}, headers=hdr
+            f"{base}/api/v1/items/bulk", data={"action": "archive", "ids": made[:1]}, headers=hdr
         )
         page.request.post(
-            f"{base}/api/v1/bulk/apply",
+            f"{base}/api/v1/items/bulk",
             data={"action": "snooze", "ids": made[1:], "until": "tomorrow 9am"},
             headers=hdr,
         )
@@ -1297,7 +1317,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
         page.locator(".toast.show", has_text="Link copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
         page.locator(f'.task[data-id="{ids["Beta"]}"]').click(button="right")
-        menu.get_by_role("menuitem", name="Mark done").click()
+        menu.get_by_role("menuitem", name="Complete").click()
         page.locator(".toast.show", has_text="Completed").wait_for()
         out["done"] = page.request.get(f"{base}/api/v1/items/{ids['Beta']}", headers=hdr).json()[
             "item"
@@ -1312,7 +1332,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
 
 async def test_right_clicking_a_task_offers_its_actions(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _row_menu(seeded))
-    assert out["items"] == ["Open", "Mark done", "Snooze…", "Copy link", "Archive"]
+    assert out["items"] == ["Open", "Complete", "Snooze…", "Copy link", "Archive"]
     assert out["still_open"] is False and out["no_menu_off_row"] == 0
     assert "/item/" in str(out["clipboard"]) and out["done"] is True
     assert out["snooze_menu"] is True
@@ -1602,8 +1622,12 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/v1/dependencies",
-            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            f"{base}/api/v1/links",
+            data={
+                "from_item_id": ids["Contract"],
+                "to_item_id": ids["Rollout"],
+                "link_type": "blocks",
+            },
             headers=hdr,
         )
         page.goto(f"{base}/projects")
@@ -1658,8 +1682,8 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
 
 async def test_projects_page_with_one_source_has_no_source_chip_or_grouping(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
-    # One connected source: no chip, and no grouping by source to offer.
-    assert out["intro"] == 1 and out["tag"] == 0
+    # One connected source: no chip and no grouping by source; no paragraph defines "project".
+    assert out["intro"] == 0 and out["tag"] == 0
     assert out["group_rows"] == 0 and out["grouping_shown"] is False
 
 
@@ -1727,7 +1751,9 @@ async def test_tree_rows_mark_tasks_and_notes_by_icon_alone(seeded: Seeded) -> N
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
     # The icon names the kind for a screen reader; the row no longer repeats it in words.
     assert out["Kind task"] == "Open" and out["Kind note"] == "Note"
-    assert out["Kind task words"] == "Kind task" and out["Kind note words"] == "Kind note"
+    # The words are the title and the item's id, never "Task" or "Note".
+    assert re.fullmatch(r"Kind task\s+#\d+", out["Kind task words"]), out
+    assert re.fullmatch(r"Kind note\s+#\d+", out["Kind note words"]), out
 
 
 def _map_controls(seeded: Seeded) -> dict[str, object]:
@@ -1763,8 +1789,8 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/v1/dependencies",
-                data={"blocker_id": blocker, "blocked_id": blocked},
+                f"{base}/api/v1/links",
+                data={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
                 headers=hdr,
             )
         page.goto(f"{base}/map")
@@ -1801,6 +1827,8 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/agents")
         page.get_by_text("Agent coordination (advanced)").click()
         page.get_by_label("Message every agent").wait_for()
+        # Not the group chat mode's name: this thread has no approval.
+        expect(page.get_by_role("heading", name="Broadcast to all agents")).to_be_visible()
         out["empty_hint"] = page.locator("#thread").inner_text()
         page.get_by_role("button", name="Send").click()
         out["blank"] = page.locator("#thread-err").inner_text()
@@ -1830,7 +1858,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             },
         ]
         page.route(
-            "**/api/v1/agents/messages*",
+            "**/api/v1/messages*",
             lambda route: route.fulfill(
                 json={"items": msgs, "next_cursor": "01", "limit": 30, "total": None}
             ),
@@ -2043,7 +2071,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Hold deletes and archives by agents").wait_for()
         out["persisted"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         page.route(
-            "**/api/v1/agents/rules",
+            "**/api/v1/agent-rules/*",
             lambda route: (
                 route.fulfill(
                     status=403,
@@ -2053,7 +2081,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
                         "details": {"needed": "admin", "actual": "write"},
                     },
                 )
-                if route.request.method == "POST"
+                if route.request.method == "PATCH"
                 else route.continue_()
             ),
         )
@@ -2080,7 +2108,7 @@ def _new_tag_ui(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{seeded.base_url}/tags")
         page.get_by_label("New tag", exact=True).wait_for()
         page.get_by_role("button", name="New tag").click()
-        out["blank"] = page.locator("#err").inner_text()
+        out["blank"] = page.locator(".toast.show").last.inner_text()
         page.get_by_label("New tag", exact=True).fill("Fresh Idea")
         page.get_by_role("button", name="New tag").click()
         page.locator("tbody tr", has_text="#fresh-idea").wait_for()
@@ -2126,6 +2154,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
 
         page.route(f"**/api/ui/items/{made}/view", as_github)
         page.route(f"**/api/v1/items/{made}/comments", comments)
+        page.route("**/api/v1/comments", comments)
         page.goto(f"{base}/item/{made}")
         page.locator("#cm-note", has_text="as you").wait_for()
         out["note"] = page.locator("#cm-note").inner_text()
@@ -2476,6 +2505,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         keep_all.click()
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
+        # The kept rows fade out first; the empty state takes their place after the fade.
+        page.locator(".empty", has_text="Nothing to review").wait_for()
         out["after"] = page.locator(".empty", has_text="Nothing to review").count()
         out["sub"] = page.locator("#sub").inner_text()
         browser.close()
@@ -2571,6 +2602,15 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         out["after_undo"] = dialog.locator("#ni-chips").inner_text()
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
+        # The draft comes back as it was left, the undone tag still undone.
+        page.keyboard.press("c")
+        dialog.wait_for()
+        out["kept"] = dialog.get_by_label("Title").input_value()
+        out["kept_chips"] = dialog.locator("#ni-chips").inner_text()
+        # An emptied draft is let go: the next opening starts fresh and reads the tag again.
+        dialog.get_by_label("Title").fill("")
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
         page.keyboard.press("c")
         dialog.wait_for()
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
@@ -2597,6 +2637,7 @@ async def test_quick_add_reads_dates_and_tags_and_each_can_be_undone(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _quick_add(seeded))
     assert "Due" in str(out["chips"]) and "Tag payments" in str(out["chips"])
     assert "Tag" not in str(out["after_undo"]) and "Due" in str(out["after_undo"])
+    assert out["kept"] == "Call Sam fri #payments" and "Tag" not in str(out["kept_chips"]), out
     assert out["due_set"] is True and out["tag"] == ["payments"] and out["no_chips"] is True, out
 
 

@@ -104,13 +104,12 @@ def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:
 def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
     long_body = "x" * 5000
     client.post("/api/v1/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
-    full = client.get("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
-    compact = client.get("/api/v1/queries/find-items?compact=true", headers=HEADERS).json()[
-        "items"
-    ][0]
+    whole = client.get("/api/v1/queries/find-items?compact=false", headers=HEADERS)
+    full = whole.json()["items"][0]
+    compact = client.get("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
     assert len(full["body"]) == 5000 and full["body_truncated"] is False
     assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
-    found = client.get("/api/v1/queries/find-items?q=big&compact=true", headers=HEADERS).json()[
+    found = client.get("/api/v1/queries/search?q=big&compact=true", headers=HEADERS).json()[
         "items"
     ][0]
     assert found["body_truncated"] is True and "snippet" in found
@@ -132,3 +131,14 @@ def test_p7_error_codes_in_the_table_are_the_ones_the_server_emits(client: TestC
     )
     assert emitted <= set(ERROR_CODES), emitted - set(ERROR_CODES)
     assert all(re.fullmatch(r"[a-z_]+", code) for code in emitted)
+
+
+def test_p7_every_code_a_gate_answers_with_is_in_the_table() -> None:
+    # The gates and sign-in pages build their answers by hand, outside the domain errors.
+    src = Path(__file__).resolve().parents[2] / "src" / "notesmcp"
+    literal = re.compile(r"error_response\(\s*\"([a-z_]+)\"")
+    codes = {
+        code for path in src.rglob("*.py") for code in literal.findall(path.read_text("utf-8"))
+    }
+    assert {"csrf_failed", "session_required"} <= codes
+    assert codes - set(ERROR_CODES) == set()

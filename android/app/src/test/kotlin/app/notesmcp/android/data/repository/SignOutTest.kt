@@ -1,5 +1,7 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyKind
 import app.notesmcp.android.domain.model.KeyScope
@@ -12,10 +14,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignOutTest {
     private class Session : SessionRepository {
+        override suspend fun signIn(
+            addressInput: String,
+            password: String,
+            code: String,
+            admin: Boolean,
+            allowInsecure: Boolean
+        ): SignInOutcome = SignInOutcome.Failed(ConnectFailure.Unknown)
+
         val order = mutableListOf<String>()
         override val account = MutableStateFlow<Account?>(
             Account("https://notes.example.com", "abcd1234", "Phone", KeyScope.WRITE, KeyKind.PERSON, "UTC")
@@ -71,5 +83,37 @@ class SignOutTest {
         leaving.join()
         late.join()
         assertEquals(listOf("wipe", "forget"), session.order)
+    }
+
+    private fun signOutAnswered(answer: AppResult<Unit>) = SignOut(
+        session,
+        accountWork,
+        endKey = {
+            session.order += "end key"
+            answer
+        }
+    ) { session.order += "wipe" }
+
+    @Test
+    fun `signing out ends the key on the server before wiping the phone`() = runTest {
+        val signOut = signOutAnswered(AppResult.Success(Unit))
+        signOut()
+        assertEquals(listOf("end key", "wipe", "forget"), session.order)
+        assertFalse(signOut.keyLeftWorking.value)
+    }
+
+    @Test
+    fun `offline, the phone still signs out and says the key still works`() = runTest {
+        val signOut = signOutAnswered(AppResult.Failure(AppError.Offline))
+        signOut()
+        assertEquals(null, session.account.value)
+        assertTrue(signOut.keyLeftWorking.value)
+    }
+
+    @Test
+    fun `a key the server no longer knows counts as ended`() = runTest {
+        val signOut = signOutAnswered(AppResult.Failure(AppError.Unauthorized))
+        signOut()
+        assertFalse(signOut.keyLeftWorking.value)
     }
 }

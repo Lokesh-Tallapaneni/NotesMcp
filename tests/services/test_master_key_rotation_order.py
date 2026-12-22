@@ -102,8 +102,13 @@ async def test_a_swap_that_keeps_failing_is_settled_at_the_next_start(
 ) -> None:
     cache, store = await _store_with_secret(tmp_path)
 
+    real_replace = os.replace
+
     def fail(src: object, dst: object) -> None:
-        raise OSError("cannot replace")
+        # Only the swap onto master.key fails; writing the staged key still works.
+        if Path(str(dst)).name == "master.key":
+            raise OSError("cannot replace")
+        real_replace(src, dst)  # type: ignore[arg-type]
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "replace", fail)

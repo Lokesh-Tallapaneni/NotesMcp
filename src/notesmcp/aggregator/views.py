@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -42,6 +43,7 @@ from notesmcp.core.views import (
     classify_activity,
 )
 from notesmcp.core.wikilinks import normalize_title
+from notesmcp.registry import lookup
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -53,7 +55,7 @@ logger = logging.getLogger(__name__)
 REVIEW_BUCKET_LIMIT = 1000
 
 
-def _review_order(bucket: str) -> dict[str, Any]:
+def _bucket_order(bucket: str) -> dict[str, Any]:
     order_by, order = BUCKET_ORDER[bucket]
     return {"order_by": order_by, "order": order}
 
@@ -73,6 +75,8 @@ STALE_DAYS = 14
 # Live item rows (shared: callers must not mutate them), dependency edges, and their graph.
 RelationshipSnapshot = tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]
 _FENCED_SNAPSHOTS_KEPT = 8
+# A word a spelling suggestion may offer: four or more letters or digits.
+_WORD = re.compile(r"[^\W_]{4,}")
 
 
 def _snapshot_of(rows: list[dict[str, Any]], edges: list[tuple[str, str]]) -> RelationshipSnapshot:
@@ -118,6 +122,25 @@ class ViewsCollaborator(CallerCache):
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
         self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
         self._fenced_snapshots: OrderedDict[tuple[int, Fence], RelationshipSnapshot] = OrderedDict()
+        self._vocabularies: OrderedDict[tuple[int, Fence | None], frozenset[str]] = OrderedDict()
+
+    async def title_vocabulary(self, *, rows: int) -> frozenset[str]:
+        """The lower-cased words of the ``rows`` most recently updated visible titles.
+
+        Kept until an item title changes (the change stamp moves), so a search that finds
+        nothing does not read the titles again for its spelling suggestion.
+        """
+        key = (await self._base_cache.get_change_stamp(), self._cache._fence)
+        words = self._vocabularies.get(key)
+        if words is None:
+            titles = await self._cache.list_item_titles(limit=rows)
+            words = frozenset(w.lower() for title in titles for w in _WORD.findall(title))
+            self._vocabularies[key] = words
+            while len(self._vocabularies) > _FENCED_SNAPSHOTS_KEPT:
+                self._vocabularies.popitem(last=False)
+        else:
+            self._vocabularies.move_to_end(key)
+        return words
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -143,29 +166,30 @@ class ViewsCollaborator(CallerCache):
         return tagged
 
     async def summarize(
-        self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
+        self,
+        dimensions: Sequence[str],
+        *,
+        source: str | None = None,
+        is_task: bool | None = None,
+        days: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Counts by ``dimensions``; ``days`` keeps the last that many calendar days, today
+        included, of the grouped created or done day."""
         day = self._day
+        today = day.today()
         return await self._cache.count_grouped(
             dimensions,
-            day_start=day.start_of(day.today()),
+            day_start=day.start_of(today),
             zone=day.zone_name,
             source=source,
             is_task=is_task,
+            since=None if days is None else day.start_of(today - timedelta(days=days - 1)),
         )
 
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
         """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
         row = await self._cache.get_item_by_external(source=source, external_id=external_id)
         return None if row is None else (await self._items_with_tags([row]))[0]
-
-    async def item_history(
-        self, item_id: ItemId, *, limit: int = 50, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Change-log entries for one item, newest first; below ``before_id`` when given."""
-        if await self._cache.get_item_row(str(item_id)) is None:
-            raise NotFoundError(f"item not found: {item_id}")
-        return await self._cache.list_item_changes(str(item_id), limit=limit, before_id=before_id)
 
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
@@ -186,6 +210,9 @@ class ViewsCollaborator(CallerCache):
                 "done_at", since=since, zone=self._day.zone_name, source=source
             ),
             "done_unreviewed": await self._cache.count_unreviewed_completions(since),
+            "changes_this_week": await self._cache.count_changes_by_who_since(
+                self._clock() - timedelta(days=7)
+            ),
         }
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
@@ -279,16 +306,12 @@ class ViewsCollaborator(CallerCache):
         names = await self._cache.get_tag_names_for_items([str(item_id)])
         tag_names = tuple(sorted(names.get(str(item_id), [])))
         blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
-        blocked_by = tuple(
-            ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
-        )
         item_with_tags = replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
         return ItemView(
             item=item_with_tags,
             project_name=project_name,
             tag_names=tag_names,
             blockers=blockers,
-            blocked_by=blocked_by,
         )
 
     async def list_projects(
@@ -299,6 +322,11 @@ class ViewsCollaborator(CallerCache):
         if not include_archived:
             projects = [p for p in projects if not p.archived]
         return projects
+
+    async def projects_by_ids(self, ids: list[str]) -> list[Project]:
+        """Projects for ``ids`` in that order, archived ones too; unknown ids are skipped."""
+        rows = {str(r["id"]): r for r in await self._cache.get_project_rows_by_ids(ids)}
+        return [row_to_project(rows[i]) for i in ids if i in rows]
 
     async def list_tags(self) -> list[Tag]:
         rows = await self._cache.list_tag_rows()
@@ -327,6 +355,8 @@ class ViewsCollaborator(CallerCache):
         if not parsed.has_filters:
             return text, source, filters
         syntax = parsed.to_filters(self._day, stale_days=STALE_DAYS)
+        if parsed.ref is not None and parsed.number is None:
+            syntax = replace(syntax, ref_matches=_ref_matches(parsed.ref))
         merged = syntax.merge(filters) if filters is not None else syntax
         return parsed.text, source or parsed.source, merged
 
@@ -371,7 +401,7 @@ class ViewsCollaborator(CallerCache):
         filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **_review_order(name), limit=REVIEW_BUCKET_LIMIT
+                **f, **_bucket_order(name), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -390,10 +420,53 @@ class ViewsCollaborator(CallerCache):
         """One review bucket after the ``(sort_value, item_id)`` keyset ``after`` (in the order
         ``review`` shows it), and its size."""
         found = _review_filters(since)[bucket]
-        rows = await self._cache.find_item_rows(
-            **found, **_review_order(bucket), limit=limit, after=after
+        return await self._bucket(found, bucket, after=after, limit=limit)
+
+    async def today_bucket(
+        self, bucket: str, *, after: tuple[str, str] | None, limit: int
+    ) -> tuple[list[Item], int]:
+        """One of today's SQL-backed buckets (not planned_today) after the keyset ``after``, in
+        the order ``BUCKET_ORDER`` gives it, and its size."""
+        found = self._today_filters()[bucket]
+        return await self._bucket(found, bucket, after=after, limit=limit)
+
+    async def _bucket(
+        self, found: dict[str, Any], bucket: str, *, after: tuple[str, str] | None, limit: int
+    ) -> tuple[list[Item], int]:
+        """A bucket's page and its size, read side by side."""
+        rows, total = await asyncio.gather(
+            self._cache.find_item_rows(**found, **_bucket_order(bucket), limit=limit, after=after),
+            self._cache.count_item_rows(**found),
         )
-        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
+        return [row_to_item(r) for r in rows], total
+
+    async def planned_today(self) -> list[Item]:
+        """Open, awake tasks planned for today or an earlier day, not due today or overdue."""
+        today = self._day.today()
+        tomorrow = self._day.start_of(today + timedelta(days=1))
+        planned = await self._planned_today(today.isoformat(), skip=set(), source=None)
+        return [i for i in planned if i.due_at is None or i.due_at >= tomorrow]
+
+    def _today_filters(self) -> dict[str, dict[str, Any]]:
+        """Row filters of today's buckets that live in SQL, without paging or order (the caller
+        adds those); planned_today reads the plans."""
+        today = self._day.today()
+        start = self._day.start_of(today)
+        tomorrow = self._day.start_of(today + timedelta(days=1))
+        yesterday = self._day.start_of(today - timedelta(days=1))
+        queries = {
+            "overdue": self._overdue_query(),
+            "due_today": self._due_today_query(),
+            "snoozed_waking_today": ItemQuery(
+                include_snoozed=True, snoozed_between=(start, tomorrow)
+            ),
+            "recently_done": ItemQuery(is_task=True, done=True, done_after=yesterday),
+        }
+        paging = {"after", "limit", "offset", "order_by", "order"}
+        return {
+            name: {k: v for k, v in query.row_filters().items() if k not in paging}
+            for name, query in queries.items()
+        }
 
     def _overdue_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
         start = self._day.start_of(self._day.today())
@@ -431,22 +504,15 @@ class ViewsCollaborator(CallerCache):
         start = self._day.start_of(today)
         tomorrow = self._day.start_of(today + timedelta(days=1))
         yesterday = self._day.start_of(today - timedelta(days=1))
-        overdue = await self.find_items(
-            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
-            source=source,
+        overdue, due_today, planned_today = await self.today_to_act_on(
+            source=source, limit=limit, overdue_limit=overdue_limit
         )
-        due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
             ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=snoozed_limit),
             source=source,
         )
         recently_done = await self.find_items(
             ItemQuery(is_task=True, done=True, done_after=yesterday, limit=done_limit),
-            source=source,
-        )
-        planned_today = await self._planned_today(
-            today.isoformat(),
-            skip={str(i.id) for i in (*overdue, *due_today)},
             source=source,
         )
         return TodayBuckets(
@@ -456,6 +522,22 @@ class ViewsCollaborator(CallerCache):
             recently_done=tuple(recently_done),
             planned_today=tuple(planned_today),
         )
+
+    async def today_to_act_on(
+        self, *, source: str | None = None, limit: int = NO_LIMIT, overdue_limit: int | None = None
+    ) -> tuple[list[Item], list[Item], list[Item]]:
+        """Today's overdue, due-today and planned tasks, as :meth:`today` lists them."""
+        overdue = await self.find_items(
+            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
+            source=source,
+        )
+        due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
+        planned_today = await self._planned_today(
+            self._day.today().isoformat(),
+            skip={str(i.id) for i in (*overdue, *due_today)},
+            source=source,
+        )
+        return overdue, due_today, planned_today
 
     async def _planned_today(
         self, today_iso: str, *, skip: set[str], source: str | None
@@ -512,18 +594,13 @@ class ViewsCollaborator(CallerCache):
             source=source,
         )
 
-    async def recent_activity(
-        self,
-        limit: int = 10,
-        *,
-        source: str | None = None,
-        before: tuple[datetime, str] | None = None,
-    ) -> list[ActivityEvent]:
-        """Each item's latest event, newest first (ties by id); with ``before``, only events
-        older than that ``(occurred_at, item_id)`` keyset, so a write meanwhile shifts nothing.
+    async def recent_activity(self, limit: int = 10) -> list[ActivityEvent]:
+        """Each item's latest event, newest first (ties by id), for Today's Recent block.
 
-        An event is never later than its item's ``updated_at``, so items are read newest-updated
-        first until no unread item can beat the oldest event kept.
+        Read from the items, not the change log: the log is pruned, so a quiet workspace would
+        show nothing. An event is never later than its item's ``updated_at``, so items are read
+        newest-updated first until no unread item can beat the oldest event kept; the change
+        log only adds who made each change.
         """
         batch, offset = max(limit * 3, 30), 0
         events: list[ActivityEvent] = []
@@ -537,14 +614,12 @@ class ViewsCollaborator(CallerCache):
                     include_archived=True,
                     include_snoozed=True,
                 ),
-                source=source,
             )
             for it in rows:
                 kind, when = classify_activity(it)
-                if before is None or (when, str(it.id)) < before:
-                    events.append(
-                        ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
-                    )
+                events.append(
+                    ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
+                )
             events.sort(key=lambda e: (e.occurred_at, str(e.item_id)), reverse=True)
             if len(rows) < batch:
                 break
@@ -572,6 +647,16 @@ class ViewsCollaborator(CallerCache):
                 **ItemQuery(is_task=True, done=False, updated_before=cutoff).row_filters()
             ),
         }
+
+
+def _ref_matches(ref: str) -> tuple[tuple[str, str], ...]:
+    """The (source, external id pattern) pairs a source's own reference ("repo#42") names."""
+    found = ((spec.name, spec.item_ref_pattern) for spec in lookup.specs())
+    return tuple(
+        (name, pattern)
+        for name, to_pattern in found
+        if to_pattern is not None and (pattern := to_pattern(ref))
+    )
 
 
 __all__ = [

@@ -128,11 +128,11 @@ def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestC
 @pytest.mark.parametrize("scope", ["read", "write"])
 def test_only_an_admin_key_can_list_the_connected_keys(client: TestClient, scope: str) -> None:
     token = _mint(client, f"{scope}er", scope=scope)
-    denied = client.get("/api/v1/agents/connected-keys", headers=_bearer(token))
+    denied = client.get("/api/v1/api-keys/connected", headers=_bearer(token))
     assert denied.status_code == 403
     assert denied.json()["code"] == "insufficient_scope"
     admin = _mint(client, "owner", scope="admin")
-    assert client.get("/api/v1/agents/connected-keys", headers=_bearer(admin)).status_code == 200
+    assert client.get("/api/v1/api-keys/connected", headers=_bearer(admin)).status_code == 200
 
 
 def test_p4_write_key_can_write_but_not_trigger_admin_sync(client: TestClient) -> None:
@@ -186,7 +186,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
     ).json()["id"]
     client.patch(f"/api/v1/items/{iid}", json={"title": "t2"}, headers=_bearer(desktop))
     client.patch(f"/api/v1/items/{iid}", json={"done": True}, headers=_bearer(laptop))
-    changes = asyncio.run(client.app.state.service.cache.list_item_changes(iid))
+    changes = asyncio.run(client.app.state.service.cache.list_changes(item_id=iid))
     assert [c["actor_label"] for c in changes] == [
         "claude-laptop",
         "codex-desktop",
@@ -199,7 +199,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    events = client.get("/api/v1/queries/recent-activity").json()["items"]
+    events = client.get("/api/v1/changes").json()["items"]
     mine = [e for e in events if e["item_title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
@@ -215,7 +215,7 @@ async def test_p5_reads_and_internal_calls_are_not_logged_as_user_changes(
 ) -> None:
     item = await svc.add_item(title="quiet")
     await svc.get_item(item.id)
-    changes = await svc.cache.list_item_changes(str(item.id))
+    changes = await svc.cache.list_changes(item_id=str(item.id))
     assert [c["op"] for c in changes] == ["add_item"]
     assert changes[0]["actor_label"] == "system"
 
@@ -258,7 +258,7 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
     made = _mcp_call(client, writer, "create_item", {"title": "from a write key"})
     assert "error" not in made or not made["error"], made
     (item,) = asyncio.run(client.app.state.service.find_items())
-    changes = asyncio.run(client.app.state.service.cache.list_item_changes(str(item.id)))
+    changes = asyncio.run(client.app.state.service.cache.list_changes(item_id=str(item.id)))
     assert changes[0]["actor_label"] == "mcp-writer"
 
 
@@ -267,7 +267,7 @@ def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: T
     _mint(client, "idle-phone", scope="read")
     client.post("/api/v1/items", json={"title": "shared note"}, headers=_bearer(writer))
     assert client.get("/agents").status_code == 200
-    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["items"]}
+    keys = {k["label"]: k for k in client.get("/api/v1/api-keys/connected").json()["items"]}
     assert keys["claude-laptop"]["scope"] == "write"
     assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
     assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None

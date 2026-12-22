@@ -26,6 +26,12 @@ interface ItemEditor {
 
     /** True when a change goes to the server now (online, with a key that can write) rather than wait or be refused. */
     fun canSendNow(): Boolean
+
+    /**
+     * Stores the change to be sent in the background and returns at once, for callers with seconds to live (a
+     * notification's button): the send survives the caller's process ending. Actions that cannot wait are performed.
+     */
+    suspend fun performLater(itemId: String, action: ItemAction): AppResult<Unit> = perform(itemId, action)
 }
 
 class DefaultItemEditor(
@@ -34,10 +40,16 @@ class DefaultItemEditor(
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
     private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit,
-    /** Keeps an action for later when the phone is offline; only [queueable] actions get here. */
+    /** Keeps an action to send later (offline, or [performLater]); only [queueable] actions get here. */
     private val queue: suspend (itemId: String, action: ItemAction) -> AppResult<Unit>
 ) : ItemEditor {
     override fun canSendNow(): Boolean = isOnline() && canWrite()
+
+    override suspend fun performLater(itemId: String, action: ItemAction): AppResult<Unit> {
+        if (!action.queueable()) return perform(itemId, action)
+        val refusal = refusal(itemId, action) ?: invalid(itemId, action)
+        return if (refusal != null) AppResult.Failure(refusal) else queue(itemId, action)
+    }
 
     override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
         val refusal = refusal(itemId, action) ?: invalid(itemId, action)
@@ -84,7 +96,7 @@ class DefaultItemEditor(
         ItemAction.Restore -> api.restore(itemId)
         ItemAction.Pin -> api.pin(itemId)
         ItemAction.Unpin -> api.unpin(itemId)
-        is ItemAction.SetPriority -> api.setPriority(itemId, action.level.name.lowercase())
+        is ItemAction.SetPriority -> api.setPriority(itemId, action.level?.name?.lowercase())
         is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
         is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
         is ItemAction.Rename ->
@@ -105,7 +117,7 @@ class DefaultItemEditor(
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clear = setOf(ClearableField.DUE)))
         is ItemAction.Comment -> api.addComment(itemId, action.body, action.idempotencyKey)
-        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
+        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked, action.expectedUpdatedAt)
         else -> sendRelation(itemId, action)
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.dueClock
 import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
@@ -16,6 +17,7 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 fun TaskStatus.toItemStatus(): ItemStatus = when (this) {
@@ -34,7 +36,7 @@ private fun TaskStatus.labelRes(): Int = when (this) {
     TaskStatus.PLACEHOLDER -> R.string.status_placeholder
 }
 
-internal fun Priority.rowLabelRes(): Int = when (this) {
+internal fun Priority.labelRes(): Int = when (this) {
     Priority.URGENT -> R.string.priority_urgent
     Priority.HIGH -> R.string.priority_high
     Priority.MEDIUM -> R.string.priority_medium
@@ -85,7 +87,7 @@ fun TaskSummary.rowContent(
         assignee?.let { add("@$it") }
         if (waitingOn > 0) add(res.getString(R.string.row_waits_on, waitingOn))
         if (holdsUp > 0) add(res.getString(R.string.row_holds_up, holdsUp))
-        priority?.let { add(res.getString(it.rowLabelRes())) }
+        priority?.let { add(res.getString(it.labelRes())) }
         if (showTags) {
             visibleTags(tags, maxTags).forEach { add("#$it") }
             if (tags.size > maxTags) add(res.getString(R.string.row_more_tags, tags.size - maxTags))
@@ -98,9 +100,10 @@ fun TaskSummary.rowContent(
         meta = parts,
         due = due.takeIf { showDue },
         source = source,
+        ref = ref,
         pending = pending,
         done = done,
-        speakable = (listOf(title, statusLabel) + listOfNotNull(due) + parts).joinToString(", ")
+        speakable = (listOf(title, statusLabel) + listOfNotNull(due) + parts + listOfNotNull(ref)).joinToString(", ")
     )
 }
 
@@ -132,11 +135,25 @@ fun dayWords(day: LocalDate, words: RowWords): String {
     }
 }
 
+/**
+ * When a task is due, for its details: "Today" or "Fri 18 Dec" as rows and the web say it, with the time only when
+ * one was set ("Today, 4:00 PM"); a date without a time is stored as midnight and never reads "12:00 AM".
+ */
+@Composable
+fun dueDetail(dueAt: String): String {
+    val words = rowWords()
+    val day = dueDay(dueAt, words.zone) ?: return dateTime(dueAt)
+    val clock = dueClock(dueAt, words.zone) ?: return dayWords(day, words)
+    val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(currentLocale())
+    return "${dayWords(day, words)}, ${time.format(clock)}"
+}
+
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */
 @Composable
 fun rowWords(): RowWords {
     val zone = LocalServerZone.current
-    val today = LocalRowToday.current ?: LocalDate.now(zone ?: ZoneId.systemDefault())
+    val today = LocalRowToday.current
+        ?: LocalAppClock.current.now().atZone(zone ?: ZoneId.systemDefault()).toLocalDate()
     return RowWords(LocalContext.current.resources, zone, rowDayFormatter(), today)
 }
 

@@ -1,8 +1,12 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.logging.AppLog
+import app.notesmcp.android.data.mapper.toAsk
+import app.notesmcp.android.data.mapper.toReadings
 import app.notesmcp.android.data.mapper.toStep
+import app.notesmcp.android.data.remote.dto.AgentChatAskDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
+import app.notesmcp.android.data.remote.dto.AgentUsageEventDto
 import app.notesmcp.android.domain.model.LiveEvent
 import java.io.IOException
 import java.time.Duration
@@ -22,8 +26,11 @@ import okio.BufferedSource
 /** One frame of the stream: its id (asked for again after a drop), the event if this app reads it, or the hello. */
 data class LiveFrame(val id: String?, val event: LiveEvent?, val connected: Boolean = false)
 
-/** Why a stream ended: it dropped or the server closed it, the server refused it, or there is no server or key. */
-enum class StreamEnd { DROPPED, REFUSED, NO_SERVER }
+/**
+ * Why a stream ended: it dropped or the server closed it, the server refused it for now (busy), the server turned this
+ * key away or has no stream (trying again cannot help), or there is no server or key.
+ */
+enum class StreamEnd { DROPPED, REFUSED, REJECTED, NO_SERVER }
 
 /** Opens the live stream once and reads it until it ends. */
 fun interface LiveStream {
@@ -55,7 +62,9 @@ class LiveEvents(
         val cancelOnLeave = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) return@withContext StreamEnd.REFUSED
+                if (!response.isSuccessful) {
+                    return@withContext if (response.code in REJECTING) StreamEnd.REJECTED else StreamEnd.REFUSED
+                }
                 response.body?.source()?.let { readFrames(it, onFrame) }
             }
             StreamEnd.DROPPED
@@ -105,15 +114,19 @@ class LiveEvents(
                 it.moreSteps,
                 it.part,
                 it.done,
-                it.stableLines
+                it.stableLines,
+                it.asking?.toAsk()
             )
         }
         "agent_session" -> json.decodeFromString(SessionEventDto.serializer(), data).let {
             LiveEvent.AgentSession(it.id, it.state)
         }
-        // The server's word for "you missed more than it kept": everything is read again.
-        "item_changed" -> LiveEvent.Gap.takeIf {
-            json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync"
+        "agent_usage" -> LiveEvent.AgentUsage(json.decodeFromString(AgentUsageEventDto.serializer(), data).toReadings())
+        // "resync" is the server's word for "you missed more than it kept": everything is read again.
+        "item_changed" -> if (json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync") {
+            LiveEvent.Gap
+        } else {
+            LiveEvent.ItemsChanged
         }
         else -> null
     }
@@ -160,7 +173,8 @@ class LiveEvents(
         @SerialName("more_steps") val moreSteps: Int,
         val part: Int,
         val done: Boolean,
-        @SerialName("stable_lines") val stableLines: Int = 0
+        @SerialName("stable_lines") val stableLines: Int = 0,
+        val asking: AgentChatAskDto? = null
     )
 
     @Serializable
@@ -171,5 +185,8 @@ class LiveEvents(
 
     private companion object {
         val SILENCE: Duration = Duration.ofSeconds(90)
+
+        /** Unauthorized, forbidden, or no stream on this server. */
+        val REJECTING = setOf(401, 403, 404)
     }
 }

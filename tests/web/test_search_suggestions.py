@@ -18,7 +18,7 @@ def _seed(client: TestClient) -> None:  # noqa: F811
 
 
 def _search(client: TestClient, text: str) -> dict:  # noqa: F811
-    return client.get(f"/api/v1/queries/find-items?q={text}&limit=20&remote=off", headers=H).json()
+    return client.get(f"/api/v1/queries/search?q={text}&limit=20&remote=off", headers=H).json()
 
 
 def test_a_misspelled_word_suggests_the_spelling_that_has_results(client: TestClient) -> None:  # noqa: F811
@@ -48,9 +48,7 @@ def test_only_a_single_plain_word_is_corrected(client: TestClient, text: str) ->
 
 def test_a_later_page_does_not_suggest(client: TestClient) -> None:  # noqa: F811
     _seed(client)
-    r = client.get(
-        "/api/v1/queries/find-items?q=walets&limit=5&offset=5&remote=off", headers=H
-    ).json()
+    r = client.get("/api/v1/queries/search?q=walets&limit=5&offset=5&remote=off", headers=H).json()
     assert r.get("did_you_mean") is None
 
 
@@ -70,7 +68,7 @@ def test_a_value_with_no_close_match_gets_no_hint() -> None:
 
 
 def test_the_api_reports_the_bad_query_as_a_validation_error(client: TestClient) -> None:  # noqa: F811
-    r = client.get("/api/v1/queries/find-items?q=is:overdu&remote=off", headers=H)
+    r = client.get("/api/v1/queries/search?q=is:overdu&remote=off", headers=H)
     assert r.status_code == 422 and "did you mean 'overdue'" in r.json()["message"]
 
 
@@ -86,11 +84,11 @@ def test_an_empty_search_counts_the_matches_the_lists_hide(client: TestClient) -
             "ids": ids,
             **({"until": "tomorrow 9am"} if action == "snooze" else {}),
         }
-        assert client.post("/api/v1/bulk/apply", json=body, headers=H).status_code == 200
+        assert client.post("/api/v1/items/bulk", json=body, headers=H).status_code == 200
     assert _search(client, "kestrel")["items"] and "hidden_matches" not in _search(
         client, "kestrel"
     )
-    client.post("/api/v1/bulk/apply", json={"action": "archive", "ids": made[2:]}, headers=H)
+    client.post("/api/v1/items/bulk", json={"action": "archive", "ids": made[2:]}, headers=H)
     data = _search(client, "kestrel")
     assert data["items"] == []
     assert data["hidden_matches"] == 3

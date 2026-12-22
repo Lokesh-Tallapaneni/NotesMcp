@@ -9,6 +9,7 @@ from datetime import datetime
 import httpx
 
 from notesmcp.adapters.blob.http_store import HttpBlobStoreBase
+from notesmcp.adapters.blob.store import BlobStat
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.blob._oauth import RefreshTokenAuth
 
@@ -75,14 +76,18 @@ class GoogleDriveStore(HttpBlobStoreBase):
             raise self.failed("download", resp)
         return resp.content if resp.content else None
 
-    async def size(self) -> int | None:
+    async def stat(self) -> BlobStat | None:
         resp = await self.call(
-            lambda http: http.get(f"/drive/v3/files/{self._file_id}", params={"fields": "size"})
+            lambda http: http.get(
+                f"/drive/v3/files/{self._file_id}", params={"fields": "size,version"}
+            )
         )
         if resp.status_code != 200:
             raise self.failed("metadata", resp)
-        size = int(resp.json().get("size") or 0)
-        return size or None
+        meta = resp.json()
+        size = int(meta.get("size") or 0)
+        # An empty file downloads as nothing, as download() answers.
+        return BlobStat(size=size, revision=str(meta.get("version") or "")) if size else None
 
     async def upload(self, data: bytes) -> None:
         resp = await self.call(

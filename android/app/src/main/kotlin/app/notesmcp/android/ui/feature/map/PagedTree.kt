@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.WhileVisible
@@ -36,6 +37,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -75,7 +77,7 @@ fun PagedTreeRoute(
         }
         is TreeUiState.Paged -> PullToRefreshBox(refreshing, viewModel::refresh, modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-                item(key = "title", contentType = "title") { TreeTitle(refreshing, viewModel::refresh) }
+                item(key = "title", contentType = "title") { TreeTitle() }
                 current.error?.let { error ->
                     item(key = "error", contentType = "banner") {
                         Banner(error.message(), tone = BannerTone.ERROR, modifier = Modifier.padding(Spacing.lg))
@@ -83,31 +85,29 @@ fun PagedTreeRoute(
                 }
                 if (current.lines.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
                 treeLines(current, viewModel, onOpen)
+                // Refresh sits where every other list has it, under the rows, not as a link in the header.
+                item(key = "footer", contentType = "footer") { FreshnessFooter(current.freshness) }
             }
         }
     }
 }
 
 @Composable
-private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = null) {
+private fun TreeTitle() {
     Row(
         Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.md, top = Spacing.lg, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(stringResource(R.string.tree_title), Modifier.weight(1f), style = AppTheme.type.pageTitleCompact)
-        if (onRefresh != null) {
-            AppButton(
-                stringResource(R.string.action_refresh),
-                onRefresh,
-                style = ButtonStyle.LINK,
-                loading = refreshing
-            )
-        }
+        AppText(
+            stringResource(R.string.tree_title),
+            Modifier.weight(1f).asHeading(),
+            style = AppTheme.type.pageTitle
+        )
     }
 }
 
 private fun LazyListScope.treeLines(state: TreeUiState.Paged, viewModel: TreeViewModel, onOpen: (String) -> Unit) {
-    items(state.lines.size, key = { lineKey(state.lines[it], it) }, contentType = { state.lines[it]::class }) { index ->
+    items(state.lines.size, key = { lineKey(state.lines[it]) }, contentType = { state.lines[it]::class }) { index ->
         when (val line = state.lines[index]) {
             is TreeLine.Node -> NodeLine(line, line.node.id in state.loading, { viewModel.toggle(line.node.id) }) {
                 onOpen(line.node.id)
@@ -136,10 +136,10 @@ private fun LazyListScope.treeLines(state: TreeUiState.Paged, viewModel: TreeVie
 /** A "N more" row of the top level reads the next page of the root. */
 private const val ROOT_KEY = "<root>"
 
-private fun lineKey(line: TreeLine, index: Int): String = when (line) {
-    // An item can sit under two parents in a graph; the position keeps its key unique.
-    is TreeLine.Node -> "node:${line.node.id}:$index"
-    is TreeLine.More -> "more:${line.parent}"
+// By path, not position: opening a line keeps every key below it, so rows keep their state and the scroll its place.
+private fun lineKey(line: TreeLine): String = when (line) {
+    is TreeLine.Node -> "node:${line.path}"
+    is TreeLine.More -> "more:${line.path}"
     is TreeLine.Loose -> "loose"
 }
 

@@ -20,7 +20,7 @@ GROUPS = {
     "Account": ["Profile", "Appearance", "Reminders"],
     "Connections": ["Sources", "MCP server", "Webhooks"],
     "Security": ["Network", "Sign-in", "API keys", "Master key"],
-    "System": ["Data"],
+    "System": ["Data", "Agents"],
 }
 
 
@@ -63,6 +63,11 @@ def _flow(server: Server) -> dict[str, Any]:
         expect(page.get_by_role("tab", name="MCP server")).to_have_attribute(
             "aria-selected", "true"
         )
+        expect(page.locator("#connect-ai .panel")).to_be_visible()
+        out["mcp_cards_lined_up"] = page.evaluate(
+            """() => Math.abs(document.querySelector('#connect-ai .panel').getBoundingClientRect().left
+                - document.querySelector('#connect-phone').getBoundingClientRect().left) < 1"""
+        )
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         _sign_in(phone, server)
         out["phone_heads_hidden"] = phone.evaluate(
@@ -84,7 +89,44 @@ async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> No
     assert out["selected"] == "Profile" and out["url_tab"] == "profile"
     assert out["password"] == 1, "the sign-in password is on Profile"
     assert out["groups"] == [[k, v] for k, v in GROUPS.items()]
-    assert out["tab_count"] == 11
+    assert out["tab_count"] == sum(len(tabs) for tabs in GROUPS.values())
     assert out["after_arrow"] == "Sources"
     assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 0
     assert out["phone_heads_hidden"] and out["phone_one_line"] and out["phone_no_overflow"]
+    assert out["mcp_cards_lined_up"], "Connect an AI tool lines up with Connect a phone"
+
+
+def _agent_limits(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server)
+        page.get_by_role("tab", name="Agents").click()
+        form = page.locator("#pane #agent-limits-form")
+        expect(form.get_by_role("heading", name="Agent conversations")).to_be_visible()
+        out["shown"] = [
+            form.locator("[name=at_once]").input_value(),
+            form.locator("[name=idle_minutes]").input_value(),
+        ]
+        out["widths"] = [
+            form.locator(f"[name={n}]").evaluate("(el) => el.getBoundingClientRect().width")
+            for n in ("at_once", "idle_minutes")
+        ]
+        form.locator("[name=at_once]").fill("5")
+        form.locator("[name=idle_minutes]").fill("30")
+        form.get_by_role("button", name="Save").click()
+        toast = page.locator(".toast.show", has_text="Saved: 5 conversations at once")
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        out["kept"] = page.request.get(f"{server.base_url}/api/v1/agents/limits").json()
+        browser.close()
+    return out
+
+
+async def test_agent_limits_are_set_in_settings(locked: Server) -> None:  # noqa: F811
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_limits(locked))
+    assert out["shown"] == ["3", "15"], "the defaults show first"
+    assert out["widths"][0] == out["widths"][1] < 200, "both numbers get the same small box"
+    assert "idle ones stop after 30 min" in out["toast"]
+    assert out["kept"]["at_once"] == 5 and out["kept"]["idle_minutes"] == 30

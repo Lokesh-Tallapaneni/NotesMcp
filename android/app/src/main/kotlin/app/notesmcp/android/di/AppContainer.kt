@@ -3,17 +3,22 @@ package app.notesmcp.android.di
 import android.content.Context
 import androidx.glance.appwidget.updateAll
 import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
+import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.lock.AppPin
+import app.notesmcp.android.core.lock.EncryptedPinStore
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SharedPrefsSettings
+import app.notesmcp.android.core.settings.appLocked
+import app.notesmcp.android.core.settings.isAppLocked
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
@@ -27,6 +32,7 @@ import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.FileApi
+import app.notesmcp.android.data.remote.KeyApi
 import app.notesmcp.android.data.remote.LiveEvents
 import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
@@ -39,6 +45,7 @@ import app.notesmcp.android.data.repository.AgentSessionsRepository
 import app.notesmcp.android.data.repository.AppearanceRepository
 import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.ConnectedKeysRepository
 import app.notesmcp.android.data.repository.DefaultSearchRepository
 import app.notesmcp.android.data.repository.DefaultSessionRepository
 import app.notesmcp.android.data.repository.DeviceDataWiper
@@ -91,6 +98,9 @@ class AppContainer(context: Context) {
     /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
     private val serverTime = ServerTimeClock(clock)
 
+    /** Whether the app and the server speak the same API revision, from the header of every answer. */
+    val apiRevision = ApiRevisionWatch()
+
     /** One client for JSON and file transfers, so they share the rate gate and the connectivity observer. */
     private val apiClient: ApiClient by lazy {
         ApiClient(
@@ -99,7 +109,8 @@ class AppContainer(context: Context) {
             dispatchers,
             RateGate(clock),
             connectivity,
-            serverTime = serverTime
+            serverTime = serverTime,
+            apiRevision = apiRevision
         )
     }
 
@@ -121,6 +132,8 @@ class AppContainer(context: Context) {
     val records: RecordsRepository get() = recordsModule.repository
 
     val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings, appScope) }
+    val connectedKeys: ConnectedKeysRepository by lazy { ConnectedKeysRepository(KeyApi(apiClient)) }
+
     val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings, appScope) }
 
     val agentSessions: AgentSessionsRepository by lazy {
@@ -184,10 +197,12 @@ class AppContainer(context: Context) {
     }
 
     val sync: SyncModule by lazy {
-        SyncModule(notesApi, database, clock, connectivity, sessionRepository)
+        SyncModule(notesApi, database, clock, connectivity, sessionRepository, live.itemChanges(), live.connected)
     }
 
-    val signOut: SignOut by lazy { SignOut(sessionRepository, accountWork, wiper) }
+    val signOut: SignOut by lazy {
+        SignOut(sessionRepository, accountWork, endKey = { KeyApi(apiClient).endOwnKey() }, wiper = wiper)
+    }
 
     val readRepository: ReadRepository by lazy {
         ReadRepository(
@@ -218,7 +233,7 @@ class AppContainer(context: Context) {
 
     val outbox: OutboxModule by lazy {
         OutboxModule(appContext, notesApi, database, clock, serverTime, sessionRepository) {
-            editing.refresh.afterSend()
+            editing.refresh.afterWrite()
         }
     }
 
@@ -238,7 +253,13 @@ class AppContainer(context: Context) {
 
     val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
-    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value }
+    /** The app's own PIN, for a phone with no screen lock. */
+    val appPin: AppPin = AppPin(
+        EncryptedPinStore(context),
+        clock
+    )
+
+    val appLock: AppLock = AppLock(clock) { settings.isAppLocked }
 
     val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
 
@@ -254,7 +275,7 @@ class AppContainer(context: Context) {
     val openChat = MutableStateFlow<String?>(null)
 
     val agentChatNotifier: AgentChatNotifier = AgentChatNotifier(context)
-    private val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
+    val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
 
     /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
     val openScreen = MutableStateFlow<String?>(null)
@@ -282,9 +303,9 @@ class AppContainer(context: Context) {
         reminderScheduler.apply(settings.remindersEnabled.value)
         outbox.kick.kick()
         appScope.launch {
-            // The widget redraws when Today's "act now" list or the lock setting changes.
+            // The widget redraws when Today's "act now" list changes or the app locks or unlocks.
             val rows = sync.today.observe().map { today -> today.actNow.map { it.id to it.title } }
-            combine(rows, settings.lockEnabled) { list, lock -> list to lock }
+            combine(rows, settings.appLocked()) { list, lock -> list to lock }
                 .distinctUntilChanged()
                 .collect { TodayWidget().updateAll(appContext) }
         }
@@ -297,6 +318,8 @@ class AppContainer(context: Context) {
             }
         }
         appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outbox.kick) }
+        // A stream the server turned away opens again once the key is accepted.
+        appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected) { live.resume() } }
         appScope.launch { sessionRepository.refreshIdentity() }
         appScope.launch {
             // Only a key that sees agent chats checks them; signing out or a narrower key stops the check.
@@ -304,6 +327,13 @@ class AppContainer(context: Context) {
                 .map { it?.canAdmin == true }
                 .distinctUntilChanged()
                 .collect(agentChatScheduler::apply)
+        }
+        appScope.launch {
+            // A key that runs agents always locks the app; a narrower key or signing out leaves the choice to you.
+            sessionRepository.account
+                .map { it?.canAdmin == true }
+                .distinctUntilChanged()
+                .collect(settings::setLockRequired)
         }
     }
 

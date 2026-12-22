@@ -53,6 +53,30 @@ def _flow(base: str) -> dict[str, Any]:
     return out
 
 
+def _master_tab(base: str) -> dict[str, bool]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/settings/login?next=/settings%3Ftab%3Dprofile")
+        page.fill("input[name=passphrase]", "x" * 43)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=profile")
+        line = page.locator(".auto-key-banner")
+        expect(line).to_be_visible()
+        page.locator("#tab-master").click()
+        expect(page.locator("#master-form")).to_be_visible()
+        hidden_on_master = line.is_hidden()
+        page.locator("#tab-profile").click()
+        expect(line).to_be_visible()
+        browser.close()
+    return {"hidden_on_master": hidden_on_master}
+
+
+async def test_the_master_key_tab_does_not_repeat_the_line(auto_key: str) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _master_tab(auto_key))
+    assert out["hidden_on_master"] is True, "the Master key card already carries the warning"
+
+
 async def test_an_automatic_key_is_one_quiet_line_that_can_be_hidden(auto_key: str) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(auto_key))
     assert out["role"] == "status" and out["height"] <= 40, out

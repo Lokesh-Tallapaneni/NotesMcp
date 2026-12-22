@@ -69,21 +69,10 @@ async def test_a_stale_dependency_change_is_refused() -> None:
     server = await make_server(await make_service())
     blocker = await mcp_call(server, "create_item", title="b", is_task=True)
     item_id, old, current = await _stale_item(server)
-    is_error, payload = await _raw(
-        server,
-        "create_dependency",
-        blocker_id=blocker["id"],
-        blocked_id=item_id,
-        expected_updated_at=old,
-    )
+    edge = {"from_item_id": blocker["id"], "to_item_id": item_id, "link_type": "blocks"}
+    is_error, payload = await _raw(server, "create_link", **edge, expected_updated_at=old)
     assert is_error and payload["details"]["current_updated_at"] == current
-    is_error, _ = await _raw(
-        server,
-        "create_dependency",
-        blocker_id=blocker["id"],
-        blocked_id=item_id,
-        expected_updated_at=current,
-    )
+    is_error, _ = await _raw(server, "create_link", **edge, expected_updated_at=current)
     assert not is_error
 
 
@@ -99,7 +88,7 @@ async def test_update_item_conflict_carries_the_current_value() -> None:
     }
 
 
-@pytest.mark.parametrize("tool", ["create_comment", "update_item"])
+@pytest.mark.parametrize("tool", ["write_comment", "update_item"])
 async def test_remote_write_tools_take_expected_updated_at(tool: str) -> None:
     server = await make_server(await make_service())
     resp = await server.handle_message(

@@ -10,6 +10,47 @@
     });
   };
 
+  /* Grow a textarea with its text. Where CSS can (field-sizing) it does, without a layout per key. */
+  NM.fieldSizing = !!(window.CSS && CSS.supports && CSS.supports("field-sizing", "content"));
+  NM.fitText = function (el, max, extra) {
+    if (NM.fieldSizing || !el) return;
+    el.style.height = "auto";
+    var h = el.scrollHeight + (extra || 0);
+    el.style.height = (max ? Math.min(h, max) : h) + "px";
+  };
+
+  /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; these decide when. Here, not in chrome.js,
+     so pages without the shell (the first-run steps) use them too. */
+  NM.reduceMotion = function () {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  };
+  /* A list that changes because the user picked another tab enters from that tab's side. Never used
+     for reloads or typing in a filter: those must not move the page. */
+  NM.swapIn = function (el, direction) {
+    if (!el || NM.reduceMotion()) return;
+    // The swap fades as it slides; a fill-in still running would override it.
+    el.classList.remove("swap-l", "swap-r", "fill-in");
+    void el.offsetWidth;
+    el.classList.add(direction < 0 ? "swap-l" : "swap-r");
+    clearTimeout(el.__swap);
+    el.__swap = setTimeout(function () { el.classList.remove("swap-l", "swap-r"); }, 260);
+  };
+  /* Something that just appeared (a revealed panel, a list over its skeleton) fades in once. */
+  NM.fillIn = function (el) {
+    if (!el || NM.reduceMotion()) return;
+    el.classList.remove("fill-in");
+    void el.offsetWidth;
+    el.classList.add("fill-in");
+    clearTimeout(el.__fill);
+    el.__fill = setTimeout(function () { el.classList.remove("fill-in"); }, 400);
+  };
+
+  /* Show or hide a selection bar; the page makes room for it through a class on <body>. */
+  NM.showBulkbar = function (bar, shown) {
+    bar.hidden = !shown;
+    document.body.classList.toggle("has-bulkbar", !!shown);
+  };
+
   /* Cut to ``max`` characters counted by code point, so an emoji is never split in half. */
   NM.clip = function (text, max) {
     var chars = Array.from(String(text == null ? "" : text));
@@ -140,14 +181,11 @@
   });
 
   /* An error beside the page's own controls: into #err, and out of #ok. */
-  NM.showError = function (err) {
-    var ok = document.getElementById("ok"), box = document.getElementById("err");
-    if (ok) ok.textContent = "";
-    if (box) box.textContent = (err && err.message) || String(err);
-  };
+  // A failed action is a toast, so no error line outlives the next action that works; forms keep their own.
+  NM.showError = function (err) { NM.toast((err && err.message) || String(err)); };
 
   NM.reportError = function (err, retry) {
-    NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
+    NM.toast(err && err.message ? err.message : "Something went wrong", retry && NM.isRetryable(err) ? retry : null, "Retry");
   };
 
   /* Headers every request carries. The same-origin marker lets a cookie-signed-in browser make changes (a
@@ -226,13 +264,13 @@
     };
     return p;
   };
-  /* Pages of /queries/find-items for ``query`` (no limit or cursor in it), following next_cursor.
-     With ``keep``, rows it rejects are skipped and reading goes on until a page's worth is kept. */
-  NM.findItemsPager = function (query, pageSize, keep) {
-    var size = pageSize || 200;
+  /* Pages of /queries/find-items (or ``ask``, e.g. searchItems) for ``query`` (no limit or cursor in it),
+     following next_cursor. With ``keep``, rejected rows are skipped until a page's worth is kept. */
+  NM.findItemsPager = function (query, pageSize, keep, ask) {
+    var size = pageSize || 200, fetch = ask || NM.server.queries.findItems;
     function read(cursor, got) {
-      return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
-        if (d.statuses) NM.seedStatuses(d.statuses);
+      return fetch(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
+        if (d.statuses) NM.seedStatuses(d.statuses); if (d.made_by) NM.madeBy = Object.assign(NM.madeBy || {}, d.made_by);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.next_cursor || null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
@@ -301,7 +339,7 @@
     var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
     if (hasUnsaved()) {
       // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
-      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it.", function () { window.location.assign(to); }, "Sign in");
+      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
       return;
     }
     try {
@@ -334,18 +372,18 @@
   };
 
   /* One vocabulary for reviewing an agent's change. The change is already applied (mode "Apply, let me
-     check"), so the choices are Keep or Undo; the old "waiting" wording is gone. */
+     check"), so the choices are Keep or Revert ("Undo" stays the toast's word for your own last action). */
   NM.REVIEW = {
     mode: "Apply, let me check",
-    modeNote: "Agents' changes are applied right away. Keep each one, or Undo it.",
-    state: "Applied · Keep or Undo",
+    modeNote: "Agents' changes are applied right away. Keep each one, or Revert it.",
+    state: "Applied · Keep or Revert",
     keep: "Keep",
-    undo: "Undo",
+    undo: "Revert",
     kept: "Kept",
-    undone: "Undone",
-    /* The toast after Keep or Undo on one change: "Kept: Pay rent". */
+    undone: "Reverted",
+    /* The toast after Keep or Revert on one change: "Kept: Pay rent". */
     named: function (word, title) { return title ? word + ": " + NM.plainTitle(title) : word; },
-    pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
+    pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Revert."; },
   };
 
   /* "body: must be <= 262144 bytes (got 300000)" as a sentence a person can act on. */
@@ -525,7 +563,7 @@
     var created = 0, done = 0;
     Object.keys(createdPerDay).forEach(function (k) { created += createdPerDay[k]; });
     Object.keys(donePerDay).forEach(function (k) { done += donePerDay[k]; });
-    var text = (created > done ? "More is coming in than going out: " : "") + created + " created and " + done + " done.";
+    var text = created + " created, " + done + " done";
     return { created: created, done: done, text: text };
   };
 
@@ -538,7 +576,7 @@
     waiting:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>',
     overdue:
-      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path class="s-707f1d0" d="M9 5v5" stroke-width="1.8" stroke-linecap="round"/><circle class="s-7957486" cx="9" cy="12.4" r="1"/>',
+      '<path d="M9 2.2 15.8 9 9 15.8 2.2 9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 5.6v3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="12" r="0.9" fill="currentColor"/>',
     done:
       '<circle cx="9" cy="9" r="8" fill="currentColor"/><path class="s-707f1d0" d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     placeholder:
@@ -674,7 +712,10 @@
   NM.day = function (iso) {
     var when = typeof iso === "string" ? new Date(iso) : null;
     if (!when || isNaN(when.getTime())) return "";
-    var key = NM.dayKey(when);
+    return NM.dayOfKey(NM.dayKey(when));
+  };
+  /* A calendar day ("YYYY-MM-DD") in words: Today, Tomorrow, Yesterday or "Fri 19 Dec". */
+  NM.dayOfKey = function (key) {
     var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
@@ -753,15 +794,22 @@
     if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
   };
-  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you, the
-   * provider's first letters for a change a sync brought in. */
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, the provider's first
+   * letters for a change a sync brought in. Your own change gets an empty slot of the same width, so
+   * the text stays in line and a change that was not yours is the one that stands out. */
   NM.actorBadge = function (c) {
     var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
-    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : name === "NotesMCP" ? "NM" : "YO";
+    if (!agent && name === "You") return '<span class="who self" aria-hidden="true"></span>';
+    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : "NM";
     return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + code + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
+  };
+  /* The sidebar's own icon for a page ("agents", "sources", "notes"), so a list can show it without a second copy. */
+  NM.navIcon = function (page) {
+    var svg = document.querySelector('#side .nav-link[href="/' + page + '"] svg');
+    return svg ? svg.outerHTML : "";
   };
   NM.srcCode = function (name) {
     var p = NM.provider(name);
@@ -774,17 +822,16 @@
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
   /* A row's source chip; given the item's address in its own app, the chip is a link that opens it there. */
-  NM.srcTag = function (name, ref, url) {
+  NM.srcTag = function (name, url) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
     if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
-    // Some providers' ids are internal numbers or uuids, not references a person uses.
-    var p = NM.provider(name);
-    if (p && p.hide_ref) ref = "";
-    var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
     var title = NM.esc(NM.srcName(name)), href = NM.safeUrl(url);
-    var chip = href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
-    return chip + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    return href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
+  };
+  /* An item's id as people quote it: "#123", or its source's own ("repo#42", "AB#1234"). */
+  NM.refTag = function (ref) {
+    return ref ? '<span class="item-ref mono" translate="no">' + NM.esc(ref) + "</span>" : "";
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
@@ -811,7 +858,7 @@
   };
 
   /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
-  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of", sync: "changed", sync_create: "created", sync_update: "changed", sync_complete: "completed", sync_reopen: "reopened", sync_delete: "deleted" };
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", set_parent: "changed the parent of", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of", sync: "changed", sync_create: "created", sync_update: "changed", sync_complete: "completed", sync_reopen: "reopened", sync_delete: "deleted" };
   NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
 
   /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
@@ -885,7 +932,7 @@
   NM.diffLine = function (diff, op, names) { return SAID_BY_VERB[op] ? "" : NM.diff(diff, names).map(NM.esc).join(" · "); };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"], agents: ["to approve", "to approve"] };
+  var COUNT_WORDS = { inbox: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"], agents: ["to approve", "to approve"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];
@@ -996,7 +1043,9 @@
     el.appendChild(x);
     toastStack.appendChild(el);
     void el.offsetWidth; // start from the hidden state so the entry animates
-    while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
+    // Past the cap the oldest still showing leaves the normal way; toasts already leaving do not count.
+    var staying = Array.prototype.filter.call(toastStack.children, function (t) { return !t.nmLeaving; });
+    for (var k = 0; k < staying.length - TOAST_MAX; k++) staying[k].nmRemove();
     el.classList.add("show");
     reserveToastRoom();
     // The timer never closes a toast that holds focus, or the pointer where there is one; it looks again a second later.
@@ -1012,6 +1061,19 @@
     el.onmouseleave = el.onfocusout = el.ontouchend = arm;
     arm();
   };
+  /* A toast for the page about to open, when an action ends by leaving this one ("Deleted: …" then the list):
+     kept in this tab's sessionStorage and shown once by the next page. It carries no Undo. */
+  var NEXT_TOAST = "nm-toast-next";
+  NM.toastNextPage = function (msg) {
+    try { sessionStorage.setItem(NEXT_TOAST, msg); } catch (_) { /* no storage: the page change says enough */ }
+  };
+  (function showCarriedToast() {
+    var msg = null;
+    try { msg = sessionStorage.getItem(NEXT_TOAST); sessionStorage.removeItem(NEXT_TOAST); } catch (_) { return; }
+    if (!msg) return;
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { NM.toast(msg); });
+    else NM.toast(msg);
+  })();
 
   // Z runs the newest toast's Undo while it shows, so the keyboard needs no trip to the corner of the screen.
   document.addEventListener("keydown", function (e) {
@@ -1021,8 +1083,9 @@
       if (!kids[i].nmLeaving && kids[i].nmUndo) { e.preventDefault(); kids[i].nmUndo.click(); return; }
     }
   });
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || !toastStack || document.querySelector("dialog[open]")) return;
+  // On window, so it runs after every page handler: an Esc that closed something (and said so) leaves the toast's Undo.
+  window.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented || !toastStack || document.querySelector("dialog[open]")) return;
     var kids = toastStack.children;
     for (var i = kids.length - 1; i >= 0; i--) {
       if (!kids[i].nmLeaving && kids[i].nmRemove) { kids[i].nmRemove(); return; }
@@ -1111,48 +1174,7 @@
     link.textContent = "Image: " + (img.getAttribute("alt") || link.getAttribute("href"));
   }, true);
 
-  /* --- sidebar: counts and source states ------------------------------------------------- */
-  function setCount(key, n) {
-    document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
-      el.textContent = n > 0 ? n : "";
-    });
-    document.querySelectorAll('[data-count-label="' + key + '"]').forEach(function (el) {
-      el.textContent = NM.countLabel(key, n);
-    });
-  }
-  function renderSources(list) {
-    var host = document.getElementById("side-sources");
-    if (!host) return;
-    host.innerHTML = list
-      .map(function (s) {
-        var words = NM.sourceState(s), shape = words.shape;
-        var note = words.note || (s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs, true) : s.is_remote ? "" : "live");
-        return (
-          '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
-          '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
-        );
-      })
-      .join("");
-  }
-  /* The busiest projects under the five views, each one click away; the one open is marked. */
-  function renderProjects(list) {
-    var host = document.getElementById("side-projects");
-    if (!host) return;
-    var here = location.pathname;
-    host.innerHTML = list
-      .map(function (p) {
-        var href = "/projects/" + encodeURIComponent(p.id);
-        return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
-          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span class="side-label">' + NM.esc(p.name) + "</span></a>";
-      })
-      .join("");
-  }
-  /* Review, Agents and Records join the sidebar once they hold something; the open page always shows. */
-  function showPagesInUse(inUse) {
-    document.querySelectorAll("[data-in-use]").forEach(function (link) {
-      link.hidden = inUse.indexOf(link.getAttribute("data-in-use")) < 0 && link.getAttribute("aria-current") !== "page";
-    });
-  }
+  /* --- sidebar counts (drawn by chrome.js) ---------------------------------------------- */
   /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
      (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
      ({ fresh: true }, the sidebar after a change) asks the server again. */
@@ -1165,28 +1187,6 @@
     asked.then(function () { countsInFlight = null; lastCounts = asked; }, function () { countsInFlight = null; });
     return asked;
   };
-  NM.refreshNav = function () {
-    return NM.navCounts({ fresh: true })
-      .then(function (d) {
-        setCount("unsorted", d.unsorted);
-        setCount("review", d.review);
-        setCount("today", d.today);
-        setCount("agents", d.agents);
-        var dot = document.getElementById("src-dot");
-        if (dot) dot.hidden = !d.sources_attention;
-        // A provider that was never connected holds nothing; Sources is where it is set up.
-        var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
-        NM.sourceNames = connected.map(function (s) { return s.name; });
-        renderSources(connected);
-        renderProjects(d.projects || []);
-        showPagesInUse(d.pages_in_use || []);
-      })
-      .catch(function () {
-        var s = document.getElementById("side-sources");
-        if (s && !s.children.length) s.innerHTML = '<p class="meta s-594705a">Could not load sources.</p>';
-      });
-  };
-
   /* --- one shortcut label per platform: Cmd on a Mac, Ctrl elsewhere ------------------------- */
   NM.isMac = function (nav) {
     nav = nav || (typeof navigator !== "undefined" ? navigator : {});

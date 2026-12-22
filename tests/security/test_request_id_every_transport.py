@@ -32,7 +32,7 @@ async def live() -> AsyncIterator[tuple[LiveServer, AggregatorService]]:
 
 
 async def _logged_request_id(svc: AggregatorService, item_id: str) -> str | None:
-    (change,) = await svc.cache.list_item_changes(item_id)
+    (change,) = await svc.cache.list_changes(item_id=item_id)
     return change["request_id"]
 
 
@@ -105,11 +105,16 @@ async def test_a_background_sync_tick_runs_under_an_id_of_its_own() -> None:
     ticker = BackgroundSync(service=svc)
     seen: list[str | None] = []
 
-    async def tick() -> None:
+    async def work() -> None:
         seen.append(current_request_id())
         ticker._stopping.set()
+        ticker._woken.set()
 
-    ticker._tick = tick  # type: ignore[method-assign]
+    def start_tick() -> list[asyncio.Task[None]]:
+        # A tick starts its syncs and jobs as tasks and does not wait; they carry its id.
+        return [asyncio.create_task(work())]
+
+    ticker._start_tick = start_tick  # type: ignore[method-assign]
     ticker.start()
     assert ticker._task is not None
     await asyncio.wait_for(ticker._task, 5)

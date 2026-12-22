@@ -32,16 +32,16 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
-import app.notesmcp.android.ui.common.SearchIcon
+import app.notesmcp.android.ui.common.PageHeader
+import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
-import app.notesmcp.android.ui.common.itemCountText
-import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.refreshErrorBanner
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.StatusChip
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -170,13 +170,16 @@ fun TodayScreen(
     }
 }
 
-/** Shown while the saved lists are an earlier day's: they are not today's until a refresh succeeds. */
+/**
+ * Shown while the saved lists are an earlier day's: they are not today's until a refresh succeeds.
+ * A lasting status, so a slim one-line chip rather than a banner.
+ */
 @Composable
 private fun EarlierDayNotice() {
-    Banner(
+    StatusChip(
         message = stringResource(R.string.today_earlier_day),
-        tone = BannerTone.WARNING,
-        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        tone = BannerTone.WARNING
     )
 }
 
@@ -209,17 +212,7 @@ internal fun LazyListScope.contentItems(
     item(key = "header", contentType = "header") {
         SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
     }
-    state.refreshError?.let { error ->
-        item(key = "refresh-error", contentType = "banner") {
-            Banner(
-                message = error.message(),
-                tone = BannerTone.ERROR,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                actionLabel = stringResource(R.string.banner_action_retry),
-                onAction = { onEvent(TodayUiEvent.Refresh) }
-            )
-        }
-    }
+    refreshErrorBanner(state.refreshError) { onEvent(TodayUiEvent.Refresh) }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
     sections(state, onOpenItem, selection, onOpenUpcoming, onOpenTasks)
     extras?.let { todayExtraSections(it, onOpenProject, onOpenInsights) }
@@ -262,7 +255,7 @@ private fun LazyListScope.section(
     if (tasks.isEmpty()) return
     // The count includes rows the server left out, so "Act now" never reads smaller than the work there is.
     item(key = "$key-title", contentType = "section") {
-        SectionTitle(title, if (showCount) tasks.size + hidden else null)
+        SectionHeader(stringResource(title), count = if (showCount) (tasks.size + hidden).toString() else null)
     }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         SelectableTaskRow(tasks[index], selection, onOpenItem, rowMotion(), showTags = false)
@@ -294,34 +287,11 @@ internal fun LinkRow(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(title: Int, count: Int?) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xl, bottom = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppText(stringResource(title), style = AppTheme.type.bodyStrong)
-        if (count != null) AppText(itemCountText(count), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
-    }
-}
-
-@Composable
 private fun Header(date: LocalDate?) {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-    Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            if (date != null) {
-                AppText(
-                    DateTimeFormatter.ofPattern("EEEE, d MMMM", locale).format(date),
-                    style = AppTheme.type.secondary,
-                    color = AppTheme.colors.ink3
-                )
-            }
-            AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
-        }
-        SearchIcon()
-    }
+    PageHeader(stringResource(R.string.today_title), subtitle = date?.let { todayDate(it, locale) })
 }
+
+/** "Thursday 17 December": the weekday, then the day before the month as every date in the app, no year. */
+internal fun todayDate(date: LocalDate, locale: Locale): String =
+    DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date)

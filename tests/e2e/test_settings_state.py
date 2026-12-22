@@ -27,7 +27,7 @@ def _flow(server: Server) -> dict[str, Any]:
             permissions=["clipboard-read", "clipboard-write"],
         ).new_page()
         _sign_in(page, server, "keys")
-        out["sub"] = page.locator(".page-head .page-sub").inner_text()
+        out["subs"] = page.locator(".page-head .page-sub").count()
         page.locator("#tab-webhooks").click()
         out["url"] = page.url.split("?", 1)[1]
         page.locator("#tab-keys").click()
@@ -63,7 +63,7 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_settings_tells_the_truth_and_keeps_its_place(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    assert "save as you make them" not in out["sub"]
+    assert out["subs"] == 0, "the page title names the page; each card has its own Save"
     assert out["url"] == "tab=webhooks"
     assert "mono" in out["token_font"].lower()
     assert out["copied"] is True

@@ -31,7 +31,7 @@ from typing import Any
 import httpx
 
 H = {"X-Requested-With": "NotesMCP"}
-P = "/api/v1/agent-sessions"
+P = "/api/v1/agents"
 C = "/api/v1/agent-chats"
 HELD_STILL_S = 15  # how long a held message must keep its recipient idle
 SETTLED = {"answered", "read", "not_sent"}  # a recipient status nothing more happens to

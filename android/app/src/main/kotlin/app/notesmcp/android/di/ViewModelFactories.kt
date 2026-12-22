@@ -12,7 +12,6 @@ import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
-import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.lists.AgentChatViewModel
 import app.notesmcp.android.ui.feature.lists.AnswerSaver
@@ -26,6 +25,7 @@ import app.notesmcp.android.ui.feature.records.RecordBatchViewModel
 import app.notesmcp.android.ui.feature.records.RecordBoardViewModel
 import app.notesmcp.android.ui.feature.records.RecordCommentsViewModel
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
+import app.notesmcp.android.ui.feature.review.ReviewActionsViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
@@ -52,7 +52,8 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
             clock,
             serverTimezone = { sessionRepository.account.value?.serverTimezone },
             savedState = createSavedStateHandle(),
-            myName = people.me().observe().map { it?.value.orEmpty() }
+            myName = people.me().observe().map { it?.value.orEmpty() },
+            work = dispatchers.default
         )
     }
 }
@@ -63,7 +64,8 @@ fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory
             sessionRepository,
             signOut,
             deviceTimezone = { ZoneId.systemDefault().id },
-            pendingCount = outbox.repository.openCount
+            pendingCount = outbox.repository.openCount,
+            online = connectivityMonitor.state.map { it == ConnectionState.ONLINE }
         )
     }
 }
@@ -73,9 +75,10 @@ private const val DEFAULT_INTERVAL_MS = 300_000L
 /** A factory for any read-only screen: the saved answer first, refreshed while visible. */
 fun <D> AppContainer.resourceFactory(
     resource: Resource<D>,
-    intervalMs: Long = DEFAULT_INTERVAL_MS
+    intervalMs: Long = DEFAULT_INTERVAL_MS,
+    followsItems: Boolean = true
 ): ViewModelProvider.Factory = viewModelFactory {
-    initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs) }
+    initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs, followsItems) }
 }
 
 fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
@@ -84,7 +87,14 @@ fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
 
 /** Search as a screen: it also keeps recent searches on this phone. */
 fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { SearchViewModel(searchRepository, settings.recentSearches, settings::setRecentSearches) }
+    initializer {
+        SearchViewModel(
+            searchRepository,
+            settings.recentSearches,
+            savedState = createSavedStateHandle(),
+            saveRecent = settings::setRecentSearches
+        )
+    }
 }
 
 /** The viewer for one attachment: cached copy or download, previews read on the default dispatcher. */
@@ -143,7 +153,8 @@ fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = v
             saver = AnswerSaver(outbox.repository) { connectivity.state.value == ConnectionState.ONLINE },
             notes = NoteSuggester { text, limit ->
                 searchRepository.savedTitles(text, limit).map { NoteSuggestion(it.title, it.isTask) }
-            }
+            },
+            savedState = createSavedStateHandle()
         )
     }
 }
@@ -177,9 +188,9 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
     }
 }
 
-fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AppContainer.reviewActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
-        InboxActionsViewModel(
+        ReviewActionsViewModel(
             reviewer = editing.reviewer,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
@@ -215,7 +226,8 @@ fun AppContainer.localSettingsFactory(context: android.content.Context): ViewMod
             settings = settings,
             appLock = appLock,
             applyReminders = reminderScheduler::apply,
-            canAuthenticate = { BiometricGate.canAuthenticate(context) }
+            canAuthenticate = { BiometricGate.canAuthenticate(context) },
+            appPin = appPin
         )
     }
 }

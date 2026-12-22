@@ -108,6 +108,15 @@ def _a_postgres_database_per_test() -> Iterator[None]:
     forget_test_paths()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _test_client_host_names_are_declared() -> Iterator[None]:
+    """The in-process test client sends ``Host: testserver``; the server trusts it only when
+    declared, as an operator declares a LAN name. Session-wide, so module fixtures see it too."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("NOTESMCP_ALLOWED_HOSTS", "testserver,testclient")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _server_zone_is_utc_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests run on UTC days unless they set NOTESMCP_TIMEZONE or patch the detection themselves.

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from tests.mcp_server._helpers import make_server, make_service, mcp_call
+from tests.mcp_server._helpers import list_tool_names, make_server, make_service, mcp_call
 
 _EXPECTED_KEYS = {
     "generated_at",
     "overdue",
     "due_today",
+    "planned_today",
     "snoozed_waking_today",
     "recently_done",
     "inbox",
@@ -17,6 +18,9 @@ _EXPECTED_KEYS = {
     "stale",
     "sources",
     "counts",
+    "truncated",
+    "totals",
+    "next_cursor",
     "partial",
     "limits",
 }
@@ -54,3 +58,9 @@ async def test_agent_context_items_serialize() -> None:
     assert isinstance(first, dict)
     assert first["title"] == "overdue-item"
     assert isinstance(first["due_at"], str)
+
+
+async def test_the_briefing_is_the_one_entry_point_for_todays_work() -> None:
+    server = await make_server(await make_service())
+    names = await list_tool_names(server)
+    assert "get_agent_context" in names and "get_today" not in names

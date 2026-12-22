@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.lists
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
@@ -12,16 +13,20 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedItem
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,7 +45,9 @@ data class LiveAnswer(
     val part: Int = 0,
     val waiting: List<LiveEvent.AgentProgress> = emptyList(),
     /** Lines of [text] in finished blocks: shown as markdown, the open block after them as growing text. */
-    val stableLines: Int = 0
+    val stableLines: Int = 0,
+    /** The tool call waiting for your Allow or Deny. */
+    val asking: ToolAsk? = null
 ) {
     /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
     fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
@@ -52,7 +59,8 @@ data class LiveAnswer(
             steps = mergeSteps(steps, event.steps),
             moreSteps = event.moreSteps,
             part = event.part,
-            stableLines = maxOf(stableLines, event.stableLines)
+            stableLines = maxOf(stableLines, event.stableLines),
+            asking = event.asking
         )
     }
 }
@@ -74,7 +82,13 @@ data class ChatNotice(
         MODE_AUTO,
         MODE_APPROVE,
         RESUMED,
+        PAUSED,
+        SENT_NOW,
+        STOPPED_ALL,
+        ALLOWED,
+        DENIED,
         RENAMED,
+        SHARE_FAILED,
         FAILED
     }
 }
@@ -96,8 +110,10 @@ data class AgentChatState(
     val replyTo: ChatPost? = null,
     /** The steps an answer took, by post id, once its "n steps" was opened. */
     val steps: Map<String, List<TurnStep>> = emptyMap(),
-    /** Posts an action is being sent for, so their buttons wait. */
+    /** Posts an action is being sent for, so their buttons wait; [CHAT_BUSY] while a chat-level one is. */
     val busy: Set<String> = emptySet(),
+    /** Tool calls whose Allow or Deny is on its way or arrived; a failed one leaves the set. */
+    val asksAnswered: Set<String> = emptySet(),
     /** Switching to Auto with this many messages waiting asks whether to send them. */
     val askSendWaiting: Int? = null,
     val notice: ChatNotice? = null,
@@ -109,6 +125,9 @@ data class AgentChatState(
     val saved: AddedItem? = null
 ) {
     val chat: Chat? get() = view?.chat
+
+    /** A chat-level action (Pause, Stop all, Send now, Rename) is on its way. */
+    val chatBusy: Boolean get() = CHAT_BUSY in busy
 
     val posts: List<ChatPost> get() = earlier + view?.posts.orEmpty() + onPhone
 
@@ -126,6 +145,26 @@ data class AgentChatState(
         (posts + queued).firstOrNull { post -> post.id == id || post.recipients.any { it.messageId == id } }
 }
 
+private const val DRAFT_KEY = "draft"
+
+/** Writes the draft to [saved] as it changes, so a half-typed message survives the app being stopped. */
+private fun keepDraft(scope: CoroutineScope, state: StateFlow<AgentChatState>, saved: SavedStateHandle) {
+    scope.launch { state.map { it.draft }.distinctUntilChanged().collect { saved[DRAFT_KEY] = it } }
+}
+
+/** The busy mark of an action on the chat itself rather than on one post. */
+internal const val CHAT_BUSY = "chat"
+
+/** The state without notice [id] once it has been shown; a newer notice stays. */
+private fun AgentChatState.withoutNotice(id: Long): AgentChatState = if (notice?.id == id) copy(notice = null) else this
+
+/** Marks [key] busy; false when it already was, so the second tap is dropped. */
+private fun MutableStateFlow<AgentChatState>.markBusy(key: String): Boolean {
+    if (key in value.busy) return false
+    update { it.copy(busy = it.busy + key) }
+    return true
+}
+
 sealed interface ChatEvent {
     data class Typed(val text: String) : ChatEvent
 
@@ -139,6 +178,9 @@ sealed interface ChatEvent {
     data class ReplyTo(val post: ChatPost) : ChatEvent
 
     data object CancelReply : ChatEvent
+
+    /** The chat could not be exported for sharing; said in the chat's own toast. */
+    data object ShareFailed : ChatEvent
 
     /** Keep an agent's answer as a note, or as a task in the Inbox. */
     data class Save(val post: ChatPost, val asTask: Boolean) : ChatEvent
@@ -165,6 +207,17 @@ sealed interface ChatEvent {
 
     data object Resume : ChatEvent
 
+    data object Pause : ChatEvent
+
+    /** Stop every answer being written in this chat. */
+    data object StopAll : ChatEvent
+
+    /** Allow or deny the tool call an agent waits on (permissions "Ask me"). */
+    data class AnswerAsk(val ask: ToolAsk, val allow: Boolean) : ChatEvent
+
+    /** Stop the answer being written here so the queued messages go next. */
+    data object SendNow : ChatEvent
+
     data class Rename(val name: String) : ChatEvent
 
     /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
@@ -189,11 +242,13 @@ class AgentChatViewModel(
     private val chatId: String,
     private val now: () -> Instant = Instant::now,
     private val saver: AnswerSaver? = null,
-    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() }
+    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() },
+    savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
-    private val draftNotes = DraftNotes(viewModelScope, notes, ::showNotes)
     private val resource = store.chatView(chatId)
-    private val mutableState = MutableStateFlow(AgentChatState())
+    private val mutableState = MutableStateFlow(AgentChatState(draft = savedState[DRAFT_KEY] ?: ""))
+    private val draftNotes =
+        DraftNotes(viewModelScope, notes) { found -> mutableState.update { it.copy(notes = found) } }
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
     private var noticeIds = 0L
     private var shown = false
@@ -203,6 +258,7 @@ class AgentChatViewModel(
     private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     init {
+        keepDraft(viewModelScope, mutableState, savedState)
         viewModelScope.launch {
             reads.collect {
                 val error = resource.refresh().errorOrNull()
@@ -244,10 +300,12 @@ class AgentChatViewModel(
                 shown = event.shown
                 markReadIfSeen()
             }
-            is ChatEvent.NoticeShown ->
-                mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
+            is ChatEvent.NoticeShown -> mutableState.update { it.withoutNotice(event.id) }
+            ChatEvent.ShareFailed -> notice(ChatNotice.Kind.SHARE_FAILED)
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
-            is ChatEvent.Resume, is ChatEvent.Rename -> actOnChat(event)
+            ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.AnswerAsk,
+            is ChatEvent.Rename ->
+                actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -269,7 +327,10 @@ class AgentChatViewModel(
             is ChatEvent.RemoveQueued -> perform(event.post, { store.removeQueued(heldId(event.post)) }) {
                 notice(ChatNotice.Kind.REMOVED, preview(event.post.body), undo = { repost(chat, event.post) })
             }
-            is ChatEvent.SendAgain -> perform(event.post, { store.post(chat, event.post.body, event.post.replyTo) }) { }
+            // The picked agents go with it, so it still reaches them after a rename.
+            is ChatEvent.SendAgain -> perform(event.post, {
+                store.post(chat, event.post.body, event.post.replyTo, event.post.mentions)
+            }) { }
             else -> Unit
         }
     }
@@ -279,6 +340,17 @@ class AgentChatViewModel(
         val chat = state.value.chat ?: return
         when (event) {
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
+            ChatEvent.Pause -> perform(null, { store.pause(chat.id) }) {
+                notice(ChatNotice.Kind.PAUSED, chat.title, undo = { onEvent(ChatEvent.Resume) })
+            }
+            ChatEvent.StopAll -> perform(null, { store.stopAnswers(chat.id) }) {
+                notice(ChatNotice.Kind.STOPPED_ALL, chat.title)
+            }
+            is ChatEvent.AnswerAsk -> answerAsk(chat, event)
+            ChatEvent.SendNow -> {
+                val first = state.value.queued.firstOrNull()?.body.orEmpty()
+                perform(null, { store.sendNow(chat.id) }) { notice(ChatNotice.Kind.SENT_NOW, preview(first)) }
+            }
             is ChatEvent.Rename -> perform(null, { store.rename(chat.id, event.name) }) {
                 notice(ChatNotice.Kind.RENAMED, event.name)
             }
@@ -286,14 +358,28 @@ class AgentChatViewModel(
         }
     }
 
+    /** One answer per tool call: a second tap waits, and a failure lets you answer again. */
+    private fun answerAsk(chat: Chat, event: ChatEvent.AnswerAsk) {
+        val id = event.ask.id
+        if (id in state.value.asksAnswered) return
+        mutableState.update { it.copy(asksAnswered = it.asksAnswered + id) }
+        viewModelScope.launch {
+            store.answerAsk(chat.id, id, event.allow).errorOrNull()?.let { error ->
+                mutableState.update { it.copy(asksAnswered = it.asksAnswered - id) }
+                fail(error)
+            } ?: notice(if (event.allow) ChatNotice.Kind.ALLOWED else ChatNotice.Kind.DENIED, event.ask.label)
+            refresh()
+        }
+    }
+
     /** Sends one call for [post] (null for the chat), keeps its buttons waiting meanwhile and reads the chat again. */
     private fun perform(post: ChatPost?, call: suspend () -> AppResult<Unit>, done: () -> Unit) {
-        // A second tap while the first is on its way does nothing.
-        if (post != null && post.id in state.value.busy) return
-        post?.let { p -> mutableState.update { it.copy(busy = it.busy + p.id) } }
+        // A second tap while the first is on its way does nothing; the chat's own actions share one mark.
+        val key = post?.id ?: CHAT_BUSY
+        if (!mutableState.markBusy(key)) return
         viewModelScope.launch {
             val result = call()
-            post?.let { p -> mutableState.update { it.copy(busy = it.busy - p.id) } }
+            mutableState.update { it.copy(busy = it.busy - key) }
             result.errorOrNull()?.let { fail(it) } ?: done()
             refresh()
         }
@@ -317,7 +403,7 @@ class AgentChatViewModel(
     }
 
     private fun repost(chat: Chat, post: ChatPost) {
-        viewModelScope.launch { store.post(chat, post.body, post.replyTo).errorOrNull()?.let(::fail) }
+        viewModelScope.launch { store.post(chat, post.body, post.replyTo, post.mentions).errorOrNull()?.let(::fail) }
     }
 
     private fun send() {
@@ -373,14 +459,7 @@ class AgentChatViewModel(
         mutableState.update { it.copy(loadingEarlier = true) }
         viewModelScope.launch {
             when (val result = store.earlier(chatId, first.id)) {
-                is AppResult.Success -> mutableState.update {
-                    it.copy(
-                        earlier = result.value.posts + it.earlier,
-                        earlierRead = true,
-                        earlierCursor = result.value.nextCursor,
-                        loadingEarlier = false
-                    )
-                }
+                is AppResult.Success -> mutableState.update { it.withEarlier(result.value) }
                 is AppResult.Failure -> {
                     mutableState.update { it.copy(loadingEarlier = false) }
                     fail(result.error)
@@ -399,6 +478,7 @@ class AgentChatViewModel(
             is LiveEvent.AgentProgress -> if (event.chatId == chatId) progress(event)
             is LiveEvent.AgentSession ->
                 if (state.value.chat?.members?.any { it.agentId == event.id } == true) refresh()
+            is LiveEvent.AgentUsage, LiveEvent.ItemsChanged -> Unit
             LiveEvent.Gap -> {
                 // What was streamed may have gaps of its own; the chat's answer brings back what is still running.
                 mutableState.update { it.copy(answers = emptyMap()) }
@@ -408,30 +488,13 @@ class AgentChatViewModel(
     }
 
     private fun progress(event: LiveEvent.AgentProgress) {
-        if (event.done) {
-            mutableState.update { it.copy(answers = it.answers - event.agentId) }
-            refresh()
-            return
-        }
-        var missed = false
-        mutableState.update { current ->
-            val before = current.answers[event.agentId]?.takeIf { it.turnId == event.turnId }
-                ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now())
-            val answer = before.plus(event) ?: before.copy(waiting = before.waiting + event).also { missed = true }
-            current.copy(answers = current.answers + (event.agentId to answer))
-        }
-        // Events were lost between this one and the last: the chat's answer so far fills the gap.
-        if (missed) refresh()
+        var reread = false
+        mutableState.update { current -> current.withProgress(event, now()).also { reread = it.second }.first }
+        if (reread) refresh()
     }
 
     private fun showView(view: ChatView) {
-        mutableState.update { current ->
-            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId], now()) }
-            // An answer the stream started since the last read stays; one the chat stopped listing is over.
-            val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
-            val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
-            current.copy(view = view, loadError = null, answers = streamed + seeded)
-        }
+        mutableState.update { it.showing(view, now()) }
         markReadIfSeen()
     }
 
@@ -439,8 +502,6 @@ class AgentChatViewModel(
     private fun markReadIfSeen() {
         if (shown && state.value.chat?.unread == true) readMarks.request()
     }
-
-    private fun showNotes(found: List<NoteSuggestion>) = mutableState.update { it.copy(notes = found) }
 
     private fun save(post: ChatPost, asTask: Boolean) {
         val saver = saver ?: return
@@ -452,13 +513,11 @@ class AgentChatViewModel(
         }
     }
 
-    private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) {
+    private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) =
         mutableState.update { it.copy(notice = ChatNotice(++noticeIds, kind, words.toList(), undo)) }
-    }
 
-    private fun fail(error: AppError) {
+    private fun fail(error: AppError) =
         mutableState.update { it.copy(notice = ChatNotice(++noticeIds, ChatNotice.Kind.FAILED, error = error)) }
-    }
 }
 
 /** The message a held or queued post stands for (one recipient each). */
@@ -470,6 +529,24 @@ private fun AgentChatState.withMention(name: String): AgentChatState {
     )
 }
 
+/**
+ * [event]'s progress merged into the answers being written; the second value says the chat must be read again:
+ * the turn ended, or events were lost between this one and the last (the chat's answer so far fills the gap).
+ */
+private fun AgentChatState.withProgress(event: LiveEvent.AgentProgress, at: Instant): Pair<AgentChatState, Boolean> {
+    if (event.done) return copy(answers = answers - event.agentId) to true
+    val (merged, lost) = answers.plusProgress(event, at)
+    return copy(answers = merged) to lost
+}
+
+/** [page], read with Earlier messages, put before what this chat holds. */
+private fun AgentChatState.withEarlier(page: ChatView) = copy(
+    earlier = page.posts + earlier,
+    earlierRead = true,
+    earlierCursor = page.nextCursor,
+    loadingEarlier = false
+)
+
 private fun AgentChatState.withDraftOf(sent: AgentChatState) =
     copy(draft = sent.draft.trim(), replyTo = sent.replyTo, picked = sent.picked)
 
@@ -480,6 +557,30 @@ private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(
 private const val PREVIEW_CHARS = 60
 
 /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+/** The answers with [event] added, and whether events were lost before it (it then waits for the gap). */
+internal fun Map<String, LiveAnswer>.plusProgress(
+    event: LiveEvent.AgentProgress,
+    now: Instant
+): Pair<Map<String, LiveAnswer>, Boolean> {
+    val before = this[event.agentId]?.takeIf { it.turnId == event.turnId }
+        ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now)
+    val answer = before.plus(event)
+    return if (answer != null) {
+        (this + (event.agentId to answer)) to false
+    } else {
+        (this + (event.agentId to before.copy(waiting = before.waiting + event))) to true
+    }
+}
+
+/** [view] on show, with each answer it lists seeded from it. */
+internal fun AgentChatState.showing(view: ChatView, now: Instant): AgentChatState {
+    val seeded = view.progress.associate { it.agentId to seed(it, answers[it.agentId], now) }
+    // An answer the stream started since the last read stays; one the chat stopped listing is over.
+    val listedBefore = this.view?.progress.orEmpty().map { it.agentId }.toSet()
+    val streamed = answers.filterKeys { it !in seeded && it !in listedBefore }
+    return copy(view = view, loadError = null, answers = streamed + seeded)
+}
+
 internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): LiveAnswer {
     val same = live?.takeIf { it.turnId == progress.turnId }
     if (same != null && same.part >= progress.part) return same
@@ -492,7 +593,8 @@ internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): Live
         progress.moreSteps,
         same?.since ?: now,
         progress.part,
-        stableLines = progress.stableLines
+        stableLines = progress.stableLines,
+        asking = progress.asking
     )
     return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
         answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)

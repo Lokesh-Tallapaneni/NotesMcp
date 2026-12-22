@@ -66,7 +66,7 @@ class SessionRepositoryTest {
     private fun healthyServer() {
         routes["/healthz"] = json("""{"status":"ok"}""")
         routes["/api/v1/health"] = json(Fixtures.load("health_api"))
-        routes["/api/v1/agents/whoami"] = json(
+        routes["/api/v1/messages/peers/me"] = json(
             """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"write","kind":"person"}"""
         )
         routes["/api/ui/nav/counts"] = json(
@@ -130,7 +130,7 @@ class SessionRepositoryTest {
         val repository = repository()
         repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
         assertEquals(KeyScope.WRITE, repository.account.value?.scope)
-        routes["/api/v1/agents/whoami"] = json(
+        routes["/api/v1/messages/peers/me"] = json(
             """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"read","kind":"person"}"""
         )
         repository.refreshIdentity()
@@ -169,8 +169,8 @@ class SessionRepositoryTest {
     @Test
     fun `a server that does not report kind connects with unknown kind`() = runTest {
         healthyServer()
-        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")
-        routes["/api/v1/agents/connected-keys"] = json(
+        routes["/api/v1/messages/peers/me"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")
+        routes["/api/v1/api-keys/connected"] = json(
             """{"items":[{"prefix":"zzzz","scope":"admin"},{"prefix":"abcd1234","label":"Phone","scope":"read"}]}"""
         )
         val account = (connect() as ConnectOutcome.Connected).account
@@ -183,8 +183,8 @@ class SessionRepositoryTest {
     @Test
     fun `scope stays unknown when the fallback list does not have the key`() = runTest {
         healthyServer()
-        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234"}""")
-        routes["/api/v1/agents/connected-keys"] = json("""{"items":[]}""")
+        routes["/api/v1/messages/peers/me"] = json("""{"prefix":"abcd1234"}""")
+        routes["/api/v1/api-keys/connected"] = json("""{"items":[]}""")
         val account = (connect() as ConnectOutcome.Connected).account
         assertNull(account.scope)
         assertFalse(account.canWrite)
@@ -193,7 +193,7 @@ class SessionRepositoryTest {
     @Test
     fun `an agent key is refused and nothing is stored`() = runTest {
         healthyServer()
-        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","scope":"write","kind":"agent"}""")
+        routes["/api/v1/messages/peers/me"] = json("""{"prefix":"abcd1234","scope":"write","kind":"agent"}""")
         val outcome = connect()
         assertEquals(ConnectOutcome.Failed(ConnectFailure.AgentKey), outcome)
         assertNull(store.session)
@@ -326,6 +326,22 @@ class SessionRepositoryTest {
         store.session = stored("https://old.example.com", null)
         unsent = 1
         assertEquals(ConnectOutcome.ConfirmDiscard(1), connect())
+        assertEquals(0, wipes)
+    }
+
+    @Test
+    fun `the same address answered by a reinstalled server wipes the old copies`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored(baseUrl(), "srv-1")
+        connect()
+        assertEquals(1, wipes)
+    }
+
+    @Test
+    fun `the same address with no ids to compare keeps the data`() = runTest {
+        serverWithId(null)
+        store.session = stored(baseUrl(), null)
+        connect()
         assertEquals(0, wipes)
     }
 

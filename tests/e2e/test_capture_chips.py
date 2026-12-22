@@ -94,3 +94,26 @@ async def test_undoing_a_day_and_time_due_chip_keeps_both_as_words(seeded: Seede
     # The 16:00 used to be read again on its own, as a due time today.
     assert created["title"] == "Call Sam tomorrow 16:00"
     assert created.get("due_at") is None
+
+
+def _typing_costs(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        box = page.locator("#capture-input")
+        box.wait_for()
+        asked: list[str] = []
+        page.on("request", lambda r: asked.append(r.url) if "/dates/parse" in r.url else None)
+        box.press_sequentially("Call Sam tomorrow about the rent and the keys", delay=30)
+        expect(page.locator("#capture-chips .chip", has_text="Due")).to_be_visible()
+        page.wait_for_timeout(400)
+        parses = len(asked)
+        browser.close()
+        return {"parses": parses}
+
+
+async def test_typing_past_a_date_word_asks_the_server_once(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _typing_costs(seeded))
+    # Every key used to ask /dates/parse once "tomorrow" was in the box: about thirty requests.
+    assert 1 <= out["parses"] <= 3, out

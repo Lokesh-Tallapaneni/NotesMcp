@@ -11,6 +11,7 @@ from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.adapters.http_errors import safe_json_dict
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.providers.kit import follow_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ def github_auth_headers(token: str) -> dict[str, str]:
 
 
 class GitHubClient(HttpClientBase):
-    """Async httpx wrapper for the GitHub REST API; ``owner``/``repo`` only pick the auth probe."""
+    """Async httpx wrapper for the GitHub REST API."""
 
     _BACKEND: ClassVar[str] = "github"
     _DISPLAY_NAME: ClassVar[str] = "GitHub"
@@ -42,8 +43,6 @@ class GitHubClient(HttpClientBase):
         self,
         *,
         token: str,
-        owner: str = "",
-        repo: str = "",
         request_timeout: float = 30.0,
         clock: Clock = utc_now,
     ) -> None:
@@ -53,24 +52,6 @@ class GitHubClient(HttpClientBase):
             clock=clock,
         )
         self._token = token
-        self._owner = owner
-        self._repo = repo
-
-    @property
-    def owner(self) -> str:
-        return self._owner
-
-    @property
-    def repo(self) -> str:
-        return self._repo
-
-    @property
-    def ratelimit_remaining(self) -> int | None:
-        return self._ratelimit_remaining
-
-    @property
-    def ratelimit_resets_at(self) -> str | None:
-        return self._ratelimit_resets_at
 
     # HttpClientBase hooks ------------------------------------------------
 
@@ -78,7 +59,7 @@ class GitHubClient(HttpClientBase):
         return github_auth_headers(self._token)
 
     def _probe_path(self) -> str:
-        return f"/repos/{self._owner}/{self._repo}"
+        return "/user"
 
     def _parse_rate_limit_reset(self, raw: str) -> str:
         reset = self._reset_wallclock(raw)
@@ -90,6 +71,14 @@ class GitHubClient(HttpClientBase):
         except (ValueError, OverflowError, OSError):
             return None
 
+    def _is_rate_limit_refusal(self, resp: httpx.Response) -> bool:
+        # A secondary rate limit is a 403 with Retry-After (or with no requests left).
+        if resp.status_code == 403 and (
+            "Retry-After" in resp.headers or resp.headers.get("X-RateLimit-Remaining") == "0"
+        ):
+            return True
+        return super()._is_rate_limit_refusal(resp)
+
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
         if resp.status_code in (401, 403):
             body = safe_json_dict(resp)
@@ -98,14 +87,6 @@ class GitHubClient(HttpClientBase):
                 extra={"status": resp.status_code, "upstream_message": body.get("message")},
             )
             raise ConfigError(f"github auth failed ({resp.status_code})")
-        if resp.status_code == 404:
-            logger.warning(
-                "github_repo_not_found", extra={"owner": self._owner, "repo": self._repo}
-            )
-            raise ConfigError(
-                "repository not found or no access — "
-                "check NOTESMCP_GITHUB_OWNER and NOTESMCP_GITHUB_REPO"
-            )
         if resp.status_code >= 400:
             raise AdapterError(
                 backend=self._BACKEND,
@@ -159,13 +140,15 @@ class GitHubClient(HttpClientBase):
         self, path: str, *, params: dict[str, Any] | None = None
     ) -> AsyncIterator[list[Any]]:
         """Yield one page at a time, following ``Link: rel="next"`` (nothing is accumulated)."""
-        next_url: str | None = path
-        next_params = params
-        while next_url is not None:
-            body, next_link = await self.list_page(next_url, params=next_params)
-            yield body
-            next_url = next_link
-            next_params = None  # follow-up URL already carries query
+
+        async def fetch(next_url: str | None) -> tuple[list[Any], str | None]:
+            # The first page is ``path``; a follow-up URL already carries the query.
+            if next_url is None:
+                return await self.list_page(path, params=params)
+            return await self.list_page(next_url)
+
+        async for page in follow_cursor(fetch, backend=self._BACKEND, what="list"):
+            yield page
 
     async def get_paginated(
         self,

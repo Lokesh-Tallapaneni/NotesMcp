@@ -40,6 +40,7 @@ class MapNodeResponse(WireModel):
     days_overdue: int
     waiting_on: int
     project_id: str | None
+    source: str
 
 
 class MapViewResponse(WireModel):

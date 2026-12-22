@@ -14,7 +14,7 @@ from notesmcp.web import app as app_module
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
-_ROUTE = "/api/v1/agents/register"
+_ROUTE = "/api/v1/messages/peers/me"
 _LIMIT = 2
 
 

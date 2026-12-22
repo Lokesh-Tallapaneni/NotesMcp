@@ -160,6 +160,47 @@ async def test_s03_s06_review_lists_only_agent_changes_with_a_counted_keep_all(
     assert out["sidebar_review"] == "2" and out["inbox_has_agent_rows"] is False
 
 
+def _keep_all_while_an_agent_works(seeded: Seeded, late: Any) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/review")
+        expect(page.locator("#mark-all-read")).to_have_text("Keep 2 changes")
+        late()  # an agent changes something after the list loaded
+        requests: list[str] = []
+        page.on("request", lambda r: requests.append(r.url) if r.method == "POST" else None)
+        page.locator("#mark-all-read").click()
+        expect(page.locator(".toast.show", has_text="2 changes")).to_be_visible()
+        expect(page.locator("#list .row", has_text="Arrived later")).to_be_visible()
+        posts = [u.split("/api/v1")[-1] for u in requests]
+        out = {"posts": posts, "rows": page.locator("#list .row").count()}
+        browser.close()
+    return out
+
+
+async def test_keep_all_is_one_request_and_never_keeps_a_change_it_did_not_show(
+    seeded: Seeded,
+) -> None:
+    agent = Actor(prefix="nmk_a", label="claude-laptop", scope="write")
+    with acting_as(agent):
+        await seeded.svc.add_item(title="Seen one", is_task=True)
+        await seeded.svc.add_item(title="Seen two", is_task=True)
+    loop = asyncio.get_running_loop()
+
+    def late() -> None:
+        async def add() -> None:
+            with acting_as(agent):
+                await seeded.svc.add_item(title="Arrived later", is_task=True)
+
+        asyncio.run_coroutine_threadsafe(add(), loop).result(10)
+
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _keep_all_while_an_agent_works(seeded, late)
+    )
+    assert out["posts"] == ["/changes/accept-all"], out
+    assert out["rows"] == 1, out
+
+
 def _pages_with_a_bad_change(seeded: Seeded) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:

@@ -6,15 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
-import app.notesmcp.android.ui.common.LocalServerZone
-import app.notesmcp.android.ui.common.RowWords
 import app.notesmcp.android.ui.common.rowContent
-import app.notesmcp.android.ui.common.rowDayFormatter
+import app.notesmcp.android.ui.common.rowWords
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.RowTextCache
@@ -42,7 +39,7 @@ internal fun warmedState(
     canComplete: () -> Boolean
 ): TasksUiState {
     var shown by remember { mutableStateOf(state) }
-    val words = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
+    val words = rowWords()
     val density = LocalDensity.current
     val sources = showsSourceTag(LocalSourceCount.current)
     val catalog = LocalSources.current

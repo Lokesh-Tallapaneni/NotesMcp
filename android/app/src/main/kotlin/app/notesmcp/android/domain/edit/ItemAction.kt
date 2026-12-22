@@ -23,13 +23,17 @@ sealed interface ItemAction {
 
     data object Unpin : ItemAction
 
-    data class SetPriority(val level: Priority) : ItemAction
+    /** A null level clears the priority; [undo] puts the previous one back, when the caller knew it. */
+    data class SetPriority(val level: Priority?, val undo: ItemAction? = null) : ItemAction
 
     /** Repeats a local task: [rule] is a phrase the server reads (daily, weekly, every weekday, none to stop). */
     data class SetRepeat(val rule: String?) : ItemAction
 
-    /** Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline. */
-    data class SetPlan(val day: String?, val evening: Boolean = false) : ItemAction
+    /**
+     * Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline; [undo] puts the previous
+     * plan back, when the caller knew it.
+     */
+    data class SetPlan(val day: String?, val evening: Boolean = false, val undo: ItemAction? = null) : ItemAction
 
     /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
     data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction
@@ -39,10 +43,14 @@ sealed interface ItemAction {
     /** A title and a body changed together; they go in one request so neither edit is lost. */
     data class EditTitleAndBody(val title: String, val body: String, val expectedUpdatedAt: String?) : ItemAction
 
-    data class SetDue(val due: String) : ItemAction
+    /** [undo] puts the previous due date back, when the caller knew it. */
+    data class SetDue(val due: String, val undo: ItemAction? = null) : ItemAction
 
-    /** Ticks or unticks the checkbox on the body's 0-based [line]. */
-    data class TickBodyTask(val line: Int, val checked: Boolean) : ItemAction
+    /**
+     * Ticks or unticks the checkbox on the body's 0-based [line] of the note as read at [expectedUpdatedAt]; a line
+     * number names a checkbox only in that version, so the server refuses the tick once the note has changed.
+     */
+    data class TickBodyTask(val line: Int, val checked: Boolean, val expectedUpdatedAt: String) : ItemAction
 
     data object ClearDue : ItemAction
 
@@ -112,20 +120,6 @@ fun ItemAction.needsLocalItem(): Boolean = when (this) {
 fun ItemAction.queueable(): Boolean = when (this) {
     is ItemAction.Complete -> !force
     ItemAction.Reopen, is ItemAction.Snooze, ItemAction.Unsnooze, is ItemAction.SetDue, ItemAction.ClearDue -> true
-    else -> false
-}
-
-/** Whether the item's comment thread can look different after this action. */
-fun ItemAction.touchesComments(): Boolean = when (this) {
-    is ItemAction.Comment, is ItemAction.EditComment, is ItemAction.DeleteComment, is ItemAction.RestoreComment -> true
-    else -> false
-}
-
-/** Whether the Notes list can look different after this action. */
-fun ItemAction.touchesNotes(): Boolean = when (this) {
-    ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
-    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
-    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
     else -> false
 }
 

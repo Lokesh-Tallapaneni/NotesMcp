@@ -1,7 +1,7 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head, more_button with context %}
 {% block content %}
-{% call page_head(view_title) %}
+{% call page_head(view_title, sub=none if nav == "tree" else "") %}
   <div class="hstack wrap">
     <label class="meta hstack center graph-project"><span class="graph-project-word">Project</span> <select class="field" id="graph-project" aria-label="Project"><option value="">All projects</option><option value="none">No project</option></select></label>
     {% if nav == 'map' %}<div class="seg graph-only" role="group" aria-label="View"><button type="button" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div>{% endif %}
@@ -9,7 +9,7 @@
   </div>
 {% endcall %}
 <div id="err" class="due-over" role="alert"></div>
-<section aria-live="polite">
+<section>
   <div id="view" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton s-fd38678"></div></div></div>
 </section>
 {% endblock %}

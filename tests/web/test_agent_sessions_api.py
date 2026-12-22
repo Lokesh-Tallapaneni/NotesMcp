@@ -19,7 +19,7 @@ from notesmcp.security.public_listener import mark_remote
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator, sign_in
 
-P = "/api/v1/agent-sessions"
+P = "/api/v1/agents"
 MASTER = "agent-sessions-api-key"
 H = {"X-Requested-With": "NotesMCP"}
 
@@ -32,6 +32,15 @@ class FakeSupervisor:
 
     def attach_command(self, agent_id: str) -> str | None:
         return "codex --remote ws://127.0.0.1:1"
+
+    def models_of(self, agent_id: str) -> None:
+        return None
+
+    def count_asks(self) -> int:
+        return 0
+
+    async def switch(self, agent_id: str) -> bool:
+        return False
 
     def forget_state_folder(self, agent_id: str) -> None:
         self.calls.append(("forget", agent_id))
@@ -107,23 +116,55 @@ def test_missing_folder_is_422_on_workdir(server: Server) -> None:
     assert r.json()["details"]["field"] == "workdir"
 
 
-@pytest.mark.parametrize(
-    ("method", "suffix", "body"),
-    [
-        ("POST", "", {"name": "B", "runtime": "claude", "workdir": "/tmp"}),
-        ("PATCH", "/{id}", {"name": "Renamed"}),
-        ("DELETE", "/{id}", None),
-    ],
-)
-def test_remote_caller_cannot_create_change_or_delete(
-    server: Server, method: str, suffix: str, body: object
-) -> None:
+def test_remote_caller_cannot_change_an_agent(server: Server) -> None:
     made = server.create()
-    r = server.remote.request(
-        method, P + suffix.format(id=made["id"]), json=body, headers=server.token()
+    r = server.remote.patch(
+        f"{P}/{made['id']}", json={"permission_mode": "edit"}, headers=server.token()
     )
     assert (r.status_code, r.json()["code"]) == (403, "local_only")
     assert "only on the computer NotesMCP runs on" in r.json()["message"]
+
+
+def test_a_person_away_from_this_computer_can_delete_an_agent(server: Server) -> None:
+    # Deleting takes power away: a phone can stop an agent that misbehaves.
+    made = server.create()
+    r = server.remote.delete(f"{P}/{made['id']}", headers=server.token())
+    assert r.status_code == 204, r.text
+    assert server.local.get(P, headers=H).json()["items"] == []
+
+
+@pytest.mark.parametrize("mode", ["read-only", "edit", "ask"])
+def test_a_signed_in_phone_may_add_an_agent_without_full_access(server: Server, mode: str) -> None:
+    body = {
+        "name": "Phone",
+        "runtime": "claude",
+        "workdir": str(server.folder),
+        "permission_mode": mode,
+    }
+    r = server.remote.post(P, json=body, headers=server.token())
+    assert r.status_code == 201, r.text
+    assert r.json()["permission_mode"] == mode
+
+
+def test_full_access_is_given_only_on_this_computer(server: Server) -> None:
+    body = {
+        "name": "Phone",
+        "runtime": "claude",
+        "workdir": str(server.folder),
+        "permission_mode": "full",
+    }
+    r = server.remote.post(P, json=body, headers=server.token())
+    assert (r.status_code, r.json()["code"]) == (403, "local_only")
+    assert "give an agent full access" in r.json()["message"]
+    assert server.local.get(P, headers=H).json()["items"] == []
+
+
+def test_the_list_says_where_full_access_can_be_given_and_offers_folders(server: Server) -> None:
+    made = server.create()
+    local = server.local.get(P, headers=H).json()
+    remote = server.remote.get(P, headers=server.token()).json()
+    assert (local["full_here"], remote["full_here"]) == (True, False)
+    assert local["workdirs"] == remote["workdirs"] == [made["workdir"]]
 
 
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])
@@ -139,6 +180,15 @@ def test_remote_list_hides_the_attach_command(server: Server) -> None:
     listed = server.remote.get(P, headers=server.token()).json()
     assert listed["can_manage"] is False
     assert listed["items"][0]["attach_command"] is None
+
+
+def test_an_agent_created_remotely_comes_back_without_the_attach_command(server: Server) -> None:
+    body = {"name": "Phone", "runtime": "claude", "workdir": str(server.folder)}
+    made = server.remote.post(P, json=body, headers={**H, **server.token()})
+    assert made.status_code == 201, made.text
+    assert made.json()["attach_command"] is None
+    local = server.local.get(f"{P}/{made.json()['id']}", headers=H).json()
+    assert local["attach_command"] is not None
 
 
 @pytest.mark.parametrize(
@@ -166,9 +216,11 @@ def test_resume_pair(server: Server) -> None:
     pair = f"nmcp_peer|{made['key_prefix']}"
     cache = server.agg.cache
     chat = asyncio.run(
-        cache.ensure_pair_chat("nmcp_peer", made["key_prefix"], mode="auto", now="2026-12-13")
+        cache.agents.ensure_pair_chat(
+            "nmcp_peer", made["key_prefix"], mode="auto", now="2026-12-13"
+        )
     )
-    asyncio.run(cache.update_chat(chat.id, paused_at="2026-12-13"))
+    asyncio.run(cache.agents.update_chat(chat.id, paused_at="2026-12-13"))
     r = server.remote.post(f"{P}/pairs/resume", json={"pair": pair}, headers=server.token())
     assert r.status_code == 200, r.text
     assert ("resume", chat.id) in server.sup.calls
@@ -177,6 +229,6 @@ def test_resume_pair(server: Server) -> None:
 
 
 def test_runtimes_route(server: Server) -> None:
-    runtimes = server.local.get(f"{P}/runtimes", headers=H).json()
+    runtimes = server.local.get(f"{P}/runtimes", headers=H).json()["items"]
     assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
     assert all(isinstance(r["available"], bool) for r in runtimes)

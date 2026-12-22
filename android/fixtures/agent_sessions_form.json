@@ -1,0 +1,40 @@
+{
+  "next_cursor": null,
+  "limit": 50,
+  "total": 0,
+  "items": [],
+  "runtimes": [
+    {
+      "runtime": "claude",
+      "label": "Claude Code",
+      "available": true,
+      "reason": null,
+      "modes": [
+        "read-only",
+        "edit",
+        "ask",
+        "full"
+      ]
+    },
+    {
+      "runtime": "codex",
+      "label": "Codex",
+      "available": false,
+      "reason": "codex is not installed",
+      "modes": [
+        "read-only",
+        "edit",
+        "full"
+      ]
+    }
+  ],
+  "running": true,
+  "can_manage": true,
+  "pair_limit": 20,
+  "workdir_example": "/srv/project",
+  "full_here": false,
+  "workdirs": [
+    "/srv/projects/notes-api",
+    "/srv/projects/site"
+  ]
+}

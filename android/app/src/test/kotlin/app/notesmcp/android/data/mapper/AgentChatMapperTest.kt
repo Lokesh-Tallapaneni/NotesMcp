@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
+import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatKind
@@ -12,6 +13,7 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import java.time.Instant
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
@@ -31,6 +33,9 @@ class AgentChatMapperTest {
         assertEquals(ChatKind.PAIR, pair.kind)
         assertEquals(ChatMode.APPROVE, pair.mode)
         assertEquals(1, pair.waiting)
+        // A tool call waiting for your Allow or Deny, which the row and the phone's notice name.
+        assertEquals(Triple("k1", "Builder", "Run npm test"), pair.asking?.let { Triple(it.id, it.author, it.label) })
+        assertNull(direct.asking)
         // Held because the two agents kept answering each other, not because the chat asks first.
         assertEquals(listOf(true), list.held.map { it.hopLimit })
         assertEquals(AgentState.WORKING, pair.members[0].state)
@@ -50,6 +55,8 @@ class AgentChatMapperTest {
         assertNull(list.older.single().lastActivityAt)
         // Archived chats come in the same answer, so the screen folds them in without another request.
         assertEquals(listOf("Launch"), list.archived.map { it.title })
+        assertEquals(true, list.archived.single().pausedByYou)
+        assertEquals(false, list.recent.first().pausedByYou)
         assertEquals(listOf(true, false), list.recent.map { it.unread }.take(2))
         // The Waiting for you queue comes in the same answer, oldest first.
         val held = list.held.single()
@@ -86,6 +93,8 @@ class AgentChatMapperTest {
         val (mine, answer, held) = chat.posts
         assertEquals(3, answer.steps)
         assertEquals(true, answer.afterRestart)
+        assertEquals(true, answer.stopped)
+        assertEquals(false, mine.stopped)
         assertEquals(42L, answer.tookS)
         assertNull(mine.tookS)
         assertEquals(mine.id, answer.replyTo)
@@ -95,7 +104,21 @@ class AgentChatMapperTest {
         assertEquals("Also add the Android changes", chat.queued.single().body)
         val progress = chat.progress.single()
         assertEquals("Looking at the changes", progress.text)
-        assertEquals(listOf(StepOutcome.DONE, StepOutcome.RUNNING), progress.steps.map { it.outcome })
+        assertEquals(
+            listOf(StepOutcome.DONE, StepOutcome.RUNNING, StepOutcome.RUNNING),
+            progress.steps.map { it.outcome }
+        )
+        // A helper agent, and a tool call of its own that names it.
+        assertEquals(listOf(false, true, false), progress.steps.map { it.helper })
+        assertEquals(listOf("", "", "s2"), progress.steps.map { it.parent })
+    }
+
+    @Test
+    fun `a step still running when its turn ended reads as stopped`() {
+        val step = AgentChatStepDto("s1", "Ran npm test", "stopped").toStep()
+        assertEquals(StepOutcome.STOPPED, step.outcome)
+        // Stored before helpers had a kind: an ordinary tool call of the agent's own.
+        assertEquals(false to "", step.helper to step.parent)
     }
 
     @Test
@@ -118,7 +141,8 @@ class AgentChatMapperTest {
             "sent" to MessageStatus.SENT,
             "read" to MessageStatus.READ,
             "answered" to MessageStatus.ANSWERED,
-            "failed" to MessageStatus.FAILED
+            "failed" to MessageStatus.FAILED,
+            "stopped" to MessageStatus.STOPPED
         )
         assertEquals(words.values.toList(), words.keys.map(::messageStatusOf))
         assertEquals(MessageStatus.UNKNOWN, messageStatusOf("delivered"))
@@ -136,5 +160,10 @@ class AgentChatMapperTest {
             "agent_chat_post"
         ).replace(Regex("\"recipients\": \\[.*?\\],", RegexOption.DOT_MATCHES_ALL), "")
         json.decodeFromString(AgentChatPostDto.serializer(), text)
+    }
+
+    @Test
+    fun `a tool call waiting for you comes with the answer in progress`() {
+        assertEquals(ToolAsk("k1", "Run npm test", "npm test"), view().progress.single().asking)
     }
 }

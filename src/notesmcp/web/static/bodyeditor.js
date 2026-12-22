@@ -100,7 +100,16 @@
     if (!o.create) { done(); return Promise.resolve(); }
     return NM.server.items.create({ title: o.create, is_task: false }).then(function () { NM.toast(NM.addedText({ title: o.create, is_task: false })); done(); if (opts && opts.onCreated) opts.onCreated(); }).catch(function (e) { closePicker(); NM.reportError(e); });
   }
+  // Each editor's options, by its textarea; a textarea that is thrown away (a closed note, a saved comment) goes too.
+  var attached = new WeakMap();
+  // One handler for the whole page: a pick in the open picker goes to the textarea the picker belongs to.
+  document.addEventListener("mousedown", function (e) {
+    var b = e.target.closest && e.target.closest("[data-pick-i]");
+    if (b && picker.box && picker.area && attached.has(picker.area)) { e.preventDefault(); choose(picker.area, parseInt(b.getAttribute("data-pick-i"), 10), attached.get(picker.area)); }
+  });
   function attachPicker(area, opts) {
+    if (attached.has(area)) return;
+    attached.set(area, opts);
     var people = opts && opts.people;
     area.addEventListener("input", function () {
       var t = openTrigger(area);
@@ -116,10 +125,6 @@
       else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(area, picker.at, opts); }
     });
     area.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== area && picker.area === area) closePicker(); }, 150); });
-    document.addEventListener("mousedown", function (e) {
-      var b = e.target.closest && e.target.closest("[data-pick-i]");
-      if (b && picker.box && picker.area === area) { e.preventDefault(); choose(area, parseInt(b.getAttribute("data-pick-i"), 10), opts); }
-    });
   }
 
   NM.bodyEditor = {

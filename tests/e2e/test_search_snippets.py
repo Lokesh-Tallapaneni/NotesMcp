@@ -27,7 +27,7 @@ def _snippet(seeded: Seeded) -> str:
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/search?q=escalation")
         # The top result and the rows draw the snippet the same way.
-        snippet = page.locator(".s-d2de418").first
+        snippet = page.locator(".search-snippet").first
         expect(snippet).to_be_visible()
         text = snippet.inner_text()
         browser.close()

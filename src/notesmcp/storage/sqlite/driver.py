@@ -9,21 +9,27 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Self
 
 import aiosqlite
 
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.storage.base import DriverBase
 from notesmcp.storage.contract import Backend, Cursor, Params, Row
+from notesmcp.storage.file_lock import FileLock
 from notesmcp.storage.sqlite.errors import translate
 from notesmcp.storage.sqlite.functions import register_functions
 from notesmcp.storage.sqlite.search import SqliteSearch
 
 logger = logging.getLogger(__name__)
 
+# Rows sampled per index by ANALYZE; SQLite suggests 100 to 1000.
+_ANALYSIS_LIMIT = 400
+
 # Reader connections for a file database; more concurrent reads wait for a free one.
 READER_CONNECTIONS = 4
+# Beside the database file: held by the one process that runs the timed syncs and the jobs.
+BACKGROUND_LOCK_SUFFIX = ".background.lock"
 
 _TRANSACTION_CONTROL = frozenset(
     {"BEGIN", "BEGIN TRANSACTION", "COMMIT", "COMMIT TRANSACTION", "END", "END TRANSACTION"}
@@ -107,11 +113,14 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         not_open_message: str = "database not opened",
         on_connect: Callable[[aiosqlite.Connection], Awaitable[None]] | None = None,
         keep_migration_backups: int = 3,
+        busy_timeout_ms: int = 5000,
     ) -> None:
         super().__init__(label=label, not_open_message=not_open_message)
         self.path = path
+        self._busy_timeout_ms = busy_timeout_ms
         self._on_connect = on_connect
         self._keep_migration_backups = keep_migration_backups
+        self._background: FileLock | None = None
 
     @property
     def in_memory(self) -> bool:
@@ -129,6 +138,34 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
             self.path.parent.mkdir(parents=True, exist_ok=True)
         await super().open()
 
+    @property
+    def background_lock_path(self) -> Path:
+        return Path(f"{self.path}{BACKGROUND_LOCK_SUFFIX}")
+
+    def claim_background_work(self) -> bool:
+        """Held through a lock file beside the database; kept until :meth:`close`."""
+        if self.in_memory or self._background is not None:
+            return True
+        self._background = FileLock.acquire(self.background_lock_path)
+        return self._background is not None
+
+    async def refresh_planner_stats(self) -> None:
+        """``PRAGMA optimize`` over every table, sampling at most ``_ANALYSIS_LIMIT`` rows per
+        index, so a large database is analyzed in milliseconds."""
+        await self.run_script(f"PRAGMA analysis_limit={_ANALYSIS_LIMIT}; PRAGMA optimize=0x10002")
+
+    async def close(self) -> None:
+        # SQLite's advice: optimize before closing, for the tables this process queried.
+        if self._writer is not None and not self.in_memory:
+            try:
+                await self._writer.execute("PRAGMA optimize")
+            except sqlite3.Error:
+                logger.warning("PRAGMA optimize on close failed", exc_info=True)
+        await super().close()
+        if self._background is not None:
+            self._background.release()
+            self._background = None
+
     def _reader_count(self) -> int:
         return 0 if self.in_memory else READER_CONNECTIONS
 
@@ -144,9 +181,9 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.execute("PRAGMA synchronous=NORMAL")
-        # The web app, background sync and MCP callers share the file: wait up to 5 s for a
-        # lock instead of failing at once with SQLITE_BUSY.
-        await conn.execute("PRAGMA busy_timeout=5000")
+        # The web app, background sync and stdio MCP sessions share the file: wait for a lock
+        # (5 s by default) before answering DatabaseBusyError instead of failing at once.
+        await conn.execute(f"PRAGMA busy_timeout={int(self._busy_timeout_ms)}")
         await register_functions(conn)
         if self._on_connect is not None:
             await self._on_connect(conn)
@@ -229,6 +266,30 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
                 backend="sqlite", message=f"could not write the backup to {dest}: {exc}"
             ) from exc
 
+    @asynccontextmanager
+    async def migration_block(self, *, rebuild: bool) -> AsyncIterator[Self]:
+        if not rebuild:
+            async with self.transaction():
+                yield self
+            return
+        if self.current_block() is not None:
+            raise AdapterError(backend=self.label, message="a rebuild cannot run inside a block")
+        # SQLite ignores this pragma inside a transaction, so it is set before BEGIN.
+        conn = await self._writer_ready()
+        await self._run_to_completion(conn, "PRAGMA foreign_keys=OFF")
+        try:
+            async with self.transaction():
+                yield self
+                broken = await self.fetch_all("PRAGMA foreign_key_check")
+                if broken:
+                    tables = sorted({str(r[0]) for r in broken})
+                    raise AdapterError(
+                        backend=self.label,
+                        message=f"the rebuild left rows pointing at nothing in {', '.join(tables)}",
+                    )
+        finally:
+            await self._run_to_completion(conn, "PRAGMA foreign_keys=ON")
+
     async def backup_before_migrate(self, target_version: int) -> str | None:
         """Copy the file aside before upgrading its schema; keep the newest few."""
         if self.in_memory:
@@ -278,4 +339,4 @@ async def _close_snapshot(conn: aiosqlite.Connection) -> None:
     await conn.close()
 
 
-__all__ = ["READER_CONNECTIONS", "SqliteDatabase", "split_statements"]
+__all__ = ["BACKGROUND_LOCK_SUFFIX", "READER_CONNECTIONS", "SqliteDatabase", "split_statements"]

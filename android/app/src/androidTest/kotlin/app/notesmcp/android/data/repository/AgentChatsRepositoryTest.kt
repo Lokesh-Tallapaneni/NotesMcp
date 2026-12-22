@@ -126,4 +126,27 @@ class AgentChatsRepositoryTest {
         assertEquals("DELETE /api/v1/agent-chats/messages/m3 ", request())
         assertEquals("""PATCH /api/v1/agent-chats/$chat {"mode":"auto","send_waiting":true}""", request())
     }
+
+    @Test
+    fun pauseAndResumeSetThePausedFlag() = runBlocking {
+        repeat(2) { reply(200) }
+        chats.pause(chat)
+        chats.resume(chat)
+        assertEquals("""PATCH /api/v1/agent-chats/$chat {"paused":true}""", request())
+        assertEquals("""PATCH /api/v1/agent-chats/$chat {"paused":false}""", request())
+    }
+
+    @Test
+    fun stopAndSendNowGoesToTheChatsOwnRoute() = runBlocking {
+        reply(200, """{"stopped":["Planner"]}""")
+        chats.sendNow(chat)
+        assertEquals("POST /api/v1/agent-chats/$chat/send-now {}", request())
+    }
+
+    @Test
+    fun stopAllGoesToTheChatsOwnRoute() = runBlocking {
+        reply(200, """{"stopped":["Planner","Builder"]}""")
+        chats.stopAnswers(chat)
+        assertEquals("POST /api/v1/agent-chats/$chat/stop-answers {}", request())
+    }
 }

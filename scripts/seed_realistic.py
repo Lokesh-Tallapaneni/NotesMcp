@@ -246,8 +246,8 @@ class Seeder:
             if ids[blocker] not in self.task_ids:
                 continue  # a note can never be done, so the server refuses it as a blocker
             response = self.send(
-                "/api/v1/dependencies",
-                {"blocker_id": ids[blocker], "blocked_id": ids[blocked]},
+                "/api/v1/links",
+                {"from_item_id": ids[blocker], "to_item_id": ids[blocked], "link_type": "blocks"},
             )
             if response.status_code >= 400 and response.status_code != 409:
                 print(f"dependency {index}: {response.status_code} {response.text[:120]}")

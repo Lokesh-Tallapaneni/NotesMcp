@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,13 +54,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 private val SEGMENT_HEIGHT = 28.dp
 private val SEGMENT_PADDING = 2.dp
@@ -150,13 +156,16 @@ fun TabStrip(
                                         .padding(horizontal = UNDERLINE_INSET, vertical = Spacing.xs)
                                         .fillMaxWidth()
                                         .height(UNDERLINE_HEIGHT)
-                                        .onGloballyPositioned { slots[tab.key] = it.boundsInWindow() }
+                                        // Unclipped, like the origin: a slot half scrolled out keeps its width.
+                                        .onGloballyPositioned {
+                                            slots[tab.key] = Rect(it.positionInWindow(), it.size.toSize())
+                                        }
                                 )
                             }
                         }
                     }
                 }
-                TabIndicator(slots[selectedKey], origin, colors.accent)
+                TabIndicator(selectedKey, slots[selectedKey], origin, colors.accent)
             }
         }
         Divider()
@@ -164,18 +173,38 @@ fun TabStrip(
 }
 
 /**
- * The 2 dp ink under the chosen tab. It moves with a graphics-layer transform (no layout per frame), starts where it
- * was when the chosen tab changes, and is placed without animation the first time.
+ * The 2 dp ink under the chosen tab. It moves with a graphics-layer transform (no layout per frame), slides from
+ * where it was only when the chosen tab changes, and otherwise follows its slot at once: the first placement, a
+ * count that changes a tab's width and scrolling the strip never animate it.
  */
 @Composable
-private fun TabIndicator(slot: Rect?, origin: Offset, color: Color) {
+private fun TabIndicator(selectedKey: String, slot: Rect?, origin: Offset, color: Color) {
     if (slot == null) return
-    var placed by remember { mutableStateOf(false) }
-    val spec = if (placed) Motion.movement<Float>(Motion.BASE, AppTheme.reduceMotion) else snap()
-    val x by animateFloatAsState(slot.left - origin.x, spec, label = "inkX")
+    val targetX = slot.left - origin.x
+    val targetWidth = slot.width
+    val x = remember { Animatable(targetX) }
+    val width = remember { Animatable(targetWidth) }
+    var shownKey by remember { mutableStateOf(selectedKey) }
+    var sliding by remember { mutableStateOf(false) }
+    val spec = Motion.movement<Float>(Motion.BASE, AppTheme.reduceMotion)
+    LaunchedEffect(selectedKey, targetX, targetWidth) {
+        if (selectedKey != shownKey) {
+            shownKey = selectedKey
+            sliding = true
+        }
+        if (sliding) {
+            // The new tab's label may still re-measure while the ink travels; it retargets without snapping.
+            coroutineScope {
+                launch { x.animateTo(targetX, spec) }
+                width.animateTo(targetWidth, spec)
+            }
+            sliding = false
+        } else {
+            x.snapTo(targetX)
+            width.snapTo(targetWidth)
+        }
+    }
     val y = slot.top - origin.y
-    val width by animateFloatAsState(slot.width, spec, label = "inkW")
-    LaunchedEffect(Unit) { placed = true }
     val onePixel = with(LocalDensity.current) { 1f.toDp() }
     Box(
         Modifier
@@ -183,9 +212,9 @@ private fun TabIndicator(slot: Rect?, origin: Offset, color: Color) {
             .height(UNDERLINE_HEIGHT)
             .graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = x
+                translationX = x.value
                 translationY = y
-                scaleX = width
+                scaleX = width.value
             }
             .background(color)
             .testTag(TAB_INDICATOR_TAG)
@@ -236,7 +265,8 @@ fun SegmentedControl(
                     ) {
                         AppText(
                             label,
-                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.secondary,
+                            // One size in both states, so a label does not widen as it is picked.
+                            style = if (selected) segmentSelected() else AppTheme.type.secondary,
                             color = if (selected) colors.ink else colors.ink2,
                             maxLines = 1
                         )
@@ -282,7 +312,7 @@ fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifi
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val fill by animateColorAsState(if (pressed) colors.ink2 else colors.ink, Motion.feedback(), label = "fab")
-    TouchTarget(onClick, modifier, interactionSource = source) {
+    TouchTarget(onClick, modifier, interactionSource = source, pressFeedback = false) {
         Box(
             Modifier
                 .pressOffset(pressed)
@@ -306,3 +336,7 @@ fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifi
         }
     }
 }
+
+/** A chosen segment: the unchosen ones' 13 sp, at 500. */
+@Composable
+private fun segmentSelected(): TextStyle = AppTheme.type.secondary.copy(fontWeight = FontWeight.Medium)

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,7 +39,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.Names
@@ -53,11 +54,12 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Divider
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.Panel
@@ -68,7 +70,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What a field's input needs from the form: the search results and the two things a person can do. */
 internal class FormHandle(
-    val matches: Map<String, List<RecordRef>>,
+    val matches: Map<String, FieldMatches>,
     val edit: (path: List<String>, input: FieldInput) -> Unit,
     val search: (field: String, text: String) -> Unit,
     /** The server's time zone, named under a datetime input. */
@@ -96,16 +98,33 @@ fun RecordFormRoute(
         }
     }
     val title = if (edited) R.string.record_edit_title else R.string.record_new_title
+    // Back, the header arrow and Cancel all ask first when something typed would be lost, as the item editor does.
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (state.changed && state.saved == null) askDiscard = true else onBack() }
+    BackHandler(enabled = state.changed) { leave() }
+    if (askDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.edit_discard_title),
+            message = stringResource(R.string.edit_discard_message),
+            confirmLabel = stringResource(R.string.edit_discard_confirm),
+            onConfirm = {
+                askDiscard = false
+                onBack()
+            },
+            onDismiss = { askDiscard = false },
+            cancelLabel = stringResource(R.string.edit_discard_keep)
+        )
+    }
     // A form reads best in one column of a set width, so on a tablet it sits centred rather than edge to edge.
     Box(modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.formMaxWidth).fillMaxSize().testTag(RECORD_FORM_TAG)) {
-            PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = onBack)
+            PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = leave)
             val loadError = state.loadError
             val definition = state.definition
             when {
                 loadError != null -> ErrorState(loadError, viewModel::load)
                 definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
-                else -> RecordFormBody(state, definition.fields, viewModel, onBack)
+                else -> RecordFormBody(state, definition.fields, viewModel, leave)
             }
         }
     }
@@ -272,7 +291,7 @@ private fun MoneyEditor(
             AppTextField(
                 value = part(RecordForm.CURRENCY),
                 onValueChange = { change(RecordForm.CURRENCY, it.take(CURRENCY_CODE_LENGTH).uppercase()) },
-                modifier = Modifier.width(CURRENCY_WIDTH),
+                modifier = Modifier.width(Sizes.currencyField),
                 label = stringResource(R.string.record_currency),
                 placeholder = stringResource(R.string.record_currency_hint),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
@@ -288,17 +307,11 @@ private fun FieldError(text: String) {
 }
 
 private const val CURRENCY_CODE_LENGTH = 3
-private val CURRENCY_WIDTH = 96.dp
 
 @Composable
 private fun Flag(label: String, path: List<String>, input: FieldInput?, form: FormHandle, error: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        AppCheckbox(
-            checked = (input as? FieldInput.Flag)?.checked == true,
-            onCheckedChange = { form.edit(path, FieldInput.Flag(it)) },
-            label = label
-        )
-        AppText(label)
+        CheckboxRow(label, (input as? FieldInput.Flag)?.checked == true, { form.edit(path, FieldInput.Flag(it)) })
         error?.let { FieldError(it) }
     }
 }
@@ -400,10 +413,14 @@ private fun RecordPicker(
  * record shows its current pick checked; one that holds many leaves out the records already picked.
  */
 @Composable
-private fun Matches(found: List<RecordRef>?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
-    if (found == null) return
+private fun Matches(matches: FieldMatches?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
+    if (matches == null) return
+    matches.problem?.let {
+        AppText(it.message(), color = AppTheme.colors.ink3)
+        return
+    }
     val pickedIds = picked.map { it.id }.toSet()
-    val open = found.filter { !many || it.id !in pickedIds }
+    val open = matches.found.filter { !many || it.id !in pickedIds }
     if (open.isEmpty()) {
         AppText(stringResource(R.string.record_no_match), color = AppTheme.colors.ink3)
         return

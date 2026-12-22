@@ -7,7 +7,7 @@
   var v = null;
   NM.listPager($("list-pager"), id, function (next) { return "/item/" + encodeURIComponent(next); });
 
-  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file", sync: "changed this", sync_create: "created this", sync_update: "changed this", sync_complete: "completed this", sync_reopen: "reopened this", sync_delete: "deleted this" };
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", set_parent: "changed the parent", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file", sync: "changed this", sync_create: "created this", sync_update: "changed this", sync_complete: "completed this", sync_reopen: "reopened this", sync_delete: "deleted this" };
   /* "refused:mark_done:write" reads "tried to complete this (refused: needs write access)". */
   function opText(op) {
     var p = op.split(":");
@@ -15,17 +15,19 @@
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
   function who(c) { return NM.actorBadge(c); }
-  /* A side-list row's text: the pill above the title, the title clamped to two lines with the whole of it on hover. */
-  function relBody(id, title, pill, sub, fallback) {
-    return '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(title) || fallback || "") + '" href="/item/' + encodeURIComponent(id) + '"><span>' + NM.title(title, fallback) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>";
+  /* A side-list row's text: the title clamped to two lines with the whole of it on hover, then an optional line under it. */
+  function relBody(id, title, sub, fallback) {
+    return '<div class="rel-body"><a class="link rel-title" title="' + NM.esc(NM.plainTitle(title) || fallback || "") + '" href="/item/' + encodeURIComponent(id) + '"><span>' + NM.title(title, fallback) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>";
   }
-  function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, pill, sub) + "</div>";
+  function rel(n, sub) {
+    return '<div class="rel" data-key="' + NM.esc(n.id) + '">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, sub) + "</div>";
   }
-  /* A link to an item that is gone has no kind, so it draws no mark. */
+  /* A link to an item that is gone has no kind, so it draws no mark. Most links are plain references, so
+     only another kind ("duplicates", "implements") is named, as quiet text under the title. */
   function linkRel(l) {
     var mark = l.item_is_task == null ? "" : NM.itemIcon({ is_task: l.item_is_task, done: l.item_done });
-    return '<div class="rel">' + mark + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
+    var kind = l.link_type && l.link_type !== "references" ? NM.esc(l.link_type.replace(/_/g, " ")) : "";
+    return '<div class="rel" data-key="' + NM.esc(l.item_id + ":" + (l.link_type || "")) + '">' + mark + relBody(l.item_id, l.item_title, kind, l.item_id) + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
@@ -33,8 +35,9 @@
   function capped(hostId, rows) {
     var host = $(hostId);
     railRows[hostId] = rows;
-    if (rows.length <= RAIL_MAX || railOpen[hostId]) { host.innerHTML = rows.join(""); return; }
-    host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
+    // Rows are matched by key, so an added or removed link fades instead of the rail redrawing.
+    if (rows.length <= RAIL_MAX || railOpen[hostId]) { NM.reconcile(host, rows.join("")); return; }
+    NM.reconcile(host, rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>");
   }
 
   function noAccess(view) {
@@ -84,8 +87,12 @@
 
   function shown() {
     var wait = $("page-loading");
-    if (wait) wait.remove();
     $("page").hidden = false;
+    if (!wait) return;
+    wait.remove();
+    // The page fades in over its skeleton, and History's strip is placed now: while hidden it had no size to slide from.
+    NM.fillIn($("page"));
+    NM.ink.sync($("page"), true);
   }
   /* The properties card: a property shows once it has a value (or was just added from the menu), so a plain
      task is not a wall of "Set date", "None" and "Nobody"; the rest wait under one Add property menu. */
@@ -103,6 +110,7 @@
       if (isSet || (revealed[key] && canSet)) rows.push(html);
       else if (canSet) missing.push([key, label]);
     }
+    if (it.ref) rows.push('<div><dt>ID</dt><dd>' + NM.refTag(it.ref) + ' <button type="button" class="btn quiet" data-copy-ref="' + NM.esc(it.ref) + '" aria-label="Copy ' + NM.esc(it.ref) + '">Copy</button></dd></div>');
     var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     if (it.is_task) rows.push("<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>");
     if (it.is_task) prop("due", "Due date", !!it.due_at, can.due && open, "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(NM.day(it.due_at))) + "</dd></div>");
@@ -114,7 +122,7 @@
     if (it.is_task) prop("assignee", "Assignee", !!it.assignee, can.assignee && open, can.assignee && open ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>" : "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>");
     // Project is set here, in the open; Source only shows when there is more than one.
     prop("project", "Project", !!v.project_name, can.move && open, "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && open ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>");
-    if (NM.srcTag(v.source, v.external_id)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id, v.external_url) + "</dd></div>");
+    if (NM.srcTag(v.source)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_url) + "</dd></div>");
     if (open) missing.push(["file", "File"]);
     addable = missing;
     $("meta").innerHTML = rows.join("") + (missing.length ? '<div class="meta-add"><dt class="sr-only">More properties</dt><dd><button type="button" class="btn quiet" id="add-prop" aria-haspopup="menu">Add property</button></dd></div>' : "");
@@ -167,7 +175,8 @@
       else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
     }
     var project = projectLink();
-    $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
+    // With no project and no parent the trail would only repeat the title below it, so it is left empty.
+    $("crumbs").innerHTML = !project && !r.ancestors.length ? "" : (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
     renderMeta(project);
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     // The body is edited where it reads: a click on its text (not a link) or Enter on it opens the editor in place.
@@ -189,23 +198,26 @@
     $("actions").innerHTML = acts;
     // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
     $("actions").classList.toggle("action-bar", !!(completes || reopens));
+    document.body.classList.toggle("has-action-bar", !!(completes || reopens));
     applySourceState();
 
     // A tag opens the tasks that carry it (as on the phone); its × is a separate button that removes it.
-    $("tags").innerHTML = v.tag_names.map(function (t) {
+    NM.reconcile($("tags"), v.tag_names.map(function (t) {
       var open = '<a class="tag-link" href="/tasks?tag=' + encodeURIComponent(t) + "&amp;label=" + encodeURIComponent("#" + t) + '" title="Tasks tagged #' + NM.esc(t) + '">#' + NM.esc(t) + "</a>";
-      return '<span class="pill">' + open + (can.tags ? '<button type="button" data-rmtag="' + NM.esc(t) + '" aria-label="Remove tag #' + NM.esc(t) + '">×</button>' : "") + "</span>";
-    }).join("") || '<span class="meta">No tags</span>';
+      return '<span class="pill" data-key="' + NM.esc(t) + '">' + open + (can.tags ? '<button type="button" data-rmtag="' + NM.esc(t) + '" aria-label="Remove tag #' + NM.esc(t) + '">×</button>' : "") + "</span>";
+    }).join("") || '<span class="meta">No tags</span>');
     $("tag-form").hidden = !can.tags;
 
-    group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
+    group("parent", r.ancestors); NM.reconcile($("parent"), r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "");
     group("children", r.children); $("child-prog").textContent = r.progress_done + " of " + r.progress_total + " done";
     capped("children", r.children.map(function (n) { return rel(n); }));
     group("waits", r.waits_on);
     var overdue = r.root_blockers.filter(function (n) { return n.status === "overdue"; }).length;
     $("waits-od").innerHTML = overdue ? '<span class="due-over">' + overdue + " overdue</span>" : "";
-    $("waits").innerHTML = r.waits_on.map(function (n) { return rel(n, "depends on"); }).join("");
-    group("holds", r.holds_up); capped("holds", r.holds_up.map(function (n) { return rel(n, "blocks"); }));
+    // The heading already says how each row relates, so a row names only what needs you: a late blocker.
+    NM.reconcile($("waits"), r.waits_on.map(function (n) { return rel(n, n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("") +
+      (r.waits_on.length ? '<a class="link meta" href="/map">Show on map</a>' : ""));
+    group("holds", r.holds_up); capped("holds", r.holds_up.map(function (n) { return rel(n); }));
     $("sg-place").hidden = !can.move || it.archived;
     $("place-blocker").hidden = !it.is_task;
     $("place-parent").textContent = r.ancestors.length ? "Change parent" : "Put under another item";
@@ -213,14 +225,12 @@
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
     capped("mentioned", (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel">' + NM.itemIcon(m) + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+      return '<div class="rel" data-key="' + NM.esc(m.id) + '">' + NM.itemIcon(m) + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
     }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
     capped("linked-in", inc.map(linkRel));
     capped("linked-out", out.map(linkRel));
 
-    $("why").hidden = !r.waits_on.length;
-    $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
   }
 
   var thread = NM.comments.mount({
@@ -289,10 +299,11 @@
     var line = c.diff ? NM.diffLine(c.diff, c.op, names) : "";
     return line ? "<div>" + line + "</div>" : "";
   }
-  function paintHistory() {
+  function paintHistory(direction) {
     // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
     var kindOf = function (c) { return NM.actorName(c) === "NotesMCP" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
+    if (direction) NM.swapIn($("hist"), direction);
     $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + said(c) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   function snoozeItem(until) {
@@ -308,9 +319,11 @@
     if (more) { var hostId = more.getAttribute("data-rail-more"); railOpen[hostId] = true; capped(hostId, railRows[hostId]); return; }
     var t = e.target.closest("[data-hist]");
     if (!t) return;
+    var tabs = Array.prototype.slice.call(document.querySelectorAll("[data-hist]"));
+    var from = tabs.map(function (b) { return b.getAttribute("data-hist"); }).indexOf(histFilter), to = tabs.indexOf(t);
     histFilter = t.getAttribute("data-hist");
-    document.querySelectorAll("[data-hist]").forEach(function (b) { b.setAttribute("aria-selected", String(b === t)); });
-    paintHistory();
+    tabs.forEach(function (b) { b.setAttribute("aria-selected", String(b === t)); });
+    paintHistory(to === from ? 0 : to > from ? 1 : -1);
   });
 
   function save(body, ok, base) {
@@ -323,18 +336,10 @@
   }
 
   /* The title wraps instead of clipping: the box grows with its text. */
-  function fitTitle() {
-    var el = $("title");
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + 2 + "px";
-  }
+  function fitTitle() { NM.fitText($("title"), 0, 2); }
   $("title").addEventListener("input", fitTitle);
   /* The body editor grows with its text, as the reading view it replaces does. */
-  function fitBody() {
-    var el = $("body-text");
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + 2 + "px";
-  }
+  function fitBody() { NM.fitText($("body-text"), 0, 2); }
   $("title").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   window.addEventListener("resize", fitTitle);
   $("title").addEventListener("change", function () {
@@ -491,8 +496,8 @@
     if (!btn) return;
     NM.pickDate(btn, { value: v.item.due_at ? NM.dayKey(new Date(v.item.due_at)) : "", writesTo: v.can.title ? "" : NM.srcName(v.source) }).then(function (c) {
       if (!c) return;
-      // A plain date is that calendar day in the server's zone (the server reads it so).
-      save({ due: c.clear ? null : c.date }, c.clear ? "Due date cleared" : "Due date saved");
+      // That day on the server's clock, at the time it was due, else midnight.
+      save({ due: c.clear ? null : NM.dueOnDay(c.date, v.item.due_at) }, c.clear ? "Due date cleared" : "Due date saved");
     });
   });
   function planChoice() {
@@ -510,7 +515,7 @@
       return NM.server.items.plan(v.item.id, evening ? "today" : next === "none" ? null : next, evening).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.plan = r.plan;
         selectEl.value = planChoice();
-        NM.toast(r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed", undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+        NM.toast((r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed") + ": " + NM.plainTitle(v.item.title), undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
     put(choice, true).catch(function (err) { NM.reportError(err, function () { put(choice, true); }); selectEl.value = planChoice(); });
@@ -618,7 +623,7 @@
       return NM.server.items.priority(v.item.id, next === "none" ? null : next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.priority = r.priority;
         selectEl.value = r.priority || "none";
-        NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+        NM.toast((r.priority ? "Priority " + r.priority : "Priority cleared") + ": " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
     put(level, true).catch(function (err) { NM.reportError(err, function () { put(level, true); }); selectEl.value = v.priority || "none"; });
@@ -634,6 +639,8 @@
       });
       return;
     }
+    var copyRef = e.target.closest("[data-copy-ref]");
+    if (copyRef) { NM.copyText(copyRef.getAttribute("data-copy-ref"), "Copied " + copyRef.getAttribute("data-copy-ref")); return; }
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");

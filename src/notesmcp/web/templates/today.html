@@ -5,7 +5,7 @@
 {% call page_head("Today", sub=none, before=eyebrow) %}
   <form class="s-1c92652" id="capture" aria-label="Quick capture">
     <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri 4pm p1 #payments"' autocomplete="off" aria-label="Quick capture">
-    <div id="capture-chips" class="chips capture-chips" aria-live="polite" hidden></div>
+    <div id="capture-chips" class="chips capture-chips" hidden></div>
   </form>
 {% endcall %}
 
@@ -14,7 +14,7 @@
   <p class="meta s-7d0b01b">Nothing here yet. Three small steps make this useful:</p>
   <ol class="s-7a826f8">
     <li><b>Write your first task</b> in the box at the top: <span class="mono">Call Sam fri #payments</span> sets the date and tag for you.</li>
-    <li><b>Let an AI tool in.</b> <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes appear here for you to Keep or Undo.</li>
+    <li><b>Let an AI tool in.</b> <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes appear here for you to Keep or Revert.</li>
     <li><b>Bring your other lists.</b> <a class="link" href="/settings/connect">Connect a source</a>, or take the <a class="link" href="/welcome">short tour</a>.</li>
   </ol>
 </section>
@@ -36,7 +36,7 @@
     </section>
 
     <section class="section" aria-labelledby="h-hold" id="hold-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-hold">What's holding things up</h2><a class="link meta" href="/map">Open map</a></div>
+      <div class="section-head"><h2 class="h2" id="h-hold">Holding things up</h2>{#- On a phone the chain's own Open map, under the list, keeps the + button's column clear. #}<a class="link meta phone-hide" href="/map">Open map</a></div>
       <div id="hold"></div>
     </section>
 
@@ -61,7 +61,7 @@
 </div>
 <dialog class="s-dda8ed7" id="close-dialog" aria-labelledby="h-close">
   <h2 class="h2 u-mt-0" id="h-close">Close the day</h2>
-  <div id="close-body" aria-live="polite"></div>
+  <div id="close-body"></div>
   <div class="dialog-actions">
     <button type="button" class="btn" id="close-slip" hidden>Move planned tasks to tomorrow</button>
     <button type="button" class="btn primary" id="close-done">Done for today</button>

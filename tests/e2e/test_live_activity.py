@@ -77,7 +77,8 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         out["agent_review"] = agent_row.get_by_role(
             "link", name="Waiting for review"
         ).get_attribute("href")
-        out["sub_review"] = page.locator("#sub a", has_text="Review").get_attribute("href")
+        # The subtitle no longer points at Review: the Menu and its badge do that.
+        out["sub"] = page.locator("#sub").inner_text()
         page.get_by_label("Action").select_option("mark_done")
         page.wait_for_timeout(150)
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
@@ -103,7 +104,7 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     assert "ci-agent" in refused and out["undo_buttons"] == 0
     assert out["kinds"] == ["All changes", "Refused writes"]
     assert out["tab_names"] == ["Everyone", "People", "Agents"], out
-    assert out["agent_review"] == "/review" and out["sub_review"] == "/review"
+    assert out["agent_review"] == "/review" and out["sub"] == "Every change, newest first"
     done = " ".join(out["done_rows"])  # type: ignore[arg-type]
     assert "Finished by you" in done and "claude-laptop" not in done
     csv_lines = out["csv"]
@@ -168,7 +169,7 @@ def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:
         page.wait_for_timeout(300)
         page.keyboard.press("j")
         page.keyboard.press("r")
-        page.locator(".toast.show", has_text="Undone").wait_for()
+        page.locator(".toast.show", has_text="Reverted").wait_for()
         browser.close()
     return out
 
@@ -202,7 +203,7 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         row = phone.locator("#list .row", has_text="claude-laptop").first
         row_box = row.bounding_box()
         # C26: one Undo per row, below the change and wide enough to hit (no Keep of its own).
-        revert = row.get_by_role("button", name="Undo").bounding_box()
+        revert = row.get_by_role("button", name="Revert").bounding_box()
         assert row_box and revert
         out["buttons_below_text"] = revert["y"] > row_box["y"] + 40
         out["buttons_wide"] = revert["width"] > 120
@@ -426,6 +427,8 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
         dialog.get_by_role("button", name="Undo priority urgent").click()
         out["undo_keeps_word"] = dialog.locator("#ni-chips").is_hidden()
+        # A closed draft keeps its undone word; empty it so the next opening reads !urgent again.
+        dialog.get_by_label("Title").fill("")
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
         page.keyboard.press("c")

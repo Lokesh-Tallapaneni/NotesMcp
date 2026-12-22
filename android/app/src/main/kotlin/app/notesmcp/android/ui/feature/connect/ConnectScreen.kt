@@ -1,6 +1,6 @@
 package app.notesmcp.android.ui.feature.connect
 
-import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +32,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,16 +45,18 @@ import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.domain.address.AddressResult
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -57,19 +64,20 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 @Composable
-fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
+fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier, keyLeftWorking: Boolean = false) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    ConnectScreen(state, viewModel::onEvent, modifier, onScan = {
+    // Said under the Scan button, where the person is looking, rather than in a system toast.
+    var scanProblem by remember { mutableStateOf<Int?>(null) }
+    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking, scanProblem, onScan = {
+        scanProblem = null
         startQrScan(context) { result ->
             when (result) {
-                is ScanResult.Link -> viewModel.onEvent(ConnectUiEvent.Prefill(result.address, result.key))
-                ScanResult.NotOurs -> Toast.makeText(context, R.string.connect_scan_not_ours, Toast.LENGTH_LONG).show()
-                ScanResult.Unavailable -> Toast.makeText(
-                    context,
-                    R.string.connect_scan_unavailable,
-                    Toast.LENGTH_LONG
-                ).show()
+                is ScanResult.Link -> viewModel.onEvent(
+                    ConnectUiEvent.Prefill(result.address, result.key, connectNow = true)
+                )
+                ScanResult.NotOurs -> scanProblem = R.string.connect_scan_not_ours
+                ScanResult.Unavailable -> scanProblem = R.string.connect_scan_unavailable
             }
         }
     })
@@ -95,6 +103,8 @@ fun ConnectScreen(
     state: ConnectUiState,
     onEvent: (ConnectUiEvent) -> Unit,
     modifier: Modifier = Modifier,
+    keyLeftWorking: Boolean = false,
+    @StringRes scanProblem: Int? = null,
     onScan: () -> Unit = {}
 ) {
     Box(
@@ -109,17 +119,42 @@ fun ConnectScreen(
                 .padding(Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            AppText(stringResource(R.string.connect_title), style = AppTheme.type.pageTitleCompact)
-            AppText(stringResource(R.string.connect_intro), color = AppTheme.colors.ink2)
-            // Scanning is the easy way in, so it is the main button until both fields are typed; then Connect is.
-            val typed = state.address.isNotBlank() && state.key.isNotBlank()
-            AppButton(
-                label = stringResource(R.string.connect_scan),
-                onClick = onScan,
-                modifier = Modifier.fillMaxWidth(),
-                style = if (typed) ButtonStyle.DEFAULT else ButtonStyle.PRIMARY,
-                fillWidth = true
+            AppText(
+                stringResource(R.string.connect_title),
+                Modifier.asHeading(),
+                style = AppTheme.type.pageTitle
             )
+            // Signed out offline: the key was not ended on the server, so say where to end it.
+            if (keyLeftWorking) AppText(stringResource(R.string.connect_key_still_works), color = AppTheme.colors.ink2)
+            val intro = if (state.usePassword) R.string.connect_intro_password else R.string.connect_intro
+            AppText(stringResource(intro), color = AppTheme.colors.ink2)
+            SegmentedControl(
+                options = listOf(
+                    KEY_METHOD to stringResource(R.string.connect_method_key),
+                    PASSWORD_METHOD to stringResource(R.string.connect_method_password)
+                ),
+                selectedKey = if (state.usePassword) PASSWORD_METHOD else KEY_METHOD,
+                onSelect = { onEvent(ConnectUiEvent.UsePassword(it == PASSWORD_METHOD)) }
+            )
+            // Scanning is the easy way in, so it is the main button until the fields are typed; then Connect is.
+            val typed = state.ready
+            if (!state.usePassword) {
+                AppButton(
+                    label = stringResource(R.string.connect_scan),
+                    onClick = onScan,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = if (typed) ButtonStyle.DEFAULT else ButtonStyle.PRIMARY,
+                    fillWidth = true
+                )
+                scanProblem?.let {
+                    AppText(
+                        stringResource(it),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = AppTheme.colors.signal,
+                        style = AppTheme.type.secondary
+                    )
+                }
+            }
             val keyboard = LocalSoftwareKeyboardController.current
             val focusManager = LocalFocusManager.current
             val submit = {
@@ -173,6 +208,10 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, sub
             enabled = !state.working,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
         )
+        if (state.usePassword) {
+            PasswordFields(state, onEvent, submit)
+            return@Column
+        }
         AppTextField(
             value = state.key,
             onValueChange = { onEvent(ConnectUiEvent.KeyChanged(it)) },
@@ -194,13 +233,60 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, sub
     }
 }
 
-/** The eye in the key field: shows the key, or hides it again; TalkBack reads which. */
 @Composable
-private fun ShowKeyButton(visible: Boolean, onToggle: () -> Unit) {
-    TouchTarget(
-        onToggle,
-        description = stringResource(if (visible) R.string.connect_hide_key else R.string.connect_show_key)
-    ) {
+private fun PasswordFields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, submit: () -> Unit) {
+    AppTextField(
+        value = state.password,
+        onValueChange = { onEvent(ConnectUiEvent.PasswordChanged(it)) },
+        label = stringResource(R.string.connect_password_label),
+        error = if (state.passwordMissing) stringResource(R.string.connect_error_password_empty) else null,
+        enabled = !state.working,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+        visualTransformation = if (state.keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailing = {
+            ShowKeyButton(
+                state.keyVisible,
+                show = R.string.connect_show_password,
+                hide = R.string.connect_hide_password
+            ) { onEvent(ConnectUiEvent.ToggleKeyVisible) }
+        }
+    )
+    AppTextField(
+        value = state.code,
+        onValueChange = { onEvent(ConnectUiEvent.CodeChanged(it)) },
+        label = stringResource(R.string.connect_code_label),
+        placeholder = stringResource(R.string.connect_code_placeholder),
+        error = if (state.codeMissing) stringResource(R.string.connect_error_code_empty) else null,
+        enabled = !state.working,
+        mono = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { submit() })
+    )
+    CheckboxRow(
+        stringResource(R.string.connect_run_agents),
+        state.runAgents,
+        { onEvent(ConnectUiEvent.RunAgentsChanged(it)) },
+        hint = stringResource(R.string.connect_run_agents_help)
+    )
+    AppText(
+        stringResource(R.string.connect_password_help),
+        style = AppTheme.type.secondary,
+        color = AppTheme.colors.ink3
+    )
+}
+
+private const val KEY_METHOD = "key"
+private const val PASSWORD_METHOD = "password"
+
+/** The eye in the key or password field: shows it, or hides it again; TalkBack reads which. */
+@Composable
+private fun ShowKeyButton(
+    visible: Boolean,
+    show: Int = R.string.connect_show_key,
+    hide: Int = R.string.connect_hide_key,
+    onToggle: () -> Unit
+) {
+    TouchTarget(onToggle, description = stringResource(if (visible) hide else show)) {
         val eye = if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye
         AppIcon(eye, tint = AppTheme.colors.ink2, size = Spacing.lg)
     }
@@ -240,10 +326,7 @@ private fun StepStatus.label(): Int = when (this) {
 
 @Composable
 private fun InsecureOverride(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        AppCheckbox(checked, onChange, label = stringResource(R.string.connect_allow_http))
-        AppText(stringResource(R.string.connect_allow_http), modifier = Modifier.weight(1f))
-    }
+    CheckboxRow(stringResource(R.string.connect_allow_http), checked, onChange)
 }
 
 private fun ConnectStep.label(): Int = when (this) {
@@ -266,6 +349,8 @@ private fun ConnectFailure.message(): String = when (this) {
     ConnectFailure.NotAnswering -> stringResource(R.string.connect_error_not_answering)
     ConnectFailure.NotNotesMcp -> stringResource(R.string.connect_error_not_notesmcp)
     ConnectFailure.KeyRejected -> stringResource(R.string.connect_error_key_rejected)
+    ConnectFailure.SignInRefused -> stringResource(R.string.connect_error_sign_in_refused)
+    ConnectFailure.SignInNotSetUp -> stringResource(R.string.connect_error_sign_in_not_set_up)
     ConnectFailure.AgentKey -> stringResource(R.string.connect_error_agent_key)
     is ConnectFailure.RateLimited -> stringResource(R.string.connect_error_rate_limited, seconds.toInt())
     ConnectFailure.ServerTrouble -> stringResource(R.string.connect_error_server)

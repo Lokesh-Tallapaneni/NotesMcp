@@ -3,8 +3,10 @@ package app.notesmcp.android.ui.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.lock.AppPin
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SwipeAction
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -14,8 +16,13 @@ private const val STOP_TIMEOUT_MS = 5_000L
 
 data class LocalSettingsUiState(
     val lockEnabled: Boolean = false,
-    /** False when the phone has no screen lock set, so the app lock cannot be turned on. */
+    /** The signed-in key runs agents, so the lock is on and cannot be turned off here. */
+    val lockRequired: Boolean = false,
+    /** False when the phone has neither a screen lock nor an app PIN, so the app lock cannot be turned on. */
     val lockAvailable: Boolean = true,
+    /** The phone has no screen lock, so the app's own PIN is offered. */
+    val pinOffered: Boolean = false,
+    val pinSet: Boolean = false,
     val remindersEnabled: Boolean = false,
     val swipeStart: SwipeAction = SwipeAction.DEFAULT_START,
     val swipeEnd: SwipeAction = SwipeAction.DEFAULT_END,
@@ -27,6 +34,10 @@ data class LocalSettingsUiState(
 
 sealed interface LocalSettingsEvent {
     data class SetLock(val on: Boolean) : LocalSettingsEvent
+
+    data class SetPin(val pin: String) : LocalSettingsEvent
+
+    data object RemovePin : LocalSettingsEvent
 
     data class SetReminders(val on: Boolean) : LocalSettingsEvent
 
@@ -43,36 +54,51 @@ sealed interface LocalSettingsEvent {
     data object AddWidget : LocalSettingsEvent
 }
 
-/** The two choices that stay on this phone: the app lock and due-date reminders. */
+/** The choices that stay on this phone: the app lock and its PIN, reminders, swipes and colours. */
 class LocalSettingsViewModel(
     private val settings: AppSettings,
     private val appLock: AppLock,
     private val applyReminders: (Boolean) -> Unit,
-    private val canAuthenticate: () -> Boolean
+    private val canAuthenticate: () -> Boolean,
+    private val appPin: AppPin
 ) : ViewModel() {
+    private val pinSet = MutableStateFlow(appPin.isSet)
+
     val state: StateFlow<LocalSettingsUiState> = combine(
         settings.lockEnabled,
+        settings.lockRequired,
+        pinSet,
         settings.remindersEnabled,
         settings.swipeStart,
         settings.swipeEnd,
         settings.wallpaperColors,
         settings.blackWhenDark
     ) { values ->
+        val screenLock = canAuthenticate()
+        val pin = values[2] as Boolean
         LocalSettingsUiState(
             lockEnabled = values[0] as Boolean,
-            lockAvailable = canAuthenticate(),
-            remindersEnabled = values[1] as Boolean,
-            swipeStart = values[2] as SwipeAction,
-            swipeEnd = values[3] as SwipeAction,
-            wallpaperColors = values[4] as Boolean,
+            lockRequired = values[1] as Boolean,
+            lockAvailable = screenLock || pin,
+            pinOffered = !screenLock || pin,
+            pinSet = pin,
+            remindersEnabled = values[3] as Boolean,
+            swipeStart = values[4] as SwipeAction,
+            swipeEnd = values[5] as SwipeAction,
+            wallpaperColors = values[6] as Boolean,
             wallpaperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
-            blackWhenDark = values[5] as Boolean
+            blackWhenDark = values[7] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LocalSettingsUiState())
 
     fun onEvent(event: LocalSettingsEvent) {
         when (event) {
             is LocalSettingsEvent.SetLock -> setLock(event.on)
+            is LocalSettingsEvent.SetPin -> {
+                appPin.set(event.pin)
+                pinSet.value = true
+            }
+            LocalSettingsEvent.RemovePin -> removePin()
             is LocalSettingsEvent.SetSwipeStart -> settings.setSwipeStart(event.action)
             LocalSettingsEvent.AddWidget -> Unit
             is LocalSettingsEvent.SetWallpaperColors -> settings.setWallpaperColors(event.on)
@@ -85,9 +111,17 @@ class LocalSettingsViewModel(
         }
     }
 
+    /** Never leaves a lock that is on with no way to open it: the lock goes off with the PIN, unless required. */
+    private fun removePin() {
+        if (settings.lockRequired.value && !canAuthenticate()) return
+        appPin.clear()
+        pinSet.value = false
+        if (!canAuthenticate()) setLock(false)
+    }
+
     private fun setLock(on: Boolean) {
-        // Never turn the lock on when the phone cannot ask for a screen lock: that would lock the user out.
-        if (on && !canAuthenticate()) return
+        // Never turn the lock on with no screen lock and no app PIN to open it: that would lock the user out.
+        if (on && !canAuthenticate() && !appPin.isSet) return
         settings.setLockEnabled(on)
         appLock.onSettingChanged()
     }

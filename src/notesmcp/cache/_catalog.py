@@ -10,6 +10,7 @@ from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import (
     chunks,
     contains_pattern,
+    fence_sql,
     fenced_items_sql,
     fold_function,
     in_fence,
@@ -121,17 +122,15 @@ class CatalogMixin(CacheHost):
         return tree
 
     async def list_project_ids_by_activity(self) -> list[str]:
-        """Active projects, the one whose items changed last first.
-
-        A project with no items counts from its own last change.
-        """
+        """Active projects, latest item change first (no items: its own); read by index."""
+        wheres, params = fence_sql(self._fence, "p.id")
         async with self._db.query(
-            "SELECT p.id FROM projects p LEFT JOIN items i ON i.project_id = p.id "
-            "WHERE p.archived = 0 GROUP BY p.id, p.updated_at "
-            "ORDER BY MAX(COALESCE(i.updated_at, p.updated_at)) DESC, p.id",
-            (),
+            f"SELECT p.id FROM projects p WHERE {' AND '.join(['p.archived = 0', *wheres])} "
+            "ORDER BY COALESCE((SELECT MAX(i.updated_at) FROM items i WHERE i.project_id = p.id),"
+            " p.updated_at) DESC, p.id",
+            params,
         ) as cur:
-            return [str(r["id"]) async for r in cur if in_fence(self._fence, r["id"])]
+            return [str(r["id"]) async for r in cur]
 
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         db = self._db
@@ -193,11 +192,13 @@ class CatalogMixin(CacheHost):
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
+    @writes
     async def rename_tag(self, tag_id: str, new_name: str) -> None:
         async with self.transaction() as db:
             await db.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
             await db.search.reindex_tag_items(tag_id)
 
+    @writes
     async def merge_tag(self, source_id: str, target_id: str) -> tuple[list[str], list[str]]:
         """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``.
 
@@ -216,6 +217,7 @@ class CatalogMixin(CacheHost):
             await db.search.reindex_tag_items(target_id)
         return carried, [i for i in carried if i not in had_target]
 
+    @writes
     async def delete_tag(self, tag_id: str) -> list[str]:
         """Remove the tag from every item; answers the items that carried it."""
         async with self.transaction() as db:
@@ -224,6 +226,7 @@ class CatalogMixin(CacheHost):
             await db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
         return carried
 
+    @writes
     async def restore_tag(
         self,
         tag_id: str,
@@ -280,7 +283,10 @@ class CatalogMixin(CacheHost):
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         db = self._db
-        async with db.query("SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)) as cur:
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        async with db.query(
+            f"SELECT tag_id FROM item_tags WHERE item_id = ?{fence}", [item_id, *fence_params]
+        ) as cur:
             return [row["tag_id"] async for row in cur]
 
     async def get_tag_ids_for_items(self, item_ids: list[str]) -> dict[str, frozenset[str]]:
@@ -288,13 +294,14 @@ class CatalogMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         grouped: dict[str, set[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with db.query(
-                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders})",
-                chunk,
+                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders}){fence}",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
@@ -305,18 +312,33 @@ class CatalogMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "it.item_id")
         grouped: dict[str, list[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with db.query(
                 "SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id "
-                f"WHERE it.item_id IN ({placeholders}) ORDER BY t.name",
-                chunk,
+                f"WHERE it.item_id IN ({placeholders}){fence} "
+                "ORDER BY t.name",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     grouped.setdefault(str(row["item_id"]), []).append(str(row["name"]))
         return grouped
+
+    async def find_item_ids_by_number(self, numbers: list[int]) -> dict[int, str]:
+        """Map each item number (#123) to its live item's id; a missing or fenced one is absent."""
+        if not numbers:
+            return {}
+        fence, fence_params = fenced_items_sql(self._fence, "id")
+        wanted = sorted(set(numbers))[:500]
+        async with self._db.query(
+            "SELECT n.number, n.item_id FROM item_numbers n JOIN items ON items.id = n.item_id "
+            f"WHERE items.archived = 0 AND n.number IN ({','.join('?' * len(wanted))}){fence}",
+            (*wanted, *fence_params),
+        ) as cur:
+            return {int(row["number"]): str(row["item_id"]) async for row in cur}
 
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
@@ -376,6 +398,7 @@ class CatalogMixin(CacheHost):
             (item_id, tag_id),
         )
 
+    @writes
     async def reconcile_provider_tags(self, *, item_id: str, tag_ids: set[str]) -> None:
         """Make ``tag_ids`` the tags the item's source owns; tags the user added are kept.
 

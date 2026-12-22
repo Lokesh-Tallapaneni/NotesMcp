@@ -26,14 +26,19 @@ def _flow(server: Server) -> dict[str, Any]:
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
         page.wait_for_url("**/settings?tab=mcp")
-        page.get_by_role("button", name="Claude Code").click()
-        text = page.locator("#connect-text")
+        # The tools come from the server's list, the same panel as in the first-run steps.
+        remote = page.get_by_role("group", name="AI tool on another computer")
+        out["local_offered"] = page.get_by_role("group", name="AI tool on this computer").count()
+        remote.get_by_role("button", name="Claude Code").click()
+        text = page.locator("[data-ai-text]")
         expect(text).to_contain_text("claude mcp add --transport http notesmcp")
         out["has_url_and_key"] = "/mcp" in text.inner_text() and "Bearer nmcp_" in text.inner_text()
-        page.get_by_role("button", name="Cursor").click()
-        expect(page.locator("#connect-text")).to_contain_text('"headers"')
-        out["cursor_json"] = '"mcpServers"' in page.locator("#connect-text").inner_text()
-        page.locator("[data-connect-copy]").click()
+        remote.get_by_role("button", name="Cursor").click()
+        expect(page.locator("[data-ai-text]")).to_contain_text('"headers"')
+        out["cursor_json"] = '"mcpServers"' in page.locator("[data-ai-text]").inner_text()
+        page.locator("[data-ai-copy]").click()
+        # The hand-written config sits behind Advanced.
+        out["json_hidden"] = not page.locator("#mcp-json").is_visible()
         expect(page.locator(".toast.show")).to_be_visible()  # "Copied", or why the browser refused
         # both keys now exist in the API keys tab, labelled with their tool
         page.get_by_role("tab", name="API keys").click()
@@ -47,7 +52,13 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_s06_connect_an_ai_tool_end_to_end(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    assert out == {"has_url_and_key": True, "cursor_json": True, "both_listed": True}
+    assert out == {
+        "local_offered": 1,
+        "has_url_and_key": True,
+        "cursor_json": True,
+        "json_hidden": True,
+        "both_listed": True,
+    }
 
 
 def _phone_flow(server: Server) -> dict[str, Any]:
@@ -119,3 +130,47 @@ async def test_n3_a_server_on_this_computer_only_warns_and_makes_no_key(
     assert "My home network" in out["warning"] and "NOTESMCP_WEB_HOST" not in out["warning"]
     assert out["access_link"] == "/settings?tab=network"
     assert out["qr_shown"] is False and out["phone_key_made"] is False
+
+
+def _limited(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dmcp")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=mcp")
+        made = page.request.post(
+            f"{server.base_url}/api/v1/projects", data={"name": "Ops"}, headers=hdr
+        )
+        assert made.ok, made.text()
+        ops = made.json()["id"]
+        page.reload()
+        more = page.locator("[data-ai-limits]")
+        # A key acting as you cannot be limited, so the choice hides while that is ticked.
+        page.get_by_label("Apply its changes directly").check()
+        out["hidden_when_direct"] = more.is_hidden()
+        page.get_by_label("Apply its changes directly").uncheck()
+        more.locator("summary").click()
+        more.get_by_role("button", name="Add a project").click()
+        more.get_by_role("button", name="Read", exact=True).click()
+        remote = page.get_by_role("group", name="AI tool on another computer")
+        remote.get_by_role("button", name="Cursor").click()
+        out_box = page.locator("[data-ai-out]")
+        expect(out_box).to_contain_text("Bearer nmcp_")
+        out["said"] = out_box.inner_text()
+        keys = page.request.get(f"{server.base_url}/api/v1/api-keys", headers=hdr)
+        cursor = next(k for k in keys.json()["items"] if k["label"].startswith("Cursor"))
+        out["projects"] = [(p["project_id"], p["access"]) for p in cursor["projects"]]
+        out["ops"] = ops
+        browser.close()
+    return out
+
+
+async def test_a_tool_can_be_connected_with_limits_in_one_place(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _limited(unlocked))
+    assert out["hidden_when_direct"] is True, out
+    assert "Reaches only Ops (read)." in out["said"], out
+    assert out["projects"] == [(out["ops"], "read")], out

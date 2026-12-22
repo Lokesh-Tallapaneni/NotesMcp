@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.change_log import actor_kind
 from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, PriorityLevel
 from notesmcp.core.paths import item_url
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
-from notesmcp.services.inbox import review_status
-from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
-from notesmcp.services.items import item_authors, item_detail, item_view
-from notesmcp.services.pagination import (
-    clip_limit,
-    keyset_page,
-    query_fingerprint,
-    read_after_id,
+from notesmcp.services.item_updates import (
+    fields_to_clear,
+    parse_expected,
+    update_item_fields,
 )
+from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
+from notesmcp.services.items import item_detail, item_view
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -36,14 +33,10 @@ from notesmcp.web.api._responses import (
 )
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
-    ItemAuthorsResponse,
-    ItemChangeResponse,
     ItemDetailResponse,
-    ItemHistoryResponse,
     ItemResponse,
     ItemViewResponse,
     LastChangeResponse,
-    RelationshipsResponse,
 )
 from notesmcp.web.serialization import serialize_relationships, serialize_rows
 
@@ -79,15 +72,16 @@ _EXPECTED_HELP = (
     expose_as_mcp_tool=True,
     summary="Get item",
     mcp_description=(
-        "One item with its project name, tag names, blockers, the items it blocks, "
-        "relationships and last change."
+        "One item with its project name, tag names, last change and relationships: parent "
+        "chain, children with progress, waits_on (open blockers it waits for), holds_up (items "
+        "waiting for it) and root blockers. Answers 'what is holding up X?'."
     ),
 )
 async def get_item(
     svc: Agg,
     item_id: str,
 ) -> ItemDetailResponse:
-    """Return an item plus its project name, tag names, and dependency edges."""
+    """Return an item plus its project name, tag names, relationships and last change."""
     detail = await item_detail(svc, item_id)
     view = detail.view
     relationships = serialize_relationships(detail.relationships, now=svc.local_day.now())
@@ -100,51 +94,7 @@ async def get_item(
         item=row,
         project_name=view.project_name,
         tag_names=list(view.tag_names),
-        blockers=[str(b) for b in view.blockers],
-        blocked_by=[str(b) for b in view.blocked_by],
         relationships=relationships,
-    )
-
-
-@router.get(
-    "/{item_id}/history",
-    expose_as_mcp_tool=True,
-    summary="Item history",
-    mcp_description=(
-        "An item's change log, newest first: who, when, the field diff and, for an agent's "
-        "change, its review (pending, accepted, reverted, dismissed). Shows whether the owner "
-        "kept your change."
-    ),
-)
-async def list_item_history(
-    agg: Agg,
-    item_id: str,
-    limit: int = 50,
-    cursor: str | None = None,
-) -> ItemHistoryResponse:
-    """The change log of one item, newest first; changes made between pages are never repeated."""
-    size, query = clip_limit(limit), query_fingerprint("list_item_history", item_id)
-    before_id = read_after_id(cursor, query)
-    found = await agg.item_history(as_item_id(item_id), limit=size + 1, before_id=before_id)
-    page = keyset_page(found, size, query, lambda r: int(r["id"]))
-    return ItemHistoryResponse(
-        item_id=item_id,
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        items=[
-            ItemChangeResponse(
-                op=str(r["op"]),
-                actor=str(r["actor_label"]),
-                at=str(r["at"]),
-                request_id=r.get("request_id"),
-                change_id=int(r["id"]),
-                review=review_status(r),
-                diff=json.loads(r["diff"]) if r["diff"] else None,
-                is_agent=bool(r.get("by_agent")),
-                actor_kind=actor_kind(r),
-            )
-            for r in page.window
-        ],
     )
 
 
@@ -164,29 +114,13 @@ async def import_item(
     source: Annotated[str, Body(embed=True)],
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
-    """Store a provider item in the cache and return it."""
+    """Store a provider item in the cache and return it: 201 when new, 200 when already stored."""
     require_source(svc, source, enabled=True)
+    stored = await svc.find_item_by_external(source, external_id)
     item_id = await svc.import_remote(source, external_id)
+    if stored is None:
+        answer_created(item_url(item_id))
     return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
-
-
-@router.get(
-    "/{item_id}/relationships",
-    expose_as_mcp_tool=True,
-    summary="Item relationships",
-    mcp_description=(
-        "Why an item may be stuck: parent chain, children with progress, open blockers it "
-        "waits on, what it holds up, and root blockers. Answers 'what is holding up X?'."
-    ),
-)
-async def get_item_relationships(
-    agg: Agg,
-    item_id: str,
-) -> RelationshipsResponse:
-    """Hierarchy and dependency explanation for one item."""
-    return serialize_relationships(
-        await agg.item_relationships(as_item_id(item_id)), now=agg.local_day.now()
-    )
 
 
 @router.post(
@@ -196,7 +130,8 @@ async def get_item_relationships(
     summary="Create item",
     mcp_description=(
         "Create a note or task. Without title, the first line of body is used. tags are names, "
-        "created if new. priority: urgent, high, medium or low. Pass idempotency_key (any "
+        "created if new. due, priority and repeat (daily, every 2 weeks...) go in the same "
+        "call; due or repeat makes it a task. Pass idempotency_key (any "
         "unique string) so a retry returns the same item instead of a duplicate; reusing a "
         "key with different content is a 409. `warnings` lists [[Title]] links in the body "
         "that matched no item or several."
@@ -209,9 +144,10 @@ async def create_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[Flag, Body(False, embed=True)] = False,
+    is_task: Annotated[Flag, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
-    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
+    repeat: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
@@ -221,10 +157,11 @@ async def create_item(
         body=body,
         project_id=as_project_id(project_id),
         tags=list(tags or ()),
-        is_task=read_flag(is_task, "is_task", False),
+        is_task=is_task,
         due_at=due_at,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,
+        repeat=repeat,
     )
     answer_created(item_url(str(item.id)))
     return await _written(svc, item, body)
@@ -271,24 +208,31 @@ async def duplicate_item(
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
 @router.post("/{item_id}/body/task", dependencies=[needs_scope("write")])
 async def toggle_body_task(
+    request: Request,
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
     checked: Annotated[Flag, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
-    """Set the Markdown task checkbox on a 0-based body line.
+    """Set the Markdown task checkbox on a 0-based body line of the note as it was read.
 
-    With ``expected_updated_at`` the tick is refused (409) when the note changed since it was read,
-    since the line number may then point at another checkbox.
+    The version read (``expected_updated_at`` or ``If-Match``) is required: a line number means a
+    checkbox only in that version, so a changed note is refused (409, or 412 from ``If-Match``).
     """
-    from notesmcp.services.markdown import toggle_task_line
-
-    expected = parse_expected(expected_updated_at)
-    current = (await svc.get_item(as_item_id(item_id))).item
-    updated = toggle_task_line(current.body, line, read_flag(checked, "checked"))
-    saved = await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
+    version, from_header = expected_version(request, expected_updated_at)
+    expected = parse_expected(version)
+    if expected is None:
+        raise ValidationError(
+            field="expected_updated_at",
+            reason="required: the note's updated_at as read, or an If-Match header",
+        )
+    async with version_checked(from_header):
+        saved = await toggle_body_task_line(
+            svc, as_item_id(item_id), line, read_flag(checked, "checked"), expected
+        )
     [row] = await serialize_rows(svc, [saved])
+    _send_etag(row)
     return row
 
 
@@ -299,7 +243,7 @@ async def toggle_body_task(
     mcp_description=(
         "Edit an item; pass only the fields to change, and null to clear one (due, project_id, "
         "parent_id, snoozed_until wakes it, priority, plan, repeat, assignee).\n"
-        "- priority (urgent/high/medium/low), plan (today/tomorrow/a date; not a deadline), "
+        "- priority, plan (today/tomorrow/a date; not a deadline), "
         "repeat (daily, weekly, every weekday, every 2 weeks...)\n"
         "- done: true completes, false re-opens; a note or a task with open blockers is "
         "refused unless force=true. Applied first\n"
@@ -329,7 +273,7 @@ async def update_item(
     force: Annotated[Flag, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
     pinned: Annotated[Flag, Body(None, embed=True)] = None,
-    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
     plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
@@ -407,18 +351,9 @@ async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     view = await item_view(svc, item_id)
     [shown] = await serialize_rows(svc, [view["item"]])
     relationships = serialize_relationships(view["relationships"], now=svc.local_day.now())
-    return ItemViewResponse(
-        **{**view, "item": shown, "relationships": relationships, "can": item_can(view["source"])}
-    )
-
-
-@router.post("/authors", dependencies=[needs_scope("read")])
-async def api_item_authors(
-    svc: Agg,
-    ids: Annotated[list[str], Body(embed=True)],
-) -> ItemAuthorsResponse:
-    """Who created each of up to 200 items (label, and whether an agent key did)."""
-    return ItemAuthorsResponse.model_validate({"authors": await item_authors(svc, ids)})
+    can = item_can(view["source"])
+    shaped = {**view, "item": shown, "relationships": relationships, "can": can}
+    return ItemViewResponse.model_validate(shaped)
 
 
 __all__ = ["router", "routers", "ui_router", "ui_routers"]

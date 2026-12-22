@@ -26,7 +26,7 @@ async def tags_page(request: Request) -> Response:
 
 @router.get("/search")
 async def search_page(request: Request, q: str = "") -> Response:
-    return render_page(request, "miscpage.html", "Search", "search", q=q)
+    return render_page(request, "searchpage.html", "Search", "search", q=q)
 
 
 @router.get("/item/{item_id}")

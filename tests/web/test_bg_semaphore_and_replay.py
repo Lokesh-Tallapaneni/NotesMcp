@@ -1,4 +1,4 @@
-"""Bounded probe for _spawn_bg concurrency.
+"""Bounded probe for spawn_background concurrency.
 
 All probes stay at kilobyte scale — no large payloads, no long-running
 work. The semaphore test schedules 32 short-sleep tasks and asserts that
@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import asyncio
 
-from notesmcp.web.api import events as routes_events
+from notesmcp.web import background
 
 
 def test_bg_semaphore_bounds_concurrency() -> None:
     """Semaphore cap = BG_CONCURRENCY. Schedule 4x the cap in short tasks;
     peak in-flight count should never exceed the cap."""
-    cap = routes_events.BG_CONCURRENCY
+    cap = background.BG_CONCURRENCY
 
     async def _run() -> int:
         sem = asyncio.Semaphore(cap)

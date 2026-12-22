@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 BATCH_ROWS = 1_000
 # Rebuilt or kept by the target itself; never copied.
-DERIVED_TABLES = frozenset({"graph_version", "_schema_version"})
+DERIVED_TABLES = frozenset({"graph_version", "_schema_version", "record_search_text"})
 _SEARCH_TABLE = re.compile(r"^items_search")
 _JSON_COLUMN = re.compile(r"^(raw_payload|payload|\w+_json)$")
 
@@ -67,6 +67,9 @@ async def copy_database(
 
     A target holding rows is refused unless ``force``, and then replaced only after ``confirm``
     agrees to the number of rows it would delete. ``on_table`` hears each table as it is done.
+
+    The target changes in one transaction (each table a savepoint in it): a copy that fails or is
+    stopped part way leaves the target as it was, never emptied and half filled.
     """
     await _require_same_schema(source, target)
     tables = _in_parent_order(await _catalog(target))
@@ -84,14 +87,15 @@ async def copy_database(
         invalid = await _invalid_json(snapshot, tables)
         for name, key in invalid:
             logger.warning("copy_invalid_json", extra={"table": name, "key": key})
-        if held:
-            await _empty(target, tables)
-        for table in tables:
-            copied = await _copy_table(snapshot, target, table)
-            if on_table is not None:
-                on_table(table.name, copied)
-        await _reset_identities(target, tables)
-        await target.search.rebuild()
+        async with target.transaction():
+            if held:
+                await _empty(target, tables)
+            for table in tables:
+                copied = await _copy_table(snapshot, target, table)
+                if on_table is not None:
+                    on_table(table.name, copied)
+            await _reset_identities(target, tables)
+            await target.search.rebuild()
         counts = [
             (table.name, await _count(snapshot, table.name), await _count(target, table.name))
             for table in tables
@@ -292,7 +296,7 @@ async def _copy_table(source: Database, target: Database, table: _Table) -> int:
             f"SELECT {columns} FROM {table.name} ORDER BY {', '.join(table.key)}"
         ):
             values = shape(_values(row, len(table.columns)))
-            if late:
+            if late and any(values[i] is not None for i in late):
                 pointers.append(values)
                 values = tuple(None if i in late else v for i, v in enumerate(values))
             batch.append(values)

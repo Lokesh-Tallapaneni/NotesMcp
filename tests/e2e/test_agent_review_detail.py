@@ -114,7 +114,7 @@ def _counts(seeded: Seeded) -> dict[str, Any]:
         page.get_by_role("button", name="Keep 1 change").click()
         page.wait_for_timeout(600)
         page.goto(f"{seeded.base_url}/insights")
-        expect(page.locator("#flow-note")).to_contain_text(" done.")
+        expect(page.locator("#flow-note")).to_contain_text(" done")
         out["note_after_keep"] = page.locator("#flow-note").inner_text()
         browser.close()
     return out
@@ -139,7 +139,7 @@ def _broadcast_answers(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.route(
-            "**/api/v1/agents/broadcast",
+            "**/api/v1/messages/broadcast",
             lambda route: route.fulfill(json=answers.pop(0), status=200),
         )
         page.goto(f"{seeded.base_url}/agents")

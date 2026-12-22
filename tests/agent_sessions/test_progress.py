@@ -98,7 +98,7 @@ async def test_final_event_marks_done() -> None:
             "type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:nmcp_a",
             "text": "Hello", "thinking": "",
             "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            "more_steps": 0, "part": 1, "html": "", "stable_lines": 0, "done": True,
+            "more_steps": 0, "part": 1, "html": "", "stable_lines": 0, "asking": None, "done": True,
         }
     ]  # fmt: skip
 
@@ -216,3 +216,55 @@ async def test_the_published_event_carries_the_markdown_and_its_line_count() -> 
     await ProgressPump(progress, publish).finish()
     assert "<li>a</li>" in seen[0]["html"]
     assert seen[0]["stable_lines"] == 3
+
+
+def test_written_holds_text_not_yet_sent_to_the_page() -> None:
+    progress = _turn()
+    progress.add(Progress("text", text="sent "))
+    progress.drain_delta()
+    progress.add(Progress("text", text="not yet"))
+    assert progress.snapshot().text == "sent "
+    assert progress.written() == "sent not yet"
+
+
+def test_a_tool_call_waiting_for_the_person_goes_out_with_the_next_event() -> None:
+    p = TurnProgress(agent_id="a", turn_id="t", chat_id="c")
+    p.set_asking({"id": "k1", "label": "Run npm test", "detail": "npm test"})
+    delta = p.drain_delta()
+    assert delta is not None and delta.asking == {
+        "id": "k1",
+        "label": "Run npm test",
+        "detail": "npm test",
+    }
+    assert p.snapshot().asking == delta.asking
+    p.set_asking(None)
+    cleared = p.drain_delta()
+    assert cleared is not None and cleared.asking is None and p.snapshot().asking is None
+
+
+def test_a_helper_keeps_whose_steps_are_whose_as_they_end() -> None:
+    p = _turn()
+    p.add(Progress("step", step_id="h1", label="Helper: Check the app", helper=True))
+    p.add(Progress("step", step_id="c1", label="Ran npm test", parent="h1"))
+    # Ending a step names only its id, label and outcome.
+    p.add(Progress("step", step_id="c1", label="Ran npm test", outcome="done"))
+    p.add(Progress("step", step_id="h1", label="Helper: Check the app", outcome="done"))
+    assert p.ran_helpers()
+    assert p.snapshot().steps == [
+        {"id": "h1", "label": "Helper: Check the app", "outcome": "done", "kind": "helper"},
+        {"id": "c1", "label": "Ran npm test", "outcome": "done", "parent": "h1"},
+    ]
+
+
+def test_steps_still_running_when_the_turn_ends_read_stopped() -> None:
+    p = _turn()
+    p.add(Progress("step", step_id="s1", label="Read a.txt", outcome="done"))
+    p.add(Progress("step", step_id="s2", label="Ran npm test"))
+    assert not p.ran_helpers()
+    p.drain_delta()
+    p.end_running()
+    delta = p.drain_delta()
+    assert delta is not None
+    # The change goes out with the last event, so a live answer does not keep spinning.
+    assert delta.steps == [{"id": "s2", "label": "Ran npm test", "outcome": "stopped"}]
+    assert [s["outcome"] for s in p.snapshot().steps] == ["done", "stopped"]

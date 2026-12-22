@@ -1,11 +1,12 @@
 """What the MCP server shows to agents: tool profiles and the documented error codes.
 
 Every tool's schema and description is loaded into every agent session, so the full catalogue
-(about 70 KB) is a real cost for sessions that only need to read and write notes. The
+(about 96 KB; ``scripts/tool_listing_report.py`` measures it) is a real cost for sessions that
+only need to read and write notes. The
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the 21 tools an agent uses day to day, including every tool the server
+* ``core``   the 20 tools an agent uses day to day, including every tool the server
              instructions name (so the primer never points at an unpublished tool).
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
@@ -14,9 +15,11 @@ Every tool's schema and description is loaded into every agent session, so the f
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import unquote
 
 from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
@@ -26,7 +29,8 @@ from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.paths import UI_PREFIX
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.actions import SERVER_WIDE, actions_for
+from notesmcp.mcp_argument_types import argument_slots, check_argument_types
+from notesmcp.security.actions import SERVER_WIDE, actions_for, tool_actions
 from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
 from notesmcp.security.mcp_sessions import LiveMcpSessions
@@ -62,11 +66,9 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "update_item",
         "get_item",
         "find_items",
-        "get_today",
+        "search_items",
         "get_agent_context",
-        "get_item_relationships",
         "create_link",
-        "create_dependency",
         "list_projects",
         "list_tags",
         "list_sources",
@@ -77,7 +79,6 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "broadcast_message",
         "receive_messages",
         "ack_messages",
-        "drain_messages",
         "list_messages",
     }
 )
@@ -86,7 +87,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
 def _domain_error_codes() -> dict[str, int]:
     """Code and status of every domain error class; a shared code shares its status."""
     # Imported for their error classes, so the walk below sees them.
-    from notesmcp.services import guards, settings, sources, webhooks  # noqa: F401
+    from notesmcp.services import guards, inbound_webhooks, settings, sources  # noqa: F401
 
     codes: dict[str, int] = {}
     stack: list[type[NotesMCPError]] = list(NotesMCPError.__subclasses__())
@@ -116,6 +117,10 @@ ERROR_CODES: Final[dict[str, int]] = {
     "session_required": 401,
     "csrf_failed": 403,
     "forbidden": 403,
+    "unauthorized": 401,
+    "sign_in_failed": 401,
+    "sign_in_codes_needed": 409,
+    "internal": 500,
 }
 
 
@@ -123,10 +128,34 @@ ERROR_CODES: Final[dict[str, int]] = {
 class _RouteArguments:
     accepted: frozenset[str]
     required: tuple[str, ...]
+    # Body arguments the schema types as boolean: their value must be true, false or null. A read
+    # filter keeps taking a word for true, since some MCP clients send every argument as text.
+    booleans: frozenset[str]
     has_body: bool
     scope: str | None
     # The route's name in a key's action list; the page read models count as reading.
     action: str
+    # The handler slots tool arguments bind to, type-checked before Veloce binds them.
+    slots: tuple[Any, ...]
+    # Path parameters: over HTTP the path names them, so the query or body must not disagree.
+    path: frozenset[str] = frozenset()
+
+
+def _boolean_arguments(schema: dict[str, Any], body: frozenset[str]) -> frozenset[str]:
+    """The ``body`` properties a schema publishes as a boolean (alone or with null)."""
+
+    def types(prop: dict[str, Any]) -> set[str]:
+        kind = prop.get("type")
+        found = set(kind) if isinstance(kind, list) else {kind} if kind else set()
+        for option in prop.get("anyOf", ()):
+            found |= types(option)
+        return found
+
+    return frozenset(
+        name
+        for name, prop in schema.get("properties", {}).items()
+        if name in body and "boolean" in (found := types(prop)) and found <= {"boolean", "null"}
+    )
 
 
 def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
@@ -140,14 +169,22 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
             schema = build_input_schema(plan, {}, info.path_template)
         except TypeError:
             continue  # variadic handlers have no fixed argument list to check
-        has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
+        body = frozenset(
+            s.lookup_name or s.name
+            for s in plan.slots
+            if s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY
+        )
+        has_body = bool(body)
         template = info.path_template or path
         table[(method, template)] = _RouteArguments(
             frozenset(schema.get("properties", {})),
             tuple(schema.get("required", ())),
+            _boolean_arguments(schema, body),
             has_body,
             declared_scope(info.dependencies or ()),
             "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
+            argument_slots(plan.slots),
+            frozenset(info.param_names),
         )
     return table
 
@@ -157,8 +194,8 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
     parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser).
 
     A route's declared scope and the key's projects and actions are checked first, so a key
-    without permission learns nothing about the arguments (Veloce binds and type-checks the body
-    only after this hook).
+    without permission learns nothing about the arguments. An MCP call's argument types are
+    checked here too: Veloce would refuse them later, but as plain text.
     """
     table: dict[tuple[str, str], _RouteArguments] = {}
 
@@ -171,7 +208,7 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             return
         if route.scope is not None:
             require_scope(route.scope)
-        checked = True
+        checked, from_json = True, True
         if request.is_mcp or (
             route.has_body and "json" in (request.headers.get("content-type") or "")
         ):
@@ -179,7 +216,7 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             supplied = body if isinstance(body, dict) else {}
         elif request.path.startswith(api_prefixes):
             # A misspelt filter would otherwise be ignored and return everything.
-            supplied = dict.fromkeys(request.args.keys())
+            supplied, from_json = dict.fromkeys(request.args.keys()), False
         else:
             supplied, checked = {}, False
         if request.is_mcp or request.path.startswith(api_prefixes):
@@ -196,6 +233,42 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
                 reason=f"unknown argument {', '.join(unknown)}; accepted: "
                 f"{', '.join(sorted(route.accepted)) or 'none'}",
             )
+        if not request.is_mcp:
+            _require_path_agrees(route.path, supplied, request)
+        if from_json:
+            _require_booleans(route.booleans, supplied)
+        if request.is_mcp:
+            check_argument_types(route.slots, supplied)
+
+
+def _require_path_agrees(names: frozenset[str], supplied: dict[str, Any], request: Request) -> None:
+    """A query or body key that repeats a path parameter must name the same thing as the path."""
+    repeated = sorted(names & supplied.keys())
+    if not repeated:
+        return
+    # Veloce fills request.path_params after the before_request hooks, so read the path here.
+    path = _path_values(str(request.url_rule or ""), request.path)
+    for name in repeated:
+        value = supplied[name] if supplied[name] is not None else request.args.get(name)
+        if str(value) != path.get(name):
+            raise ValidationError(
+                field=name, reason=f"the path already names {name}; drop it or match the path"
+            )
+
+
+def _path_values(template: str, path: str) -> dict[str, str]:
+    """The values a route template's ``{name}`` parts take in ``path`` (unquoted)."""
+    pattern = re.sub(r"\\\{(\w+)(?::[^}]*)?\\\}", r"(?P<\1>[^/]+)", re.escape(template))
+    found = re.fullmatch(pattern, path)
+    return {k: unquote(v) for k, v in found.groupdict().items()} if found else {}
+
+
+def _require_booleans(names: frozenset[str], supplied: dict[str, Any]) -> None:
+    """A boolean argument is a JSON true or false (or null), never a word or a number."""
+    for name in sorted(names & supplied.keys()):
+        value = supplied[name]
+        if value is not None and not isinstance(value, bool):
+            raise ValidationError(field=name, reason="must be true or false")
 
 
 def _require_route_action(action: str, arguments: dict[str, Any]) -> None:
@@ -217,7 +290,7 @@ async def _tool_allowed(tool: Any, _principal: Any, *, core_only: bool) -> bool:
     actor = current_actor()
     if actor is None:
         return True
-    if actor.actions is not None and tool.name not in actor.actions:
+    if actor.actions is not None and not tool_actions(tool.name) & actor.actions:
         return False
     return actor.fence is None or tool.name not in SERVER_WIDE
 

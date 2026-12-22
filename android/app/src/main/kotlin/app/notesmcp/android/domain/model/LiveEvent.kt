@@ -20,11 +20,19 @@ sealed interface LiveEvent {
         val part: Int,
         val done: Boolean,
         /** How many lines of the answer so far are finished blocks, drawn as markdown; the rest is still open. */
-        val stableLines: Int = 0
+        val stableLines: Int = 0,
+        /** The tool call waiting for you; every event carries it, null once it is answered. */
+        val asking: ToolAsk? = null
     ) : LiveEvent
 
     data class AgentSession(val id: String, val state: String) : LiveEvent
 
+    /** What each running conversation uses now, every two seconds while one runs, once more when none does. */
+    data class AgentUsage(val readings: UsageReadings) : LiveEvent
+
     /** Events were missed and cannot be replayed: what the screens show should be read again. */
     data object Gap : LiveEvent
+
+    /** Items were written on the server (here or on another device): the visible lists should be read again. */
+    data object ItemsChanged : LiveEvent
 }

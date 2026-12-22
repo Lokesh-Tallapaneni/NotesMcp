@@ -23,11 +23,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +51,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.awaitsAnswer
 import app.notesmcp.android.domain.format.chipColours
@@ -62,8 +62,11 @@ import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.MarkdownBlocks
+import app.notesmcp.android.ui.common.clockFormat
 import app.notesmcp.android.ui.common.shortDate
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppRichText
@@ -76,15 +79,10 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val BUBBLE_MAX = 560.dp
-private val REPLY_PULL = 72.dp
 private const val SWIPE_RESIST = 0.5f
 
 /** "14:05" for today, otherwise the day ("Dec 12"), on this phone's clock as the web uses the browser's. */
@@ -92,8 +90,9 @@ private const val SWIPE_RESIST = 0.5f
 internal fun postTime(at: Instant): String {
     val zone = ZoneId.systemDefault()
     val local = at.atZone(zone)
-    return if (local.toLocalDate() == LocalDate.now(zone)) {
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(local)
+    val clock = clockFormat()
+    return if (local.toLocalDate() == LocalAppClock.current.now().atZone(zone).toLocalDate()) {
+        clock.format(local)
     } else {
         shortDate(local.toOffsetDateTime().toString())
     }
@@ -125,7 +124,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
         horizontalAlignment = if (post.mine) Alignment.End else Alignment.Start
     ) {
         Column(
-            Modifier.widthIn(max = BUBBLE_MAX)
+            Modifier.widthIn(max = Sizes.chatBubbleMax)
                 .background(if (post.mine) AppTheme.colors.accentSoft else AppTheme.colors.surface, Radii.panel)
                 .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
                 .longPressFor { actions.onMore(post) }
@@ -139,6 +138,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
             if (post.afterRestart) RowDetail(stringResource(R.string.agents_chat_after_restart))
+            if (post.stopped) RowDetail(stringResource(R.string.agents_chat_stopped))
             if (post.steps > 0) {
                 StepsFold(post, state, actions.onEvent)
             } else {
@@ -247,7 +247,7 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
                 color = if (status == MessageStatus.FAILED) AppTheme.colors.signal else AppTheme.colors.ink3,
                 style = AppTheme.type.caption
             )
-            if (status == MessageStatus.FAILED && post.queuedOnPhone == null) {
+            if (status.canSendAgain() && post.queuedOnPhone == null) {
                 AppButton(
                     stringResource(R.string.agents_chat_send_again),
                     { onEvent(ChatEvent.SendAgain(post)) },
@@ -267,11 +267,15 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
     }
 }
 
-/** The marks the web uses: ✓ sent, ✓✓ read or answered, ◷ waiting, ✕ not sent, ! failed. */
+/** A message that failed or that you stopped can be sent again, as on the web. */
+private fun MessageStatus.canSendAgain() = this == MessageStatus.FAILED || this == MessageStatus.STOPPED
+
+/** The marks the web uses: ✓ sent, ✓✓ read or answered, ◷ waiting, ✕ not sent, ! failed, ■ stopped. */
 private fun MessageStatus.mark(): String = when (this) {
     MessageStatus.SENT -> "✓"
     MessageStatus.READ, MessageStatus.ANSWERED -> "✓✓"
     MessageStatus.FAILED -> "!"
+    MessageStatus.STOPPED -> "■"
     MessageStatus.NOT_SENT -> "✕"
     MessageStatus.UNKNOWN -> ""
     else -> "◷"
@@ -283,15 +287,18 @@ private const val NO_ANSWER_TICK_MS = 30_000L
 @Composable
 private fun noAnswerText(post: ChatPost): String {
     val due = awaitsAnswer(post)
-    val now by produceState(Instant.now(), due) {
+    val clock = LocalAppClock.current
+    var now by remember { mutableStateOf(clock.now()) }
+    LaunchedEffect(due) {
+        now = clock.now()
         while (due) {
-            value = Instant.now()
             delay(NO_ANSWER_TICK_MS)
+            now = clock.now()
         }
     }
     val waited = noAnswerFor(post, now) ?: return ""
     val hours = waited.toHours()
-    val minutes = waited.toMinutesPart()
+    val minutes = waited.minusHours(hours).toMinutes().toInt()
     return when {
         hours == 0L -> stringResource(R.string.agents_chat_no_answer_min, waited.toMinutes())
         minutes == 0 -> stringResource(R.string.agents_chat_no_answer_h, hours)
@@ -309,6 +316,7 @@ private fun statusWords(status: MessageStatus, recipient: Recipient?): String {
 private fun MessageStatus.word(): Int = when (this) {
     MessageStatus.SENDING -> R.string.chat_status_sending
     MessageStatus.FAILED -> R.string.chat_status_failed
+    MessageStatus.STOPPED -> R.string.chat_status_stopped
     MessageStatus.WAITING_FOR_APPROVAL -> R.string.chat_status_waiting_for_approval
     MessageStatus.NOT_SENT -> R.string.chat_status_not_sent
     MessageStatus.WAITING -> R.string.chat_status_waiting
@@ -320,6 +328,7 @@ private fun MessageStatus.word(): Int = when (this) {
 
 private fun MessageStatus.phrase(): Int? = when (this) {
     MessageStatus.FAILED -> R.string.chat_phrase_failed
+    MessageStatus.STOPPED -> R.string.chat_phrase_stopped
     MessageStatus.WAITING_FOR_APPROVAL -> R.string.chat_phrase_waiting_for_approval
     MessageStatus.NOT_SENT -> R.string.chat_phrase_not_sent
     MessageStatus.WAITING -> R.string.chat_phrase_waiting
@@ -352,45 +361,84 @@ private fun StepsFold(post: ChatPost, state: AgentChatState, onEvent: (ChatEvent
     if (open) state.steps[post.id]?.let { steps -> StepRows(steps, more = 0) }
 }
 
+/** A tap target that opens what is under it, read by TalkBack as expanded or collapsed: every fold uses it. */
+@Composable
+internal fun Modifier.foldable(open: Boolean, onToggle: () -> Unit): Modifier {
+    val stateWords = stringResource(if (open) R.string.a11y_expanded else R.string.a11y_collapsed)
+    return heightIn(min = Sizes.touchTarget)
+        .clickable(onClick = onToggle)
+        .semantics { stateDescription = stateWords }
+}
+
 /** A line that opens what is under it, read by TalkBack as expanded or collapsed. */
 @Composable
 internal fun Fold(label: String, open: Boolean, onToggle: () -> Unit) {
-    val stateWords = stringResource(if (open) R.string.a11y_expanded else R.string.a11y_collapsed)
-    Row(
-        Modifier.heightIn(min = Sizes.touchTarget)
-            .clickable(onClick = onToggle)
-            .semantics { stateDescription = stateWords },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.foldable(open, onToggle), verticalAlignment = Alignment.CenterVertically) {
         AppText((if (open) "▾ " else "▸ ") + label, style = AppTheme.type.caption, color = AppTheme.colors.ink3)
     }
 }
 
+/**
+ * An answer's steps in order, each helper agent's own tool calls folded under it. While a helper runs, its row says
+ * what it is doing now, so you can tell it is still working.
+ */
 @Composable
 private fun StepRows(steps: List<TurnStep>, more: Int) {
+    val helpers = steps.filter { it.helper }.map { it.id }.toSet()
+    val own = steps.filter { it.parent in helpers }.groupBy { it.parent }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-        steps.forEach { step ->
-            val spoken = "${step.label}, ${stringResource(step.outcome.word())}"
-            AppText(
-                "${step.outcome.mark()} ${step.label}",
-                Modifier.semantics { contentDescription = spoken },
-                style = AppTheme.type.caption,
-                color = if (step.outcome == StepOutcome.FAILED) AppTheme.colors.signal else AppTheme.colors.ink2
-            )
+        steps.filterNot { it.parent in helpers }.forEach { step ->
+            val helperSteps = own[step.id].orEmpty()
+            StepRow(step, now = helperSteps.lastOrNull()?.label?.takeIf { step.outcome == StepOutcome.RUNNING })
+            if (helperSteps.isNotEmpty()) HelperSteps(step.id, helperSteps)
         }
         if (more > 0) RowDetail(stringResource(R.string.agents_chat_steps_more, more))
     }
 }
 
+@Composable
+private fun StepRow(step: TurnStep, now: String? = null) {
+    val spoken = "${step.label}, ${stringResource(step.outcome.word())}" + now?.let { ", $it" }.orEmpty()
+    AppText(
+        "${step.outcome.mark()} ${step.label}" + now?.let { " · $it" }.orEmpty(),
+        Modifier.semantics { contentDescription = spoken },
+        style = AppTheme.type.caption,
+        color = if (step.outcome == StepOutcome.FAILED) AppTheme.colors.signal else AppTheme.colors.ink2
+    )
+}
+
+/** A helper's own steps behind "n steps", indented under its row; opening it survives the live answer redrawing. */
+@Composable
+private fun HelperSteps(helperId: String, steps: List<TurnStep>) {
+    var open by rememberSaveable(helperId) { mutableStateOf(false) }
+    Column(Modifier.padding(start = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        Fold(pluralStringResource(R.plurals.agents_chat_steps, steps.size, steps.size), open) { open = !open }
+        if (open) steps.forEach { StepRow(it) }
+    }
+}
+
+/** "5 steps, 2 helpers working, 1 running" over the steps of an answer being written. */
+@Composable
+private fun stepsLine(steps: List<TurnStep>): String {
+    val helpers = steps.count { it.helper && it.outcome == StepOutcome.RUNNING }
+    val running = steps.count { !it.helper && it.parent.isEmpty() && it.outcome == StepOutcome.RUNNING }
+    var line = pluralStringResource(R.plurals.agents_chat_steps, steps.size, steps.size)
+    if (helpers > 0) line = pluralStringResource(R.plurals.agents_chat_helpers_working, helpers, line, helpers)
+    if (running > 0) line = stringResource(R.string.agents_chat_steps_running, line, running)
+    return line
+}
+
 private fun StepOutcome.mark(): String = when (this) {
     StepOutcome.DONE -> "✓"
     StepOutcome.FAILED -> "✕"
+    StepOutcome.STOPPED -> "■"
     else -> "⟳"
 }
 
 private fun StepOutcome.word(): Int = when (this) {
     StepOutcome.DONE -> R.string.agents_step_done
     StepOutcome.FAILED -> R.string.agents_step_failed
+    StepOutcome.STOPPED -> R.string.agents_step_stopped
     else -> R.string.agents_step_running
 }
 
@@ -404,11 +452,13 @@ internal fun AnswerInProgress(
     colour: Int?,
     answer: LiveAnswer,
     onStop: (() -> Unit)?,
-    pinned: Boolean = false
+    pinned: Boolean = false,
+    answered: Boolean = false,
+    onAnswer: (ToolAsk, Boolean) -> Unit = { _, _ -> }
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .widthIn(max = BUBBLE_MAX)
+            .widthIn(max = Sizes.chatBubbleMax)
             .background(AppTheme.colors.surface, Radii.panel)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
@@ -433,12 +483,58 @@ internal fun AnswerInProgress(
             if (open) AppText(answer.thinking, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         }
         if (answer.steps.isNotEmpty()) {
-            val running = answer.steps.count { it.outcome == StepOutcome.RUNNING }
-            val count = pluralStringResource(R.plurals.agents_chat_steps, answer.steps.size, answer.steps.size)
-            RowDetail(if (running > 0) stringResource(R.string.agents_chat_steps_running, count, running) else count)
+            RowDetail(stepsLine(answer.steps))
             StepRows(answer.steps, answer.moreSteps)
         }
         if (answer.text.isNotEmpty()) LiveText(answer)
+        answer.asking?.let { AskCard(name, it, answered, onAnswer) }
+    }
+}
+
+/**
+ * Permissions "Ask me": the tool call this agent waits on, with Deny and Allow. The agent does nothing until
+ * you answer; while an answer is on its way, or once it arrived, both buttons are greyed until the next live event
+ * takes the card away. An answer that failed to send leaves them on, so you can try again.
+ */
+@Composable
+private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (ToolAsk, Boolean) -> Unit) {
+    val described = stringResource(R.string.agents_chat_ask_group, name)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(AppTheme.colors.waitSoft, Radii.control)
+            .border(Sizes.hairline, AppTheme.colors.wait, Radii.control)
+            .padding(Spacing.sm)
+            .semantics { contentDescription = described },
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        AppRichText(
+            buildAnnotatedString {
+                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
+                append(stringResource(R.string.agents_chat_asks_to, name))
+                pop()
+                append(" ")
+                append(ask.label)
+            }
+        )
+        if (ask.detail.isNotEmpty() && ask.detail != ask.label) {
+            AppText(
+                ask.detail,
+                Modifier.fillMaxWidth()
+                    .heightIn(max = Sizes.askDetailMax)
+                    .background(AppTheme.colors.surface, Radii.small)
+                    .padding(Spacing.xs),
+                style = AppTheme.type.mono
+            )
+        }
+        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AppButton(stringResource(R.string.agents_chat_deny), { onAnswer(ask, false) }, enabled = !answered)
+            AppButton(
+                stringResource(R.string.agents_chat_allow),
+                { onAnswer(ask, true) },
+                style = ButtonStyle.PRIMARY,
+                enabled = !answered
+            )
+        }
     }
 }
 
@@ -495,7 +591,7 @@ internal fun PinnedAnswerHeadline(
     Box(
         modifier.fillMaxWidth()
             .padding(horizontal = Spacing.lg)
-            .widthIn(max = BUBBLE_MAX)
+            .widthIn(max = Sizes.chatBubbleMax)
             .background(AppTheme.colors.surface, Radii.panel)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(horizontal = Spacing.md, vertical = Spacing.xs)
@@ -551,6 +647,31 @@ private fun withMentions(body: String, chat: Chat): AnnotatedString {
     }
 }
 
+/** Two or more agents answering here get one Stop all; a single answer has its own Stop in its bubble. */
+@Composable
+internal fun AnsweringRow(state: AgentChatState, chat: Chat, onEvent: (ChatEvent) -> Unit) {
+    val names = chat.members.filter { it.agentId != null && it.agentId in state.answers }.map { it.name }
+    if (names.size < 2) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val who = stringResource(
+            R.string.agents_chat_names_and,
+            names.dropLast(1).joinToString(", "),
+            names.last()
+        )
+        Box(Modifier.weight(1f)) { RowDetail(stringResource(R.string.agents_chat_several_answering, who)) }
+        AppButton(
+            stringResource(R.string.agents_chat_stop_all),
+            { onEvent(ChatEvent.StopAll) },
+            style = ButtonStyle.QUIET,
+            loading = state.chatBusy
+        )
+    }
+}
+
 /** Your messages waiting while the agent works, oldest first and numbered, each with Edit and Remove. */
 @Composable
 internal fun QueuedStrip(state: AgentChatState, onEvent: (ChatEvent) -> Unit, onEdit: (ChatPost) -> Unit) {
@@ -565,7 +686,18 @@ internal fun QueuedStrip(state: AgentChatState, onEvent: (ChatEvent) -> Unit, on
             .padding(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs)
     ) {
-        RowDetail(stringResource(R.string.agents_chat_queued_title, who))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { RowDetail(stringResource(R.string.agents_chat_queued_title, who)) }
+            // Only an answer being written in this chat can be stopped from here.
+            if (state.answers.isNotEmpty()) {
+                AppButton(
+                    stringResource(R.string.agents_chat_send_now),
+                    { onEvent(ChatEvent.SendNow) },
+                    style = ButtonStyle.QUIET,
+                    loading = state.chatBusy
+                )
+            }
+        }
         queued.forEachIndexed { index, post ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppText(
@@ -600,7 +732,7 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val reduced = AppTheme.reduceMotion
-    val trigger = with(LocalDensity.current) { REPLY_PULL.toPx() }
+    val trigger = with(LocalDensity.current) { Sizes.replyPull.toPx() }
     return this
         .graphicsLayer { translationX = offset.value }
         .draggable(
@@ -622,10 +754,12 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
 @Composable
 private fun Modifier.longPressFor(onLongPress: () -> Unit): Modifier {
     val haptics = LocalHapticFeedback.current
-    return pointerInput(onLongPress) {
+    val current by rememberUpdatedState(onLongPress)
+    // Keyed on nothing that changes while a message streams, so a press in progress is not restarted.
+    return pointerInput(Unit) {
         detectTapGestures(onLongPress = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onLongPress()
+            current()
         })
     }
 }

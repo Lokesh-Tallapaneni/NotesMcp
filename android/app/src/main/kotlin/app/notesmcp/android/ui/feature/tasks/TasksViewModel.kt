@@ -27,6 +27,8 @@ import app.notesmcp.android.ui.common.RefreshState
 import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -59,7 +62,9 @@ class TasksViewModel(
     private val serverTimezone: () -> String?,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     /** The name set in Settings: local tasks under it count as mine. */
-    myName: Flow<String> = flowOf("")
+    myName: Flow<String> = flowOf(""),
+    /** Where the list is filtered, sectioned and counted (off the main thread in the app; inline in tests). */
+    work: CoroutineDispatcher? = null
 ) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
 
@@ -113,14 +118,28 @@ class TasksViewModel(
         }
     }
 
-    val state: StateFlow<TasksUiState> = combine(
+    /** The server's day, emitted again only when it turns: the list is not filtered again every tick. */
+    private val today = minuteTicker().map { ServerDay.today(clock.now(), serverTimezone()) }.distinctUntilChanged()
+
+    private val derived: Flow<TasksUiState> = combine(
         combine(repository.observe(), repository.observeLimits(), myName, ::TaskList),
         repository.lastUpdated(),
         refresh,
         combine(query, search, ::Pair),
-        minuteTicker()
-    ) { tasks, lastUpdated, refreshState, (currentQuery, found), _ ->
-        toUiState(tasks.copy(found = found), lastUpdated, refreshState, currentQuery)
+        today
+    ) { tasks, lastUpdated, refreshState, (currentQuery, found), day ->
+        toUiState(tasks.copy(found = found), lastUpdated, refreshState, currentQuery, day)
+    }.let { flow -> work?.let { flow.flowOn(it) } ?: flow }
+
+    /** The derived list, with only its "Updated n min ago" redone on each tick. */
+    val state: StateFlow<TasksUiState> = combine(derived, repository.lastUpdated(), minuteTicker()) { ui, updated, _ ->
+        if (ui is TasksUiState.Content &&
+            updated != null
+        ) {
+            ui.copy(freshness = Freshness.of(updated, clock.now()))
+        } else {
+            ui
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TasksUiState.Loading)
 
     fun onEvent(event: TasksUiEvent) {
@@ -170,16 +189,15 @@ class TasksViewModel(
         list: TaskList,
         lastUpdated: Instant?,
         refreshState: RefreshState,
-        currentQuery: TaskQuery
+        currentQuery: TaskQuery,
+        today: LocalDate
     ): TasksUiState {
         val now = clock.now()
         if (lastUpdated == null) {
             return refreshState.error?.let { TasksUiState.Error(it) } ?: TasksUiState.Loading
         }
         val tasks = list.tasks
-        val timezone = serverTimezone()
-        val today = ServerDay.today(now, timezone)
-        val zone = ServerDay.zoneOf(timezone)
+        val zone = ServerDay.zoneOf(serverTimezone())
         // Rows the server already matched are only narrowed by tab, done and mine here.
         val local = TaskFilters.apply(tasks, currentQuery, today, zone, list.myName)
         val unfiltered = currentQuery.copy(text = "")

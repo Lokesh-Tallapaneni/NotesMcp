@@ -52,7 +52,7 @@ async def _company(agg: AggregatorService, project: str, name: str = "Google") -
 
 async def _total(agg: AggregatorService, project: str, type_name: str) -> int:
     handle = await record_types.require_type(agg, project, type_name)
-    _, total = await agg.cache.list_records(
+    _, total = await agg.cache.records.list_records(
         handle.row["id"], filters=[], sort=None, limit=1, offset=0, include_archived=True
     )
     return total
@@ -278,7 +278,7 @@ async def test_update_by_id_revalidates_the_whole_record(agg: AggregatorService)
     project = await _jobs_project(agg)
     job_type = await record_types.require_type(agg, project, "Job")
     company = await _company(agg, project)
-    stored = await agg.cache.insert_record(
+    stored = await agg.cache.records.insert_record(
         type_id=job_type.row["id"],
         project_id=project,
         data_json=json.dumps({"title": "t", "company": company, "status": "stale-status"}),
@@ -314,7 +314,7 @@ async def test_delete_is_blocked_while_referenced_and_names_dependents(
         "referrers": [{"id": job.record["id"], "type": "Job", "title": "t", "field": "company"}],
         "total": 1,
     }
-    assert await agg.cache.get_record(company) is not None
+    assert await agg.cache.records.get_record(company) is not None
 
 
 async def test_archive_is_allowed_while_referenced(agg: AggregatorService) -> None:
@@ -322,7 +322,7 @@ async def test_archive_is_allowed_while_referenced(agg: AggregatorService) -> No
     company = await _company(agg, project)
     await _write(agg, project, "Job", {"title": "t", "company": company})
     await records.archive_record(agg, company, True)
-    assert (await agg.cache.get_record(company))["archived"] is True
+    assert (await agg.cache.records.get_record(company))["archived"] is True
     again = await _write(agg, project, "Job", {"title": "u", "company": company})
     assert again.created is True
 
@@ -331,7 +331,7 @@ async def test_delete_unreferenced_record_succeeds(agg: AggregatorService) -> No
     project = await _jobs_project(agg)
     company = await _company(agg, project)
     await records.delete_record(agg, company)
-    assert await agg.cache.get_record(company) is None
+    assert await agg.cache.records.get_record(company) is None
 
 
 async def test_deleting_a_job_frees_its_company_for_deletion(agg: AggregatorService) -> None:
@@ -347,9 +347,10 @@ async def test_link_record_to_a_note_and_remove_the_link(agg: AggregatorService)
     company = await _company(agg, project)
     note = str((await agg.add_item(title="Interview notes")).id)
     await records.link_record(agg, company, note, "related_to")
-    assert [row["item_id"] for row in await agg.cache.list_record_item_links(company)] == [note]
+    links = await agg.cache.records.list_record_item_links(company)
+    assert [row["item_id"] for row in links] == [note]
     await records.link_record(agg, company, note, "related_to", remove=True)
-    assert await agg.cache.list_record_item_links(company) == []
+    assert await agg.cache.records.list_record_item_links(company) == []
 
 
 async def test_link_record_to_a_missing_item_is_not_found(agg: AggregatorService) -> None:

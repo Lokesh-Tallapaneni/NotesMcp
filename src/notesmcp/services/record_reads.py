@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
@@ -36,12 +36,13 @@ from notesmcp.services.pagination import (
     read_record_cursor,
     record_cursor,
 )
+from notesmcp.services.record_reader import (
+    VERSION_FIELD,
+    RecordReader,
+    is_reference,
+)
 from notesmcp.services.record_types import TypeHandle, require_type
 
-CLIP_CHARS = 200
-PREVIEW_ITEMS = 3
-RELATED_SHOWN = 10
-_REFERRER_SCAN = 50
 _FILTERABLE = frozenset(
     {
         FieldKind.TEXT,
@@ -57,8 +58,6 @@ _FILTERABLE = frozenset(
         FieldKind.PERCENT,
     }
 )
-# Not a field: named in ``fields``, a compact row carries the version a write checks against.
-VERSION_FIELD = "updated_at"
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"})
 # What a filter value must be for the fields stored as text.
 _TEXT_LIKE = {
@@ -67,15 +66,6 @@ _TEXT_LIKE = {
     FieldKind.DATETIME: DATETIME_EXAMPLE,
 }
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"]
-
-
-def _is_reference(field: FieldDef | None) -> bool:
-    """A reference field, or a list whose items are references."""
-    if field is None:
-        return False
-    if field.kind is FieldKind.REFERENCE:
-        return True
-    return field.kind is FieldKind.LIST and field.item is not None and _is_reference(field.item)
 
 
 @dataclass(slots=True, frozen=True)
@@ -87,173 +77,14 @@ class RecordFilter:
     value: Any
 
 
-@dataclass(slots=True)
-class _Reader:
-    """Per-call lookups so a page of rows fetches each related type and record once."""
-
-    agg: AggregatorService
-    definitions: dict[str, RecordTypeDef]
-    type_names: dict[str, str]
-    records: dict[str, dict[str, Any] | None] = field(default_factory=dict)
-
-    async def prefetch(self, record_ids: Sequence[str]) -> None:
-        """Read the records not seen yet in one query, so titles of a page cost no extra reads."""
-        missing = sorted({i for i in record_ids if i not in self.records})
-        if not missing:
-            return
-        self.records.update(dict.fromkeys(missing))
-        for record in await self.agg.cache.get_records_by_ids(missing):
-            self.records[str(record["id"])] = record
-
-    async def record(self, record_id: str) -> dict[str, Any] | None:
-        await self.prefetch([record_id])
-        return self.records[record_id]
-
-    async def prefetch_references(
-        self,
-        definition: RecordTypeDef,
-        stored: Sequence[Mapping[str, Any]],
-        names: Sequence[str],
-    ) -> None:
-        """Every record that ``names`` of these records point at, read in one query."""
-        ids: list[str] = []
-        for name in names:
-            if not _is_reference(definition.field(name)):
-                continue
-            for record in stored:
-                value = record["data"].get(name)
-                ids.extend(
-                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
-                )
-        await self.prefetch(ids)
-
-    async def definition(self, type_id: str) -> RecordTypeDef | None:
-        if type_id not in self.definitions:
-            row = await self.agg.cache.get_record_type(type_id)
-            if row is None:
-                return None
-            self.definitions[type_id] = RecordTypeDef.from_json(row["schema"])
-            self.type_names[type_id] = row["name"]
-        return self.definitions[type_id]
-
-    async def title(self, record: Mapping[str, Any]) -> str:
-        """The first summary field of the record that has text, else its id."""
-        definition = await self.definition(record["type_id"])
-        for name in definition.shown_fields() if definition else ():
-            value = record["data"].get(name)
-            if isinstance(value, str) and value:
-                return value if len(value) <= CLIP_CHARS else value[:CLIP_CHARS]
-        return str(record["id"])
-
-    async def title_of(self, record_id: str) -> str:
-        record = await self.record(record_id)
-        return record_id if record is None else await self.title(record)
-
-    async def reference_label(self, record_id: str) -> str:
-        """A referenced record's title, marked when archived so it does not read as live."""
-        record = await self.record(record_id)
-        if record is None:
-            return record_id
-        title = await self.title(record)
-        return f"{title} (archived)" if record["archived"] else title
-
-    async def reference(self, field: FieldDef, value: Any) -> Any:
-        if isinstance(value, list):
-            shown = [i for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
-            return {"count": len(value), "preview": [await self.reference_label(i) for i in shown]}
-        return await self.reference_label(value) if isinstance(value, str) else value
-
-    async def compact(
-        self, definition: RecordTypeDef, record: Mapping[str, Any], names: Sequence[str]
-    ) -> dict[str, Any]:
-        row: dict[str, Any] = {"id": record["id"]}
-        clipped: list[str] = []
-        for name in names:
-            field, value = definition.field(name), record["data"].get(name)
-            if field is None and name == VERSION_FIELD:
-                # For a client that writes the row back without overwriting a newer change.
-                row[name] = record["updated_at"]
-                continue
-            if field is None or value is None:
-                continue
-            if _is_reference(field):
-                row[name] = await self.reference(field, value)
-            elif isinstance(value, str) and len(value) > CLIP_CHARS:
-                row[name] = value[:CLIP_CHARS] + "…"
-                clipped.append(name)
-            else:
-                row[name] = value
-        if clipped:
-            row["text_clipped"] = clipped
-        return row
-
-    async def related(
-        self, definition: RecordTypeDef, record: Mapping[str, Any], include: Sequence[str]
-    ) -> dict[str, Any]:
-        extra: dict[str, Any] = {}
-        expanded: dict[str, list[dict[str, Any]]] = {}
-        for name in include:
-            if name == "referenced_by":
-                extra["referenced_by"] = await self.referenced_by(record["id"])
-                continue
-            if name == "violations":
-                continue
-            value = record["data"].get(name)
-            ids = value if isinstance(value, list) else [value]
-            rows = []
-            for target_id in [i for i in ids if isinstance(i, str)][:RELATED_SHOWN]:
-                target = await self.record(target_id)
-                target_def = await self.definition(target["type_id"]) if target else None
-                if target is not None and target_def is not None:
-                    row = await self.compact(target_def, target, target_def.shown_fields())
-                    if target["archived"]:
-                        row["archived"] = True
-                    rows.append(row)
-            expanded[name] = rows
-        if expanded:
-            extra["related"] = expanded
-        return extra
-
-    async def referenced_by(self, record_id: str) -> list[dict[str, Any]]:
-        counts = await self.agg.cache.count_referrers_by_field(record_id)
-        entries = []
-        for group in counts:
-            referrers, _ = await self.agg.cache.list_referrers(
-                record_id,
-                limit=PREVIEW_ITEMS,
-                include_archived=False,
-                type_id=group["type_id"],
-                field=group["field"],
-            )
-            await self.prefetch([str(row["record_id"]) for row in referrers])
-            titles = [await self.title_of(row["record_id"]) for row in referrers]
-            await self.definition(group["type_id"])
-            entries.append(
-                {
-                    "type": self.type_names.get(group["type_id"], group["type_id"]),
-                    "field": group["field"],
-                    "count": group["count"],
-                    "preview": titles,
-                }
-            )
-        return entries
-
-
 async def compact_record(
     agg: AggregatorService, handle: TypeHandle, record: Mapping[str, Any]
 ) -> dict[str, Any]:
     """One record as the compact row a list shows: its id and the type's summary fields."""
-    reader = _Reader(
+    reader = RecordReader(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
     return await reader.compact(handle.definition, record, handle.definition.shown_fields())
-
-
-async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> dict[str, str]:
-    """Each record's title (its first summary field with text, else its id), read in one query."""
-    reader = _Reader(agg, {}, {})
-    await reader.prefetch(record_ids)
-    return {i: await reader.title_of(i) for i in record_ids}
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -381,7 +212,7 @@ def _sort_ref(definition: RecordTypeDef, order_by: str) -> FieldRef:
         sortable = [f.name for f in definition.fields if is_sortable(f)]
         expected = (
             "a field of the type it points at, by reading that type instead"
-            if _is_reference(field)
+            if is_reference(field)
             else ", ".join(sortable) or "a field that has an order"
         )
         raise RecordValidationError.single("order_by", "invalid_sort", expected, order_by, sortable)
@@ -418,12 +249,12 @@ async def _with_violations(
     if "violations" not in include:
         return response
     ids = [str(row["id"]) for row in response["items"]]
-    return {**response, "violations": await agg.cache.get_violations_by_ids(ids)}
+    return {**response, "violations": await agg.cache.records.get_violations_by_ids(ids)}
 
 
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
     for name in include:
-        if name not in _ROW_EXTRAS and not _is_reference(definition.field(name)):
+        if name not in _ROW_EXTRAS and not is_reference(definition.field(name)):
             raise RecordValidationError.single(
                 "include",
                 "invalid_include",
@@ -438,9 +269,9 @@ def _text(response: Mapping[str, Any]) -> str:
 
 
 async def _one(
-    reader: _Reader, handle: TypeHandle, record_id: str, include: Sequence[str]
+    reader: RecordReader, handle: TypeHandle, record_id: str, include: Sequence[str]
 ) -> dict[str, Any]:
-    record = await reader.agg.cache.get_record(record_id)
+    record = await reader.agg.cache.records.get_record(record_id)
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
@@ -475,7 +306,7 @@ async def matching_records(
     definition = handle.definition
     words = (q or "").strip()
     text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
-    rows, _ = await agg.cache.list_records(
+    rows, _ = await agg.cache.records.list_records(
         handle.row["id"],
         filters=_check_filters(definition, filters),
         sort=None,
@@ -509,11 +340,46 @@ async def find_records(
     response size cap is refused, unless ``fit`` asks for the leading rows that fit instead (with
     ``next_cursor`` at the first row left out); a single row over the cap is refused either way.
     """
+    return await find_records_of(
+        agg,
+        await require_type(agg, project_id, type_name),
+        record_id=record_id,
+        filters=filters,
+        order_by=order_by,
+        order=order,
+        fields=fields,
+        include=include,
+        limit=limit,
+        cursor=cursor,
+        include_archived=include_archived,
+        q=q,
+        fit=fit,
+    )
+
+
+async def find_records_of(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    *,
+    record_id: str | None = None,
+    filters: Sequence[RecordFilter] = (),
+    order_by: str | None = None,
+    order: str = "asc",
+    fields: Sequence[str] | None = None,
+    include: Sequence[str] = (),
+    limit: int = limits.RECORD_DEFAULT_LIMIT,
+    cursor: str | None = None,
+    include_archived: bool = False,
+    q: str | None = None,
+    fit: bool = False,
+) -> dict[str, Any]:
+    """:func:`find_records` for a type already resolved (a board reads many columns of one)."""
     cap = agg.settings.records_max_response_chars
-    handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
-    reader = _Reader(agg, {handle.row["id"]: definition}, {handle.row["id"]: handle.row["name"]})
+    reader = RecordReader(
+        agg, {handle.row["id"]: definition}, {handle.row["id"]: handle.row["name"]}
+    )
     if record_id is not None:
         response = await _one(reader, handle, record_id, include)
     else:
@@ -537,7 +403,7 @@ async def find_records(
 
         after, size = _page_start(cursor, query, limit)
         # One row past the page only says whether there is more.
-        fetched, total = await agg.cache.list_records(
+        fetched, total = await agg.cache.records.list_records(
             handle.row["id"],
             filters=conditions,
             sort=(_sort_ref(definition, order_by), descending) if order_by else None,
@@ -554,7 +420,7 @@ async def find_records(
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
         broken = (
-            await agg.cache.get_violations_by_ids([str(r["id"]) for r in stored])
+            await agg.cache.records.get_violations_by_ids([str(r["id"]) for r in stored])
             if "violations" in include
             else None
         )

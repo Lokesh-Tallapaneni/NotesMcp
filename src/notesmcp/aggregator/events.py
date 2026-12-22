@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import secrets
 from collections import deque
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -36,6 +37,8 @@ SUBSCRIBER_RETRY_AFTER_SECS = 30
 # Sentinel pushed to every subscriber on shutdown; the SSE route ends the stream when it sees it.
 SHUTDOWN_EVENT = "__shutdown__"
 
+# A record or record type of a project changed: ``project_id``, plus ``record_id`` for one record.
+RECORD_EVENT = "record_changed"
 # Events that carry what agents say and do; only a caller who may read agent chats gets them.
 AGENT_EVENT_TYPES = frozenset({"agent_chat", "agent_message", "agent_progress", "agent_session"})
 
@@ -47,6 +50,8 @@ class EventBus:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         # Every published event gets the next ``seq``; the newest ones are kept for replay.
         self._seq = 0
+        # Event ids carry this, so an id from before a restart is never read as one of ours.
+        self.boot = secrets.token_hex(4)
         self._recent: deque[dict[str, Any]] = deque(maxlen=REPLAY_BUFFER_SIZE)
         # Per task context, so a bulk operation folds only its own events, not other requests'.
         self._folded: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
@@ -119,11 +124,19 @@ class EventBus:
                 q.get_nowait()
             q.put_nowait({"type": SHUTDOWN_EVENT})
 
-    def _missed_since(self, last_seq: int) -> list[dict[str, Any]]:
-        """The events after ``last_seq``, or one resync when they are no longer all kept."""
-        if last_seq >= self._seq:
-            # Nothing new, unless the counter restarted with the process (it then starts over).
-            return [] if last_seq == self._seq else [_resync(1, self._seq)]
+    def event_id(self, seq: int) -> str:
+        """The SSE ``id`` of the event numbered ``seq``: this process's boot, then the count."""
+        return f"{self.boot}-{seq}"
+
+    def _missed_since(self, last_event_id: str) -> list[dict[str, Any]]:
+        """The events after the one ``last_event_id`` names, or one resync when they are no
+        longer all kept or the id is not one of this process's (a restart, or garbage)."""
+        boot, _, count = last_event_id.partition("-")
+        if boot != self.boot or not count.isdigit() or int(count) > self._seq:
+            return [_resync(1, self._seq)]
+        last_seq = int(count)
+        if last_seq == self._seq:
+            return []
         missed = [e for e in self._recent if e["seq"] > last_seq]
         complete = bool(missed) and missed[0]["seq"] == last_seq + 1
         if complete and len(missed) < SSE_QUEUE_MAXSIZE:
@@ -132,17 +145,17 @@ class EventBus:
 
     @asynccontextmanager
     async def subscribe(
-        self, *, last_seq: int | None = None
+        self, *, last_event_id: str | None = None
     ) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
         """Yield a per-connection event queue; the queue is unregistered on exit.
 
-        With ``last_seq`` (the ``seq`` of the last event a reconnecting client saw) the queue
+        With ``last_event_id`` (the id of the last event a reconnecting client saw) the queue
         starts with the events published since, or one resync when those are no longer kept.
         """
         if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
             raise TooManySubscribersError(limit=MAX_SSE_SUBSCRIBERS)
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
-        for event in self._missed_since(last_seq) if last_seq is not None else ():
+        for event in self._missed_since(last_event_id) if last_event_id is not None else ():
             q.put_nowait(event)
         self._subscribers.add(q)
         try:

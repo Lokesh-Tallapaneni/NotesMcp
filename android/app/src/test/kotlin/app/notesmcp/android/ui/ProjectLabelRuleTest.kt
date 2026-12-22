@@ -23,13 +23,13 @@ class ProjectLabelRuleTest {
 
     @Test
     fun `the label helper writes the path from the top`() {
-        assertEquals("Payments / Ledger / Refunds", ProjectTree.label(listOf("Payments", "Ledger", "Refunds")))
+        assertEquals("Payments › Ledger › Refunds", ProjectTree.label(listOf("Payments", "Ledger", "Refunds")))
         val tree = listOf(
             ProjectSummary("p", "Payments", false),
             ProjectSummary("l", "Ledger", false, parentId = "p"),
             ProjectSummary("r", "Refunds", false, parentId = "l")
         )
-        assertEquals("Payments / Ledger / Refunds", ProjectTree.pathOf("r", tree))
+        assertEquals("Payments › Ledger › Refunds", ProjectTree.pathOf("r", tree))
     }
 
     @Test

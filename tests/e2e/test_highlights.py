@@ -45,7 +45,19 @@ def _settings(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "signin")
         expect(page.locator("#access-form .kind-card").first).to_be_visible()
-        out["tab_selected"] = page.evaluate(TINT, ["#tab-signin", ".settings-layout"])
+        # The chosen tab's tint is the sliding ink (NM.ink, vertical strip), not the tab itself.
+        ink = "[role=tablist] .tab-ink-v"
+        expect(page.locator(ink)).to_have_count(1)
+        page.wait_for_timeout(300)  # the ink settles on the chosen tab
+        out["tab_selected"] = page.evaluate(TINT, [ink, ".settings-layout"])
+        out["ink_on_tab"] = page.evaluate(
+            """([ink, tab]) => {
+              const a = document.querySelector(ink).getBoundingClientRect();
+              const b = document.querySelector(tab).getBoundingClientRect();
+              return Math.abs(a.top - b.top) < 2 && Math.abs(a.height - b.height) < 2;
+            }""",
+            [ink, "#tab-signin"],
+        )
         page.locator("#tab-keys").hover()
         page.wait_for_timeout(300)
         out["tab_hover"] = page.evaluate(TINT, ["#tab-keys", ".settings-layout"])
@@ -77,6 +89,7 @@ def _settings(server: Server) -> dict[str, Any]:
 async def test_settings_tabs_and_choice_cards_show_hover_and_choice(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _settings(unlocked))
     assert out["tab_selected"] >= 1.3 and out["tab_hover"] >= 1.3, out
+    assert out["ink_on_tab"], out
     assert out["card_checked"] >= 1.3 and out["card_hover"] >= 1.3, out
     assert out["card_border"] == out["accent"], out
 
@@ -111,6 +124,40 @@ async def test_today_shows_the_j_k_cursor_row(seeded: Seeded) -> None:  # noqa: 
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_cursor(seeded))
     assert out["tint"] >= 1.3 and "inset" in out["bar"], out
     assert out["moved"] == 1, out
+
+
+def _high_contrast(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        viewport = {"width": 1280, "height": 900}
+        page = browser.new_context(viewport=viewport, forced_colors="active").new_page()
+        page.goto(f"{seeded.base_url}/today")
+        expect(page.locator("#main .row").first).to_be_visible()
+        page.locator("body").press("j")
+        cursor = page.locator("#main .row.kb-cursor")
+        expect(cursor).to_have_count(1)
+        out = {"cursor": cursor.evaluate("e => getComputedStyle(e).outlineStyle")}
+        page.goto(f"{seeded.base_url}/tasks")
+        ink = page.locator(".tabs .tab-ink").first
+        ink.wait_for(state="attached")
+        out["ink"] = ink.evaluate(
+            "e => [getComputedStyle(e).forcedColorAdjust, getComputedStyle(e).backgroundColor]"
+        )
+        browser.close()
+        return out
+
+
+async def test_high_contrast_keeps_the_cursor_row_and_the_selected_tab(seeded: Seeded) -> None:  # noqa: F811
+    from datetime import UTC, datetime, timedelta
+
+    for index in range(2):
+        await seeded.svc.add_item(
+            title=f"Due {index}", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+        )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _high_contrast(seeded))
+    assert out["cursor"] == "solid", out
+    adjust, colour = out["ink"]
+    assert adjust == "none" and colour not in ("rgba(0, 0, 0, 0)", "transparent"), out
 
 
 def _records_rows(world: World) -> dict[str, Any]:  # noqa: F811

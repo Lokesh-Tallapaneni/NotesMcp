@@ -88,7 +88,7 @@ async def test_github_reset_header_is_an_epoch() -> None:
     clock = _Clock()
     reset = _T0 + timedelta(minutes=5)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
-        mock.get("/repos/o/r").mock(
+        mock.get("/user").mock(
             return_value=httpx.Response(
                 200,
                 json={},
@@ -98,7 +98,7 @@ async def test_github_reset_header_is_an_epoch() -> None:
                 },
             )
         )
-        client = GitHubClient(token="t", owner="o", repo="r")
+        client = GitHubClient(token="t")
         client._clock = clock
         await client.open()
         assert client.ratelimit_reset_wallclock == reset
@@ -108,4 +108,58 @@ async def test_github_reset_header_is_an_epoch() -> None:
         clock.now = reset
         await client._request("GET", "/repos/o/r/issues/1")
         assert issue.called
+        await client.close()
+
+
+async def _refused_with_429(
+    mock: respx.MockRouter, clock: _Clock, headers: dict[str, str]
+) -> tuple[_Client, respx.Route]:
+    route = mock.get("/x").mock(return_value=httpx.Response(429, json={}, headers=headers))
+    mock.get("/ping").mock(return_value=httpx.Response(200, json={}))
+    client = _Client(clock)
+    await client.open()
+    with pytest.raises(AdapterError, match="rate limit"):
+        await client._request("GET", "/x")
+    return client, route
+
+
+async def test_a_429_pauses_requests_until_its_retry_after() -> None:
+    clock = _Clock()
+    with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
+        client, route = await _refused_with_429(mock, clock, {"Retry-After": "30"})
+        asked = route.call_count  # the request and its one retry
+        clock.now = _T0 + timedelta(seconds=29)
+        with pytest.raises(AdapterError, match="rate limit exhausted"):
+            await client._request("GET", "/x")
+        assert route.call_count == asked and client.next_retry_after == _T0 + timedelta(seconds=30)
+        clock.now = _T0 + timedelta(seconds=30)
+        route.mock(return_value=httpx.Response(200, json={}))
+        assert (await client._request("GET", "/x")).status_code == 200
+        await client.close()
+
+
+async def test_a_429_without_retry_after_pauses_for_a_minute() -> None:
+    clock = _Clock()
+    with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
+        client, _ = await _refused_with_429(mock, clock, {})
+        assert client.next_retry_after == _T0 + timedelta(seconds=60)
+        await client.close()
+
+
+async def test_a_github_secondary_limit_403_pauses_requests_too() -> None:
+    clock = _Clock()
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        route = mock.get("/repos/o/r/issues").mock(
+            return_value=httpx.Response(
+                403, json={"message": "secondary rate limit"}, headers={"Retry-After": "120"}
+            )
+        )
+        client = GitHubClient(token="t", clock=clock)
+        with pytest.raises(AdapterError, match="rate limit"):
+            await client._request("GET", "/repos/o/r/issues")
+        asked = route.call_count
+        with pytest.raises(AdapterError, match="rate limit exhausted"):
+            await client._request("GET", "/repos/o/r/issues")
+        assert route.call_count == asked
+        assert client.next_retry_after == _T0 + timedelta(seconds=120)
         await client.close()

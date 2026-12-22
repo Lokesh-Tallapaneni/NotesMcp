@@ -44,20 +44,22 @@ def test_metrics_report_turn_outcomes_and_times_of_the_last_hour(
     cache = client.app.state.service.cache
 
     async def seed() -> None:
-        agent = await cache.add_managed_agent(
+        agent = await cache.agents.add_managed_agent(
             agent_id="ag1", name="Builder", runtime="claude", workdir=".",
             permission_mode="read-only", key_prefix="amy", settings={},
         )  # fmt: skip
         now = datetime.now(UTC)
         for n, (outcome, secs) in enumerate([("done", 4), ("done", 10), ("failed", 2)]):
-            turn = await cache.add_agent_turn(agent.id, message_id=f"m{n}", peer=LOCAL, attempt=1)
-            await cache.update_agent_turn(turn.id, outcome=outcome)
+            turn = await cache.agents.add_agent_turn(
+                agent.id, message_id=f"m{n}", peer=LOCAL, attempt=1
+            )
+            await cache.agents.update_agent_turn(turn.id, outcome=outcome)
             await cache._db.execute(
                 "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
                 ((now - timedelta(seconds=secs)).isoformat(), now.isoformat(), turn.id),
             )
-        old = await cache.add_agent_turn(agent.id, message_id="old", peer=LOCAL, attempt=1)
-        await cache.update_agent_turn(old.id, outcome="timed_out")
+        old = await cache.agents.add_agent_turn(agent.id, message_id="old", peer=LOCAL, attempt=1)
+        await cache.agents.update_agent_turn(old.id, outcome="timed_out")
         await cache._db.execute(
             "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
             (
@@ -78,8 +80,8 @@ def test_metrics_report_turn_outcomes_and_times_of_the_last_hour(
 
 def test_metrics_count_refused_agent_sends_by_reason(client: TestClient) -> None:  # noqa: F811
     for n in range(BROADCAST_BURST + 1):
-        client.post("/api/v1/agents/broadcast", json={"body": f"b{n}"})
-    r = client.post("/api/v1/agents/send", json={"to_prefix": "nobody", "body": "hi"})
+        client.post("/api/v1/messages/broadcast", json={"body": f"b{n}"})
+    r = client.post("/api/v1/messages", json={"to_prefix": "nobody", "body": "hi"})
     assert r.status_code == 404, r.text
     text = client.get("/metrics").text
     assert 'notesmcp_agent_send_refusals{code="rate_limited"} 1.0' in text

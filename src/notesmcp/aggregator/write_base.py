@@ -20,7 +20,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
+from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
@@ -57,6 +57,8 @@ logger = logging.getLogger(__name__)
 
 # Lock name for keyed creates: replay check, create and key record run as one step.
 _IDEMPOTENT_CREATES = "__idempotent_creates__"
+# Lock name for keyed actions too long for one transaction (many items, provider calls).
+_IDEMPOTENT_ACTIONS = "__idempotent_actions__"
 
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
 REMOTE_OPS = frozenset(REMOTE_WRITES)
@@ -107,7 +109,6 @@ class WriteBase(WriteGate):
     _idempotency_ttl: timedelta
     _project_names: asyncio.Lock
     _review_lock: asyncio.Lock
-    _spawn_locks: KeyedLocks
     # The body-changed hooks (wikilinks among them), run before the write returns.
     _body_hooks: Callable[[BodyChanged], Awaitable[None]]
 
@@ -245,6 +246,30 @@ class WriteBase(WriteGate):
                     live_after=self._clock() - self._idempotency_ttl,
                     response=response,
                 )
+            return response
+
+    async def run_once_at_least(
+        self,
+        kind: str,
+        idempotency_key: str | None,
+        fields: dict[str, Any],
+        run: Callable[[], Awaitable[tuple[str, str]]],
+    ) -> str:
+        """``run_once`` for work that cannot share one transaction, such as calls to providers.
+
+        At least once: a crash between the work and saving the key lets a retry run it again, so
+        it suits work that ends the same when run twice (setting a value, not adding one).
+        """
+        if idempotency_key is None:
+            return (await run())[1]
+        key = validate_idempotency_key(idempotency_key)
+        request_hash = _fingerprint(fields)
+        async with self._lock(_IDEMPOTENT_ACTIONS):
+            record = await self._replayed_record(kind, key, request_hash)
+            if record is not None and record.response is not None:
+                return record.response
+            target_id, response = await run()
+            await self._remember_key(kind, key, target_id, request_hash, response=response)
             return response
 
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:
@@ -388,9 +413,9 @@ class WriteBase(WriteGate):
     ) -> Item:
         """Shared load -> merge -> branch -> reload -> enrich for state mutations.
 
-        On a remote source the per-source lock is held across the remote write
-        and the cache write so an in-flight sync cannot clobber the new row
-        with stale upstream data.
+        On a remote source the write lock is held across the remote write and the
+        cache write, and the item is held from a sync running meanwhile, so the
+        sync cannot clobber the new row with stale upstream data.
         """
 
         async def apply(row: dict[str, Any]) -> None:

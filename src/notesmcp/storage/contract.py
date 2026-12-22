@@ -44,6 +44,15 @@ class Cursor(Protocol):
 SearchClause = tuple[bool, list[list[str]]]
 
 
+def is_whole_word_only(word: str) -> bool:
+    """A word of one ASCII letter or digit, matched as a whole word, never as a prefix.
+
+    As a prefix it would expand over every indexed word starting with it (about half a second per
+    keystroke on 600 items); one CJK character stays a prefix, since it starts real words.
+    """
+    return len(word) == 1 and word.isascii() and word.isalnum()
+
+
 @dataclass(frozen=True, slots=True)
 class SearchMatch:
     """What a ranked search over ``items`` (unaliased) adds to its query on this backend.
@@ -68,7 +77,21 @@ class SearchIndex(Protocol):
         ...
 
     def phrase(self, words: list[str]) -> SearchMatch:
-        """Items whose text holds ``words`` next to each other, in order."""
+        """Candidates whose text holds ``words`` next to each other, in order.
+
+        A narrowing step, not an answer: SQLite looks in the body only, Postgres in the whole
+        search document (title, tags and project too), so the caller checks the text itself.
+        Ranking differs as well (bm25 against ts_rank); never depend on the order across backends.
+        """
+        ...
+
+    def title_candidates(self, text: str) -> tuple[str, tuple[Any, ...]] | None:
+        """A clause on ``items`` keeping the rows whose title may contain ``text``, or None.
+
+        A narrowing step for a substring search through a trigram index: the caller still checks
+        the title itself. None when the backend's own ``lower(title) LIKE`` already uses an index
+        or the text cannot narrow (too short, wildcards, not ASCII).
+        """
         ...
 
     async def rebuild(self) -> None:
@@ -146,8 +169,29 @@ class Database(Protocol):
         right after the table and its alias; empty where the planner takes no such hint."""
         ...
 
+    def migration_block(self, *, rebuild: bool) -> AbstractAsyncContextManager[Database]:
+        """A block for one migration file and its version row, with no statement time limit.
+
+        ``rebuild`` (a file marked ``-- rebuild``) lets it drop and recreate a table without the
+        drop cascading into child rows; every reference must still hold when it commits.
+        """
+        ...
+
     async def backup_before_migrate(self, target_version: int) -> str | None:
         """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
+        ...
+
+    async def refresh_planner_stats(self) -> None:
+        """Let the query planner learn the data's shape, run inside a write block."""
+        ...
+
+    def claim_background_work(self) -> bool:
+        """Whether this process runs the timed syncs and scheduled jobs for this database.
+
+        One process does at a time, so stdio sessions and a web server on the same database do
+        not each call the providers and run the jobs. Never blocks; asked again on every tick,
+        so another process takes over when the one doing the work ends.
+        """
         ...
 
 
@@ -160,4 +204,5 @@ __all__ = [
     "SearchClause",
     "SearchIndex",
     "SearchMatch",
+    "is_whole_word_only",
 ]

@@ -135,7 +135,7 @@ def test_a_wrong_json_type_is_a_4xx_never_a_500(client: TestClient) -> None:  # 
 def test_record_types_lists_two_levels(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client)
     one = client.get(f"/api/v1/record-types?project_id={project}", headers=H).json()
-    assert [t["name"] for t in one["types"]] == ["Company", "Contact", "Job"]
+    assert [t["name"] for t in one["items"]] == ["Company", "Contact", "Job"]
     two = client.get(f"/api/v1/projects/{project}/record-types/Job", headers=H).json()
     assert two["name"] == "Job" and two["key_fields"] == ["company", "title"]
 
@@ -155,21 +155,45 @@ def test_edit_type_needs_confirmation_for_a_breaking_change_and_archive_hides_it
     assert refused.status_code == 409 and "1 record" in refused.json()["message"]
     applied = client.put(path, json={"definition": edited, "confirm_breaking": True}, headers=H)
     assert applied.status_code == 200 and applied.json()["version"] == 2
-    assert client.post(f"{path}/archive", headers=H).status_code == 200
-    assert type_id["types"]
+    assert client.patch(path, json={"archived": True}, headers=H).status_code == 200
+    assert type_id["items"]
+
+
+def test_an_archived_type_is_restored_with_its_records(client: TestClient) -> None:  # noqa: F811
+    row = _define(client, _project(client, "Restore"), "Company")
+    _write(client, row["project_id"], "Company", {"name": "Acme"})
+    path = f"/api/v1/record-types/{row['id']}"
+    assert client.patch(path, json={"archived": True}, headers=H).status_code == 200
+    assert _find(client, row["project_id"], "Company").status_code == 404
+    restored = client.patch(path, json={"archived": False}, headers=H)
+    assert restored.status_code == 200 and not restored.json()["archived"]
+    assert _find(client, row["project_id"], "Company").json()["total"] == 1
+    assert client.patch(path, json={"archived": True}, headers=H).status_code == 200
+    _define(client, row["project_id"], "Company")
+    taken = client.patch(path, json={"archived": False}, headers=H)
+    assert taken.status_code == 409 and "another type is named" in taken.json()["message"]
 
 
 def test_archive_record_and_link_it_to_a_note(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client)
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]
     note = client.post("/api/v1/items", json={"title": "Interview notes"}, headers=H).json()["id"]
-    link = f"/api/v1/records/{company}/links"
-    made = client.post(link, json={"item_id": note}, headers=H)
+    made = client.post(
+        "/api/v1/links", json={"from_record_id": company, "to_item_id": note}, headers=H
+    )
     assert made.status_code == 201
-    assert made.json() == {"record_id": company, "item_id": note, "link_type": "related_to"}
-    assert client.delete(f"{link}/{note}/related_to", headers=H).status_code == 204
-    assert client.delete(f"{link}/{note}/swap", headers=H).status_code == 422
-    archived = client.post(f"/api/v1/records/{company}/archive", headers=H)
+    assert made.json() == {
+        "from_item_id": None,
+        "from_record_id": company,
+        "to_item_id": note,
+        "link_type": "related_to",
+    }
+    link = f"/api/v1/links?from_record_id={company}&to_item_id={note}"
+    assert client.delete(f"{link}&link_type=related_to", headers=H).status_code == 204
+    assert client.delete(f"{link}&link_type=related_to", headers=H).status_code == 404
+    assert client.delete(f"{link}&link_type=swap", headers=H).status_code == 422
+    archive = {"project_id": project, "type_name": "Company", "record_id": company}
+    archived = client.post("/api/v1/records", json={**archive, "archived": True}, headers=H)
     assert archived.status_code == 200
     assert _find(client, project, "Company").json()["total"] == 0
     assert _find(client, project, "Company", include_archived=True).json()["total"] == 1

@@ -35,7 +35,7 @@ def wake() -> WakeRegistry:
 
 
 async def _archived_ids(cache: UnifiedCache) -> list[str]:
-    return [c.id for c in await agent_chat_views.list_archived(cache)]
+    return [c.id for c in (await agent_chat_views.list_chats(cache)).archived]
 
 
 @pytest.mark.parametrize("kind", ["direct", "pair"])
@@ -43,26 +43,36 @@ async def test_a_direct_or_pair_chat_can_be_archived_and_restored(
     cache: UnifiedCache, kind: str
 ) -> None:
     if kind == "direct":
-        chat = await cache.ensure_direct_chat("plan", now=NOW)
+        chat = await cache.agents.ensure_direct_chat("plan", now=NOW)
     else:
-        chat = await cache.ensure_pair_chat("code", "plan", mode="auto", now=NOW)
+        chat = await cache.agents.ensure_pair_chat("code", "plan", mode="auto", now=NOW)
     await agent_chats.change_chat(cache, chat.id, archived=True)
     assert await _archived_ids(cache) == [chat.id]
     await agent_chats.change_chat(cache, chat.id, archived=False)
     assert await _archived_ids(cache) == []
 
 
-async def test_only_a_group_can_be_renamed(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_direct_chat("plan", now=NOW)
+async def test_a_conversation_is_renamed_but_a_chat_between_two_agents_is_not(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    direct = await cache.agents.ensure_direct_chat("plan", now=NOW)
+    await agent_chats.change_chat(cache, direct.id, name="Mine")
+    renamed = await cache.agents.get_chat(direct.id)
+    assert renamed is not None and renamed.name == "Mine"
+    await messaging.register(cache, prefix="plan", display_name="Plan")
+    await messaging.register(cache, prefix="code", display_name="Code")
+    sent = await messaging.send(cache, wake, from_prefix="plan", to_prefix="code", body="hi")
+    pair = await cache.agents.get_chat_row(sent.id)
+    assert pair is not None and pair.chat_id is not None
     with pytest.raises(ValidationError) as caught:
-        await agent_chats.change_chat(cache, chat.id, name="Mine")
+        await agent_chats.change_chat(cache, pair.chat_id, name="Ours")
     assert caught.value.details()["field"] == "name"
 
 
 async def test_an_answer_to_the_person_brings_an_archived_chat_back(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    chat = await cache.ensure_direct_chat("plan", now=NOW)
+    chat = await cache.agents.ensure_direct_chat("plan", now=NOW)
     await agent_chats.change_chat(cache, chat.id, archived=True)
     await messaging.send_post(
         cache, wake, from_prefix="plan", to_prefixes=[LOCAL], body="done", chat_id=chat.id
@@ -73,7 +83,7 @@ async def test_an_answer_to_the_person_brings_an_archived_chat_back(
 async def test_a_message_held_for_approval_brings_an_archived_chat_back(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    chat = await cache.ensure_pair_chat("code", "plan", mode="approve", now=NOW)
+    chat = await cache.agents.ensure_pair_chat("code", "plan", mode="approve", now=NOW)
     await agent_chats.change_chat(cache, chat.id, archived=True)
     sent = await messaging.send_post(
         cache, wake, from_prefix="plan", to_prefixes=["code"], body="hi"
@@ -85,7 +95,7 @@ async def test_a_message_held_for_approval_brings_an_archived_chat_back(
 async def test_agents_talking_among_themselves_leave_it_archived(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    chat = await cache.ensure_pair_chat("code", "plan", mode="auto", now=NOW)
+    chat = await cache.agents.ensure_pair_chat("code", "plan", mode="auto", now=NOW)
     await agent_chats.change_chat(cache, chat.id, archived=True)
     await messaging.send_post(cache, wake, from_prefix="plan", to_prefixes=["code"], body="hi")
     assert await _archived_ids(cache) == [chat.id]
@@ -94,7 +104,7 @@ async def test_agents_talking_among_themselves_leave_it_archived(
 async def test_an_archived_direct_chat_leaves_the_list_and_is_counted(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    chat = await cache.ensure_direct_chat("plan", now=NOW)
+    chat = await cache.agents.ensure_direct_chat("plan", now=NOW)
     await messaging.send_post(
         cache, wake, from_prefix=LOCAL, to_prefixes=["plan"], body="hi", chat_id=chat.id
     )

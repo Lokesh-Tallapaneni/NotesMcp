@@ -9,6 +9,7 @@ import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentGroupUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
@@ -48,15 +49,18 @@ class DefaultCatalogEditor(
 
     private fun needsAdmin(action: CatalogAction) =
         action is CatalogAction.SetRule ||
-            action is CatalogAction.SyncSource ||
-            action == CatalogAction.SyncAll ||
+            action.touchesSource() ||
             action is CatalogAction.DeleteForever ||
-            action == CatalogAction.EmptyArchive ||
+            action is CatalogAction.EmptyArchive ||
             action is CatalogAction.RunAgent ||
             action is CatalogAction.ArchiveChat ||
             action is CatalogAction.RestoreChat ||
+            action is CatalogAction.RestoreGroup ||
             action is CatalogAction.SendHeld ||
             action is CatalogAction.DeclineHeld
+
+    private fun CatalogAction.touchesSource() =
+        this is CatalogAction.SyncSource || this is CatalogAction.DisconnectSource || this == CatalogAction.SyncAll
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -82,6 +86,9 @@ class DefaultCatalogEditor(
 
     private suspend fun send(action: CatalogAction): AppResult<CatalogDone> = when (action) {
         is CatalogAction.SyncSource -> api.syncSource(action.name).flatMap(::syncOutcome)
+        is CatalogAction.DisconnectSource -> api.disconnectSource(action.name, action.purge).map {
+            if (it.envOverrides.isEmpty()) CatalogDone.DONE else CatalogDone.STILL_CONNECTED
+        }
         is CatalogAction.UnarchiveProject -> projects.unarchive(action.projectId).map {
             if (it.movedToRoot) CatalogDone.MOVED_TO_ROOT else CatalogDone.DONE
         }
@@ -94,6 +101,7 @@ class DefaultCatalogEditor(
         is CatalogAction.MoveProject -> projects.move(action.projectId, action.parentId)
         is CatalogAction.CreateTag -> api.createTag(storedTagName(action.name)).map { }
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
+        is CatalogAction.SetProjectTarget -> projects.setTarget(action.projectId, action.target?.trim())
         is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
         is CatalogAction.StarProject -> projects.star(action.projectId, action.starred)
         is CatalogAction.UnarchiveProject -> error("a restore is read by send")
@@ -106,12 +114,17 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteView -> api.savedViewEdits.delete(action.id)
         is CatalogAction.SetRule -> api.agents.setRule(action.rule, action.enabled)
         is CatalogAction.SyncSource -> error("a source sync is read by syncOutcome")
+        is CatalogAction.DisconnectSource -> error("a disconnect is read by send")
         CatalogAction.SyncAll -> api.syncAllSources()
-        is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
-        CatalogAction.EmptyArchive -> api.emptyArchive()
+        is CatalogAction.DeleteForever -> api.archive.deleteForGood(action.ids)
+        is CatalogAction.EmptyArchive -> api.archive.empty()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
+        is CatalogAction.RestoreGroup -> api.agents.updateGroup(
+            action.groupId,
+            AgentGroupUpdateRequestDto(archived = false)
+        )
         is CatalogAction.SendHeld -> api.agents.approve(action.messageIds)
         is CatalogAction.DeclineHeld -> api.agents.decline(action.messageId, action.reason)
     }

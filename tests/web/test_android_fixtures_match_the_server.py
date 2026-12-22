@@ -35,10 +35,15 @@ CASES = [
     ("saved_views", "/api/v1/saved-views?scope=tasks"),
     ("queries_stats", "/api/v1/queries/stats"),
     ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
-    ("inbox_changes", "/api/v1/inbox/changes"),
-    ("activity_feed", "/api/v1/activity/feed"),
+    ("search_no_hits", "/api/v1/queries/search?q=zzzqqx&remote=off"),
+    ("inbox_changes", "/api/v1/changes?review=pending"),
+    ("activity_feed", "/api/v1/changes?days=30"),
     ("settings_appearance", "/api/v1/settings/appearance"),
     ("settings_phone_tabs", "/api/v1/settings/phone-tabs"),
+    ("agents_view", "/api/ui/agents/view"),
+    ("agent_groups_view", "/api/ui/agent-groups/view"),
+    ("agent_conversation_limits", "/api/v1/agents/limits"),
+    ("agent_sessions_form", "/api/v1/agents"),
 ]
 
 # Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.
@@ -52,9 +57,19 @@ MAPS = {
     "by_source",
     "by_status",
     "by_tag",
+    "priorities",
 }
 # Fields a route only sends when it has something to say.
-OPTIONAL = {"next_cursor", "total", "error", "last_error", "warnings", "snippet"}
+OPTIONAL = {
+    "next_cursor",
+    "total",
+    "error",
+    "last_error",
+    "warnings",
+    "snippet",
+    "did_you_mean",
+    "did_you_mean_count",
+}
 
 
 @pytest.fixture(scope="module")
@@ -212,6 +227,60 @@ def test_the_recorded_rule_breaks_have_only_fields_the_server_still_sends(
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 
+BOARD_TYPE = {**PIPELINE, "name": "board_deal"}
+
+
+def test_the_recorded_board_has_only_fields_the_server_still_sends(client: TestClient) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": BOARD_TYPE}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    for values in ({"name": "Acme", "stage": "new"}, {"name": "Dune", "stage": "lost"}):
+        client.post(
+            "/api/v1/records",
+            json={"project_id": project, "type_name": "board_deal", "values": values},
+            headers=H,
+        )
+    r = client.post(
+        "/api/ui/records/board",
+        json={
+            "project_id": project,
+            "type_name": "board_deal",
+            "field": "stage",
+            "fields": ["name", "stage", "updated_at"],
+        },
+        headers=H,
+    )
+    assert r.status_code == 200, r.text[:200]
+    recorded = json.loads((FIXTURES / "record_board.json").read_text(encoding="utf-8"))
+    live = r.json()
+    # Columns differ in what they hold; compare one filled column with one live filled column.
+    gone = _missing({**recorded, "columns": []}, live, "record_board")
+    filled = [c for c in live["columns"] if c["items"]]
+    gone += _missing(recorded["columns"][0], filled[0], "record_board.columns[]")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_the_recorded_map_has_only_fields_the_server_still_sends(client: TestClient) -> None:
+    # The Map lists only items on a dependency edge, so it needs one to answer with nodes.
+    ids = [
+        client.post("/api/v1/items", json={"title": t, "is_task": True}, headers=H).json()["id"]
+        for t in ("Blocker", "Blocked")
+    ]
+    made = client.post(
+        "/api/v1/links",
+        json={"from_item_id": ids[0], "to_item_id": ids[1], "link_type": "blocks"},
+        headers=H,
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    r = client.get("/api/ui/map", headers=H)
+    assert r.status_code == 200 and r.json()["nodes"], r.text[:200]
+    recorded = json.loads((FIXTURES / "map.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, r.json(), "map")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
 def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
     client: TestClient,
 ) -> None:
@@ -221,7 +290,7 @@ def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
         json={"title": "Late", "is_task": True, "project_id": project, "due": "2020-01-02"},
         headers=H,
     )
-    live = client.get("/api/v1/tasks/by-project", headers=H).json()
+    live = client.get("/api/ui/tasks/by-project", headers=H).json()
     recorded = json.loads((FIXTURES / "tasks_by_project.json").read_text(encoding="utf-8"))
     # "projects" and "health" are keyed by project id; one recorded project is held against Dated.
     one = next(iter(recorded["projects"].values()))

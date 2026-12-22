@@ -18,7 +18,9 @@ from tests.e2e.test_agent_chats import (
     H,
     Live,
     _agent,
+    _back_to_cards,
     _browse,
+    _card,
     _open_chat,
     _say,
     live,
@@ -104,7 +106,9 @@ async def test_the_header_time_counts_while_the_agent_answers(live: Live) -> Non
         expect(chat.locator("[data-progress] .ac-body")).to_have_text("Working on it")
         head = chat.locator("[data-ac-state]")
         expect(head).to_contain_text("Answering a message 0:02", timeout=5000)
-        dot = page.locator(".ac-list [data-chat] .as-working").first
+        # The agent's card beside the chat says it works, with a pulsing dot.
+        _back_to_cards(page)
+        dot = _card(page, "agent", "Planner").locator(".as-working")
         pulse = dot.evaluate("el => getComputedStyle(el, '::before').animationName")
         gate.set()
         return {"pulse": pulse}
@@ -148,7 +152,52 @@ async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:
     assert out["live_rows"] == ["✓ Read the notes (done)", "⟳ Search items (running)"]
     assert out["live_open"] is True
     assert out["closed"] is True
-    assert out["stored"] == out["live_rows"]
+    # A step still running when the answer ended is kept as stopped, not left spinning.
+    assert out["stored"] == ["✓ Read the notes (done)", "■ Search items (stopped)"]
+
+
+async def test_a_helper_shows_what_it_is_doing_and_its_own_steps_fold_under_it(
+    live: Live,
+) -> None:
+    gate = _streaming(
+        live,
+        [
+            Progress("step", step_id="s1", label="Read the notes", outcome="done"),
+            Progress("step", step_id="h1", label="Helper: Check the app", helper=True),
+            Progress("step", step_id="c1", label="Read app.kt", outcome="done", parent="h1"),
+            Progress("step", step_id="c2", label="Ran gradle test", parent="h1"),
+        ],
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        steps = chat.locator("[data-progress] .ac-steps")
+        expect(steps.locator("summary").first).to_have_text("4 steps, 1 helper working")
+        helper = steps.locator(".ac-helper")
+        helper_line = " ".join(helper.inner_text().split())
+        folded = helper.locator("details.ac-helper-steps")
+        was_open = folded.evaluate("d => d.open")
+        folded.locator("summary").click()
+        own = _rows(folded.locator(".ac-step"))
+        gate.set()
+        answer = chat.locator(".ac-agent", has_text="done:1")
+        stored = answer.locator("details.ac-steps")
+        stored.locator("summary").click()
+        expect(stored.locator(".ac-helper")).to_have_count(1)
+        return {
+            "helper_line": helper_line,
+            "was_open": was_open,
+            "own": own,
+            "stored_helper": " ".join(stored.locator(".ac-helper").inner_text().split()),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["helper_line"].startswith("⟳ Helper: Check the app (running) · Ran gradle test")
+    assert out["was_open"] is False
+    assert out["own"] == ["✓ Read app.kt (done)", "⟳ Ran gradle test (running)"]
+    # It never reported an end, so once the answer is in it reads stopped, not running forever.
+    assert out["stored_helper"].startswith("■ Helper: Check the app (stopped)")
 
 
 async def test_thinking_is_folded(live: Live) -> None:
@@ -352,3 +401,74 @@ async def test_finished_blocks_show_as_markdown_while_the_answer_streams(live: L
     assert out["cells"] == ["Read", "Planner"]
     assert out["copy"] == 1
     assert out["caret_in_tail"] == 1
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_stop_and_send_now_answers_the_queued_message_next(
+    live: Live, viewport: dict[str, int]
+) -> None:
+    gate = _streaming(live, [Progress("text", "Writing the report")])
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live, "write the report")
+        expect(chat.locator("[data-progress] .ac-body")).to_have_text("Writing the report")
+        _say(chat, "no, the summary")
+        now = chat.locator(".ac-queued [data-ac-send-now]")
+        expect(now).to_have_text("Stop and send now")
+        now.click()
+        toasts = page.locator(".toast-stack")
+        expect(toasts).to_contain_text("Stopped and sent now: no, the summary")
+        expect(chat.locator(".ac-agent", has_text="done:2")).to_be_visible()
+        expect(chat.locator(".ac-queued")).to_be_hidden()
+        first = chat.locator(".ac-mine", has_text="write the report").locator(".ac-status")
+        status = " ".join(first.inner_text().split())
+        gate.set()
+        return {"status": status}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["status"].startswith("■ Stopped by you")
+
+
+async def test_stop_all_shows_while_two_agents_answer_and_stops_both(live: Live) -> None:
+    gate = threading.Event()
+
+    def held(text: str, n: int) -> str:
+        if n == 1:
+            gate.wait(20)
+        return f"done:{n}"
+
+    live.scripts["planner"] = Script(behaviour=held, progress=[Progress("text", "Planning")])
+    live.scripts["builder"] = Script(behaviour=held, progress=[Progress("text", "Building")])
+
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-groups",
+            data={
+                "name": "Launch",
+                "members": [planner["key_prefix"], builder["key_prefix"]],
+                "mode": "auto",
+            },
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Launch")
+        _say(chat, "go, both of you")
+        row = chat.locator(".ac-answering")
+        expect(row).to_contain_text("are answering")
+        words = " ".join(row.inner_text().split())
+        row.get_by_role("button", name="Stop all").click()
+        expect(page.locator(".toast-stack")).to_contain_text("Stopped all answers in Launch")
+        expect(chat.locator("[data-progress]")).to_have_count(0)
+        expect(row).to_be_hidden()
+        gate.set()
+        return {"words": words}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["words"] in (
+        "Builder and Planner are answering Stop all",
+        "Planner and Builder are answering Stop all",
+    )

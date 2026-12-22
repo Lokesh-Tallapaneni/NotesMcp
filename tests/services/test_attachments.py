@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from notesmcp.core.clock import utc_now
 from notesmcp.services import attachments
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -29,12 +30,13 @@ def _agg(folder: Path, *, add_fails: bool = False, row: dict[str, Any] | None = 
     return SimpleNamespace(
         settings=SimpleNamespace(attachments_path=folder),
         cache=SimpleNamespace(add_attachment=add_attachment, get_attachment=get_attachment),
+        clock=utc_now,
     )
 
 
 @pytest.fixture(autouse=True)
 def _any_item_exists(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def require_item(agg: Any, item_id: str) -> None:
+    async def require_item(agg: Any, item_id: str, access: str = "read") -> None:
         return None
 
     monkeypatch.setattr(attachments, "require_item", require_item)

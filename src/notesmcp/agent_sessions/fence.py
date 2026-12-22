@@ -23,7 +23,12 @@ def new_marker() -> str:
 
 def fence(body: str, *, marker: str, writer: str) -> str:
     """``body`` between this turn's markers, naming who wrote it."""
-    return f"<<msg-{marker} from {writer}>>\n{_clean(body)}\n<<end msg-{marker}>>"
+    return f"<<msg-{marker} from {clean_name(writer)}>>\n{_clean(body)}\n<<end msg-{marker}>>"
+
+
+def clean_name(name: str) -> str:
+    """A writer's name on one line, with nothing that can end a fence's opening line early."""
+    return " ".join(_clean(name).replace(">>", "> >").split())
 
 
 def fence_note(marker: str) -> str:

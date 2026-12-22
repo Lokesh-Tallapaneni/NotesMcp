@@ -106,15 +106,16 @@
   };
   NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + NM.clockIn(until); };
   /* Open the menu under ``anchor``; resolves with {until: Date} or null when dismissed. */
-  NM.pickSnooze = function (anchor) {
+  NM.pickSnooze = function (anchor, label) {
+    label = label || "Snooze until";
     return new Promise(function (resolve) {
       var old = document.getElementById("snooze-menu");
       if (old) old.remove();
       var menu = document.createElement("div");
-      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Snooze until");
-      menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
+      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
+      menu.innerHTML = '<div class="menu-head">' + label + "</div>" + NM.snoozeChoices().map(function (c, i) {
         return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
-      }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + NM.todayKey() + '"></label>';
+      }).join("") + '<div class="menu-sep"></div><button type="button" role="menuitem" class="menu-item" data-snooze-pick><span>Pick a date…</span></button>';
       var choices = NM.snoozeChoices();
       var stop = NM.popover(menu, {
         anchor: anchor,
@@ -123,34 +124,47 @@
       });
       function done(v) { stop(true); resolve(v); }
       menu.addEventListener("click", function (e) {
+        // Any other day is the shared date picker (typed words too), at 08:30 as Tomorrow and Next week are.
+        if (e.target.closest("[data-snooze-pick]")) {
+          stop(true);
+          NM.pickDate(anchor, { label: label, clearable: false, min: NM.todayKey() }).then(function (c) {
+            resolve(c && c.date ? { until: NM.atInZone(c.date, 8, 30) } : null);
+          });
+          return;
+        }
         var b = e.target.closest("button.menu-item");
         if (b) done({ until: choices[parseInt(b.getAttribute("data-i"), 10)].until });
-      });
-      menu.querySelector("#snooze-date").addEventListener("change", function () {
-        if (!this.value) return;
-        done({ until: NM.atInZone(this.value, 8, 30) });
       });
     });
   };
 
   /* --- date picker: type "next thu" or pick from the calendar ------------------------------ */
   var LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  /* The due to send when one item moves to day ``key``: its time of day kept, else midnight (as the phone). */
+  NM.dueOnDay = function (key, dueAt) {
+    return key + "T" + (dueAt ? NM.clockIn(new Date(dueAt)) : "00:00") + ":00";
+  };
   var ymd = NM.ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   var fromYmd = NM.fromYmd = function (s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); };
-  /* opts: {value: "YYYY-MM-DD" | "", writesTo: a provider title | ""}; resolves {date} | {clear: true} | null. */
+  var LONG_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var DAY_KEYS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  /* The one date picker: type "next thu" or pick from the calendar.
+     opts: {value: "YYYY-MM-DD" | "", writesTo: a provider title | "", label: the dialog's name (default "Due date"),
+     clearable: false hides No date, min: "YYYY-MM-DD", the first day that can be picked};
+     resolves {date} | {clear: true} | null. */
   NM.pickDate = function (anchor, opts) {
     opts = opts || {};
     return new Promise(function (resolve) {
       var old = document.getElementById("date-menu");
       if (old) old.remove();
-      var selected = opts.value || "";
+      var selected = opts.value || "", min = opts.min || "";
       var view = fromYmd(selected || NM.todayKey());
       view = new Date(view.getFullYear(), view.getMonth(), 1);
       var typed = null, timer = null, seq = 0;
       var box = document.createElement("div");
-      box.id = "date-menu"; box.className = "menu date-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Due date");
+      box.id = "date-menu"; box.className = "menu date-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", opts.label || "Due date");
       function below() { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; }
-      // The calendar re-renders its buttons, so the arrow keys stay with the browser here.
+      // The calendar handles its own arrow keys (a day at a time, a week up and down).
       var stop = NM.popover(box, { anchor: anchor, at: below, arrows: false, onClose: function () { resolve(null); } });
       function place() { var at = below(); NM.placeMenu(box, at.left, at.top, anchor); }
       function done(v) { stop(true); resolve(v); }
@@ -161,46 +175,67 @@
         ["M", "T", "W", "T", "F", "S", "S"].forEach(function (d) { cells += '<span class="dp-dow" aria-hidden="true">' + d + "</span>"; });
         for (var i = 0; i < 42; i++) {
           var d = new Date(start); d.setDate(start.getDate() + i);
-          var key = ymd(d), out = d.getMonth() !== view.getMonth();
-          cells += '<button type="button" class="dp-day' + (out ? " out" : "") + (key === today ? " today" : "") + '" data-day="' + key + '" aria-pressed="' + (key === selected) + '" aria-label="' + d.getDate() + " " + LONG_MONTHS[d.getMonth()] + '">' + d.getDate() + "</button>";
+          var key = ymd(d), out = d.getMonth() !== view.getMonth(), early = min && key < min;
+          cells += '<button type="button" class="dp-day' + (out ? " out" : "") + (key === today ? " today" : "") + '" data-day="' + key + '" aria-pressed="' + (key === selected) + '"' + (early ? " disabled" : "") +
+            ' aria-label="' + LONG_DAYS[d.getDay()] + " " + d.getDate() + " " + LONG_MONTHS[d.getMonth()] + " " + d.getFullYear() + '">' + d.getDate() + "</button>";
         }
         return '<div class="dp-head"><b>' + LONG_MONTHS[view.getMonth()] + " " + view.getFullYear() + '</b><span><button type="button" class="btn quiet" data-dp-step="-1" aria-label="Previous month">\u2039</button><button type="button" class="btn quiet" data-dp-step="1" aria-label="Next month">\u203a</button></span></div><div class="dp-grid">' + cells + "</div>";
       }
-      function paint(keepInput) {
-        var val = keepInput ? box.querySelector("#dp-text").value : "";
-        box.innerHTML = '<input class="field" id="dp-text" placeholder="Type a date, e.g. next thu" aria-label="Type a date" autocomplete="off"><div class="dp-preview meta" id="dp-preview" role="status"></div>' + calendar() +
-          '<div class="dp-foot"><button type="button" class="btn quiet" data-dp-clear>No date</button><span class="meta">' + (opts.writesTo ? "Writes to " + NM.esc(opts.writesTo) : "") + "</span></div>";
-        var input = box.querySelector("#dp-text");
-        input.value = val;
-        input.addEventListener("input", function () {
-          clearTimeout(timer);
-          var mine = ++seq, text = input.value;
-          timer = setTimeout(function () {
-            if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
-            NM.server.dates.parse(text).then(function (r) {
-              if (mine !== seq) return;
-              typed = r;
-              box.querySelector("#dp-preview").innerHTML = NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>";
-            }, function (e) {
-              if (mine !== seq) return;
-              typed = null;
-              var reason = (e.details && e.details.reason) || e.message;
-              box.querySelector("#dp-preview").innerHTML = '<span class="due-over">' + NM.esc(reason) + "</span>";
-            });
-          }, 200);
-        });
-        input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (typed) done({ date: typed.date }); } });
+      /* Only the month redraws, so the typed text stays and focus lands on ``focusing`` (a step button or a day). */
+      function showMonth(focusing) {
+        box.querySelector("#dp-cal").innerHTML = calendar();
+        var again = focusing && box.querySelector(focusing);
+        if (again) again.focus();
         place();
       }
+      box.innerHTML = '<input class="field" id="dp-text" placeholder="Type a date, e.g. next thu" aria-label="Type a date" autocomplete="off"><div class="dp-preview meta" id="dp-preview" role="status"></div><div id="dp-cal">' + calendar() + "</div>" +
+        '<div class="dp-foot">' + (opts.clearable === false ? "<span></span>" : '<button type="button" class="btn quiet" data-dp-clear>No date</button>') + '<span class="meta">' + (opts.writesTo ? "Writes to " + NM.esc(opts.writesTo) : "") + "</span></div>";
+      var input = box.querySelector("#dp-text");
+      input.addEventListener("input", function () {
+        clearTimeout(timer);
+        var mine = ++seq, text = input.value;
+        timer = setTimeout(function () {
+          if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
+          NM.server.dates.parse(text).then(function (r) {
+            if (mine !== seq) return;
+            var early = min && r.date < min;
+            typed = early ? null : r;
+            box.querySelector("#dp-preview").innerHTML = early ? '<span class="due-over">Pick today or a later day.</span>'
+              : NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>";
+          }, function (e) {
+            if (mine !== seq) return;
+            typed = null;
+            var reason = (e.details && e.details.reason) || e.message;
+            box.querySelector("#dp-preview").innerHTML = '<span class="due-over">' + NM.esc(reason) + "</span>";
+          });
+        }, 200);
+      });
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (typed) done({ date: typed.date }); } });
+      box.addEventListener("keydown", function (e) {
+        var day = e.target.closest && e.target.closest("[data-day]");
+        if (!day || !(e.key in DAY_KEYS)) return;
+        e.preventDefault();
+        var next = fromYmd(day.getAttribute("data-day"));
+        next.setDate(next.getDate() + DAY_KEYS[e.key]);
+        var key = ymd(next), there = '[data-day="' + key + '"]:not(.out)';
+        if (box.querySelector(there)) { box.querySelector(there).focus(); return; }
+        view = new Date(next.getFullYear(), next.getMonth(), 1);
+        showMonth(there);
+      });
       box.addEventListener("click", function (e) {
         var day = e.target.closest("[data-day]");
         if (day) { done({ date: day.getAttribute("data-day") }); return; }
         var step = e.target.closest("[data-dp-step]");
-        if (step) { view = new Date(view.getFullYear(), view.getMonth() + parseInt(step.getAttribute("data-dp-step"), 10), 1); paint(true); return; }
+        if (step) {
+          var by = step.getAttribute("data-dp-step");
+          view = new Date(view.getFullYear(), view.getMonth() + parseInt(by, 10), 1);
+          showMonth('[data-dp-step="' + by + '"]');
+          return;
+        }
         if (e.target.closest("[data-dp-clear]")) done({ clear: true });
       });
-      paint(false);
-      box.querySelector("#dp-text").focus();
+      place();
+      input.focus();
     });
   };
 })();

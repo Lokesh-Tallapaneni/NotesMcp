@@ -230,16 +230,21 @@ class CatalogWrites(CallerCache):
         archived = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(archived)
 
-    async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
+    async def unarchive_project(
+        self, project_id: ProjectId, *, expected_updated_at: datetime | None = None
+    ) -> tuple[Project, bool]:
         """Restore one archived project (not its archived sub-projects).
 
         Under an archived or missing parent it comes back at the top level; the flag says so.
         """
         async with self._project_names:
-            return await self._unarchive_project_locked(project_id)
+            return await self._unarchive_project_locked(project_id, expected_updated_at)
 
-    async def _unarchive_project_locked(self, project_id: ProjectId) -> tuple[Project, bool]:
+    async def _unarchive_project_locked(
+        self, project_id: ProjectId, expected_updated_at: datetime | None
+    ) -> tuple[Project, bool]:
         row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         if not row["archived"]:
             return row_to_project(row), False
         parent_id = str(row["parent_id"]) if row["parent_id"] else None
@@ -286,6 +291,14 @@ class CatalogWrites(CallerCache):
         await self._cache.rename_tag(tag_id, new_name)
         change = await self._log_tag_change("rename", tag_id, {"name": [old_name, new_name]})
         return row_to_tag({**row, "name": new_name}), change
+
+    async def update_tag(self, tag_id: str, name: str) -> tuple[Tag, int | None]:
+        """Give a local tag ``name``: a name no other tag has renames it, another tag's name
+        merges it into that tag. Answers the tag that remains and the logged change."""
+        existing = await self._cache.get_tag_by_name(normalize_tag_name(name))
+        if existing is not None and str(existing["id"]) != tag_id:
+            return await self.merge_tags(tag_id, str(existing["id"]))
+        return await self.rename_tag(tag_id, name)
 
     async def merge_tags(self, tag_id: str, into_id: str) -> tuple[Tag, int]:
         """Fold a local tag into another existing tag; answers the tag that remains and the

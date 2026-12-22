@@ -5,6 +5,9 @@ enum class SwipeAction {
     NONE,
     COMPLETE,
     SNOOZE_TOMORROW,
+
+    /** Moves the due date to tomorrow, keeping its time, so an overdue task stops being overdue. */
+    DUE_TOMORROW,
     ARCHIVE;
 
     /** The next choice when the setting is tapped, wrapping around. */

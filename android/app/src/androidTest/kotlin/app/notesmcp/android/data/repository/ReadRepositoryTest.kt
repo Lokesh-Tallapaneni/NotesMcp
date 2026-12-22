@@ -21,9 +21,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.model.MapCluster
 import app.notesmcp.android.domain.model.MapOverview
-import app.notesmcp.android.domain.model.TodayContent
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,8 +203,8 @@ class ReadRepositoryTest {
 
     @Test
     fun agentsAreSavedFromTwoCalls() = runBlocking {
-        routes["/api/v1/agents/connected-keys"] = ok(fixture("agents_connected_keys"))
-        routes["/api/v1/agents/rules"] = ok(fixture("agents_rules"))
+        routes["/api/v1/api-keys/connected"] = ok(fixture("agents_connected_keys"))
+        routes["/api/v1/agent-rules"] = ok(fixture("agents_rules"))
         val agents = reads.agents()
         assertTrue(agents.refresh() is AppResult.Success)
         val overview = agents.observe().first()!!.value
@@ -215,8 +213,8 @@ class ReadRepositoryTest {
 
     @Test
     fun oneFailingCallMeansNothingIsSavedForAnAgentsScreen() = runBlocking {
-        routes["/api/v1/agents/connected-keys"] = ok(fixture("agents_connected_keys"))
-        routes["/api/v1/agents/rules"] = MockResponse().setResponseCode(500).setBody("x")
+        routes["/api/v1/api-keys/connected"] = ok(fixture("agents_connected_keys"))
+        routes["/api/v1/agent-rules"] = MockResponse().setResponseCode(500).setBody("x")
         val agents = reads.agents()
         assertTrue(agents.refresh() is AppResult.Failure)
         assertNull(agents.observe().first())
@@ -232,25 +230,18 @@ class ReadRepositoryTest {
     }
 
     @Test
-    fun inboxCombinesChangesSourcesAndTodaysDueTasks() = runBlocking {
-        routes["/api/v1/inbox/changes"] = ok(fixture("inbox_changes"))
-        routes["/api/v1/sources"] = ok(fixture("sources"))
-        val todayContent = TodayContent(LocalDate.of(2026, 11, 13), emptyList(), emptyList(), emptyList(), emptyList())
-        val today = object : Resource<TodayContent> {
-            override fun observe() = MutableStateFlow<Cached<TodayContent>?>(Cached(todayContent, clock.now()))
-
-            override suspend fun refresh(): AppResult<Unit> = AppResult.Success(Unit)
-        }
-        val inbox = reads.inboxContent(today)
-        assertTrue(inbox.refresh() is AppResult.Success)
-        val content = inbox.observe().first()!!.value
+    fun reviewHoldsTheChangesWaitingOnTheServer() = runBlocking {
+        routes["/api/v1/changes"] = ok(fixture("inbox_changes"))
+        val review = reads.reviewContent()
+        assertTrue(review.refresh() is AppResult.Success)
+        val content = review.observe().first()!!.value
         assertTrue(content.changes.isNotEmpty())
-        assertTrue("a healthy local source is not listed", content.sources.isEmpty())
+        assertTrue(content.changesWaiting >= content.changes.size)
     }
 
     @Test
     fun onlineSearchUsesTheServerAndJump() = runBlocking {
-        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
+        routes["/api/v1/queries/search"] = ok(fixture("search"))
         routes["/api/ui/palette"] = ok(fixture("palette"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(!found.fromSavedData)
@@ -261,7 +252,7 @@ class ReadRepositoryTest {
 
     @Test
     fun searchStillWorksWhenOnlyJumpFails() = runBlocking {
-        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
+        routes["/api/v1/queries/search"] = ok(fixture("search"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(found.jump.isEmpty())
         assertTrue(found.items.isNotEmpty())
@@ -269,7 +260,7 @@ class ReadRepositoryTest {
 
     @Test
     fun aServerErrorOnSearchIsReported() = runBlocking {
-        routes["/api/v1/queries/find-items"] = MockResponse().setResponseCode(500).setBody("x")
+        routes["/api/v1/queries/search"] = MockResponse().setResponseCode(500).setBody("x")
         assertTrue((search.search("x") as AppResult.Failure).error is AppError.ServerTrouble)
     }
 
@@ -335,18 +326,20 @@ class ReadRepositoryTest {
         assertNotNull(dao.observe("item:230").first())
     }
 
-    private val node = """{"id":"a","title":"A","status":"open"},{"id":"b","title":"B","status":"waiting"}"""
+    private val node =
+        """{"id":"a","title":"A","status":"open","source":"local"},""" +
+            """{"id":"b","title":"B","status":"waiting","source":"local"}"""
 
     @Test
     fun aLargeMapListsProjectClusters() = runBlocking {
         exact["/api/ui/map/clusters"] = ok(
             """{"view":"clusters","total":3925,"threshold":120,"clusters":[""" +
-                """{"project_id":"p1","name":"Payments","path":"Eng / Payments","nodes":140,"blocked":61,"overdue":9}]}"""
+                """{"project_id":"p1","name":"Payments","path":"Eng › Payments","nodes":140,"blocked":61,"overdue":9}]}"""
         )
         maps.overview().refresh()
         val overview = maps.overview().observe().first()?.value as MapOverview.Clusters
         assertEquals(3925, overview.total)
-        assertEquals(MapCluster("p1", "Eng / Payments", 140, 61, 9), overview.clusters.single())
+        assertEquals(MapCluster("p1", "Eng › Payments", 140, 61, 9), overview.clusters.single())
     }
 
     @Test
@@ -361,10 +354,13 @@ class ReadRepositoryTest {
 
     @Test
     fun theSavedTreeReadsEveryPageOfTheGraph() = runBlocking {
-        exact["/api/v1/graph?limit=2000"] =
-            ok("""{"items":[{"id":"a","title":"A","status":"open"}],"blocks":[],"next_cursor":"g2"}""")
-        exact["/api/v1/graph?limit=2000&cursor=g2"] =
-            ok("""{"items":[{"id":"b","title":"B","status":"open"}],"blocks":[["a","b"]],"next_cursor":null}""")
+        exact["/api/ui/graph?limit=2000"] =
+            ok("""{"items":[{"id":"a","title":"A","status":"open","source":"local"}],"blocks":[],"next_cursor":"g2"}""")
+        exact["/api/ui/graph?limit=2000&cursor=g2"] =
+            ok(
+                """{"items":[{"id":"b","title":"B","status":"open","source":"local"}],""" +
+                    """"blocks":[["a","b"]],"next_cursor":null}"""
+            )
         assertTrue(reads.graph().refresh() is AppResult.Success)
         val graph = reads.graph().observe().first()?.value!!
         assertEquals(listOf("a", "b"), graph.nodes.map { it.id })

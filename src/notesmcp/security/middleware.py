@@ -19,6 +19,7 @@ from urllib.parse import quote, urlparse
 
 from veloce import RedirectResponse, Request, Response, WebSocket
 
+from notesmcp.core.paths import DESKTOP_PREFIX
 from notesmcp.security._flags import env_flag
 from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
 from notesmcp.security.errors import Forbidden, SessionExpired, error_response
@@ -35,9 +36,12 @@ _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 # Paths exempt from the ENTIRE gate: /health must stay probeable by load
 # balancers, and provider webhooks authenticate via HMAC signatures (they
 # carry no cookies and arrive from provider IP ranges the operator cannot
-# reasonably allowlist). Static assets are needed to render the login page.
+# reasonably allowlist). Static assets are needed to render the login page. The desktop app's
+# controls check the caller is on this computer and carry the running app's per-run token.
 _GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
-_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/healthz", "/readyz"})
+_GATE_EXEMPT_EXACT: frozenset[str] = frozenset(
+    {"/healthz", "/readyz", f"{DESKTOP_PREFIX}/show", f"{DESKTOP_PREFIX}/quit"}
+)
 
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]

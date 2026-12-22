@@ -25,7 +25,7 @@
     var names = Object.keys(res);
     if (!names.length) return "Nothing to sync";
     var count = function (o) { return names.filter(function (k) { return res[k] && res[k].outcome === o; }).length; };
-    if (res.all || count("running")) return "Sync running in the background";
+    if (count("running")) return "Sync running in the background";
     var parts = [count("ok") + " synced"];
     if (count("partial")) parts.push(count("partial") + " partly synced");
     if (count("failed")) parts.push(count("failed") + " failed");
@@ -44,9 +44,9 @@
     var hint = document.getElementById("palette-hint");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
-    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
+    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People", create: "Create" };
     function ordered(list) {
-      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "more"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "create", "more"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -58,6 +58,7 @@
       var v = views[it.id];
       if (!v) {
         preview.innerHTML = '<div class="skeleton s-69a0fd5"></div>';
+        NM.watchSkeleton(preview.firstChild);
         NM.server.items.view(it.id).then(function (d) {
           views[it.id] = d;
           if (items[active] && items[active].id === it.id) showPreview(it);
@@ -67,7 +68,7 @@
       var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
       var body = NM.plainText(v.item.body, 180);
       preview.innerHTML = '<div class="meta">Preview</div><div class="s-f1a3baf">' + (v.item.is_task ? NM.status(v.status) : "") + '<b class="s-1444c6e">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p class="s-f4e719a">' + NM.esc(body) + "</p>" : "") +
-        '<dl class="meta s-c678d60"><dt>Source</dt><dd class="s-ff86846">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
+        '<dl class="meta s-c678d60"><dt>Source</dt><dd class="s-ff86846">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd class=\"s-ff86846\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd class=\"s-ff86846\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
     }
     function paint() {
       if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }
@@ -123,7 +124,10 @@
         var acts = NM.paletteActions.entries(ctx, ctxView, input.value);
         // Before anything is typed: the items opened lately, then the screens the server lists.
         if (!input.value.trim()) acts = acts.concat(NM.recentItems(window.localStorage).list().map(function (r) { return { kind: r.is_task ? "item" : "note", group: "recent", id: r.id, label: r.title, sub: "", href: "/item/" + encodeURIComponent(r.id) }; }));
-        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
+        // Near the end (See all stays last), so Enter still opens the top hit; with no hits Enter creates the task.
+        var typed = input.value.trim();
+        var create = NM.quickAdd && NM.quickAdd.offers(typed) ? [{ kind: "create", group: "create", label: "Create task “" + typed + "”", action: "create-task", text: typed, href: "#" }] : [];
+        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }), create)); active = 0; paint();
         var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
         if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
       }).catch(function () { items = []; paint(); });
@@ -152,9 +156,11 @@
       open();
       ui.mode(Object.assign({}, spec, { apply: function (value) { dlg.close(); spec.apply(value); } }));
     };
-    function runCommand(id) {
+    function runCommand(id, row) {
       dlg.close();
-      if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
+      // Through quick add, so date, tag, priority and project words in the text still apply.
+      if (id === "create-task") NM.quickAdd.session().submit(row.text, {}).then(function (item) { if (item) NM.quickAdd.announce(item); }).catch(function (err) { NM.reportError(err); });
+      else if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
       else if (id === "sync-all") NM.server.sources.sync().then(function (r) { NM.toast(NM.syncSummary(r.results)); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
@@ -163,7 +169,7 @@
       if (!items[i]) return;
       if (items[i].kind === "choice") { if (mode) mode.apply(items[i].value); return; }
       if (items[i].paletteAction) { NM.paletteActions.run(items[i].paletteAction, ctx, ui); return; }
-      if (items[i].action) { runCommand(items[i].action); return; }
+      if (items[i].action) { runCommand(items[i].action, items[i]); return; }
       if (newTab) window.open(items[i].href, "_blank", "noopener");
       else location.href = items[i].href;
     }
@@ -193,7 +199,7 @@
       if (current !== a) return;
       var i = v.item, r = v.relationships || {}, bits = [];
       if (v.project_name) bits.push(NM.esc(v.project_name));
-      bits.push(NM.srcTag(v.source, v.external_id || ""));
+      bits.push(NM.refTag(i.ref), NM.srcTag(v.source));
       var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
       var waits = (r.waits_on || []).length ? '<div class="s-132aa5b">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
@@ -223,7 +229,7 @@
     document.addEventListener("keydown", function (e) {
       var a = linkOf(document.activeElement);
       if (e.key === " " && a) { e.preventDefault(); show(a); }
-      else if (e.key === "Escape" && card) hide();
+      else if (e.key === "Escape" && card) { e.preventDefault(); hide(); }
     });
     document.addEventListener("focusout", function () { if (!over) hide(); });
   }

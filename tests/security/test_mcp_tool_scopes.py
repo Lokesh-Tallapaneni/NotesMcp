@@ -89,7 +89,7 @@ async def test_a_named_source_sync_over_mcp_also_needs_admin(
 
 
 async def _history_ops(server: LiveServer, item_id: str) -> list[str]:
-    body = (await server.get(f"/api/v1/items/{item_id}/history")).json()
+    body = (await server.get(f"/api/v1/changes?item_id={item_id}")).json()
     return [str(c["op"]) for c in body["items"]]
 
 
@@ -172,10 +172,12 @@ async def test_a_source_health_ping_needs_admin_but_summary_and_status_do_not(
     server, svc = live
     key = await ak.mint(svc.cache, label="reader", scope="read")
     headers = {"X-NotesMCP-API-Key": key.token}
-    health = await server.get("/api/v1/sources/local/health", headers=headers)
+    health = await server.get("/api/v1/sources/local?live=true", headers=headers)
     assert health.status_code == 403, health.text
     assert (await server.get("/api/v1/sources", headers=headers)).status_code == 200
     status = await server.get("/api/v1/sources/local", headers=headers)
     assert status.status_code == 200, status.text
-    over_mcp = await _call(server, key.token, "check_source_health", {"name": "local"})
+    listed = await server.get("/api/v1/sources?source=local&live=true", headers=headers)
+    assert listed.status_code == 403, listed.text
+    over_mcp = await _call(server, key.token, "list_sources", {"source": "local", "live": True})
     assert over_mcp.get("isError") is True

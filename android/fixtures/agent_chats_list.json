@@ -21,7 +21,8 @@
         "at": "2026-12-13T10:15:00.000000+00:00",
         "author": "Builder",
         "preview": "Ready for review?"
-      }
+      },
+      "asking": {"id": "k1", "author": "Builder", "label": "Run npm test", "at": "2026-12-13T10:16:00.000000+00:00"}
     },
     {
       "id": "direct:Kp3Lr7Qa",
@@ -64,7 +65,7 @@
       "kind": "group",
       "title": "Launch",
       "mode": "approve",
-      "paused": false,
+      "paused": true, "paused_by_you": true,
       "archived": true,
       "members": [
         {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "limited", "state_text": "Usage limit",

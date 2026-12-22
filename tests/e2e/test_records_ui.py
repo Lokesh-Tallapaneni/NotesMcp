@@ -170,7 +170,7 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
     assert "Stripe" in out["picked"]
     assert out["toast"].startswith("Added Job: Platform Engineer")
     assert "already exists ('Platform Engineer')" in out["clash"] and out["clash_link"] == 1
-    stored = await world.svc.cache.list_records(
+    stored = await world.svc.cache.records.list_records(
         (await record_types.require_type(world.svc, world.project, "Job")).row["id"],
         filters=[],
         sort=None,
@@ -1135,3 +1135,69 @@ async def test_the_editor_offers_the_servers_key_and_list_rules(world: World) ->
     }
     assert out["key_ticks_required"] is True and out["many_key"] == [False, False]
     assert out["long_in_lists"] == [False, False] and out["long_key"] is True
+
+
+def _draft_survives(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/record/{world.ids['job']}")
+        expect(page.locator("#cm-text")).to_be_visible()
+        page.locator("#cm-text").fill("Half a thought")
+        out: dict[str, Any] = {"unsaved": page.evaluate("NM.unsaved && NM.unsaved()")}
+        page.locator("#rec-edit").click()
+        page.locator('#record-form [name="status"]').select_option("offer")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-field="status"]')).to_contain_text("offer")
+        out["after_edit"] = page.locator("#cm-text").input_value()
+        page.locator("#cm-text").fill("Half a thought")
+        page.locator("#rec-archive").click()
+        expect(page.locator("#rec-archive")).to_have_text("Restore")
+        out["after_archive"] = page.locator("#cm-text").input_value()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_editing_or_archiving_a_record_keeps_the_comment_being_typed(world: World) -> None:
+    out = await asyncio.to_thread(_draft_survives, world)
+    assert out == {
+        "unsaved": True,
+        "after_archive": "Half a thought",
+        "after_edit": "Half a thought",
+    }
+
+
+def _archive_type(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        # Company is pointed at by Contact and Job: the dialog names them and nothing changes.
+        page.goto(f"{world.base_url}/records/{world.project}/Company/schema")
+        page.get_by_role("button", name="Archive type…").click()
+        page.locator("#archive-type-go").click()
+        expect(page.locator("#record-form-error")).to_contain_text("point")
+        out["refused"] = page.locator("#record-form-error").inner_text()
+        page.locator("#record-cancel").click()
+        page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
+        page.get_by_role("button", name="Archive type…").click()
+        out["question"] = page.locator("#record-dialog-title").inner_text()
+        out["danger"] = page.locator("#archive-type-go.danger").count()
+        page.locator("#archive-type-go").click()
+        toast = page.locator(".toast.show", has_text="Archived type: Job")
+        expect(toast).to_be_visible()
+        expect(page.locator("#schema-restore")).to_be_visible()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#schema-form")).to_be_visible()
+        out["restored"] = page.locator(".toast.show", has_text="Restored type: Job").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_type_is_archived_from_its_schema_page_and_restored(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_archive_type, world)
+    assert "Contact" in out["refused"] and "Job" in out["refused"], out
+    assert out["question"] == "Archive Job with 1 record?", out
+    assert out["danger"] == 1 and out["restored"] == 1, out
+    # Undo restored it: an archived type would not be found.
+    await record_types.require_type(world.svc, world.project, "Job")

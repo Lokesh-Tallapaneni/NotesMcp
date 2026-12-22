@@ -53,10 +53,10 @@
     var W = width || 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
     var x = function (i) { return left + i * ((W - left - 30) / Math.max(points.length - 1, 1)); }, y = function (v) { return base - v / max * (base - top); };
     var line = function (key, color, dash) { return '<polyline fill="none" stroke="' + color + '" stroke-width="2"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' points="' + points.map(function (p, i) { return x(i) + "," + y(p[key]); }).join(" ") + '"/>'; };
-    var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(new Date(p.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + "</text>"; }).join("");
+    var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(new Date(p.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + "</text>"; }).join("");
     var last = points[points.length - 1];
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Burn-up: scope ' + last.scope + ", done " + last.done + '"><line x1="' + left + '" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>' + line("scope", "var(--ink-3)", true) + line("done", "var(--ink)", false) +
-      '<text x="' + (W - 12) + '" y="' + (Math.max(y(last.scope) - 6, 12) - (last.scope === last.done ? 16 : 0)) + '" font-size="12" fill="var(--ink-2)" text-anchor="end">Scope ' + last.scope + '</text><text x="' + (W - 12) + '" y="' + (y(last.done) - 6) + '" font-size="12" fill="var(--ink)" text-anchor="end">Done ' + last.done + "</text>" + labels + "</svg>";
+      '<text x="' + (W - 12) + '" y="' + (Math.max(y(last.scope) - 6, 12) - (last.scope === last.done ? 16 : 0)) + '" fill="var(--ink-2)" text-anchor="end">Scope ' + last.scope + '</text><text x="' + (W - 12) + '" y="' + (y(last.done) - 6) + '" fill="var(--ink)" text-anchor="end">Done ' + last.done + "</text>" + labels + "</svg>";
   }
   function render(d) {
     view = d;
@@ -85,10 +85,7 @@
     // Nothing posted yet: the section stays hidden; Post update above the figures is how one starts.
     $("updates-section").hidden = !d.updates.length;
     $("tasks-n").textContent = d.tasks.length + " open";
-    $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
-      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "";
-      return line(t, [due, t.waiting_on ? "waits on " + t.waiting_on : ""].filter(Boolean).join(" · "));
-    }).join("") : '<div class="empty">Nothing open in this project.</div>';
+    $("tasks").innerHTML = d.tasks.length ? taskRows(d) : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.
     $("blocking-sec").hidden = !d.blocking.length;
     $("notes-sec").hidden = !d.notes.length;
@@ -96,24 +93,27 @@
     $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
-  function place(projects) {
-    var tree = NM.projectTree(projects), byId = {};
-    tree.forEach(function (e) { byId[e.project.id] = e.project; });
-    var chain = [];
-    for (var at = byId[pid] && byId[byId[pid].parent_id]; at && chain.length < 20; at = byId[at.parent_id]) chain.unshift(at);
-    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + chain.map(function (p) { return ' › <a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a>"; }).join("");
-    var kids = tree.filter(function (e) { return e.project.parent_id === pid; });
-    $("sub-sec").hidden = !kids.length;
-    $("sub-n").textContent = kids.length ? String(kids.length) : "";
-    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row s-9efc871"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
+  function place(p) {
+    var link = function (x) { return '<a class="link" href="/projects/' + encodeURIComponent(x.id) + '">' + NM.esc(x.name) + "</a>"; };
+    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + p.path.map(function (x) { return " › " + link(x); }).join("");
+    $("sub-sec").hidden = !p.children.length;
+    $("sub-n").textContent = p.children.length ? String(p.children.length) : "";
+    $("subprojects").innerHTML = p.children.map(function (x) { return '<div class="row s-9efc871">' + link(x).replace('class="link"', 'class="title grow"') + "</div>"; }).join("");
+  }
+  // The open tasks are drawn a hundred at a time; a refresh keeps as many as were shown.
+  var TASK_STEP = 100, shownTasks = TASK_STEP;
+  function taskRows(d) {
+    var rows = d.tasks.slice(0, shownTasks).map(function (t) {
+      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "";
+      return line(t, [due, t.waiting_on ? "waits on " + t.waiting_on : ""].filter(Boolean).join(" · "));
+    }).join("");
+    var left = d.tasks.length - shownTasks;
+    return rows + (left > 0 ? '<div class="more-bar" role="status"><span class="meta">Showing the first ' + shownTasks + " of " + d.tasks.length + '</span><button type="button" class="btn" data-tasks-more>Show more</button></div>' : "");
   }
   var refresh = NM.page({
     host: function () { return $("error"); },
-    load: function () {
-      NM.server.projects.all({ include_archived: true }).then(function (r) { place(r.items); }).catch(function () {});
-      return NM.server.projects.view(pid);
-    },
-    render: function (d) { $("error").hidden = true; render(d); },
+    load: function () { return NM.server.projects.view(pid); },
+    render: function (d) { $("error").hidden = true; place(d.project); render(d); },
     failed: function (e) {
       $("sub").textContent = "";
       // A project that does not exist is one empty state, without the controls of a project.
@@ -187,9 +187,82 @@
     });
   }
   var dlg = $("update-dialog");
+  /* --- Rename, Move, Archive: the Projects list's row actions, here for the project in view ---------------- */
+  var manage = $("manage-dialog"), manageForm = $("manage-form"), manageDo = null;
+  function openManage(title, go, danger, body, focus, run) {
+    $("pm-h").textContent = title;
+    $("pm-go").textContent = go;
+    $("pm-go").className = "btn " + (danger ? "danger" : "primary");
+    $("pm-body").innerHTML = body;
+    $("pm-err").textContent = "";
+    manageDo = run;
+    manage.showModal();
+    var first = focus ? manage.querySelector(focus) : null;
+    (first || $("pm-cancel")).focus();
+  }
+  function renameProject() {
+    var p = view.project;
+    openManage("Rename " + p.name, "Save", false, '<label class="meta s-9f45cd8" for="pm-name">Name</label><input class="field" id="pm-name" maxlength="200" value="' + NM.esc(p.name) + '">', "#pm-name", function () {
+      var name = $("pm-name").value.trim();
+      if (!name || name === p.name) return Promise.resolve(null);
+      return NM.server.projects.update(pid, { name: name }).then(function () { return "Renamed to " + name; });
+    });
+  }
+  function moveProject() {
+    var p = view.project;
+    NM.server.projects.all().then(function (r) {
+      var active = r.items.filter(function (q) { return !q.archived; });
+      // Never into itself or one of its own sub-projects.
+      var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === pid) return true; } return false; };
+      var targets = active.filter(function (q) { return !inside(q); });
+      openManage("Move " + p.name, "Move", false, '<label class="meta s-9f45cd8" for="pm-parent">Into</label><select class="field" id="pm-parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + "</select>", "#pm-parent", function () {
+        var to = $("pm-parent"), value = to.value || null;
+        if (value === (p.parent_id || null)) return Promise.resolve(null);
+        return NM.server.projects.update(pid, { parent_id: value }).then(function () { return value ? "Moved into " + to.selectedOptions[0].textContent : "Moved to the top level"; });
+      });
+    }).catch(function (err) { NM.toast(err.message); });
+  }
+  function archiveProject() {
+    var p = view.project, c = view.counts, open = Math.max(0, (c.total || 0) - (c.done || 0));
+    openManage("Archive " + p.name + (open ? " with " + open + (open === 1 ? " open task" : " open tasks") : "") + "?", "Archive", true, '<p class="meta">Its tasks and notes are hidden until you restore it.</p>', null, function () {
+      return NM.server.projects.archive(pid).then(function () {
+        NM.toast("Archived: " + p.name, function () { NM.server.projects.restore(pid).then(load).then(NM.refreshNav).catch(function (err) { NM.toast(err.message); }); });
+        return null;
+      });
+    });
+  }
+  manageForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!manageDo) return;
+    $("pm-go").disabled = true;
+    manageDo().then(function (said) {
+      manage.close();
+      if (said) NM.toast(said);
+      return load();
+    }).then(NM.refreshNav).catch(function (err) { $("pm-err").textContent = err.message; })
+      .then(function () { $("pm-go").disabled = false; });
+  });
+
   document.addEventListener("click", function (e) {
+    if (e.target.closest("#project-actions [data-row-more]") && view) {
+      NM.rowMenu(e.target.closest("[data-row-more]"), "Project actions", [["proj-rename", "Rename…"], ["proj-move", "Move…"], ["proj-archive", "Archive…"]]);
+      return;
+    }
+    if (view && e.target.closest("[data-proj-rename]")) { renameProject(); return; }
+    if (view && e.target.closest("[data-proj-move]")) { moveProject(); return; }
+    if (view && e.target.closest("[data-proj-archive]")) { archiveProject(); return; }
+    if (e.target.id === "pm-cancel") { manage.close(); return; }
     var done = e.target.closest('#main [data-act="done"]');
     if (done) { complete(done.getAttribute("data-id"), done); return; }
+    if (e.target.closest("[data-tasks-more]") && view) {
+      // The next hundred arrive below; focus moves to the first of them, where reading goes on.
+      var from = shownTasks;
+      shownTasks += TASK_STEP;
+      $("tasks").innerHTML = taskRows(view);
+      var next = $("tasks").querySelectorAll(".row a.title")[from];
+      if (next) next.focus();
+      return;
+    }
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
     if (e.target.id === "ud-cancel") { dlg.close(); return; }
     if (e.target.id === "restore-project") {

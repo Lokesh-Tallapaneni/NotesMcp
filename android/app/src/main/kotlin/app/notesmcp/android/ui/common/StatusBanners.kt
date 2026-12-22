@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ApiMismatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
@@ -26,14 +27,23 @@ fun StatusBanners(keyRejected: Boolean, onSignIn: () -> Unit, modifier: Modifier
 }
 
 /**
- * Offline or server trouble as a slim one-line chip that floats in the bottom band lists keep free for the + button,
- * so it never pushes the page title or covers a row. Online draws nothing. Spec 6.
+ * Offline, server trouble or an app and server out of step, as a slim one-line chip that floats in the bottom band
+ * lists keep free for the + button, so it never pushes the page title or covers a row. Online and in step draws
+ * nothing. Spec 6.
  */
 @Composable
-fun ConnectionChip(connection: ConnectionState, modifier: Modifier = Modifier) {
+fun ConnectionChip(connection: ConnectionState, modifier: Modifier = Modifier, mismatch: ApiMismatch? = null) {
     when (connection) {
         ConnectionState.OFFLINE -> StatusChip(stringResource(R.string.banner_offline), modifier)
         ConnectionState.SERVER_ERROR -> StatusChip(stringResource(R.string.banner_server_error), modifier)
-        ConnectionState.ONLINE -> Unit
+        ConnectionState.ONLINE -> when (mismatch) {
+            ApiMismatch.APP_IS_OLDER -> StatusChip(stringResource(R.string.chip_update_app), modifier)
+            ApiMismatch.SERVER_IS_OLDER -> StatusChip(stringResource(R.string.chip_update_server), modifier)
+            null -> Unit
+        }
     }
 }
+
+/** Whether [ConnectionChip] draws anything, so lists keep room for it. */
+fun connectionChipShown(connection: ConnectionState, mismatch: ApiMismatch?): Boolean =
+    connection != ConnectionState.ONLINE || mismatch != null

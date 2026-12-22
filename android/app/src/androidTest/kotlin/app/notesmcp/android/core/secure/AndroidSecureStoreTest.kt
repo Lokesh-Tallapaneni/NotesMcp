@@ -1,8 +1,10 @@
 package app.notesmcp.android.core.secure
 
 import android.content.Context
+import androidx.security.crypto.MasterKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.security.KeyStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -63,5 +65,17 @@ class AndroidSecureStoreTest {
         val text = dir.listFiles().orEmpty().joinToString("\n") { it.readText() }
         check("nmcp_ab.secret" !in text) { "the key was stored in clear text" }
         check("notes.example.com" !in text) { "the address was stored in clear text" }
+    }
+
+    @Test
+    fun aFileWhoseKeyIsGoneStartsSignedOutInsteadOfCrashing() {
+        // What a device-to-device copy or a damaged Keystore leaves: the file without its key.
+        AndroidSecureStore(context).save(session)
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            .deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+        val store = AndroidSecureStore(context)
+        assertNull(store.read())
+        store.save(session)
+        assertEquals(session, AndroidSecureStore(context).read())
     }
 }

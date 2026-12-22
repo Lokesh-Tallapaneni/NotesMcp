@@ -32,7 +32,7 @@ def test_an_unreadable_date_gives_examples(client: TestClient) -> None:  # noqa:
 
 
 def test_an_unknown_search_filter_lists_the_ones_that_exist(client: TestClient) -> None:  # noqa: F811
-    response = client.get("/api/v1/queries/find-items?q=is%3Anope", headers=H)
+    response = client.get("/api/v1/queries/search?q=is%3Anope", headers=H)
     assert response.status_code == 422
     message = response.json()["message"]
     assert "is not a search filter" in message and "overdue" in message
@@ -62,7 +62,7 @@ def test_a_bad_search_filter_reads_as_a_sentence_without_the_field_name(
     q: str,
 ) -> None:
     # The search box shows this message under the query, so "query: ..." would be jargon there.
-    response = client.get("/api/v1/queries/find-items", params={"q": q}, headers=H)
+    response = client.get("/api/v1/queries/search", params={"q": q}, headers=H)
     assert response.status_code == 422
     message = response.json()["message"]
     assert not message.startswith("query:"), message

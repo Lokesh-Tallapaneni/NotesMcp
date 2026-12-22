@@ -22,6 +22,7 @@ from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
 API = "/api/v1"
+UI_PREFIX = "/api/ui"
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32).decode()
 
 
@@ -75,7 +76,7 @@ def test_a_wrong_json_type_names_the_field_in_details(client: TestClient) -> Non
 
 
 def test_an_unreadable_date_is_a_422_not_a_200(client: TestClient) -> None:
-    response = client.get(f"{API}/dates/parse", params={"text": "zzz qqq"}, headers=H)
+    response = client.get(f"{UI_PREFIX}/dates/parse", params={"text": "zzz qqq"}, headers=H)
     assert response.status_code == 422
     assert response.json()["details"]["field"] == "text"
 
@@ -181,9 +182,9 @@ def test_a_project_if_match_that_matches_lets_the_write_through(client: TestClie
 def test_a_stale_project_archive_keeps_the_project(client: TestClient) -> None:
     project = _project(client)
     client.patch(f"{API}/projects/{project['id']}", json={"name": "Moved on"}, headers=H)
-    body = {"expected_updated_at": project["updated_at"]}
-    url = f"{API}/projects/{project['id']}/archive"
-    assert client.post(url, json=body, headers=H).status_code == 409
+    body = {"archived": True, "expected_updated_at": project["updated_at"]}
+    url = f"{API}/projects/{project['id']}"
+    assert client.patch(url, json=body, headers=H).status_code == 409
     assert client.get(f"{API}/projects/{project['id']}", headers=H).json()["archived"] is False
 
 
@@ -303,12 +304,12 @@ def test_a_retried_project_update_posts_once(client: TestClient) -> None:
 
 
 def test_a_retried_agent_message_is_sent_once(client: TestClient) -> None:
-    register = f"{API}/agents/register"
+    register = f"{API}/messages/peers/me"
     client.post(register, json={"display_name": "me"}, headers=H)
     peer = asyncio.run(_mint_agent(client))
     body = {"to_prefix": peer, "body": "hello", "idempotency_key": "msg-1"}
-    first = client.post(f"{API}/agents/send", json=body, headers=H)
-    second = client.post(f"{API}/agents/send", json=body, headers=H)
+    first = client.post(f"{API}/messages", json=body, headers=H)
+    second = client.post(f"{API}/messages", json=body, headers=H)
     assert first.status_code == second.status_code == 201
     assert first.json()["id"] == second.json()["id"]
 

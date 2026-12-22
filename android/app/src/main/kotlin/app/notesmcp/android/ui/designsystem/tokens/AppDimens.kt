@@ -55,10 +55,13 @@ object Radii {
 /** Control and row sizes. Touch targets are at least 48 dp for anything tappable. */
 object Sizes {
     /**
-     * Content at least this wide shows a list beside the page it opened (Material's expanded width): narrower, the
-     * list would be a column of truncated titles.
+     * Content at least this wide shows a list beside the page it opened: two phone widths, so a 10-inch tablet in
+     * portrait with the rail splits. Narrower, the list would be a column of truncated titles.
      */
-    val twoPaneMin = 840.dp
+    val twoPaneMin = 720.dp
+
+    /** The narrowest the list pane gets beside an open page: a phone's width, which rows are laid out for. */
+    val listPaneMin = 360.dp
 
     /** The widest a markdown table cell grows before it ends with an ellipsis. */
     val tableCellMax = 240.dp
@@ -88,14 +91,50 @@ object Sizes {
 
     /** The scrolling list inside a picker sheet, so its search box stays in view. */
     val sheetList = 420.dp
+
+    /** The Menu sheet's tallest; a short window (a phone on its side) caps it lower, see [MENU_SHEET_SHARE]. */
+    val menuSheetMax = 480.dp
+
+    /** A step's number column ("12 of 40"), so the step titles line up. */
+    val stepPositionMin = 56.dp
+
+    /** A board lane: at most this wide, and an empty lane at least this wide so its drop target can be hit. */
+    val boardLaneMax = 320.dp
+    val boardLaneMin = 120.dp
+
+    /** The item page's notes editor: room kept for the header and buttons, and the least it shrinks to. */
+    val editorReserve = 220.dp
+    val editorMin = 120.dp
+
+    /** A chat message's widest, so lines stay readable on a tablet. */
+    val chatBubbleMax = 560.dp
+
+    /** How far a message is pulled sideways to reply to it. */
+    val replyPull = 72.dp
+
+    /** A tool question's detail before it scrolls. */
+    val askDetailMax = 160.dp
+
+    /** The chat composer's round Send button. */
+    val sendButton = 40.dp
+
+    /** An icon one step up from the default 16 dp: Send, a star. */
+    val iconMd = 20.dp
+
+    /** The currency box beside a money amount ("EUR"). */
+    val currencyField = 96.dp
 }
 
+/** The share of the window height the Menu sheet may take. */
+const val MENU_SHEET_SHARE = 0.7f
+
 /**
- * Breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED] unless the window
- * is shorter than [SHORT_HEIGHT] (a phone in landscape), which keeps the rail.
+ * Breakpoints in dp, the web's widths (`NM.BREAKPOINTS`, pinned by test_android_breakpoints_match_web.py): phone below
+ * [MEDIUM], navigation rail from [MEDIUM], sidebar from [WIDE] unless the window is shorter than [SHORT_HEIGHT] (a
+ * phone or tablet on its side), which keeps the rail.
  */
 object Breakpoints {
     const val MEDIUM = 600
-    const val EXPANDED = 840
+    const val WIDE = 1200
     const val SHORT_HEIGHT = 480
 }

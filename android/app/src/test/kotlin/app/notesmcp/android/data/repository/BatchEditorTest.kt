@@ -7,6 +7,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.BulkApi
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.model.Priority
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -135,7 +136,7 @@ class BatchEditorTest {
         )
         val result = batch(editor).perform(listOf("a", "b", "a"), ItemAction.Archive)
         val request = server.takeRequest()
-        assertEquals("POST /api/v1/bulk/apply", "${request.method} ${request.path}")
+        assertEquals("POST /api/v1/items/bulk", "${request.method} ${request.path}")
         assertEquals("""{"action":"archive","ids":["a","b"]}""", request.body.readUtf8())
         assertTrue(editor.seen.isEmpty())
         assertEquals(1, result.succeeded)
@@ -147,9 +148,13 @@ class BatchEditorTest {
     fun `the bulk form carries what the action needs, and null clears`() = runTest {
         sendNow = true
         val sent = listOf(
-            ItemAction.ClearDue to """{"action":"set_due","ids":["a"],"until":null}""",
+            ItemAction.ClearDue to """{"action":"set_due","ids":["a"],"due":null}""",
             ItemAction.MoveToProject(null) to """{"action":"move","ids":["a"],"project_id":null}""",
-            ItemAction.AddTag(" #Ops ") to """{"action":"tag","ids":["a"],"add":["Ops"]}""",
+            ItemAction.AddTag(" #Ops ") to """{"action":"tag","ids":["a"],"add_tags":["Ops"]}""",
+            ItemAction.Pin to """{"action":"pin","ids":["a"]}""",
+            ItemAction.SetPriority(Priority.HIGH) to """{"action":"set_priority","ids":["a"],"priority":"high"}""",
+            ItemAction.SetPriority(null) to """{"action":"set_priority","ids":["a"],"priority":null}""",
+            ItemAction.SetPlan(null) to """{"action":"plan","ids":["a"],"plan":null,"plan_evening":false}""",
             ItemAction.Unsnooze to """{"action":"wake","ids":["a"]}"""
         )
         sent.forEach { (action, body) ->
@@ -165,9 +170,9 @@ class BatchEditorTest {
         batch(offline).perform(listOf("a", "b"), ItemAction.Archive)
         assertEquals(setOf("a", "b"), offline.seen.toSet())
         sendNow = true
-        val pinned = FakeEditor()
-        batch(pinned).perform(listOf("a", "b"), ItemAction.Pin)
-        assertEquals(setOf("a", "b"), pinned.seen.toSet())
+        val repeating = FakeEditor()
+        batch(repeating).perform(listOf("a", "b"), ItemAction.SetRepeat("daily"))
+        assertEquals(setOf("a", "b"), repeating.seen.toSet())
         assertEquals(0, server.requestCount)
     }
 

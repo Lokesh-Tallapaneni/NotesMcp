@@ -12,20 +12,21 @@ class TwoPaneTest {
     private val type = DetailRoute.RecordType("p1", "Job")
 
     @Test
-    fun `tasks and notes go side by side when the content is wide`() {
+    fun `tasks and notes go side by side from two phone widths of content`() {
         assertTrue(TwoPane.applies(Destination.TASKS, emptyList(), 900.dp))
-        assertTrue(TwoPane.applies(Destination.NOTES, listOf(item), 840.dp))
+        // A 10-inch tablet in portrait (800 dp) beside the 80 dp rail.
+        assertTrue(TwoPane.applies(Destination.NOTES, listOf(item), 720.dp))
     }
 
     @Test
-    fun `under 840 dp of content one pane is kept, so the list is never a sliver`() {
+    fun `under 720 dp of content one pane is kept, so the list is never a sliver`() {
         assertFalse(TwoPane.applies(Destination.NOTES, listOf(item), 627.dp))
-        assertFalse(TwoPane.applies(Destination.TASKS, emptyList(), 839.dp))
+        assertFalse(TwoPane.applies(Destination.TASKS, emptyList(), 719.dp))
     }
 
     @Test
-    fun `inbox, upcoming and search show the open item beside the list`() {
-        listOf(Destination.INBOX, Destination.UPCOMING, Destination.SEARCH).forEach {
+    fun `today, inbox, upcoming and search show the open item beside the list`() {
+        listOf(Destination.TODAY, Destination.INBOX, Destination.UPCOMING, Destination.SEARCH).forEach {
             assertEquals(PaneSplit(null, item), TwoPane.split(it, listOf(item), 900.dp))
             assertEquals(PaneSplit(null, null), TwoPane.split(it, emptyList(), 900.dp))
         }
@@ -61,7 +62,7 @@ class TwoPaneTest {
     @Test
     fun `phones, other screens and deeper pages keep one pane`() {
         assertFalse(TwoPane.applies(Destination.TASKS, listOf(item), 411.dp))
-        assertFalse(TwoPane.applies(Destination.TODAY, listOf(item), 900.dp))
+        assertFalse(TwoPane.applies(Destination.SETTINGS, listOf(item), 900.dp))
         assertFalse(TwoPane.applies(Destination.TASKS, listOf(item, DetailRoute.Project("p")), 900.dp))
         assertFalse(TwoPane.applies(Destination.TASKS, listOf(DetailRoute.Project("p")), 900.dp))
     }

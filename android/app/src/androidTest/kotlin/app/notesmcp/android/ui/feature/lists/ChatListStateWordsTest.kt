@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
@@ -36,27 +35,35 @@ class ChatListStateWordsTest {
     private val actions = ChatListActions({ opened += it }, {}, {}, {})
     private val opened = mutableListOf<String>()
 
-    private val loaded = ResourceState.Content(
-        ChatList(listOf(launch), emptyList()),
-        Freshness.JustNow,
-        refreshing = false,
-        refreshError = null
+    private val directory = DirectoryContent(
+        DirectoryTab.AGENTS,
+        ResourceState.Loading,
+        ResourceState.Loading,
+        null,
+        DirectoryActions({}, {}, {}, {}, {}, {})
     )
 
+    /** A group chat's row, as the directory lists the chats that are neither an agent's nor a group's. */
+    private fun showRow() = rule.setContent {
+        AppTheme(dark = false, reduceMotion = true) { ChatRow(launch) { opened += launch.id } }
+    }
+
     private fun show(state: ResourceState<ChatList>) = rule.setContent {
-        AppTheme(dark = false, reduceMotion = true) { LazyColumn { chatList(state, ChatFolds(), actions) } }
+        AppTheme(dark = false, reduceMotion = true) {
+            LazyColumn { chatList(state, ChatFolds(), actions, directory) }
+        }
     }
 
     @Test
     fun aGroupChatNamesEachAgentWithItsStateInWords() {
-        show(loaded)
+        showRow()
         rule.onNodeWithText("Planner · Answering a message").assertIsDisplayed()
         rule.onNodeWithText("Coder · Stopped").assertIsDisplayed()
     }
 
     @Test
     fun aRowIsOneSentenceWithTheStateAndWhatWaits() {
-        show(loaded)
+        showRow()
         val row = rule.onNodeWithContentDescription("launch", substring = true)
         row.assertIsDisplayed()
         val said = row.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription]

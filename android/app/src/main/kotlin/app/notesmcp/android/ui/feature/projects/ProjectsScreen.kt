@@ -56,6 +56,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -250,9 +251,15 @@ fun ProjectRoute(
     val resource by viewModel.state.collectAsStateWithLifecycle()
     val current = (resource as? ResourceState.Content)?.value
     val notice = catalogState.notice
-    LaunchedEffect(notice?.id) {
-        if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
-        if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
+    // The catalog's notice is shared with the Projects list: a toast already showing when this page opened (say, the
+    // Undo of another project's archive) is not about this page.
+    val noticeOnArrival = remember { notice?.id }
+    LaunchedEffect(notice?.id, current?.id) {
+        when (projectNoticeHere(notice, current?.id ?: return@LaunchedEffect, noticeOnArrival)) {
+            ProjectNoticeEffect.CLOSE -> onBack()
+            ProjectNoticeEffect.REFRESH -> viewModel.refreshNow()
+            null -> Unit
+        }
     }
     // The name is the title, with its path ("Payments / Ledger") above it, so a sub-project is never mistaken.
     val crumb = { project: ProjectDetail ->
@@ -296,7 +303,7 @@ internal fun LazyListScope.archivedProject(
 ) {
     item(key = "archived", contentType = "notice") {
         Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
-            AppText(project.name, style = AppTheme.type.sectionTitle)
+            AppText(project.name, Modifier.asHeading(), style = AppTheme.type.sectionTitle)
             AppText(
                 stringResource(R.string.project_archived_hidden),
                 Modifier.padding(vertical = Spacing.sm),
@@ -314,7 +321,7 @@ internal fun LazyListScope.archivedProject(
     }
 }
 
-internal enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
+internal enum class ProjectDialog { NONE, RENAME, TARGET, ARCHIVE, MOVE, NEW_INSIDE }
 
 /** The header's ⋮; its sheet, [ProjectMenu], is drawn outside the list, since a list row has no height to fill. */
 @Composable
@@ -322,7 +329,7 @@ internal fun ProjectMenuButton(onOpen: () -> Unit) {
     HeaderIconButton(R.drawable.ic_more, stringResource(R.string.project_actions), onOpen)
 }
 
-/** Rename, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start near the top. */
+/** Rename, Set target, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start high. */
 @Composable
 internal fun ProjectMenu(
     visible: Boolean,
@@ -334,6 +341,7 @@ internal fun ProjectMenu(
     BottomSheet(visible = visible, onDismiss = close) {
         listOf(
             ProjectDialog.RENAME to R.string.action_rename,
+            ProjectDialog.TARGET to R.string.project_set_target,
             ProjectDialog.MOVE to R.string.project_move,
             ProjectDialog.NEW_INSIDE to R.string.project_new_inside,
             ProjectDialog.ARCHIVE to R.string.action_archive
@@ -408,9 +416,13 @@ private fun ProjectDialogs(
             taken = { name -> takenMessage(name, parent, projects, except = project.id) },
             serverError = pending.error
         )
+        ProjectDialog.TARGET -> TargetDialog(project, close, onEvent)
         ProjectDialog.ARCHIVE -> ConfirmDialog(
-            title = stringResource(R.string.project_archive_title),
-            message = stringResource(R.string.project_archive_message, project.name),
+            // "Archive Home with 6 open tasks?", as on the web, and what then happens to them.
+            title = (project.total - project.done).takeIf { it > 0 }?.let { open ->
+                pluralStringResource(R.plurals.project_archive_with_open, open, project.name, open)
+            } ?: stringResource(R.string.project_archive_named, project.name),
+            message = stringResource(R.string.project_archive_message),
             confirmLabel = stringResource(R.string.action_archive),
             onConfirm = {
                 close()
@@ -516,6 +528,46 @@ private fun LazyListScope.projectNotes(project: ProjectDetail, onOpenItem: (Stri
         SectionHeader(stringResource(R.string.nav_notes), count = project.notes.size.toString())
     }
     items(project.notes.size, key = { "note:${project.notes[it].id}" }, contentType = { "note" }) { index ->
-        NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) })
+        NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) }, lane = true)
+    }
+}
+
+/** The target as a date or words ("end of next month") the server reads, as on the web; Clear when one is set. */
+@Composable
+private fun TargetDialog(project: ProjectDetail, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
+    val current = project.targetAt?.let { dueDay(it, LocalServerZone.current)?.toString() ?: it.take(DAY_LENGTH) }
+    fun run(target: String?) {
+        close()
+        onEvent(CatalogEvent.Run(CatalogAction.SetProjectTarget(project.id, project.name, target)))
+    }
+    NameDialog(
+        title = stringResource(R.string.project_set_target),
+        label = stringResource(R.string.project_target_label),
+        initial = current.orEmpty(),
+        onSave = { run(it) },
+        onDismiss = close,
+        extra = {
+            if (current != null) {
+                AppButton(stringResource(R.string.project_target_clear), { run(null) }, style = ButtonStyle.QUIET)
+            }
+        }
+    )
+}
+
+private const val DAY_LENGTH = 10
+
+/** What a catalog notice does to an open project page. */
+internal enum class ProjectNoticeEffect { CLOSE, REFRESH }
+
+/**
+ * The page closes when the server archived this project and reads it again when it was restored; a notice about
+ * another project, a failure, or one older than the page ([seenOnArrival]) does nothing.
+ */
+internal fun projectNoticeHere(notice: CatalogNotice?, projectId: String, seenOnArrival: Long?): ProjectNoticeEffect? {
+    if (notice !is CatalogNotice.Done || notice.id == seenOnArrival) return null
+    return when (val action = notice.action) {
+        is CatalogAction.ArchiveProject -> ProjectNoticeEffect.CLOSE.takeIf { action.projectId == projectId }
+        is CatalogAction.UnarchiveProject -> ProjectNoticeEffect.REFRESH.takeIf { action.projectId == projectId }
+        else -> null
     }
 }

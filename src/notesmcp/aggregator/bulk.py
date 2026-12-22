@@ -17,13 +17,14 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import Item, ItemQuery, normalize_tag_names
+from notesmcp.core.models import Item, ItemQuery, is_local, normalize_tag_names
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.events import EventBus
     from notesmcp.aggregator.views import ViewsCollaborator
     from notesmcp.aggregator.writes import WritesCollaborator
+    from notesmcp.cache.unified import UnifiedCache
 
 
 MAX_BULK_LIMIT = limits.MAX_BULK_IDS
@@ -33,7 +34,8 @@ BULK_TIME_BUDGET = timedelta(seconds=50)
 TIME_BUDGET_REASON = "time_budget"
 _REASON_MESSAGES: dict[str, str] = {
     TIME_BUDGET_REASON: "Not tried: the batch ran out of time. Run it again for the rest.",
-    "not_a_task": "Only a task can be completed or reopened.",
+    "not_a_task": "Only a task can be completed, reopened or planned.",
+    "done": "A done task cannot be planned; reopen it first.",
     "not_found": "No item has this id.",
 }
 
@@ -68,6 +70,8 @@ class BulkResult:
 
 _Op = Callable[[ItemId], Awaitable[object]]
 _Previous = Callable[[Item], dict[str, Any]]
+# Reads every picked item's value before the change at once, for values kept beside the item.
+_PreviousOfAll = Callable[[list[Item]], Awaitable[_Previous]]
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -78,6 +82,10 @@ def _only_tasks(item: Item) -> str | None:
     return None if item.is_task else "not_a_task"
 
 
+def _only_open_tasks(item: Item) -> str | None:
+    return _only_tasks(item) or ("done" if item.done else None)
+
+
 @guard_methods(needed="write")
 class BulkCollaborator:
     """One action across many items, each changed or skipped on its own."""
@@ -86,10 +94,12 @@ class BulkCollaborator:
         self,
         *,
         clock: Clock,
+        cache: UnifiedCache,
         views: ViewsCollaborator,
         writes: WritesCollaborator,
         events: EventBus,
     ) -> None:
+        self._cache = cache
         self._events = events
         self._clock = clock
         self._views = views
@@ -298,6 +308,14 @@ class BulkCollaborator:
         names = {str(t.id): t.name for t in await self._views.list_tags()}
 
         async def op(item_id: ItemId) -> object:
+            row = await self._cache.get_item_row(str(item_id))
+            if row is not None and not is_local(str(row["source"])):
+                # A provider item's tags are its labels there, as on the single edit.
+                for label in add:
+                    await self._writes.add_remote_label(item_id, label)
+                for label in remove:
+                    await self._writes.remove_remote_label(item_id, label)
+                return None
             if add:
                 await self._writes.add_tags(item_id, add)
             if remove:
@@ -311,6 +329,117 @@ class BulkCollaborator:
             ids=ids,
             source=source,
             limit=limit,
+        )
+
+    async def bulk_assign(
+        self,
+        *,
+        assignee: str | None,
+        query: ItemQuery | None = None,
+        ids: Sequence[str] | None = None,
+        source: str | None = None,
+        limit: int | None = None,
+    ) -> BulkResult:
+        """Assign every picked item to ``assignee`` (``None`` unassigns); ``previous`` is who
+        had it, as the single edit's ``assignee`` takes it."""
+
+        async def op(item_id: ItemId) -> object:
+            return await self._writes.set_assignee(item_id, assignee)
+
+        return await self._run_bulk(
+            op,
+            lambda item: {"assignee": item.assignee_id or item.assignee},
+            query=query,
+            ids=ids,
+            source=source,
+            limit=limit,
+        )
+
+    async def bulk_set_priority(
+        self,
+        *,
+        priority: str | None,
+        query: ItemQuery | None = None,
+        ids: Sequence[str] | None = None,
+        source: str | None = None,
+        limit: int | None = None,
+    ) -> BulkResult:
+        """Set (or clear, with ``None``) the priority of every picked item."""
+
+        async def op(item_id: ItemId) -> object:
+            await self._writes.set_priority(item_id, priority)
+            return None
+
+        async def before(items: list[Item]) -> _Previous:
+            levels = await self._cache.get_priorities([str(i.id) for i in items])
+            return lambda item: {"priority": levels.get(str(item.id))}
+
+        return await self._run_bulk(
+            op, None, read_previous=before, query=query, ids=ids, source=source, limit=limit
+        )
+
+    async def bulk_plan(
+        self,
+        *,
+        day: str | None,
+        evening: bool = False,
+        query: ItemQuery | None = None,
+        ids: Sequence[str] | None = None,
+        source: str | None = None,
+        limit: int | None = None,
+    ) -> BulkResult:
+        """Plan every picked open task for ``day`` (``YYYY-MM-DD``, already resolved; ``None``
+        clears the plan); ``previous`` is the plan before, as the single edit takes it."""
+
+        async def op(item_id: ItemId) -> object:
+            await self._writes.set_plan(item_id, day, evening=evening)
+            return None
+
+        async def before(items: list[Item]) -> _Previous:
+            plans = await self._cache.get_plans([str(i.id) for i in items])
+
+            def plan_of(item: Item) -> dict[str, Any]:
+                plan = plans.get(str(item.id))
+                if plan is None:
+                    return {"plan": None, "plan_evening": False}
+                return {"plan": plan.get("day"), "plan_evening": bool(plan.get("evening"))}
+
+            return plan_of
+
+        # Clearing a plan is always allowed; planning needs an open task.
+        return await self._run_bulk(
+            op,
+            None,
+            read_previous=before,
+            query=query,
+            ids=ids,
+            source=source,
+            limit=limit,
+            ineligible=_only_open_tasks if day is not None else _only_tasks,
+        )
+
+    async def bulk_pin(
+        self,
+        *,
+        pinned: bool,
+        query: ItemQuery | None = None,
+        ids: Sequence[str] | None = None,
+        source: str | None = None,
+        limit: int | None = None,
+    ) -> BulkResult:
+        """Pin (or unpin) every picked item; ``previous`` says whether it was pinned."""
+        write = self._writes.pin_item if pinned else self._writes.unpin_item
+
+        async def op(item_id: ItemId) -> object:
+            await write(item_id)
+            return None
+
+        async def before(items: list[Item]) -> _Previous:
+            found = await self._cache.get_pinned_times_by_ids([str(i.id) for i in items])
+            return lambda item: {"pinned": str(item.id) in found}
+
+        return await self._run_bulk(
+            op, None, read_previous=before, query=query, ids=ids, source=source, limit=limit
         )
 
     async def _picked(
@@ -351,13 +480,14 @@ class BulkCollaborator:
     async def _run_bulk(
         self,
         op: _Op,
-        previous: _Previous,
+        previous: _Previous | None,
         *,
         query: ItemQuery | None,
         ids: Sequence[str] | None,
         source: str | None = None,
         ineligible: Callable[[Item], str | None] | None = None,
         limit: int | None = None,
+        read_previous: _PreviousOfAll | None = None,
     ) -> BulkResult:
         """Run ``op`` on every picked item; ``ineligible`` gives the reason to leave one untried.
 
@@ -368,6 +498,9 @@ class BulkCollaborator:
         """
         t0 = self._clock()
         matches, missing = await self._picked(query, ids, source, limit)
+        value_before = previous if read_previous is None else await read_previous(matches)
+        if value_before is None:
+            raise ValueError("a bulk action names how to read the value before its change")
         results: list[BulkItemResult] = []
         stopped: dict[str, NotesMCPError] = {}
 
@@ -396,7 +529,7 @@ class BulkCollaborator:
                     halted = stopped[item.source]
                     skip(item, halted.code, str(halted))
                     continue
-                before = previous(item)
+                before = value_before(item)
                 try:
                     await op(item.id)
                 except (RateLimitFloorReached, NotConfiguredError) as e:

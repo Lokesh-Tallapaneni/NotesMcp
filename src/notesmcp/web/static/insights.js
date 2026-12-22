@@ -67,7 +67,7 @@
       };
       return "<tr><td>" + NM.esc(m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? open(c[0], '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + tint(c[0], n) + '%,transparent)">' + n + "</span>", n + " " + c[1].toLowerCase()) : '<span class="meta" aria-label="0">·</span>') + "</td>";
+        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? open(c[0], '<span class="heat-cell' + (c[0] === "overdue" ? " over" : "") + '" style="--heat:' + tint(c[0], n) + '%">' + n + "</span>", n + " " + c[1].toLowerCase()) : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num">' + NM.cellLabel("Total") + open("total", "<b>" + m.total + "</b>", m.total + " open") + "</td></tr>";
     }).join("");
     return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
@@ -119,18 +119,15 @@
     document.querySelector('[data-week="overdue"]').classList.toggle("due-over", totals.overdue > 0);
     firstPaint($("load"));
   }
-  function fetchWho() {
-    return NM.server.inbox.activity(200);
-  }
-  function paintWho(d) {
-    var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
-    d.items.forEach(function (e) {
-      if (e.refused || new Date(e.at).getTime() < since) return;
-      if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
-    });
-    var max = Math.max(a, y, 1);
-    var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div><b class="num">' + n + "</b></div>"; };
-    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
+  // Counted on the server over the whole week (the stats answer carries it), not from a page of the feed.
+  // Bars compare only when both sides changed something; otherwise the two counts say it in one line.
+  function paintWho(w) {
+    var a = w.agents, y = w.you, max = Math.max(a, y, 1);
+    var count = function (who, n) { return '<b class="num" data-who="' + who + '">' + n + "</b>"; };
+    var row = function (label, who, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div>' + count(who, n) + "</div>"; };
+    var counts = a && y ? row("Agents", "agents", a, "var(--agent)") + row("You", "you", y, "var(--ink)") : "<p>You " + count("you", y) + " · Agents " + count("agents", a) + "</p>";
+    var review = w.kept || w.waiting || w.undone ? '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " waiting, " + w.undone + " reverted</p>" : "";
+    $("who").innerHTML = counts + review;
     firstPaint($("who"));
   }
 
@@ -140,6 +137,7 @@
   function paintStats(r) {
     var s = r[0];
     paintWeekFlow(s);
+    paintWho(s.changes_this_week);
     var flow = NM.flowSummary(s.created_per_day, s.done_per_day), first = !$("flow").__painted;
     NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
     if (first) {
@@ -168,7 +166,7 @@
     pivotRows = pivot(r.d.rows, r.dim, r.paths); pivotDim = r.dim;
     $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[r.dim], r.dim);
     var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);
-    $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
+    $("sub").textContent = "From " + total + " open task" + (total === 1 ? "" : "s");
   }
   document.addEventListener("change", function (e) {
     if (e.target.id === "g1") { pivotAll = false; pivotPage.load(); }
@@ -203,6 +201,5 @@
     failed: function (e) { $("group-err").textContent = e.message; },
   });
   var workloadPage = NM.page({ host: function () { return $("load"); }, load: fetchWorkload, render: paintWorkload });
-  var whoPage = NM.page({ host: function () { return $("who"); }, load: fetchWho, render: paintWho });
-  [statsPage, pivotPage, workloadPage, whoPage].forEach(function (page) { page.load(); });
+  [statsPage, pivotPage, workloadPage].forEach(function (page) { page.load(); });
 })();

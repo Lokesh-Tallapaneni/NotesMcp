@@ -10,15 +10,15 @@ enum class WindowSize {
     /** Under 600 dp: one column with a bottom bar. */
     COMPACT,
 
-    /** 600 dp to 840 dp: a navigation rail beside the content. */
+    /** 600 dp to 1200 dp: a navigation rail beside the content. */
     MEDIUM,
 
-    /** 840 dp and wider: a persistent sidebar. */
+    /** 1200 dp and wider: a persistent sidebar, as on the web. */
     EXPANDED;
 
     companion object {
         fun fromWidthDp(widthDp: Int): WindowSize = when {
-            widthDp >= Breakpoints.EXPANDED -> EXPANDED
+            widthDp >= Breakpoints.WIDE -> EXPANDED
             widthDp >= Breakpoints.MEDIUM -> MEDIUM
             else -> COMPACT
         }

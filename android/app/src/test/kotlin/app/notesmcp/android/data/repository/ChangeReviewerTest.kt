@@ -61,7 +61,7 @@ class ChangeReviewerTest {
     fun `putting a change back posts to restore and refreshes the item lists`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.restore(73))
-        assertEquals("/api/v1/inbox/changes/73/restore", server.takeRequest().path)
+        assertEquals("/api/v1/changes/73/restore", server.takeRequest().path)
         assertEquals(listOf(true), refreshes)
     }
 
@@ -71,7 +71,7 @@ class ChangeReviewerTest {
         assertEquals(AppResult.Success(Unit), reviewer.accept(73))
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/api/v1/inbox/changes/73/accept", request.path)
+        assertEquals("/api/v1/changes/73/accept", request.path)
         assertEquals(listOf(false), refreshes)
     }
 
@@ -79,15 +79,17 @@ class ChangeReviewerTest {
     fun `reverting posts to revert and asks for the item lists to be re-read`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.revert(72))
-        assertEquals("/api/v1/inbox/changes/72/revert", server.takeRequest().path)
+        assertEquals("/api/v1/changes/72/revert", server.takeRequest().path)
         assertEquals(listOf(true), refreshes)
     }
 
     @Test
-    fun `accept all posts once`() = runTest {
+    fun `accept all posts once, up to the newest change shown`() = runTest {
         reply(200)
-        assertEquals(AppResult.Success(Unit), reviewer.acceptAll())
-        assertEquals("/api/v1/inbox/changes/accept-all", server.takeRequest().path)
+        assertEquals(AppResult.Success(Unit), reviewer.acceptAll(42))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/changes/accept-all", request.path)
+        assertEquals("""{"up_to_id":42}""", request.body.readUtf8())
     }
 
     @Test
@@ -109,7 +111,7 @@ class ChangeReviewerTest {
         canWrite = false
         assertEquals(
             AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
-            reviewer.acceptAll().errorOrNull()
+            reviewer.acceptAll(1).errorOrNull()
         )
         canWrite = true
         online = false

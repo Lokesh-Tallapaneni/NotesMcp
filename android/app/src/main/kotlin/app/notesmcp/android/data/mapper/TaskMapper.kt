@@ -39,13 +39,14 @@ fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
         pending = false,
         syncedAt = syncedAt,
         assignedToMe = assignedToMe,
-        assignee = assignee?.trim()?.ifBlank { null }
+        assignee = assignee?.trim()?.ifBlank { null },
+        ref = ref
     )
     val statusRow = ItemStatusEntity(id, parsed.name, daysOverdue, waitingOn, holdsUp)
     return AppResult.Success(SyncedItem(item, statusRow, tagNames))
 }
 
-/** A row that names only id, title and done (Today's "holding up"). Other columns of a known item are kept. */
+/** A row that names only id, title, done and ref (Today's "holding up"). Other columns of a known item are kept. */
 fun SlimTaskDto.toSyncedItem(syncedAt: Long): SyncedItem = SyncedItem(
     item = ItemEntity(
         id = id,
@@ -58,7 +59,8 @@ fun SlimTaskDto.toSyncedItem(syncedAt: Long): SyncedItem = SyncedItem(
         priority = null,
         updatedAt = "",
         pending = false,
-        syncedAt = syncedAt
+        syncedAt = syncedAt,
+        ref = ref
     ),
     status = null,
     tags = emptyList(),
@@ -93,12 +95,13 @@ private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<Item
         holdsUp = status?.holdsUp ?: 0,
         pending = item.pending,
         assignedToMe = item.assignedToMe,
-        assignee = item.assignee
+        assignee = item.assignee,
+        ref = item.ref
     )
 }
 
 fun NavCountsDto.toEntity() = NavCountsEntity(
-    inbox = unsorted,
+    inbox = inbox,
     tasks = tasks,
     notes = notes,
     today = today,

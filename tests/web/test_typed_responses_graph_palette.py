@@ -24,8 +24,8 @@ def client() -> Iterator[TestClient]:
     a = c.post(f"{API}/items", json={"title": "Blocker", "is_task": True}, headers=H).json()["id"]
     b = c.post(f"{API}/items", json={"title": "Blocked", "is_task": True}, headers=H).json()["id"]
     c.post(
-        f"{API}/dependencies",
-        json={"blocker_id": a, "blocked_id": b},
+        f"{API}/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"},
         headers=H,
     )
     yield c
@@ -72,10 +72,10 @@ def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
 def test_the_graph_and_map_routes_each_publish_one_shape(spec: dict[str, Any]) -> None:
     shapes = {
         path: set(fields(spec, response_schema(spec, path, "get")))
-        for path in (f"{API}/graph", f"{UI_PREFIX}/map", f"{UI_PREFIX}/map/clusters")
+        for path in (f"{UI_PREFIX}/graph", f"{UI_PREFIX}/map", f"{UI_PREFIX}/map/clusters")
     }
     assert shapes == {
-        f"{API}/graph": {"items", "blocks", "next_cursor", "limit", "total"},
+        f"{UI_PREFIX}/graph": {"items", "blocks", "next_cursor", "limit", "total"},
         f"{UI_PREFIX}/map": {"view", "nodes", "blocks", "total"},
         f"{UI_PREFIX}/map/clusters": {"view", "total", "threshold", "clusters"},
     }
@@ -89,7 +89,7 @@ def test_the_palette_names_its_fields(spec: dict[str, Any]) -> None:
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
-    graph = client.get(f"{API}/graph", headers=H).json()
+    graph = client.get(f"{UI_PREFIX}/graph", headers=H).json()
     assert set(graph) == {"items", "blocks", "next_cursor", "limit", "total"}
     assert len(graph["blocks"]) == 1
     mapped = client.get(f"{UI_PREFIX}/map", headers=H).json()

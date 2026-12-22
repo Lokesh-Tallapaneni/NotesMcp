@@ -161,7 +161,7 @@ class SendRefusals:
 
 async def agent_metrics(cache: UnifiedCache, *, now: datetime) -> AgentMetrics:
     """Inbox depth per agent, held messages, and the last hour's turn outcomes and times."""
-    ended = await cache.list_agent_turns_ended_since((now - _METRICS_WINDOW).isoformat())
+    ended = await cache.agents.list_agent_turns_ended_since((now - _METRICS_WINDOW).isoformat())
     turns = dict.fromkeys(TURN_OUTCOMES, 0)
     seconds: list[float] = []
     for turn in ended:
@@ -176,8 +176,8 @@ async def agent_metrics(cache: UnifiedCache, *, now: datetime) -> AgentMetrics:
         else {}
     )
     return AgentMetrics(
-        unread=await cache.count_unread_agent_messages(),
-        held=await cache.count_held(),
+        unread=await cache.agents.count_unread_agent_messages(),
+        held=await cache.agents.count_held(),
         turns=turns,
         turn_seconds=quantiles,
     )

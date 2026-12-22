@@ -26,6 +26,7 @@ internal class CatalogRefresh(
 
     private fun CatalogAction.isChatOnly() = this is CatalogAction.ArchiveChat ||
         this is CatalogAction.RestoreChat ||
+        this is CatalogAction.RestoreGroup ||
         this is CatalogAction.SendHeld ||
         this is CatalogAction.DeclineHeld
 
@@ -41,15 +42,23 @@ internal class CatalogRefresh(
                 if (action is CatalogAction.RenameProject) add { readRepository.project(action.projectId).refresh() }
                 add { todayRepository.refresh() }
             }
+            is CatalogAction.SetProjectTarget -> {
+                add { readRepository.refreshProjects() }
+                add { readRepository.project(action.projectId).refresh() }
+            }
             is CatalogAction.SaveView, is CatalogAction.RenameView, is CatalogAction.DeleteView ->
                 add { readRepository.savedViews().refresh() }
             is CatalogAction.SetRule, is CatalogAction.RunAgent ->
                 add { readRepository.agents().refresh() }
-            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
+            is CatalogAction.DeleteForever, is CatalogAction.EmptyArchive -> {
                 add { readRepository.archive().refresh() }
                 add { countsRepository.refresh() }
             }
-            is CatalogAction.SyncSource, CatalogAction.SyncAll -> add { readRepository.sources().refresh() }
+            is CatalogAction.SyncSource, CatalogAction.SyncAll, is CatalogAction.DisconnectSource -> {
+                add { readRepository.sources().refresh() }
+                // Deleting a source's items changes the counts every list shows; a refresh is cheap either way.
+                add { countsRepository.refresh() }
+            }
             else -> add { readRepository.tags().refresh() }
         }
         add { taskRepository.refresh() }

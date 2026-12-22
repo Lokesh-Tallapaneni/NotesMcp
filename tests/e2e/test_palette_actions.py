@@ -44,8 +44,16 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.locator("#palette-input")).to_have_attribute(
             "placeholder", "Move to which project?"
         )
-        page.locator("#palette-input").fill(project_name[:4])
-        page.locator("#palette-list .pal-row", has_text=project_name).first.click()
+        page.locator("#palette-list .pal-row", has_text=project_name).first.wait_for()
+        lists: list[str] = []
+        page.on("request", lambda r: lists.append(r.url) if "/api/v1/projects?" in r.url else None)
+        # Slower than the palette's pause, so each key asks for its choices.
+        page.locator("#palette-input").press_sequentially(project_name[:4], delay=200)
+        page.wait_for_timeout(300)
+        row = page.locator("#palette-list .pal-row", has_text=project_name).first
+        # The projects were read when the question opened; typing filters them here.
+        out["project_reads"] = len(lists)
+        row.click()
         expect(
             page.locator(".toast.show", has_text="Moved to " + project_name + ": Palette target")
         ).to_be_visible()
@@ -92,6 +100,7 @@ async def test_s01_palette_runs_actions_on_the_item_in_view(seeded: Seeded) -> N
         "Waits on another item…",
     ]
     assert "Copy link" in out["actions"] and "Archive" in out["actions"]
+    assert out["project_reads"] == 0, out
     assert out["after_done"][0] == "Reopen"
     assert out["see_all"].startswith("See all results for")
 
@@ -114,7 +123,7 @@ def _tasks_selection(seeded: Seeded) -> dict[str, Any]:
         out["scope"] = row.first.inner_text()
         out["no_copy_link"] = page.locator("#palette-list .pal-row", has_text="Copy link").count()
         row.first.click()
-        expect(page.locator(".toast.show", has_text="Archived 2 tasks")).to_be_visible()
+        expect(page.locator(".toast.show", has_text="Archived 2 items")).to_be_visible()
         browser.close()
     return out
 
@@ -189,6 +198,43 @@ async def test_s05_a_due_date_set_from_the_palette_can_be_undone(seeded: Seeded)
     item = await seeded.svc.add_item(title="Due undo target", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _due_undo(seeded, str(item.id)))
     assert out["after_set"] is not None and out["after_undo"] is None
+
+
+def _assign_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Assign undo target")
+        requests: list[str] = []
+        page.on("request", lambda r: requests.append(r.method + " " + r.url))
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("assign")
+        page.locator("#palette-list .pal-row", has_text="Assign to").first.click()
+        page.locator("#palette-input").fill("Robin")
+        page.locator("#palette-list .pal-row", has_text="Add Robin").first.click()
+        expect(
+            page.locator(".toast.show", has_text="Assigned to Robin: Assign undo target")
+        ).to_be_visible()
+        read = f"fetch('/api/v1/items/{item_id}').then(r => r.json()).then(j => j.item.assignee)"
+        out["after_set"] = page.evaluate(read)
+        out["writes"] = [r for r in requests if not r.startswith("GET ")]
+        page.locator(".toast.show").get_by_role("button", name="Undo").click()
+        page.wait_for_timeout(800)
+        out["after_undo"] = page.evaluate(read)
+        browser.close()
+    return out
+
+
+async def test_an_assignee_set_from_the_palette_is_one_call_and_can_be_undone(
+    seeded: Seeded,
+) -> None:
+    item = await seeded.svc.add_item(title="Assign undo target", is_task=True)
+    await seeded.svc.set_assignee(item.id, "Sam")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _assign_undo(seeded, str(item.id)))
+    assert out["after_set"] == "Robin" and out["after_undo"] == "Sam", out
+    assert [w.split("?")[0].rsplit("/api/v1", 1)[-1] for w in out["writes"]] == ["/items/bulk"], out
 
 
 def _place_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:

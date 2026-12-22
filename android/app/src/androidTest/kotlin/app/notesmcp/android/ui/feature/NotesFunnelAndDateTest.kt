@@ -57,6 +57,6 @@ class NotesFunnelAndDateTest {
     @Test
     fun aLongPreviewNeverPushesTheDateOutOfSight() {
         show()
-        rule.onNodeWithText("Nov 12").assertIsDisplayed()
+        rule.onNodeWithText("12 Nov").assertIsDisplayed()
     }
 }

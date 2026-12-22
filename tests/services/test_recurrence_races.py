@@ -33,7 +33,7 @@ async def test_a_reopen_held_by_the_delete_rule_changes_nothing(agg: AggregatorS
     task = await agg.add_item(title="Backup", is_task=True)
     await recurrence.set_recurrence(agg, str(task.id), "weekly")
     await agg.mark_done(task.id)
-    await agg.cache.set_agent_rule(HOLD_DELETES, True)
+    await agg.cache.agents.set_agent_rule(HOLD_DELETES, True)
     with acting_as(AGENT), pytest.raises(HeldByRuleError):
         await agg.mark_undone(task.id)
     assert bool((await agg.cache.get_item_row(str(task.id)))["done"]) is True
@@ -49,7 +49,7 @@ async def test_an_agent_may_reopen_a_repeating_task_whose_follow_up_is_already_d
     await agg.mark_done(task.id)
     (follow_up,) = await _open_titled(agg, "Backup")
     await agg.mark_done(follow_up["id"])  # type: ignore[arg-type]
-    await agg.cache.set_agent_rule(HOLD_DELETES, True)
+    await agg.cache.agents.set_agent_rule(HOLD_DELETES, True)
     with acting_as(AGENT):
         reopened = await agg.mark_undone(task.id)
     assert reopened.done is False
@@ -91,7 +91,8 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
     for task in (slow, quick):
         await recurrence.set_recurrence(agg, str(task.id), "weekly")
     entered, release = asyncio.Event(), asyncio.Event()
-    real_body_changed = agg._writes._body_changed
+    follow_ups = agg._writes._follow_ups
+    real_body_changed = follow_ups._body_changed
 
     async def held_body_changed(item_id: str, body: str, **kwargs: str) -> None:
         row = await agg.cache.get_item_row(item_id)
@@ -100,7 +101,7 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
             await release.wait()
         await real_body_changed(item_id, body, **kwargs)
 
-    monkeypatch.setattr(agg._writes, "_body_changed", held_body_changed)
+    monkeypatch.setattr(follow_ups, "_body_changed", held_body_changed)
     slow_done = asyncio.create_task(agg.mark_done(slow.id))
     await asyncio.wait_for(entered.wait(), 5)
     quick_done = asyncio.create_task(agg.mark_done(quick.id))

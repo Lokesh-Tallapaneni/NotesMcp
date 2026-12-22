@@ -33,32 +33,26 @@ class ChangePreviewResponse(WireModel):
     excerpt: str
 
 
-class InboxChangeResponse(ChangeEntryResponse):
+class ChangeResponse(ChangeEntryResponse):
+    """One change-log entry."""
+
+    request_id: str | None
+    item_exists: bool
     # Field name to [old, new]; free-form because the fields differ per operation.
     diff: dict[str, Any] | None
+    review: str | None  # pending, accepted, reverted or dismissed; null when not reviewed
+    refused: bool
+    needed: str | None  # the scope a refused write needed
+    revertable: bool
     preview: ChangePreviewResponse | None
 
 
-class InboxChangesResponse(PageFields):
-    """``total`` counts every change still waiting, not only this page."""
+class ChangesResponse(PageFields):
+    """``total`` counts the changes waiting for review (with ``review=pending``)."""
 
-    items: list[InboxChangeResponse]
+    items: list[ChangeResponse]
     # Project and parent ids a diff mentions, to the name to show.
     names: dict[str, str]
-
-
-class ActivityFeedEventResponse(ChangeEntryResponse):
-    item_exists: bool
-    diff: dict[str, Any] | None
-    review: str | None
-    refused: bool
-    needed: str | None
-    revertable: bool
-
-
-class ActivityFeedResponse(PageFields):
-    names: dict[str, str]
-    items: list[ActivityFeedEventResponse]
 
 
 class ReviewedChangeResponse(WireModel):

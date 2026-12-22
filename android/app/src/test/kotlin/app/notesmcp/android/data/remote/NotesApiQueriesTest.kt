@@ -44,16 +44,31 @@ class NotesApiQueriesTest {
     @Test
     fun `the inbox asks for as many changes as the server will give, not a fixed hundred`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("inbox_changes")))
-        assertTrue(api.inbox() is AppResult.Success)
+        assertTrue(api.pendingChanges() is AppResult.Success)
         val request = server.takeRequest()
-        assertEquals("/api/v1/inbox/changes", request.requestUrl!!.encodedPath)
+        assertEquals("/api/v1/changes", request.requestUrl!!.encodedPath)
+        assertEquals("pending", request.requestUrl!!.queryParameter("review"))
         assertEquals("500", request.requestUrl!!.queryParameter("limit"))
+    }
+
+    @Test
+    fun `an item's history and the activity feed read the same change log`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("item_history")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("activity_feed")))
+        assertTrue(api.itemHistory("01ITEM") is AppResult.Success)
+        assertTrue(api.activity() is AppResult.Success)
+        val history = server.takeRequest().requestUrl!!
+        val activity = server.takeRequest().requestUrl!!
+        assertEquals("/api/v1/changes", history.encodedPath)
+        assertEquals("01ITEM", history.queryParameter("item_id"))
+        assertEquals("/api/v1/changes", activity.encodedPath)
+        assertEquals("30", activity.queryParameter("days"))
     }
 
     @Test
     fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        assertTrue(api.archived("c2") is AppResult.Success)
+        assertTrue(api.archive.archived("c2") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("true", url.queryParameter("include_archived"))
         assertEquals("c2", url.queryParameter("cursor"))
@@ -67,7 +82,7 @@ class NotesApiQueriesTest {
         assertTrue(api.search("check B") is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/api/v1/queries/find-items", request.requestUrl!!.encodedPath)
+        assertEquals("/api/v1/queries/search", request.requestUrl!!.encodedPath)
         assertEquals("check B", request.requestUrl!!.queryParameter("q"))
         assertEquals("true", request.requestUrl!!.queryParameter("compact"))
     }
@@ -96,14 +111,18 @@ class NotesApiQueriesTest {
     @Test
     fun `the first archive page sends no cursor`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        api.archived()
+        api.archive.archived()
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
     @Test
     fun `a tag repeated by overlapping pages is listed once`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"a"},{"name":"b"}],"next_cursor":"c2"}"""))
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b"},{"name":"c"}],"next_cursor":null}"""))
+        server.enqueue(
+            MockResponse().setBody("""{"items":[{"id":"ta","name":"a"},{"id":"tb","name":"b"}],"next_cursor":"c2"}""")
+        )
+        server.enqueue(
+            MockResponse().setBody("""{"items":[{"id":"tb","name":"b"},{"id":"tc","name":"c"}],"next_cursor":null}""")
+        )
         assertEquals(listOf("a", "b", "c"), (api.tags() as AppResult.Success).value.tags.map { it.name })
     }
 
@@ -125,8 +144,8 @@ class NotesApiQueriesTest {
     fun `the first archive page asks for the total, so emptying it names every item`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"total":0,"next_cursor":null}"""))
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        api.archived()
-        api.archived(cursor = "c2")
+        api.archive.archived()
+        api.archive.archived(cursor = "c2")
         assertEquals("true", server.takeRequest().requestUrl?.queryParameter("with_total"))
         assertEquals(null, server.takeRequest().requestUrl?.queryParameter("with_total"))
     }
@@ -195,9 +214,9 @@ class NotesApiQueriesTest {
     @Test
     fun `tags are read past the first page`() = runTest {
         server.enqueue(
-            MockResponse().setBody("""{"items":[{"name":"a","item_count":3}],"total":2,"next_cursor":"t1"}""")
+            MockResponse().setBody("""{"items":[{"id":"ta","name":"a","item_count":3}],"total":2,"next_cursor":"t1"}""")
         )
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b","item_count":1}],"total":2}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"tb","name":"b","item_count":1}],"total":2}"""))
         assertEquals(listOf("a", "b"), (api.tags() as AppResult.Success).value.tags.map { it.name })
         server.takeRequest()
         assertEquals("t1", server.takeRequest().requestUrl!!.queryParameter("cursor"))
@@ -212,6 +231,6 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the inbox page size matches the server's ceiling`() {
-        assertEquals(500, NotesApi.INBOX_PAGE)
+        assertEquals(500, NotesApi.REVIEW_PAGE)
     }
 }

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -66,12 +66,13 @@ class AssigneesMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         found: dict[str, str] = {}
         for chunk in chunks(item_ids):
             async with db.query(
                 "SELECT item_id, assignee FROM item_assignees "
-                f"WHERE item_id IN ({','.join('?' * len(chunk))})",
-                chunk,
+                f"WHERE item_id IN ({','.join('?' * len(chunk))}){fence}",
+                [*chunk, *fence_params],
             ) as cur:
                 found.update({str(r["item_id"]): str(r["assignee"]) async for r in cur})
         return found

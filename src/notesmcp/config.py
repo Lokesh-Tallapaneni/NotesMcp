@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
@@ -23,6 +24,7 @@ from pydantic import (
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
+    DotEnvSettingsSource,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
@@ -44,10 +46,6 @@ def _default_sqlite_path() -> Path:
 
 
 DEFAULT_REQUEST_TIMEOUT = 30.0
-
-
-def _default_cache_path(family: str) -> Path:
-    return Path(user_data_dir("notesmcp", appauthor=False)) / f"{family}_cache.db"
 
 
 def _default_timezone() -> str:
@@ -132,6 +130,9 @@ class _ConfigTomlSource(PydanticBaseSettingsSource):
         for key in provider_keys & set(data):
             if not isinstance(data.pop(key), str):
                 raise ConfigError(f"{path}: {key} is not valid: Input should be a valid string")
+        for key in _IGNORED & set(data):
+            data.pop(key)
+            logger.warning("setting_ignored", extra={"setting": key, "path": str(path)})
         unknown = sorted(set(data) - set(fields))
         if unknown:
             raise ConfigError(f"{path} has unknown settings: {', '.join(unknown)}")
@@ -162,6 +163,51 @@ def _retired_advice(name: str, value: object) -> str | None:
 
 
 _RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_backend")
+# Read straight from the environment, not through Settings (security, agents, packaging). A
+# NOTESMCP_ name that is in none of these, no field and no provider credential is a typo.
+OTHER_ENV_VARS = frozenset(
+    {
+        "NOTESMCP_AGENT_TOKEN",
+        "NOTESMCP_ALLOWED_HOSTS",
+        "NOTESMCP_ALLOW_UNAUTHENTICATED_API",
+        "NOTESMCP_BRIDGE_KEY",
+        "NOTESMCP_CODEX_TOKEN",
+        "NOTESMCP_CONFIG_DIR",
+        "NOTESMCP_DISABLE_GATING",
+        "NOTESMCP_MASTER_KEY",
+        "NOTESMCP_PLUGINS",
+        "NOTESMCP_REQUIRE_AUTH",
+        "NOTESMCP_SERVICE",
+        "NOTESMCP_TRUSTED_PROXIES",
+        "NOTESMCP_TRUST_PROXY_HEADERS",
+        "NOTESMCP_UPDATE_SOURCE",
+    }
+)
+
+
+def unknown_env_vars(names: Iterable[str], fields: Iterable[str]) -> list[str]:
+    """The ``NOTESMCP_*`` names among ``names`` that nothing reads (a typo, or a plugin's)."""
+    known = {
+        *(f"NOTESMCP_{name.upper()}" for name in (*fields, *_RETIRED)),
+        *(f.env_var for spec in lookup.specs() for f in spec.credentials.fields),
+        *OTHER_ENV_VARS,
+    }
+    return sorted({n.upper() for n in names if n.upper().startswith("NOTESMCP_")} - known)
+
+
+# Never read; a config.toml that still names one starts with a warning (the environment and .env
+# ignore unknown names anyway).
+_IGNORED = frozenset(
+    {
+        "github_owner",
+        "github_repo",
+        "github_cache_path",
+        "todoist_cache_path",
+        "azure_cache_path",
+        "notion_cache_path",
+        "blob_cache_path",
+    }
+)
 
 
 class _RetiredSettings(PydanticBaseSettingsSource):
@@ -213,16 +259,47 @@ class _ProviderCredentialSource(PydanticBaseSettingsSource):
 
     def __call__(self) -> dict[str, Any]:
         wanted = _unflattened_credential_vars(self.settings_cls.model_fields)
+        toml = _read_toml(self._path)
+        if _secret_names(self.settings_cls.model_fields) & toml.keys():
+            _warn_when_others_can_read(self._path)
         if not wanted:
             return {}
         dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
-        toml = _read_toml(self._path)
         found: dict[str, str] = {}
         for env_var in wanted:
             value = dotenv_vars.get(env_var.lower()) or toml.get(_settings_field(env_var))
             if isinstance(value, str) and value:
                 found[env_var] = value
         return {"provider_credentials": found} if found else {}
+
+
+def _secret_names(fields: Mapping[str, FieldInfo]) -> set[str]:
+    """``config.toml`` keys that hold a secret: a provider's secret field or a ``SecretStr``."""
+    declared = {
+        _settings_field(f.env_var)
+        for spec in lookup.specs()
+        for f in spec.credentials.fields
+        if f.kind == "secret"
+    }
+    typed = {
+        name for name, f in fields.items() if SecretStr in (f.annotation, *get_args(f.annotation))
+    }
+    return declared | typed
+
+
+def _warn_when_others_can_read(path: Path) -> None:
+    """A token in ``config.toml`` should be its owner's alone, as ``master.key`` is."""
+    if sys.platform == "win32":
+        return
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return
+    if mode & 0o077:
+        logger.warning(
+            "config_toml_readable_by_others",
+            extra={"path": str(path), "mode": oct(mode & 0o777), "fix": f"chmod 600 {path}"},
+        )
 
 
 class Settings(BaseSettings):
@@ -330,31 +407,15 @@ class Settings(BaseSettings):
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.
     event_loop_watchdog: bool = False
     github_token: SecretStr | None = None
-    github_owner: str | None = None
-    github_repo: str | None = None
-    github_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
-    )
     github_request_timeout: float = 30.0
     todoist_token: SecretStr | None = None
-    todoist_cache_path: Path = Field(
-        default_factory=lambda: (
-            Path(user_data_dir("notesmcp", appauthor=False)) / "todoist_cache.db"
-        )
-    )
     todoist_request_timeout: float = 30.0
     azure_org: str | None = None
     azure_project: str | None = None
     azure_token: SecretStr | None = None
-    azure_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
-    )
     azure_request_timeout: float = 30.0
     notion_token: SecretStr | None = None
     notion_database_id: str | None = None
-    notion_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
-    )
     notion_request_timeout: float = 30.0
     dropbox_app_key: str | None = None
     dropbox_app_secret: SecretStr | None = None
@@ -370,9 +431,6 @@ class Settings(BaseSettings):
     gdrive_client_secret: SecretStr | None = None
     gdrive_refresh_token: SecretStr | None = None
     gdrive_file_id: str | None = None
-    blob_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "blob_cache.db"
-    )
     blob_request_timeout: float = 30.0
 
     dashboard_stale_secs: int = 600
@@ -448,7 +506,7 @@ class Settings(BaseSettings):
             f.key: self.configured_credential(f.env_var) for f in spec.credentials.fields
         }
         # A provider added after the flat fields has none: it gets the values they default to.
-        timeout_field, cache_field = f"{family}_request_timeout", f"{family}_cache_path"
+        timeout_field = f"{family}_request_timeout"
         return ProviderSettings(
             name=name,
             request_timeout=float(getattr(self, timeout_field))
@@ -456,9 +514,6 @@ class Settings(BaseSettings):
             else DEFAULT_REQUEST_TIMEOUT,
             stale_secs=self.stale_secs(name),
             ratelimit_floor=self.ratelimit_floor(name),
-            cache_path=Path(getattr(self, cache_field))
-            if cache_field in fields
-            else _default_cache_path(family),
             sync_max_items_per_run=self.sync_max_items_per_run,
             sync_deadline_secs=float(self.sync_deadline_secs),
             credentials=MappingProxyType(credentials),
@@ -578,6 +633,15 @@ class Settings(BaseSettings):
             toml if toml.is_file() else f"none (looked for {toml})",
             env_file if env_file.is_file() else f"none (looked for {env_file})",
         )
+        dotenv_names = (
+            DotEnvSettingsSource(type(self), env_file=env_file).env_vars.keys()
+            if env_file.is_file()
+            else ()
+        )
+        unknown = unknown_env_vars([*os.environ, *dotenv_names], type(self).model_fields)
+        if unknown:
+            # Names only: a value may be a secret.
+            logger.warning("Ignored, no setting has these names: %s", ", ".join(unknown))
 
     @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:
@@ -609,6 +673,11 @@ class Settings(BaseSettings):
     def database(self) -> DatabaseUrl:
         """The database the server opens: NOTESMCP_DATABASE_URL, else the file at sqlite_path."""
         return self._database
+
+    @property
+    def agent_state_root(self) -> Path:
+        """Where each managed agent keeps its per-conversation files, beside the database."""
+        return self.sqlite_path.parent / "agents"
 
     @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:

@@ -87,13 +87,9 @@ def test_radii_and_motion_match_the_board() -> None:
         "12px",
         "16px",
     )
-    assert (LIGHT["--t-fast"], LIGHT["--t-base"], LIGHT["--t-slow"], LIGHT["--t-hold"]) == (
-        "150ms",
-        "180ms",
-        "200ms",
-        "600ms",
-    )
-    assert LIGHT["--ease"] == LIGHT["--ease-out"] == "cubic-bezier(0.22, 1, 0.36, 1)"
+    assert (LIGHT["--t-fast"], LIGHT["--t-base"], LIGHT["--t-slow"]) == ("120ms", "180ms", "200ms")
+    assert LIGHT["--ease"] == "cubic-bezier(0.22, 1, 0.36, 1)"
+    assert "--ease-out" not in LIGHT and "--t-hold" not in LIGHT
 
 
 def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
@@ -350,3 +346,130 @@ def test_an_off_switch_shows_its_edge(theme: str, tokens: dict[str, str]) -> Non
     off = _rule('body.v3 input[type="checkbox"][role="switch"]')
     assert "box-shadow: inset 0 0 0 1px var(--line-ctl)" in off
     assert _contrast(tokens["--line-ctl"], tokens["--surface"]) >= 3, theme
+
+
+_WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+# Below every palette's --r-sm (Console's is 2px), so a hairline corner never breaks a palette.
+_RADIUS_LITERALS_ALLOWED = {"0", "1px", "2px", "999px", "50%"}
+
+
+def _web_sources() -> list[Path]:
+    static = _WEB / "static"
+    templates = sorted((_WEB / "templates").glob("*.html"))
+    return [static / "ds.css", *sorted(static.glob("*.js")), *templates]
+
+
+def test_every_custom_property_the_styles_use_is_defined() -> None:
+    """A var() of an undefined name silently falls back; Upcoming's grid kept 12px corners so."""
+    sources = "".join(p.read_text(encoding="utf-8") for p in _web_sources())
+    used = set(re.findall(r"var\((--[\w-]+)", CSS))
+    defined = set(re.findall(r"(--[\w-]+)\s*:", sources)) | set(
+        re.findall(r"setProperty\(\s*['\"](--[\w-]+)", sources)
+    )
+    assert sorted(used - defined) == []
+
+
+def test_corner_radii_come_from_the_palette_tokens() -> None:
+    """Literal radii ignore the palette: Console's square corners missed the FAB, sheets, tags."""
+    offenders = []
+    for path in _web_sources():
+        for value in re.findall(r"border-radius:\s*([^;\"'}]+)", path.read_text(encoding="utf-8")):
+            if "calc(" in value:
+                continue
+            parts = value.replace("!important", "").split()
+            literal = [p for p in parts if "var(" not in p and p not in _RADIUS_LITERALS_ALLOWED]
+            if literal:
+                offenders.append(f"{path.name}: {value.strip()}")
+    assert offenders == []
+
+
+def test_every_z_index_comes_from_the_stacking_scale() -> None:
+    """Stacking is one ordered scale, so a new layer is placed by name, not by a guessed number."""
+    literals = re.findall(r"z-index:\s*(-?\d+)", CSS)
+    assert literals == []
+
+
+def test_web_spacing_matches_android_spacing() -> None:
+    kotlin = (
+        Path(__file__).resolve().parents[2]
+        / "android/app/src/main/kotlin/app/notesmcp/android/ui/designsystem/tokens/AppDimens.kt"
+    ).read_text(encoding="utf-8")
+    spacing = kotlin[kotlin.index("object Spacing") :]
+    for name in ("xxs", "xs", "sm", "md", "lg", "xl", "xxl", "huge"):
+        android = re.search(rf"val {name} = (\d+)\.dp", spacing)
+        assert android, name
+        assert LIGHT[f"--sp-{name}"] == f"{android.group(1)}px", name
+
+
+_TOKENS_KT = (
+    Path(__file__).resolve().parents[2]
+    / "android/app/src/main/kotlin/app/notesmcp/android/ui/designsystem/tokens"
+)
+_WEIGHT = {"Normal": 400, "Medium": 500, "SemiBold": 600}
+# Android role -> web role. Chrome sizes (tab bar, rail, FAB, content width) follow each platform's
+# own conventions and are not paired.
+_TYPE_PAIRS = {
+    "pageTitle": "--type-title",
+    "sectionTitle": "--type-heading",
+    "dialogTitle": "--type-dialog-title",
+    "reading": "--type-read",
+    "body": "--type-body",
+    "bodyStrong": "--type-body-strong",
+    # A chosen tab is 500, as the web's .tab[aria-selected]; 600 put weight on every screen.
+    "tabSelected": "--type-body-strong",
+    "secondary": "--type-small",
+    "caption": "--type-caption",
+    "captionLabel": "--type-caption-strong",
+    "heading": "--type-heading",
+    "subheading": "--type-h2",
+    "stat": "--type-figure",
+}
+
+
+def _web_role(token: str) -> tuple[int, int, int]:
+    """(weight, size px, line px) of a web type role."""
+    value = LIGHT[token]
+    for name in re.findall(r"var\((--f[sw]-[\w-]+)\)", value):
+        value = value.replace(f"var({name})", LIGHT[name])
+    weight, size, line = re.match(r"(\d+) (\d+)px / (\d+)px", value).groups()
+    return int(weight), int(size), int(line)
+
+
+@pytest.mark.parametrize(("android", "web"), list(_TYPE_PAIRS.items()))
+def test_android_type_roles_match_the_web(android: str, web: str) -> None:
+    kotlin = (_TOKENS_KT / "AppTypography.kt").read_text(encoding="utf-8")
+    face = re.search(
+        rf"val {android}: TextStyle = face\(faces\.\w+, (\d+)\.sp, (\d+)\.sp, FontWeight\.(\w+)",
+        kotlin,
+    )
+    assert face, android
+    size, line, weight = face.groups()
+    assert (_WEIGHT[weight], int(size), int(line)) == _web_role(web)
+
+
+def test_the_phone_title_is_the_page_title() -> None:
+    """A phone page title is the 28 px title, as on Android; 24 px sat off the type scale."""
+    assert _web_role("--type-title-phone") == _web_role("--type-title")
+
+
+@pytest.mark.parametrize(
+    ("palette", "tokens"), [("GRAPHITE", LIGHT), ("PAPER", PAPER_LIGHT), ("CONSOLE", CONSOLE_LIGHT)]
+)
+def test_android_radii_match_the_web_palette(palette: str, tokens: dict[str, str]) -> None:
+    kotlin = (_TOKENS_KT / "AppDimens.kt").read_text(encoding="utf-8")
+    radii = re.search(
+        rf"Palette\.{palette} -> RadiusSet\(small = (\d+)\.dp, control = (\d+)\.dp, "
+        rf"panel = (\d+)\.dp, sheet = (\d+)\.dp\)",
+        kotlin,
+    )
+    assert radii, palette
+    web = [tokens[t] for t in ("--r-sm", "--r-ctl", "--r-panel", "--r-dialog")]
+    assert [f"{v}px" for v in radii.groups()] == web
+
+
+def test_the_stylesheet_keeps_one_format() -> None:
+    """Prettier formats ds.css in pre-commit; this catches its shapes if the hook was skipped."""
+    one_line_rules = re.findall(r"^[^/\s].*\{ .*; \}$", CSS, re.MULTILINE)
+    unspaced_important = re.findall(r"\S!important", CSS)
+    unspaced_media = re.findall(r"@media \([a-z-]+:\S", CSS)
+    assert (one_line_rules, unspaced_important, unspaced_media) == ([], [], [])

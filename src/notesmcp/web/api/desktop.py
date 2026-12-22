@@ -1,7 +1,8 @@
 """What the packaged desktop app does for itself over loopback (HTTP only, never MCP tools).
 
 Each route needs the running app's per-run token, which only processes of this user can read from
-the data folder, and a caller on this computer.
+the data folder, and a caller on this computer. They sit outside the API prefix, so the API-key gate
+(which refuses a keyless call from this computer while agents exist) never stands before the token.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from notesmcp.core.errors import LocalCallerRequiredError, NotFoundError
 from notesmcp.security.api_key_middleware import is_loopback_peer
 
 router = APIRouter(prefix="/desktop", tags=["desktop"])
+root_routers = (router,)
 DesktopToken = Annotated[str, Header(alias="X-NotesMCP-Desktop")]
 
 
@@ -45,4 +47,4 @@ async def desktop_quit(request: Request, token: DesktopToken = "") -> None:
     _desktop_action(request, token, "desktop_quit")()
 
 
-__all__ = ["router"]
+__all__ = ["root_routers", "router"]

@@ -148,7 +148,7 @@ async def test_held_rejects_unknown_values(cache: UnifiedCache) -> None:
 
 
 async def test_0055_moves_a_pair_pause_into_its_pair_chat(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_pair_chat("nmcp_b", "nmcp_a", mode="auto", now=T0)
+    chat = await cache.agents.ensure_pair_chat("nmcp_b", "nmcp_a", mode="auto", now=T0)
     await _sql(
         cache,
         "CREATE TABLE IF NOT EXISTS agent_pair_state "
@@ -157,5 +157,5 @@ async def test_0055_moves_a_pair_pause_into_its_pair_chat(cache: UnifiedCache) -
     await _sql(cache, "INSERT INTO agent_pair_state VALUES ('nmcp_a|nmcp_b', 7, ?)", (T1,))
     await _sql(cache, "DELETE FROM _schema_version WHERE version >= 55")
     await cache.migrate()
-    moved = await cache.get_chat(chat.id)
+    moved = await cache.agents.get_chat(chat.id)
     assert (moved.reply_count, moved.paused_at) == (7, T1)

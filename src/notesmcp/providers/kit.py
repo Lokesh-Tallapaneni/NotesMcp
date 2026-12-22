@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
-from typing import TYPE_CHECKING
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from typing import TYPE_CHECKING, Final, TypeVar
 
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id
 
 if TYPE_CHECKING:
@@ -15,6 +15,38 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+_Page = TypeVar("_Page")
+
+# 10,000 pages of 100 is a million rows: past that, a list is a broken cursor, not data.
+MAX_PAGES: Final = 10_000
+
+
+async def follow_cursor(
+    fetch: Callable[[str | None], Awaitable[tuple[_Page, str | None]]],
+    *,
+    backend: str,
+    what: str,
+    max_pages: int = MAX_PAGES,
+) -> AsyncIterator[_Page]:
+    """Each page of a list, asking ``fetch(cursor)`` for a page and the next cursor (None: done).
+
+    A cursor seen before, or more than ``max_pages`` pages, stops with an ``AdapterError``
+    naming ``what``, instead of asking the provider for the same pages forever.
+    """
+    cursor: str | None = None
+    seen: set[str] = set()
+    for _ in range(max_pages):
+        page, following = await fetch(cursor)
+        yield page
+        if not following:
+            return
+        if following in seen:
+            raise AdapterError(backend=backend, message=f"{what}: the next page repeats")
+        seen.add(following)
+        cursor = following
+    raise AdapterError(backend=backend, message=f"{what}: more than {max_pages} pages")
 
 
 LabelReader = Callable[[str], Awaitable[list[str]]]

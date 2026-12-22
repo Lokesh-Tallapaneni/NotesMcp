@@ -24,15 +24,18 @@ from notesmcp.web.deps import (
     needs_person,
     needs_scope,
     needs_sign_in,
+    require_local,
 )
 from notesmcp.web.schemas import (
+    AgentModelResponse,
     AgentPausedThreadResponse,
     AgentRuntimeResponse,
+    AgentRuntimesResponse,
     AgentSessionResponse,
     AgentSessionsResponse,
 )
 
-router = APIRouter(prefix="/agent-sessions", tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"])
 
 _PERSON = needs_person("manage agent sessions")
 
@@ -40,6 +43,7 @@ _PERSON = needs_person("manage agent sessions")
 def _agent(view: AgentView) -> AgentSessionResponse:
     fields = asdict(view)
     fields["paused"] = [AgentPausedThreadResponse(**p) for p in fields["paused"]]
+    fields["models"] = [AgentModelResponse(**m) for m in fields["models"]]
     return AgentSessionResponse(**fields)
 
 
@@ -49,23 +53,23 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
     sup = app_state.agent_supervisor(request.app)
     local = is_local_caller(request)
     views = await service.list_agents(agg, sup, local=local)
-    return AgentSessionsResponse(
-        items=[_agent(v) for v in views],
-        next_cursor=None,
-        limit=len(views),
-        total=len(views),
+    return AgentSessionsResponse.whole(
+        [_agent(v) for v in views],
         runtimes=[AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()],
         running=sup is not None,
         can_manage=local,
         pair_limit=sup.pair_limit if sup is not None else service.DEFAULT_PAIR_LIMIT,
         workdir_example=service.workdir_example(),
+        full_here=local,
+        workdirs=await service.recent_workdirs(agg),
     )
 
 
 @router.get("/runtimes", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
+async def agent_sessions_runtimes() -> AgentRuntimesResponse:
     """Claude Code, Codex and Hermes Agent, and whether each is installed here."""
-    return [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
+    found = [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
+    return AgentRuntimesResponse.whole(found)
 
 
 @router.post(
@@ -73,7 +77,6 @@ async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
     dependencies=[
         needs_scope("admin"),
         _PERSON,
-        needs_local("create agents"),
         needs_sign_in("add an agent"),
     ],
 )
@@ -88,7 +91,13 @@ async def agent_sessions_create(
     model: Annotated[str | None, Body(None, embed=True)] = None,
     role: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
-    """Add an agent with its own key, and start it."""
+    """Add an agent with its own key, and start it.
+
+    A phone signed in with an admin key may add one too, but only this computer may give an agent
+    full access (any command on it).
+    """
+    if permission_mode == "full":
+        require_local(request, "give an agent full access")
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")
@@ -106,6 +115,7 @@ async def agent_sessions_create(
             model=model,
             role=role,
             known_actions=all_action_names(request.app),
+            local=is_local_caller(request),
         )
     finally:
         # The agent row may be stored even when its start then fails.
@@ -169,11 +179,15 @@ async def agent_sessions_update(
 
 @router.delete(
     "/{agent_id}",
-    dependencies=[needs_scope("admin"), _PERSON, needs_local("delete agents")],
+    dependencies=[needs_scope("admin"), _PERSON],
     status_code=204,
 )
 async def agent_sessions_delete(request: Request, agg: Agg, agent_id: str) -> None:
-    """Stop the agent and revoke its key; messages sent to it stay unread."""
+    """Stop the agent and revoke its key; messages sent to it stay unread.
+
+    Allowed from any device: deleting takes power away, so a person away from this computer can
+    stop an agent that misbehaves (changing one stays local, since it can raise the mode).
+    """
     try:
         await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
     finally:
@@ -196,7 +210,8 @@ async def agent_sessions_start(request: Request, agg: Agg, agent_id: str) -> Age
 
 @router.post("/{agent_id}/stop", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_sessions_stop(request: Request, agg: Agg, agent_id: str) -> AgentSessionResponse:
-    """Stop the agent until someone starts it; its messages wait unread."""
+    """Stop the agent until someone starts it or sends it a message in a chat; until then
+    messages from other agents wait unread."""
     sup = app_state.agent_supervisor(request.app)
     return _agent(await service.stop_agent(agg, sup, agent_id))
 
@@ -212,7 +227,7 @@ async def agent_sessions_restart(request: Request, agg: Agg, agent_id: str) -> A
 async def agent_sessions_stop_answer(
     request: Request, agg: Agg, agent_id: str
 ) -> AgentSessionResponse:
-    """End the answer the agent is writing: its messages show as failed, not tried again."""
+    """Stop the answer the agent is writing; what it wrote is kept and nothing is tried again."""
     sup = app_state.agent_supervisor(request.app)
     return _agent(await service.stop_answer(agg, sup, agent_id))
 

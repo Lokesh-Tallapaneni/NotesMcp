@@ -14,14 +14,13 @@ import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
-import app.notesmcp.android.domain.model.InboxContent
-import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
 import app.notesmcp.android.domain.model.PinnedNote
 import app.notesmcp.android.domain.model.ProjectLoad
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecentChange
+import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
@@ -34,8 +33,6 @@ import app.notesmcp.android.domain.task.Upcoming
 import app.notesmcp.android.task
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.resourceRows
-import app.notesmcp.android.ui.feature.inbox.InboxActionsUiState
-import app.notesmcp.android.ui.feature.inbox.inboxSections
 import app.notesmcp.android.ui.feature.lists.activityRows
 import app.notesmcp.android.ui.feature.lists.agentContent
 import app.notesmcp.android.ui.feature.lists.archiveRows
@@ -46,6 +43,9 @@ import app.notesmcp.android.ui.feature.map.treeRows
 import app.notesmcp.android.ui.feature.notes.notesContent
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import app.notesmcp.android.ui.feature.projects.projectRows
+import app.notesmcp.android.ui.feature.review.AlsoWaiting
+import app.notesmcp.android.ui.feature.review.ReviewActionsUiState
+import app.notesmcp.android.ui.feature.review.reviewSections
 import app.notesmcp.android.ui.feature.search.SearchUiState
 import app.notesmcp.android.ui.feature.search.searchRows
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
@@ -283,27 +283,22 @@ class ListKeysTest {
 
     @Test
     fun `Inbox rows with tricky ids and source names keep unique keys`() {
-        val content = InboxContent(
-            changes = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) },
-            sources = TRICKY.map(::source),
-            due = TRICKY.map { task(it) }
-        )
-        val keys = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        // Two frame rows, three headings, Keep all, and the rows.
-        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
+        val content = ReviewContent(changes = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) })
+        val elsewhere = AlsoWaiting(agents = 2, sources = 1)
+        val keys = framed {
+            reviewSections(content, ANY, ReviewActionsUiState(canWrite = true), {}, elsewhere = elsewhere)
+        }
+        // Two frame rows, Keep all, the rows, then the also-waiting heading and its two lines.
+        assertUnique(keys, 2 + 1 + TRICKY.size + 3)
     }
 
     @Test
     fun `Inbox changes nobody can review collapse into one line, reviewable ones never do`() {
-        val content = InboxContent(
-            changes = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) },
-            sources = emptyList(),
-            due = emptyList()
-        )
-        val readOnly = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(), {}) }
-        assertUnique(readOnly, 2 + 1 + 1)
-        val writable = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        assertUnique(writable, 2 + 1 + 1 + TRICKY.size)
+        val content = ReviewContent(changes = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) })
+        val readOnly = framed { reviewSections(content, ANY, ReviewActionsUiState(), {}) }
+        assertUnique(readOnly, 2 + 1)
+        val writable = framed { reviewSections(content, ANY, ReviewActionsUiState(canWrite = true), {}) }
+        assertUnique(writable, 2 + 1 + TRICKY.size)
     }
 
     @Test

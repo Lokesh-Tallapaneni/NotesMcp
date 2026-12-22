@@ -1,4 +1,5 @@
-# Thresholds from CLAUDE.md section 3 (functions <= 40 lines, files <= 300, classes <= 250, params <= 6, nesting <= 3, complexity <= 12).
+# Thresholds from CLAUDE.md section 3 (functions <= 40 lines, classes <= 250, params <= 6, nesting <= 3, complexity <= 12).
+# File length (<= 300) has no detekt rule; FileSizeTest holds it.
 build:
   maxIssues: 0
 complexity:

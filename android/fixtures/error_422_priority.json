@@ -1,8 +1,0 @@
-{
-  "code": "validation",
-  "message": "level: must be one of urgent, high, medium, low, none",
-  "details": {
-    "field": "level",
-    "reason": "must be one of urgent, high, medium, low, none"
-  }
-}

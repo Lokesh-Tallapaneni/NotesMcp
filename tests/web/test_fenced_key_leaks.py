@@ -122,7 +122,7 @@ def test_counts_equal_fence_totals(seed: FenceSeed) -> None:
 
 
 def test_neighbours_outside_fence_are_left_out(seed: FenceSeed) -> None:
-    rel = _total(seed, f"/api/v1/items/{seed.a.ids['item_id']}/relationships")
+    rel = _total(seed, f"/api/v1/items/{seed.a.ids['item_id']}")["relationships"]
     assert seed.b.ids["item_id"] not in json.dumps(rel)
     links = _total(seed, f"/api/v1/items/{seed.a.ids['to_item_id']}/links")
     assert seed.b.ids["to_item_id"] not in json.dumps(links)
@@ -144,11 +144,24 @@ def test_writes_into_b_are_not_found(seed: FenceSeed) -> None:
             },
             headers=H,
         ),
-        c.post(f"/api/v1/records/{b['record_id']}/archive", json={}, headers=H),
+        c.post(
+            "/api/v1/records",
+            json={
+                "project_id": b["project_id"],
+                "type_name": b["type_name"],
+                "record_id": b["record_id"],
+                "archived": True,
+            },
+            headers=H,
+        ),
         c.delete(f"/api/v1/records/{b['record_id']}", headers=H),
         c.post(
-            "/api/v1/dependencies",
-            json={"blocker_id": b["item_id"], "blocked_id": seed.a.ids["item_id"]},
+            "/api/v1/links",
+            json={
+                "from_item_id": b["item_id"],
+                "to_item_id": seed.a.ids["item_id"],
+                "link_type": "blocks",
+            },
             headers=H,
         ),
         c.post(

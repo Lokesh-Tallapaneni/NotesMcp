@@ -17,7 +17,7 @@ def _task(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
 
 
 def _titles(client: TestClient, bucket: str) -> list[str]:  # noqa: F811
-    return [i["title"] for i in client.get("/api/v1/queries/today").json()[bucket]]
+    return [i["title"] for i in client.get("/api/v1/queries/agent-context").json()[bucket]]
 
 
 def test_a_task_planned_for_today_is_in_planned_today(client: TestClient) -> None:  # noqa: F811
@@ -25,7 +25,7 @@ def test_a_task_planned_for_today_is_in_planned_today(client: TestClient) -> Non
     planned = client.patch(f"/api/v1/items/{item}", json={"plan": "today"}, headers=HEADERS)
     assert planned.status_code == 200
     assert _titles(client, "planned_today") == ["Planned only"]
-    body = client.get("/api/v1/queries/today").json()
+    body = client.get("/api/v1/queries/agent-context").json()
     assert body["totals"]["planned_today"] == 1
     assert body["truncated"]["planned_today"] is False
 
@@ -42,7 +42,7 @@ def test_a_planned_task_that_is_also_due_today_is_listed_once(client: TestClient
         headers=HEADERS,
     ).json()["id"]
     client.patch(f"/api/v1/items/{due}", json={"plan": "today"}, headers=HEADERS)
-    body = client.get("/api/v1/queries/today").json()
+    body = client.get("/api/v1/queries/agent-context").json()
     names = [i["title"] for b in ("overdue", "due_today", "planned_today") for i in body[b]]
     assert names.count("Due and planned") == 1
 

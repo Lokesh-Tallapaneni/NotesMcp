@@ -20,7 +20,7 @@ from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
 _API_PATH = "/api/v1/sources"
-_REGISTER_PATH = "/api/v1/agents/register"
+_REGISTER_PATH = "/api/v1/messages/peers/me"
 _REMOTE_IP = "203.0.113.9"
 # Left-most entry forged by the client, right-most appended by the proxy.
 _SPOOFED_XFF = f"127.0.0.1, {_REMOTE_IP}"

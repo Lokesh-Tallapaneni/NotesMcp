@@ -136,7 +136,7 @@ def test_a_note_can_be_neither_completed_nor_reopened(client: TestClient, done: 
     assert r.status_code == 422, r.text
     assert "note" in r.json()["message"]
     bulk = client.post(
-        "/api/v1/bulk/apply",
+        "/api/v1/items/bulk",
         json={"action": "complete" if done else "reopen", "ids": [note]},
         headers=H,
     ).json()
@@ -165,12 +165,12 @@ def test_a_task_cannot_become_a_done_note(client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("args", "status", "words"),
     [
-        ({"action": "tag", "add": [""]}, 422, "tag name must not be empty"),
-        ({"action": "tag", "remove": ["   "]}, 422, "tag name must not be empty"),
+        ({"action": "tag", "add_tags": [""]}, 422, "tag name must not be empty"),
+        ({"action": "tag", "remove_tags": ["   "]}, 422, "tag name must not be empty"),
         ({"action": "move", "project_id": "01NOPROJECT0000000000000000"}, 404, "project not found"),
         # A blank value clears nothing on the single edit; null is the one way to clear.
         ({"action": "move", "project_id": ""}, 422, "send null to clear it"),
-        ({"action": "set_due", "until": " "}, 422, "send null to clear it"),
+        ({"action": "set_due", "due": " "}, 422, "send null to clear it"),
     ],
 )
 def test_a_bulk_argument_wrong_for_every_item_is_refused_once(
@@ -178,6 +178,6 @@ def test_a_bulk_argument_wrong_for_every_item_is_refused_once(
 ) -> None:
     # As the single edit answers; per item it read "applied 0, skipped 1" with the same error.
     task = client.post("/api/v1/items", json={"title": "Bulk me", "is_task": True}, headers=H)
-    r = client.post("/api/v1/bulk/apply", json={**args, "ids": [task.json()["id"]]}, headers=H)
+    r = client.post("/api/v1/items/bulk", json={**args, "ids": [task.json()["id"]]}, headers=H)
     assert r.status_code == status, r.text
     assert words in r.json()["message"]

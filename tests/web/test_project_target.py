@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from veloce import TestClient
 
+from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -62,3 +64,23 @@ def test_target_is_a_write_and_other_actions_refuse_a_target(client: TestClient)
         headers=H,
     )
     assert r.status_code == 422 and r.json()["details"]["field"] == "target"
+
+
+def test_a_key_that_may_only_read_the_project_cannot_set_its_target(
+    client: TestClient,  # noqa: F811
+) -> None:
+    project_id = _project(client)
+    token = asyncio.run(
+        ak.mint(
+            client.app.state.service.cache,
+            label="reader",
+            scope="write",
+            projects=[(project_id, "read")],
+        )
+    ).token
+    reader = {**H, "Authorization": f"Bearer {token}"}
+    for body in ({"target": "2030-01-01"}, {"name": "Renamed", "target": "2030-01-01"}):
+        r = client.patch(f"/api/v1/projects/{project_id}", json=body, headers=reader)
+        assert (r.status_code, r.json()["code"]) == (403, "insufficient_scope"), r.json()
+    project = client.get(f"/api/v1/projects/{project_id}", headers=H).json()
+    assert (project["name"], project["target_at"]) == ("Launch", None)

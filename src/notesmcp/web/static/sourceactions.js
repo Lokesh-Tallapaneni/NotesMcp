@@ -17,7 +17,7 @@
   /* Asks, then disconnects ``source`` ({name, items}); resolves with the server's answer, or null when cancelled. */
   NM.disconnectSource = function (source) {
     var d = dialog(), name = NM.srcName(source.name), n = source.items || 0;
-    d.innerHTML = '<h2 class="h2 u-text-18" id="disconnect-h">Disconnect ' + NM.esc(name) + "?</h2>" +
+    d.innerHTML = '<h2 class="h2 u-dialog-title" id="disconnect-h">Disconnect ' + NM.esc(name) + "?</h2>" +
       '<p class="meta s-2da9f59">NotesMCP stops syncing ' + NM.esc(name) + " and forgets its sign-in. " +
       (n ? "The " + items(n) + " already here stay, and nothing changes in " + NM.esc(name) + "." : "Nothing changes in " + NM.esc(name) + ".") + "</p>" +
       (n ? '<label class="hstack u-mt-12"><input type="checkbox" data-disconnect-purge> Also delete these ' + items(n) + " from NotesMCP</label>" +

@@ -63,14 +63,14 @@ async def _add_created(svc: Any) -> None:
 
 CASES: dict[str, tuple[str, str, Callable[[Any], Awaitable[None]], str]] = {
     "inbox": ("/inbox", "**/queries/find-items?*no_project=true*", _add_inbox_task, "Late arrival"),
-    "projects": ("/projects", "**/api/v1/tasks/by-project", _add_project, "Late project"),
+    "projects": ("/projects", "**/api/ui/tasks/by-project", _add_project, "Late project"),
     "tags": ("/tags", "**/queries/summarize*", _add_tag, "latetag"),
-    "activity": ("/activity", "**/activity/feed*", _add_activity, "Late activity item"),
+    "activity": ("/activity", "**/api/v1/changes?*days=30*", _add_activity, "Late activity item"),
     "tree": ("/tree", "**/api/ui/tree*", _add_tree_item, "Late tree task"),
     "map": ("/map", "**/api/ui/map*", _add_dependency, "Late blocker"),
     "insights": ("/insights", "**/queries/stats*", _add_created, ""),
-    "agents": ("/agents", "**/agents/list*", _register_agent, "Late Agent"),
-    "welcome": ("/welcome", "**/agents/connected-keys*", _add_created, ""),
+    "agents": ("/agents", "**/messages/peers*", _register_agent, "Late Agent"),
+    "welcome": ("/welcome", "**/api-keys/connected*", _add_created, ""),
 }
 
 
@@ -150,7 +150,7 @@ def _settings_tab_switch(server: Any) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
         page.wait_for_timeout(800)
-        page.route("**/api/v1/settings/api-keys?*", handler)
+        page.route("**/api/v1/api-keys?*", handler)
         page.goto(server.base_url + "/settings?tab=keys")
         page.wait_for_timeout(600)
         page.locator("#tab-data").click()
@@ -195,7 +195,7 @@ def _search_twice(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.route("**/api/v1/queries/find-items*", handler)
+        page.route("**/api/v1/queries/search*", handler)
         page.goto(seeded.base_url + "/search?q=alpha")
         page.wait_for_timeout(600)
         page.fill("#q", "beta")

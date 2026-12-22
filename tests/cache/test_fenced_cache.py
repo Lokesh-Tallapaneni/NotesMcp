@@ -18,26 +18,53 @@ from tests.databases import make_cache
 
 FENCE = Fence(roots=(("pa", "write"),), read=frozenset({"pa"}), write=frozenset({"pa"}))
 
-# Methods that read items for sync, purge or integrity work, never on a caller's behalf.
-SYNC_ONLY_SITES = {
-    "_catalog.count_synced_items_with_tag",
-    "_catalog.reconcile_provider_tags",
-    "_changes.record_refusal",
-    "_catalog.restore_tag",  # an undone tag change, on the items its log entry names
-    "_purge.delete_archived_items",
-    "_purge._remove_item",
-    "_purge.list_archived_local_ids",
-    "_purge.remove_items_missing_upstream",
-    "_purge.remove_source_items",
-    "_purge.remove_items_by_external_id",
-    "_purge.remove_orphan_placeholders",
-    "_relationships.is_self_or_ancestor",
-    "_search.get_fts_status",
-    "_types.search_filters_sql",
-    "unified._index_cached_mentions",
-    "unified.verify_write_path",
-    "unified.get_item_by_external",
-    "unified.get_items_by_external_ids",
+# Tables whose rows belong to an item, a project or a record: a read of one on a caller's behalf
+# keeps to the caller's fence.
+SCOPED_TABLES = (
+    "items", "projects", "item_tags", "item_links", "dependencies", "item_changes",
+    "item_mentions", "attachments", "comments", "comment_mentions", "item_assignees", "item_plans",
+    "item_priorities", "item_recurrence", "item_numbers", "pinned_items", "project_people",
+    "project_stars", "project_targets", "project_updates", "records", "record_types",
+    "record_changes", "record_violations", "record_failures", "record_refs", "record_item_links",
+    "record_type_versions", "item_archived_at", "item_remote_keys",
+)  # fmt: skip
+_SCOPED_SQL = re.compile(r"\b(?:FROM|JOIN)\s+(?:" + "|".join(SCOPED_TABLES) + r")\b")
+# A function is fenced when its code names one of these, or calls a function that is.
+_FENCE_NAMES = {"_fence", "fence_sql", "fenced_items_sql", "fenced_records_sql", "in_fence"}
+
+_EXPORT = "export: the route requires an unfenced key (require_unfenced)"
+_SYNC = "sync or upkeep, never on a caller's behalf"
+_WRITE_STEP = "a step of a write, given the writer connection"
+# Reads that see every row on purpose, each with why.
+UNFENCED_READS = {
+    "_assignees.list_assignees": _EXPORT,
+    "_catalog.count_synced_items_with_tag": _SYNC,
+    "_catalog.get_project_by_external": "sync maps a source's project to its row",
+    "_catalog.list_project_descendants": "builds a key's fence from its project roots",
+    "_catalog._tag_item_ids": "merging and renaming tags (person admin, unfenced)",
+    "_comments.list_all_kept_comments": _EXPORT,
+    "_item_numbers.item_id_by_number": _WRITE_STEP,
+    "_project_people.index_mentions": _WRITE_STEP,
+    "_project_people.list_all_local_people": _EXPORT,
+    "_project_updates.list_all_project_updates": _EXPORT,
+    "_project_updates.list_project_stars": _EXPORT,
+    "_purge._remove_items": _SYNC,
+    "_purge.list_archived_local_ids": _SYNC,
+    "_purge.mark_archiving": _WRITE_STEP,
+    "_record_history.list_all_type_versions": _EXPORT,
+    "_record_history.get_type_edit_stamp": "a type edit's staleness check, after its project check",
+    "_records.list_all_record_item_links": _EXPORT,
+    "_records.list_all_record_types": _EXPORT,
+    "_records.list_all_records": _EXPORT,
+    "_relationships.has_dep_cycle": "checks a dependency write against the whole graph",
+    "_relationships.is_self_or_ancestor": "checks a parent write against the whole tree",
+    "_search.get_fts_status": "server health: index counts only",
+    "_types.search_filters_sql": "builds a WHERE clause; its callers add the fence",
+    "_webhooks.count_changes_after": "webhooks: person admin key only, server-wide",
+    "_webhooks.list_changes_after": "webhooks: person admin key only, server-wide",
+    "unified._index_cached_mentions": _SYNC,
+    "unified.get_item_by_external": "sync maps a source's item to its row",
+    "unified.get_items_by_external_ids": "sync maps a source's items to their rows",
 }
 
 
@@ -95,7 +122,7 @@ async def test_links_to_outside_items_are_left_out(cache: UnifiedCache) -> None:
 async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> None:
     kinds = {}
     for project in ("pa", "pb"):
-        kinds[project] = await cache.create_record_type(
+        kinds[project] = await cache.records.create_record_type(
             project_id=project,
             name="Kind",
             purpose="p",
@@ -105,7 +132,7 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
             mode="enforce",
             author="tester",
         )
-    outside = await cache.insert_record(
+    outside = await cache.records.insert_record(
         type_id=kinds["pb"]["id"],
         project_id="pb",
         data_json="{}",
@@ -114,10 +141,10 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
         validated_version=1,
     )
     fenced = cache.get_fenced_copy(FENCE)
-    assert await fenced.get_record_type(kinds["pb"]["id"]) is None
-    assert await fenced.get_record(outside["id"]) is None
-    assert await fenced.list_record_types("pb") == []
-    assert await fenced.list_record_type_projects() == ["pa"]
+    assert await fenced.records.get_record_type(kinds["pb"]["id"]) is None
+    assert await fenced.records.get_record(outside["id"]) is None
+    assert await fenced.records.list_record_types("pb") == []
+    assert await fenced.records.list_record_type_projects() == ["pa"]
 
 
 async def test_search_hits_stay_inside_fence(cache: UnifiedCache) -> None:
@@ -134,17 +161,117 @@ async def test_fenced_copy_is_reused_and_shares_writes(cache: UnifiedCache) -> N
     assert (await fenced.get_item_row("a3")) is not None
 
 
-def test_every_items_query_is_fenced_or_listed() -> None:
-    unfenced = set()
+async def test_what_an_outside_item_carries_stays_hidden(cache: UnifiedCache) -> None:
+    await cache.upsert_tag(id="t1", name="urgent")
+    for item in ("a1", "b1"):
+        await cache.add_item_tag(item_id=item, tag_id="t1")
+        await cache.set_priority(item, "high")
+        await cache.set_plan(item, "2026-12-18")
+        await cache.set_recurrence(item, "daily")
+        await cache.set_assignee(item, "p1")
+        await cache.record_item_change(
+            item_id=item, op="add_item", actor_prefix="nmcp_bot", actor_label="Bot",
+            request_id=None, by_agent=True,
+        )  # fmt: skip
+    outside = await cache.add_kept_comment(
+        "item", "b1", author=("nmcp_bot", "Bot", "agent"), body="hi", at="2026-12-18",
+        mentions=(),
+    )  # fmt: skip
+    await cache.set_project_target("pb", datetime(2026, 12, 31, tzinfo=UTC))
+    both = ["a1", "b1"]
+    fenced = cache.get_fenced_copy(FENCE)
+    assert await fenced.get_item_tag_ids("b1") == []
+    assert set(await fenced.get_tag_ids_for_items(both)) == {"a1"}
+    assert set(await fenced.get_tag_names_for_items(both)) == {"a1"}
+    assert set(await fenced.get_priorities(both)) == {"a1"}
+    assert set(await fenced.get_priorities()) == {"a1"}
+    assert set(await fenced.get_plans(both)) == {"a1"}
+    assert set(await fenced.get_recurrences(both)) == {"a1"}
+    assert set(await fenced.get_assignees(both)) == {"a1"}
+    assert set(await fenced.get_latest_changes_by_ids(both)) == {"a1"}
+    assert set(await fenced.get_creators_by_ids(both)) == {"a1"}
+    assert (await fenced.get_last_change_by_actor())["nmcp_bot"]["item_id"] == "a1"
+    assert await fenced.get_kept_comment(outside.id) is None
+    assert await fenced.list_kept_comments("item", "b1", limit=10) == []
+    assert await fenced.list_project_targets() == []
+    # The unfenced cache still sees both.
+    assert set(await cache.get_priorities(both)) == {"a1", "b1"}
+    assert (await cache.get_last_change_by_actor())["nmcp_bot"]["item_id"] == "b1"
+    assert await cache.get_kept_comment(outside.id) is not None
+    assert len(await cache.list_project_targets()) == 1
+
+
+async def test_an_outside_records_history_stays_hidden(cache: UnifiedCache) -> None:
+    kind = await cache.records.create_record_type(
+        project_id="pb", name="Kind", purpose="p", schema_json=json.dumps({"name": "Kind"}),
+        summary_fields=["name"], key_fields=["name"], mode="enforce", author="tester",
+    )  # fmt: skip
+    record = await cache.records.insert_record(
+        type_id=kind["id"], project_id="pb", data_json="{}", key_norm=None, author="tester",
+        validated_version=1,
+    )  # fmt: skip
+    await cache.records.set_record_violations(record["id"], kind["id"], 1, [{"path": "name"}])
+    fenced = cache.get_fenced_copy(FENCE)
+    assert await fenced.records.list_type_versions(kind["id"]) == []
+    assert await fenced.records.get_record_violations(record["id"]) == []
+    assert await fenced.records.get_violations_by_ids([record["id"]]) == {}
+    assert await cache.records.get_record_violations(record["id"]) == [{"path": "name"}]
+
+
+def _sql_in(node: ast.AST) -> str:
+    """The string literals of ``node`` (SQL and its f-string parts; comments are not code)."""
+    return " ".join(
+        c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)
+    )
+
+
+def _names_in(node: ast.AST) -> set[str]:
+    found: set[str] = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            found.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            found.add(n.attr)
+    return found
+
+
+def _unfenced_scoped_reads() -> set[str]:
+    reads: dict[str, ast.AST] = {}
+    writes_named: set[str] = set()
     for path in sorted(pathlib.Path("src/notesmcp/cache").glob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        for node in ast.walk(ast.parse(source)):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
-            body = ast.get_source_segment(source, node) or ""
-            is_write = any(
-                isinstance(d, ast.Name) and d.id == "writes" for d in node.decorator_list
-            )
-            if re.search(r"\b(FROM|JOIN)\s+items\b", body) and "fence" not in body and not is_write:
-                unfenced.add(f"{path.stem}.{node.name}")
-    assert unfenced == SYNC_ONLY_SITES
+            if any(isinstance(d, ast.Name) and d.id == "writes" for d in node.decorator_list):
+                writes_named.add(node.name)
+                continue
+            reads[f"{path.stem}.{node.name}"] = node
+    fenced = {
+        k
+        for k, node in reads.items()
+        if _names_in(node) & _FENCE_NAMES
+        # takes the fence clause from its caller
+        or "fence_params" in {a.arg for a in ast.walk(node) if isinstance(a, ast.arg)}
+    }
+    while True:
+        by_name = {k.split(".", 1)[1] for k in fenced}
+        more = {k for k, node in reads.items() if k not in fenced and _names_in(node) & by_name}
+        if not more:
+            break
+        fenced |= more
+    return {k for k, node in reads.items() if k not in fenced and _SCOPED_SQL.search(_sql_in(node))}
+
+
+def test_every_scoped_read_is_fenced_or_listed_with_a_reason() -> None:
+    assert _unfenced_scoped_reads() == set(UNFENCED_READS)
+    assert all(UNFENCED_READS.values())
+
+
+def test_a_comment_naming_the_fence_does_not_fence_a_read(tmp_path: pathlib.Path) -> None:
+    code = (
+        "async def get_rows(self):\n"
+        "    # the fence is applied elsewhere\n"
+        "    return await self._db.fetch_all('SELECT * FROM item_tags')\n"
+    )
+    node = ast.parse(code).body[0]
+    assert _SCOPED_SQL.search(_sql_in(node)) and not _names_in(node) & _FENCE_NAMES

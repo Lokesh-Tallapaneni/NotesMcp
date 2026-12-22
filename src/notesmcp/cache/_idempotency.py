@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import IdempotencyRecord
+from notesmcp.cache._types import IdempotencyRecord, utc_iso
 from notesmcp.core.errors import ConflictError
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ class IdempotencyMixin(CacheHost):
             "SELECT k.target_id, k.request_hash, r.response FROM idempotency_keys k "
             "LEFT JOIN idempotent_responses r ON r.kind = k.kind AND r.key = k.key "
             "WHERE k.kind = ? AND k.key = ? AND k.created_at >= ?",
-            (kind, key, not_before.isoformat()),
+            (kind, key, utc_iso(not_before)),
         ) as cur:
             row = await cur.fetchone()
         if row is None:
@@ -63,7 +63,7 @@ class IdempotencyMixin(CacheHost):
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
             "target_id = excluded.target_id, request_hash = excluded.request_hash, "
             "created_at = excluded.created_at WHERE idempotency_keys.created_at < ?",
-            (kind, key, target_id, request_hash, now.isoformat(), live_after.isoformat()),
+            (kind, key, target_id, request_hash, now.isoformat(), utc_iso(live_after)),
         )
         if changed == 0:
             raise ConflictError(
@@ -85,7 +85,7 @@ class IdempotencyMixin(CacheHost):
         async with db.query(
             "SELECT 1 FROM webhook_deliveries "
             "WHERE source = ? AND delivery_id = ? AND seen_at >= ?",
-            (source, delivery_id, not_before.isoformat()),
+            (source, delivery_id, utc_iso(not_before)),
         ) as cur:
             return await cur.fetchone() is not None
 
@@ -96,7 +96,7 @@ class IdempotencyMixin(CacheHost):
         """Remember an accepted delivery id and drop the ones older than ``expire_before``."""
         db = self._db
         await db.execute(
-            "DELETE FROM webhook_deliveries WHERE seen_at < ?", (expire_before.isoformat(),)
+            "DELETE FROM webhook_deliveries WHERE seen_at < ?", (utc_iso(expire_before),)
         )
         await db.execute(
             "INSERT INTO webhook_deliveries (source, delivery_id, seen_at) VALUES (?, ?, ?) "
@@ -109,7 +109,7 @@ class IdempotencyMixin(CacheHost):
         """Delete keys created before ``before``; returns how many."""
         db = self._db
         changed = await db.execute(
-            "DELETE FROM idempotency_keys WHERE created_at < ?", (before.isoformat(),)
+            "DELETE FROM idempotency_keys WHERE created_at < ?", (utc_iso(before),)
         )
         await db.execute(
             "DELETE FROM idempotent_responses WHERE NOT EXISTS (SELECT 1 FROM idempotency_keys k "

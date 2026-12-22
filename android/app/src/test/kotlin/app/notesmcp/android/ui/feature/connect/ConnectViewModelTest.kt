@@ -5,6 +5,7 @@ import app.notesmcp.android.data.repository.ConnectOutcome
 import app.notesmcp.android.data.repository.ConnectProgress
 import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.data.repository.SessionRepository
+import app.notesmcp.android.data.repository.SignInOutcome
 import app.notesmcp.android.domain.address.AddressResult
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyKind
@@ -35,6 +36,22 @@ class ConnectViewModelTest {
         var script: suspend (ConnectProgress) -> ConnectOutcome = { ConnectOutcome.Failed(ConnectFailure.Unknown) }
         var lastAllowInsecure = false
         val discards = mutableListOf<Boolean>()
+        val keysUsed = mutableListOf<String>()
+        var signIns = 0
+        var lastAdmin = false
+        var signInScript: () -> SignInOutcome = { SignInOutcome.Key("nmcp_new.key") }
+
+        override suspend fun signIn(
+            addressInput: String,
+            password: String,
+            code: String,
+            admin: Boolean,
+            allowInsecure: Boolean
+        ): SignInOutcome {
+            signIns++
+            lastAdmin = admin
+            return signInScript()
+        }
 
         override fun markKeyRejected() = Unit
 
@@ -47,6 +64,7 @@ class ConnectViewModelTest {
         ): ConnectOutcome {
             calls++
             discards += discardUnsent
+            keysUsed += apiKey
             lastAllowInsecure = allowInsecure
             return script(progress)
         }
@@ -240,6 +258,21 @@ class ConnectViewModelTest {
     }
 
     @Test
+    fun `a code scanned in the app connects at once`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", "nmcp_a.b", connectNow = true))
+        runCurrent()
+        assertEquals(1, session.calls)
+        assertEquals("https://notes.example.com", viewModel.state.value.address)
+    }
+
+    @Test
+    fun `a scanned code without a key waits for the user`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", null, connectNow = true))
+        runCurrent()
+        assertEquals(0, session.calls)
+    }
+
+    @Test
     fun `a link without a key keeps what the user typed`() = runTest {
         fill(key = "nmcp_typed.key")
         viewModel.onEvent(ConnectUiEvent.Prefill(null, null))
@@ -252,5 +285,72 @@ class ConnectViewModelTest {
         assertFalse(viewModel.state.value.keyVisible)
         viewModel.onEvent(ConnectUiEvent.ToggleKeyVisible)
         assertTrue(viewModel.state.value.keyVisible)
+    }
+
+    private fun fillPassword(code: String = "123456") {
+        viewModel.onEvent(ConnectUiEvent.UsePassword(true))
+        viewModel.onEvent(ConnectUiEvent.AddressChanged("notes.example.com"))
+        viewModel.onEvent(ConnectUiEvent.PasswordChanged("a-password-I-chose"))
+        viewModel.onEvent(ConnectUiEvent.CodeChanged(code))
+    }
+
+    @Test
+    fun `a password sign-in connects with the key the server made`() = runTest {
+        session.script = { ConnectOutcome.Connected(account) }
+        fillPassword()
+        viewModel.onEvent(ConnectUiEvent.RunAgentsChanged(true))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(1, session.signIns)
+        assertTrue(session.lastAdmin)
+        assertEquals(listOf("nmcp_new.key"), session.keysUsed)
+        assertEquals("", viewModel.state.value.code)
+    }
+
+    @Test
+    fun `a missing password or code is flagged and nothing is sent`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.UsePassword(true))
+        viewModel.onEvent(ConnectUiEvent.AddressChanged("notes.example.com"))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertTrue(viewModel.state.value.passwordMissing)
+        assertTrue(viewModel.state.value.codeMissing)
+        assertEquals(0, session.signIns)
+    }
+
+    @Test
+    fun `a refused sign-in shows why and connects nothing`() = runTest {
+        session.signInScript = { SignInOutcome.Failed(ConnectFailure.SignInRefused) }
+        fillPassword()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(ConnectFailure.SignInRefused, viewModel.state.value.failure)
+        assertFalse(viewModel.state.value.working)
+        assertEquals(0, session.calls)
+        // No key was checked, so no step of the key check is shown as failed.
+        assertFalse(viewModel.state.value.showSteps)
+    }
+
+    @Test
+    fun `agreeing to discard reconnects with the same key and spends no second code`() = runTest {
+        session.script = { ConnectOutcome.ConfirmDiscard(3) }
+        fillPassword()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(3, viewModel.state.value.confirmDiscard)
+        session.script = { ConnectOutcome.Connected(account) }
+        viewModel.onEvent(ConnectUiEvent.ConfirmDiscard)
+        runCurrent()
+        assertEquals(1, session.signIns)
+        assertEquals(listOf("nmcp_new.key", "nmcp_new.key"), session.keysUsed)
+        assertEquals(listOf(false, true), session.discards)
+    }
+
+    @Test
+    fun `a scanned code switches back to the key`() {
+        viewModel.onEvent(ConnectUiEvent.UsePassword(true))
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", "nmcp_a.b"))
+        assertFalse(viewModel.state.value.usePassword)
+        assertEquals("nmcp_a.b", viewModel.state.value.key)
     }
 }

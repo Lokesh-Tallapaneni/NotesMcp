@@ -186,3 +186,8 @@ async def test_each_actors_latest_change_reads_an_index(cache: UnifiedCache) -> 
     plans = await _plans_of(cache, cache.get_last_change_by_actor)
     assert "COVERING INDEX idx_item_changes_actor" in plans[0], plans
     assert "TEMP B-TREE" not in plans[0], plans
+
+
+async def test_one_tags_count_searches_the_tag_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.count_items_per_tag(tag_ids=["t1"]))
+    assert "SEARCH it USING COVERING INDEX idx_item_tags_tag" in plans[0], plans

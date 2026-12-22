@@ -133,7 +133,7 @@ def _late_answer(server: Server, ok: bool) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "sources")
         held: list[Any] = []
-        page.route("**/settings/sources/todoist**", lambda route: held.append(route))
+        page.route("**/sources/todoist/credentials**", lambda route: held.append(route))
         page.evaluate(
             "() => { window.first = NM.disconnectSource({ name: 'todoist', items: 0 }); }"
         )

@@ -35,6 +35,7 @@ import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -102,7 +103,30 @@ class LargeFontTest {
             }
         }
         rule.onNodeWithText("More").assertIsDisplayed()
-        rule.onNodeWithText("Archive").assertIsDisplayed()
+        rule.onNodeWithText("Snooze").assertIsDisplayed()
+    }
+
+    @Test
+    fun anOpenTasksActionsFitOneLineAtTheDefaultFont() {
+        val stamp = "2026-12-01T09:00:00Z"
+        val task = ItemDetail(
+            id = "item1", title = "Title", body = "", bodyTruncated = false, isTask = true, done = false,
+            status = null, daysOverdue = 0, priority = null, dueAt = null, snoozedUntil = null, projectId = null,
+            projectName = null, tags = emptyList(), source = "local", externalUrl = "", createdAt = stamp,
+            updatedAt = stamp, archived = false, placeholder = false, lastChange = null, children = emptyList(),
+            waitsOn = emptyList(), holdsUp = emptyList(), progress = null, links = emptyList(), backlinks = emptyList()
+        )
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.width(360.dp)) {
+                    ItemActionBar(task, ItemActionsUiState(canWrite = true), onEvent = {}, onOpenSheet = {})
+                }
+            }
+        }
+        // Five buttons wrapped and left More alone on a second line; Archive is now in More.
+        rule.onNodeWithText("Archive").assertDoesNotExist()
+        val top = rule.onNodeWithText("Complete").getUnclippedBoundsInRoot().top
+        assertEquals(top, rule.onNodeWithText("More").getUnclippedBoundsInRoot().top)
     }
 
     @Test

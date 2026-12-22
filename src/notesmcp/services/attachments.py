@@ -11,7 +11,6 @@ import asyncio
 import base64
 import binascii
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, TypedDict
 
@@ -113,7 +112,7 @@ async def store(
     agg: AggregatorService, item_id: str, *, file_name: str, content_base64: str, added_by: str
 ) -> AttachmentView:
     """Validate and save an uploaded file, then record it."""
-    await require_item(agg, item_id)
+    await require_item(agg, item_id, "write")
     name = clean_file_name(file_name)
     try:
         data = await asyncio.to_thread(base64.b64decode, content_base64, validate=True)
@@ -140,7 +139,7 @@ async def store(
             size_bytes=len(data),
             stored_name=attachment_id,
             added_by=added_by,
-            created_at=datetime.now(UTC).isoformat(),
+            created_at=agg.clock().isoformat(),
         )
     except Exception:
         # No row points at the file, so nothing would ever remove it.
@@ -170,6 +169,7 @@ async def remove(agg: AggregatorService, attachment_id: str) -> None:
     row = await agg.cache.get_attachment(attachment_id)
     if row is None:
         raise NotFoundError(f"attachment not found: {attachment_id}")
+    await require_item(agg, str(row["item_id"]), "write")
     await agg.cache.delete_attachment(attachment_id)
     if row["stored_name"]:
         path = attachments_dir(agg) / str(row["stored_name"])

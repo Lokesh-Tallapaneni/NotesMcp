@@ -28,7 +28,9 @@ sealed interface CatalogNotice {
         val action: CatalogAction,
         val stillRunning: Boolean = false,
         /** A restored project went to the top level because its parent is archived. */
-        val movedToRoot: Boolean = false
+        val movedToRoot: Boolean = false,
+        /** A disconnected source stays connected because its sign-in is set in the server's environment. */
+        val stillConnected: Boolean = false
     ) : CatalogNotice
 
     data class Failed(override val id: Long, val error: AppError) : CatalogNotice
@@ -37,6 +39,12 @@ sealed interface CatalogNotice {
 
     /** The key can write but not administer. */
     data class NeedsAdmin(override val id: Long) : CatalogNotice
+
+    /** A control was tapped while an earlier action of this screen is still running. */
+    data class Busy(override val id: Long) : CatalogNotice
+
+    /** Something done on another screen's dialog, already in words ("Created: Planner"). */
+    data class Said(override val id: Long, val text: String) : CatalogNotice
 }
 
 data class CatalogUiState(
@@ -61,6 +69,9 @@ sealed interface CatalogEvent {
     data object TappedAdminOnly : CatalogEvent
 
     data class DismissNotice(val id: Long) : CatalogEvent
+
+    /** Shows [text] as the toast: an agent created or a conversation started in a dialog. */
+    data class Say(val text: String) : CatalogEvent
 }
 
 /** Rename, archive and merge on projects and tags. */
@@ -82,14 +93,20 @@ class CatalogActionsViewModel(
             is CatalogEvent.Run -> run(event.action)
             CatalogEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             CatalogEvent.TappedAdminOnly -> local.update { it.copy(notice = adminOrUnavailable(state.value)) }
+            is CatalogEvent.Say -> local.update { it.copy(notice = CatalogNotice.Said(nextNoticeId++, event.text)) }
             is CatalogEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
         }
     }
 
+    /** Why a dimmed control cannot be used: still busy, offline, or a key that can only view. */
     private fun unavailable(): CatalogNotice {
         val current = state.value
-        return CatalogNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        return if (current.canWrite && current.online && current.busy) {
+            CatalogNotice.Busy(nextNoticeId++)
+        } else {
+            CatalogNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        }
     }
 
     private fun adminOrUnavailable(current: CatalogUiState): CatalogNotice =
@@ -101,7 +118,10 @@ class CatalogActionsViewModel(
             local.update { it.copy(notice = unavailable()) }
             return
         }
-        if (current.busy) return
+        if (current.busy) {
+            local.update { it.copy(notice = CatalogNotice.Busy(nextNoticeId++)) }
+            return
+        }
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = editor.perform(action)
@@ -115,7 +135,8 @@ class CatalogActionsViewModel(
                 nextNoticeId++,
                 action,
                 stillRunning = result.value == CatalogDone.STILL_RUNNING,
-                movedToRoot = result.value == CatalogDone.MOVED_TO_ROOT
+                movedToRoot = result.value == CatalogDone.MOVED_TO_ROOT,
+                stillConnected = result.value == CatalogDone.STILL_CONNECTED
             )
         is AppResult.Failure ->
             if (result.error == AppError.Offline) {

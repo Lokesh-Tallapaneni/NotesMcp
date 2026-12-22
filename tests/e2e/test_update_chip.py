@@ -142,6 +142,11 @@ def _settings_data(base: str) -> dict[str, Any]:
         dialog = page.locator("#uninstall-dialog")
         dialog.get_by_role("heading").wait_for()
         out["title"] = dialog.get_by_role("heading").inner_text()
+        out["folders"] = dialog.locator(".uninstall-folders li").all_inner_texts()
+        out["dialog_fits"] = page.evaluate(
+            "() => { const d = document.querySelector('#uninstall-dialog');"
+            " return d.scrollWidth <= d.clientWidth; }"
+        )
         go = dialog.get_by_role("button", name="Uninstall and delete")
         out["enabled_before"] = go.is_enabled()
         dialog.locator("#uninstall-type").fill("4")
@@ -155,12 +160,15 @@ def _settings_data(base: str) -> dict[str, Any]:
 
 
 async def test_settings_data_offers_the_update_and_a_typed_count_uninstall(
-    ready_update: tuple[str, _Channel],
+    ready_update: tuple[str, _Channel], tmp_path: Path
 ) -> None:
     base, channel = ready_update
     out = await asyncio.to_thread(_in_browser_thread, lambda: _settings_data(base))
     assert "Version 1.2.0." in out["updates"] and "Version 1.3.0 is ready." in out["updates"]
     assert out["title"] == "Uninstall NotesMCP and delete 3 local items for good?"
+    # The data folder, then the config folder (this test's tmp_path); a long path wraps.
+    assert len(out["folders"]) == 2 and out["folders"][1] == str(tmp_path)
+    assert out["dialog_fits"] is True
     assert (out["enabled_before"], out["enabled_wrong"], out["enabled_right"]) == (
         False,
         False,

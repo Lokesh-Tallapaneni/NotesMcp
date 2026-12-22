@@ -11,7 +11,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "ref": "#1",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -31,7 +31,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D42TAQJXC8QG64TWATG",
+      "ref": "#2",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -51,7 +51,7 @@
       "project_id": null,
       "project_name": null,
       "source": "local",
-      "ref": "01M7B38DYPSYB1H9HGFSNZ99T7",
+      "ref": "#3",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -71,7 +71,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "ref": "#4",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -89,7 +89,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
+      "ref": "#5",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -109,7 +109,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38CZRP8B4CCYVSBNACWBG",
+      "ref": "#6",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -129,7 +129,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
+      "ref": "#7",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -149,7 +149,7 @@
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "project_name": "Home renovation",
       "source": "local",
-      "ref": "01M7B38D51GZ2DYW00JH13FFGF",
+      "ref": "#8",
       "waiting_on": 0,
       "holds_up": 3,
       "tag_names": [
@@ -170,7 +170,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
+      "ref": "#9",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -188,7 +188,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D0R6CW7015QR94S3E9P",
+      "ref": "#10",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -208,7 +208,7 @@
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "project_name": "Home renovation",
       "source": "local",
-      "ref": "01M7B38D6MHB5Q01QQXC36EYGM",
+      "ref": "#11",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [
@@ -228,7 +228,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D1RKKEZWE1GAC8B464Z",
+      "ref": "#12",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -248,7 +248,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "ref": "#13",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -268,7 +268,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D31A5X7AK4HTZ7X6HY9",
+      "ref": "#14",
       "waiting_on": 1,
       "holds_up": 1,
       "tag_names": [],
@@ -286,7 +286,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D4BMKKRH6NDF456FXS0",
+      "ref": "#15",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -304,7 +304,7 @@
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "project_name": "Home renovation",
       "source": "local",
-      "ref": "01M7B38D732X4EQQP8SV80H2QC",
+      "ref": "#16",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [
@@ -324,7 +324,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "ref": "#17",
       "waiting_on": 0,
       "holds_up": 1,
       "tag_names": [
@@ -344,7 +344,7 @@
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "project_name": "Home renovation",
       "source": "local",
-      "ref": "01M7B38D9ZCK36TJ16H1H1VDRY",
+      "ref": "#18",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -364,7 +364,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "ref": "#19",
       "waiting_on": 1,
       "holds_up": 1,
       "tag_names": [
@@ -384,7 +384,7 @@
       "project_id": null,
       "project_name": null,
       "source": "local",
-      "ref": "01M7B38DAYEQ4FXF6NQ3KC07YY",
+      "ref": "#20",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [
@@ -404,7 +404,7 @@
       "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "project_name": "Mobile app launch",
       "source": "local",
-      "ref": "01M7B38D3M1X2EPEK2BCKBQ9A2",
+      "ref": "#21",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [],
@@ -422,7 +422,7 @@
       "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "project_name": "Payments revamp",
       "source": "local",
-      "ref": "01M7B38CYB3S3ZJMZTHQAQV0HW",
+      "ref": "#22",
       "waiting_on": 0,
       "holds_up": 0,
       "tag_names": [],
@@ -440,7 +440,7 @@
       "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "project_name": "Home renovation",
       "source": "local",
-      "ref": "01M7B38D8FSJJYDY67CSKKJFHF",
+      "ref": "#23",
       "waiting_on": 1,
       "holds_up": 0,
       "tag_names": [
@@ -450,14 +450,6 @@
       "updated_at": "2026-11-13T18:38:28.119454+00:00"
     }
   ],
-  "counts": {
-    "all": 23,
-    "open": 14,
-    "no_due": 4,
-    "overdue": 3,
-    "due_today": 1,
-    "waiting": 6
-  },
   "done_total": 4,
   "now": "2026-11-13T18:38:30.469365+00:00",
   "next_cursor": null,

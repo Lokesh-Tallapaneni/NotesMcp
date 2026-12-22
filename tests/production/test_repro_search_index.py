@@ -184,7 +184,7 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     ids = _seed(client)
     query = "login is:open #urgent"
     api = client.get(
-        f"/api/v1/queries/find-items?q={query.replace(' ', '%20').replace('#', '%23')}",
+        f"/api/v1/queries/search?q={query.replace(' ', '%20').replace('#', '%23')}",
         headers=HEADERS,
     ).json()
     api_ids = {i["id"] for i in api["items"]}
@@ -200,7 +200,7 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
 
 def test_p27_filter_only_query_lists_matches(client: TestClient) -> None:
     ids = _seed(client)
-    r = client.get("/api/v1/queries/find-items?q=is:done", headers=HEADERS).json()
+    r = client.get("/api/v1/queries/search?q=is:done", headers=HEADERS).json()
     assert {i["id"] for i in r["items"]} == {ids["login page done"]}
 
 
@@ -219,11 +219,7 @@ def test_p27_scope_filters_work_inside_search(client: TestClient) -> None:
         ids[title] = client.post(
             "/api/v1/items", json={"title": title, **extra}, headers=HEADERS
         ).json()["id"]
-    found = client.get("/api/v1/queries/find-items?q=alpha%20is:doing", headers=HEADERS).json()[
-        "items"
-    ]
+    found = client.get("/api/v1/queries/search?q=alpha%20is:doing", headers=HEADERS).json()["items"]
     assert [i["id"] for i in found] == [ids["doing alpha"]]
-    stale = client.get("/api/v1/queries/find-items?q=alpha%20is:stale", headers=HEADERS).json()[
-        "items"
-    ]
+    stale = client.get("/api/v1/queries/search?q=alpha%20is:stale", headers=HEADERS).json()["items"]
     assert stale == []  # both were just created

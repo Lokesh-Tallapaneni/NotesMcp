@@ -9,7 +9,6 @@ import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
@@ -17,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectTaskFiguresDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.SourceStatsDto
@@ -97,6 +97,15 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `the numbers a body quotes reach the item page only as the server named them`() {
+        val json = Fixtures.load("item_view_note").trimEnd().removeSuffix("}") +
+            ""","item_refs": {"#8": "01ITEM8"}}"""
+        val detail = ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), json).toDetail()
+        assertEquals(mapOf("#8" to "01ITEM8"), detail.itemRefs)
+        assertEquals(emptyMap<String, String>(), parse("item_view_note", ItemViewDto.serializer()).toDetail().itemRefs)
+    }
+
+    @Test
     fun `every recorded item view maps without error`() {
         listOf(
             "item_view_agent_created", "item_view_archived", "item_view_child", "item_view_done",
@@ -154,7 +163,7 @@ class ReadMapperTest {
 
     @Test
     fun `inbox and activity entries carry readable diffs`() {
-        val inbox = parse("inbox_changes", InboxDto.serializer()).toInbox()
+        val inbox = parse("inbox_changes", ReviewDto.serializer()).toPendingChanges()
         assertTrue(inbox.count > 0)
         val first = inbox.changes.first { it.diff.isNotEmpty() }
         assertEquals("body", first.diff.first().field)
@@ -220,7 +229,7 @@ class ReadMapperTest {
 
     @Test
     fun `sources agents graph and insights map`() {
-        assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().toSummary().name)
+        assertEquals("local", parse("sources", SourceListDto.serializer()).items.first().toSummary().name)
         val agents =
             overview(
                 parse("agents_connected_keys", AgentKeysDto.serializer()),
@@ -245,7 +254,7 @@ class ReadMapperTest {
     }
 
     @Test
-    fun `the insight tiles count every item, with or without a project, so open plus done is the total`() {
+    fun `the insight tiles count tasks in every project and none, so open plus done is the total`() {
         val stats = StatsDto(
             total = 9,
             bySource = mapOf(
@@ -255,9 +264,63 @@ class ReadMapperTest {
             byProject = mapOf("p1" to SourceStatsDto(total = 3, openAll = 2, openTasks = 2, done = 1))
         )
         val result = insights(stats, ProjectListDto(emptyList()))
-        assertEquals(9, result.total)
-        assertEquals(6, result.open)
+        // Two notes are open items but not open work, as on Today and the web's Insights.
+        assertEquals(7, result.total)
+        assertEquals(4, result.open)
         assertEquals(3, result.done)
+        assertEquals(2, result.byProject.single().open)
+        assertEquals(3, result.byProject.single().total)
+    }
+
+    @Test
+    fun `a search hit keeps its due time so the row can say when it is due`() {
+        val hits = parse("search", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertEquals("2026-11-19T17:00:00+05:30", hits.first { it.title == "Load-test the ledger service" }.dueAt)
+        assertEquals(null, hits.first { it.title == "Payments architecture" }.dueAt)
+    }
+
+    @Test
+    fun `the map answer decodes into a graph with its blockers and sources`() {
+        // The Map's nodes are compact; a field the app needs but the server leaves out failed the whole page.
+        val graph = parse("map", GraphDto.serializer()).toGraph()
+        assertEquals(3, graph.nodes.size)
+        assertTrue(graph.nodes.all { it.source == "local" })
+        assertEquals(TaskStatus.WAITING, graph.nodes.first { it.title == "Plan the sprint" }.status)
+        assertEquals(2, graph.blocks.size)
+    }
+
+    @Test
+    fun `a project holding only notes has no work, so insights leave it out`() {
+        val stats = StatsDto(
+            total = 4,
+            bySource = mapOf("local" to SourceStatsDto(total = 4, openAll = 4, openTasks = 1, done = 0)),
+            byProject = mapOf(
+                "notes" to SourceStatsDto(total = 3, openAll = 3, openTasks = 0, done = 0),
+                "work" to SourceStatsDto(total = 1, openAll = 1, openTasks = 1, done = 0)
+            )
+        )
+        assertEquals(listOf("work"), insights(stats, ProjectListDto(emptyList())).byProject.map { it.projectId })
+    }
+
+    @Test
+    fun `insights name projects by path so two sub-projects called API stay apart`() {
+        fun project(id: String, name: String, parent: String? = null) =
+            ProjectDto(
+                id,
+                name,
+                parentId = parent,
+                createdAt = "2026-11-01T00:00:00Z",
+                updatedAt = "2026-11-01T00:00:00Z"
+            )
+        val list = ProjectListDto(
+            listOf(project("d", "Data"), project("w", "Web"), project("a1", "API", "d"), project("a2", "API", "w"))
+        )
+        val counts = SourceStatsDto(total = 2, openAll = 1, openTasks = 1, done = 1)
+        val stats = StatsDto(total = 4, bySource = emptyMap(), byProject = mapOf("a1" to counts, "a2" to counts))
+        val rows = insights(stats, list).byProject.associateBy { it.projectId }
+        assertEquals("Data › API", rows.getValue("a1").projectName)
+        assertEquals("Web › API", rows.getValue("a2").projectName)
+        assertTrue(rows.values.all { it.known })
     }
 
     @Test
@@ -265,7 +328,7 @@ class ReadMapperTest {
         val stats = parse("queries_stats", StatsDto.serializer())
         val result = insights(stats, ProjectListDto(emptyList()))
         assertEquals(stats.byProject.size, result.byProject.size)
-        assertTrue(result.byProject.all { it.projectName.length == 6 })
+        assertTrue(result.byProject.all { it.projectName.length == 6 && !it.known })
     }
 
     @Test
@@ -349,14 +412,14 @@ class ReadMapperTest {
     @Test
     fun `the review list keeps agent changes only and every change says who made it`() {
         val inbox = ApiClient.defaultJson.decodeFromString(
-            InboxDto.serializer(),
+            ReviewDto.serializer(),
             """{"total":1,"items":[""" +
                 """{"id":1,"item_id":"i","op":"update","actor":"Planner","actor_kind":"agent","is_agent":true},""" +
                 """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
                 """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
                 """{"id":5,"item_id":"i","op":"sync","actor":"Todoist","actor_kind":"source"},""" +
                 """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
-        ).toInbox()
+        ).toPendingChanges()
         assertEquals(listOf(1L, 4L), inbox.changes.map { it.id })
         assertEquals("Planner", inbox.changes.first().actor)
         assertEquals(ActorKind.AGENT, inbox.changes.first().kind)

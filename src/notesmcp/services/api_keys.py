@@ -17,10 +17,17 @@ from notesmcp.security.scope import KINDS, current_actor, require_person
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.services._shared import project_path
 
+# Settings lists a revoked key this long, then leaves it out unless asked.
+REVOKED_KEYS_SHOWN_DAYS = 30
 
-async def list_keys(agg: AggregatorService) -> list[ak.APIKey]:
-    """Every API key, newest first."""
-    return await ak.list_keys(agg.cache)
+
+async def list_keys(agg: AggregatorService, *, include_revoked: bool = False) -> list[ak.APIKey]:
+    """API keys newest first; keys revoked over ``REVOKED_KEYS_SHOWN_DAYS`` ago only with
+    ``include_revoked``, so keys revoked long ago stop piling up on the page."""
+    if include_revoked:
+        return await ak.list_keys(agg.cache)
+    since = agg.clock() - timedelta(days=REVOKED_KEYS_SHOWN_DAYS)
+    return await ak.list_keys(agg.cache, revoked_since=since.astimezone(UTC).isoformat())
 
 
 class KeyLimitsView(TypedDict):
@@ -42,7 +49,13 @@ async def mint(
     action_groups: Sequence[str] | None = None,
     known_actions: frozenset[str] | None = None,
 ) -> ak.MintedKey:
-    """Create a key; the returned object carries the one-time token."""
+    """Create a key; the returned object carries the one-time token.
+
+    Only a person may mint a person key, whatever route asks: an agent's changes wait for
+    review, and a person key it made itself would skip that.
+    """
+    if kind == "person":
+        require_person("mint a person key")
     if not label.strip():
         raise ValidationError(
             field="label", reason="Give the key a label, such as the tool's name."
@@ -82,16 +95,26 @@ async def key_for_label(
     existing: ExistingKey,
     make: Callable[[], Awaitable[ak.MintedKey]],
     replaces: str | None = None,
+    fits: Callable[[ak.APIKey], bool] | None = None,
 ) -> LabelledKey:
-    """One key per tool or phone: pressing its button again does not pile up keys."""
+    """One key per tool or phone: pressing its button again does not pile up keys.
+
+    A key in use that does not ``fits`` (it reaches less than asked) is replaced, not kept: its
+    client keeps working until the new key is first used.
+    """
     if existing == "replace":
         if replaces is None:
             raise ValidationError(field="replaces", reason="name the key to replace")
         return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
     if existing == "keep":
-        in_use = [k for k in await _live_keys(agg, label) if k.last_used_at]
+        in_use = [k for k in await live_keys(agg, label) if k.last_used_at]
+        kept = [k for k in in_use if fits is None or fits(k)]
+        if kept:
+            return LabelledKey(minted=None, kept=kept[0])
         if in_use:
-            return LabelledKey(minted=None, kept=in_use[0])
+            return LabelledKey(
+                minted=await _replace_key(agg, label, in_use[0].prefix, make), kept=None
+            )
     return LabelledKey(minted=await new_key_for_label(agg, label=label, make=make), kept=None)
 
 
@@ -105,7 +128,7 @@ async def new_key_for_label(
 
     The new key comes first, so a failure leaves the old keys working.
     """
-    old = await _live_keys(agg, label)
+    old = await live_keys(agg, label)
     made = await make()
     for key in old:
         if key.last_used_at is None:
@@ -128,7 +151,7 @@ async def _replace_key(
 ) -> ak.MintedKey:
     """A new key for ``label`` that takes over key ``replaces`` (the one the person confirmed)
     when it is first used; until then the old key keeps its client working."""
-    if not any(k.prefix == replaces for k in await _live_keys(agg, label)):
+    if not any(k.prefix == replaces for k in await live_keys(agg, label)):
         raise ConflictError(
             "that key is no longer in use here; reload to see the current key",
             details={"replaces": replaces},
@@ -142,7 +165,7 @@ async def _replace_key(
     return made
 
 
-async def _live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
+async def live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
     """The keys with this label that still work, newest first."""
     keys = await ak.list_keys(agg.cache)
     return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
@@ -241,6 +264,15 @@ def _group_states(actions: frozenset[str]) -> list[dict[str, str]]:
     return states
 
 
+async def revoke_own(agg: AggregatorService) -> None:
+    """End the key the current call was made with, of any kind: a phone or tool signing out."""
+    actor = current_actor()
+    if actor is None or not await ak.revoke(agg.cache, prefix=actor.prefix):
+        raise ValidationError(
+            field="key", reason="this call was not made with a key, so none is ended"
+        )
+
+
 async def revoke(agg: AggregatorService, *, prefix: str) -> bool:
     """Revoke a key by prefix; False when no such key exists.
 
@@ -259,10 +291,10 @@ async def trial_check(
     return await trial_health_check(source, values, cache=agg.cache, settings=agg.settings)
 
 
-def expiry_after(days: int | None) -> datetime | None:
+def expiry_after(days: int | None, *, now: datetime) -> datetime | None:
     """When a key minted now with a lifetime of ``days`` expires (None: never)."""
     if days is None:
         return None
     if days < 1:
         raise ValidationError(field="expires_days", reason="must be at least 1")
-    return datetime.now(UTC) + timedelta(days=days)
+    return now + timedelta(days=days)

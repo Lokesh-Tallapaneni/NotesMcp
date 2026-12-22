@@ -12,7 +12,6 @@ from collections.abc import Iterable, Mapping, MutableMapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -33,7 +32,6 @@ class ProviderSettings:
     request_timeout: float
     stale_secs: int
     ratelimit_floor: int
-    cache_path: Path
     sync_max_items_per_run: int
     sync_deadline_secs: float
     # Credential key -> value set outside the saved store (environment, .env, config.toml).

@@ -177,7 +177,7 @@ def test_a_written_item_is_found_and_the_stream_stays_clean(session: StdioSessio
     is_error, created = session.call("create_item", {"title": "Pay rent", "is_task": True})
     assert not is_error, created
     assert created["title"] == "Pay rent" and created["source"] == "local"
-    is_error, found = session.call("find_items", {"q": "rent"})
+    is_error, found = session.call("search_items", {"q": "rent"})
     assert not is_error, found
     assert [item["id"] for item in found["items"]] == [created["id"]]
     assert session.close() == 0

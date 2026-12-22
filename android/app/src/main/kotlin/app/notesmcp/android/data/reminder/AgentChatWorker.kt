@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.notesmcp.android.NotesApp
@@ -14,29 +17,42 @@ import app.notesmcp.android.domain.reminder.AgentChatNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val WORK_NAME = "agent_chats"
 private const val EVERY_MINUTES = 15L
+private const val SOON_NAME = "agent_chats_soon"
+private const val SOON_SECONDS = 60L
 
 /**
- * Every 15 minutes, with a connection: reads the chat list and announces answers you have not opened and messages
- * waiting for your approval. The server has no push, so this is as soon as Android lets the app look.
+ * Every 15 minutes, with a connection, and every minute while an agent is answering: reads the chat list and
+ * announces answers you have not opened, messages waiting for your approval and tool calls waiting for your Allow
+ * or Deny (refused after 30 minutes unanswered). The server has no push, so this is as soon as Android lets the app
+ * look; Doze can still stretch the minute.
  */
 class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as NotesApp).container
         container.awaitReady()
         // Held from the account check to the last write, so a sign-out never lands in the middle.
-        container.accountWork.withLock {
+        val soon = container.accountWork.withLock {
             if (container.sessionRepository.account.value?.canAdmin != true) return Result.success()
             val chats = container.agentSessions.chatList()
-            if (chats.refresh() !is AppResult.Success) return Result.success()
+            // Capped like the reminder check's refresh: the sign-out lock is held.
+            if (withTimeoutOrNull(BACKGROUND_REFRESH_MS) {
+                    chats.refresh()
+                } !is AppResult.Success
+            ) {
+                return Result.success()
+            }
             val list = chats.observe().first()?.value ?: return Result.success()
             val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
             if (notices.isNotEmpty() && container.agentChatNotifier.show(notices)) {
                 container.settings.markNotified(notices.map { it.key })
             }
+            AgentChatNotices.checkSoon(list)
         }
+        if (soon) container.agentChatScheduler.soon()
         return Result.success()
     }
 }
@@ -44,16 +60,32 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
 /** Runs the agent chat check while a key that sees agent chats is signed in. */
 class AgentChatScheduler(context: Context) {
     private val manager = WorkManager.getInstance(context)
+    private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+    /**
+     * One more check in about a minute. At most one waits at a time: a check that finds an agent still working asks
+     * again, appended after itself, so the checks form one chain and never pile up.
+     */
+    suspend fun soon() {
+        val waiting = manager.getWorkInfosForUniqueWorkFlow(SOON_NAME).first()
+            .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        if (waiting) return
+        val request = OneTimeWorkRequestBuilder<AgentChatWorker>()
+            .setInitialDelay(SOON_SECONDS, TimeUnit.SECONDS)
+            .setConstraints(online)
+            .build()
+        manager.enqueueUniqueWork(SOON_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
 
     fun apply(enabled: Boolean) {
         if (enabled) {
-            val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             val request = PeriodicWorkRequestBuilder<AgentChatWorker>(EVERY_MINUTES, TimeUnit.MINUTES)
                 .setConstraints(online)
                 .build()
             manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         } else {
             manager.cancelUniqueWork(WORK_NAME)
+            manager.cancelUniqueWork(SOON_NAME)
         }
     }
 }

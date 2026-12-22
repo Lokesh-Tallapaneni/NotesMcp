@@ -374,7 +374,7 @@ async def test_a_type_without_summary_fields_lists_its_title_and_required_fields
     )
     found = await _find(agg, project, "Contact")
     assert found["items"] == [{"id": made["id"], "name": "Priya", "email": "priya@example.com"}]
-    described = await record_types.describe_types(agg, project, "Contact")
+    described = await record_types.describe_type(agg, project, "Contact")
     assert (described["summary_fields"], described["shown_fields"]) == ([], ["name", "email"])
 
 
@@ -468,3 +468,46 @@ async def test_a_sort_with_missing_values_pages_through_every_record(
 
         seen = await _all_pages(agg, project, nothing, order_by="website", order=order)
         assert len(seen) == len(set(seen)) == 5
+
+
+async def _page_queries(agg: AggregatorService, record_id: str) -> tuple[int, Any]:
+    db = agg.cache._db
+    real = db.query
+    count = 0
+
+    def counting(sql: str, params: Any = ()) -> Any:
+        nonlocal count
+        count += 1
+        return real(sql, params)
+
+    db.query = counting  # type: ignore[method-assign]
+    try:
+        page = await record_pages.record_page(agg, record_id)
+    finally:
+        db.query = real  # type: ignore[method-assign]
+    return count, page
+
+
+@pytest.mark.parametrize("contacts", [2, 12])
+async def test_the_record_page_reads_references_and_links_in_one_go(
+    agg: AggregatorService, contacts: int
+) -> None:
+    project = await _jobs_project(agg)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    people = [(await _write(agg, project, "Contact", {"name": f"P{i}"}))["id"] for i in range(2)]
+    job = await _job(agg, project, company, "t", contacts=people)
+    for n in range(2):
+        item = await agg.add_item(title=f"note {n}")
+        await agg.cache.records.link_record_item(job, str(item.id), "related")
+    few, _ = await _page_queries(agg, job)
+    more = [
+        (await _write(agg, project, "Contact", {"name": f"Q{i}"}))["id"] for i in range(contacts)
+    ]
+    big = await _job(agg, project, company, "t3", contacts=[*people, *more])
+    for n in range(contacts):
+        item = await agg.add_item(title=f"other {n}")
+        await agg.cache.records.link_record_item(big, str(item.id), "related")
+    many, page = await _page_queries(agg, big)
+    assert len(page["references"]["contacts"]) == 2 + contacts
+    assert len(page["links"]) == contacts
+    assert many == few

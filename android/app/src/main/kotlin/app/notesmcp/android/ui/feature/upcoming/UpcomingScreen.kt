@@ -9,10 +9,12 @@ import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.Upcoming
-import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.tasks.RowSelection
 import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
 import app.notesmcp.android.ui.feature.tasks.TaskSelecting
@@ -49,7 +51,16 @@ internal fun LazyListScope.upcomingRows(
     onOpen: (String) -> Unit,
     selection: RowSelection? = null
 ) {
-    if (upcoming.isEmpty) item(key = "empty") { MutedText(stringResource(R.string.upcoming_empty)) }
+    if (upcoming.isEmpty) {
+        item(key = "empty") {
+            EmptyState(
+                title = stringResource(R.string.upcoming_empty),
+                body = stringResource(R.string.upcoming_empty_body),
+                actionLabel = stringResource(R.string.empty_add_task),
+                onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = true) } }
+            )
+        }
+    }
     group("overdue", overdueLabel, upcoming.overdue, onOpen, selection, more = upcoming.overdueMore)
     // A day's heading already says the day, so its rows leave it out (overdue and later rows each differ).
     upcoming.days.forEach { (day, tasks) ->
@@ -73,6 +84,6 @@ private fun LazyListScope.group(
     item(key = "$key-title", contentType = "section") { SectionHeader(title, count = count) }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         val task = tasks[index]
-        SelectableTaskRow(task, selection, onOpen, showDue = showDue)
+        SelectableTaskRow(task, selection, onOpen, rowMotion(), showDue = showDue)
     }
 }

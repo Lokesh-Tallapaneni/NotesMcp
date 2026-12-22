@@ -123,6 +123,20 @@ class CatalogEditorTest {
     }
 
     @Test
+    fun `a project target is sent as typed words, and clearing sends null`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        reply(200, Fixtures.load("project_get"))
+        val set = CatalogAction.SetProjectTarget("p1", "Launch", " end of next month ")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(set))
+        val first = server.takeRequest()
+        assertEquals("PATCH", first.method)
+        assertEquals("/api/v1/projects/p1", first.path)
+        assertEquals("""{"target":"end of next month"}""", first.body.readUtf8())
+        editor.perform(CatalogAction.SetProjectTarget("p1", "Launch", null))
+        assertEquals("""{"target":null}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
     fun `unstarring offers starring again as its undo`() {
         assertEquals(
             CatalogAction.StarProject("p1", "Launch", starred = true),
@@ -131,29 +145,31 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `archiving a project posts to its archive route`() = runTest {
+    fun `archiving a project patches it archived`() = runTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.ArchiveProject("p1"))
         val request = server.takeRequest()
-        assertEquals("POST", request.method)
-        assertEquals("/api/v1/projects/p1/archive", request.path)
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/projects/p1", request.path)
+        assertEquals("""{"archived":true}""", request.body.readUtf8())
     }
 
     @Test
     fun `tag rename merge and delete find the tag by name and address it by id`() = runTest {
         val tags = """{"items":[{"id":"t1","name":"a","item_count":2},{"id":"t2","name":"b","item_count":1}]}"""
         val tag = """{"id":"t1","name":"b","item_count":2}"""
-        listOf(tags, tag, tags, tags, tag, tags).forEach { reply(200, it) }
+        listOf(tags, tag, tags, tag, tags).forEach { reply(200, it) }
         reply(204, "")
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.RenameTag("A", "#b")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.MergeTag("a", "b")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteTag("a")))
         val sent = (1..server.requestCount).map { server.takeRequest() }.filter { it.method != "GET" }
         assertEquals(
-            listOf("PATCH /api/v1/tags/t1", "POST /api/v1/tags/t1/merge", "DELETE /api/v1/tags/t1"),
+            listOf("PATCH /api/v1/tags/t1", "PATCH /api/v1/tags/t1", "DELETE /api/v1/tags/t1"),
             sent.map { "${it.method} ${it.path}" }
         )
-        assertEquals(listOf("""{"name":"b"}""", """{"into_id":"t2"}""", ""), sent.map { it.body.readUtf8() })
+        // A merge is a rename onto the name the other tag has.
+        assertEquals(listOf("""{"name":"b"}""", """{"name":"b"}""", ""), sent.map { it.body.readUtf8() })
     }
 
     @Test
@@ -261,8 +277,8 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncSource("github")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncAll))
         val rule = server.takeRequest()
-        assertEquals("/api/v1/agents/rules", rule.path)
-        assertEquals("""{"rule":"hold_deletes","enabled":true}""", rule.body.readUtf8())
+        assertEquals("PATCH /api/v1/agent-rules/hold_deletes", "${rule.method} ${rule.path}")
+        assertEquals("""{"enabled":true}""", rule.body.readUtf8())
         val one = server.takeRequest()
         assertEquals("POST", one.method)
         assertEquals("/api/v1/sources/sync", one.path)
@@ -303,6 +319,45 @@ class CatalogEditorTest {
         assertTrue(editor.perform(CatalogAction.SyncSource("github")).errorOrNull() is AppError.BadResponse)
     }
 
+    @Test
+    fun `disconnect forgets the sign-in and deletes the items only when asked`() = runTest {
+        reply(200, disconnectAnswer(purged = 0))
+        reply(200, disconnectAnswer(purged = 12))
+        val keep = CatalogAction.DisconnectSource("github", "GitHub", purge = false)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep.copy(purge = true)))
+        assertEquals(
+            "DELETE /api/v1/sources/github/credentials",
+            server.takeRequest().let { "${it.method} ${it.path}" }
+        )
+        assertEquals(
+            "DELETE /api/v1/sources/github/credentials?purge_items=true",
+            server.takeRequest().let { "${it.method} ${it.path}" }
+        )
+    }
+
+    @Test
+    fun `a sign-in set in the server's environment keeps the source connected and says so`() = runTest {
+        reply(200, disconnectAnswer(purged = 0, env = """[{"env_var":"NOTESMCP_GITHUB_TOKEN","field":"token"}]"""))
+        val action = CatalogAction.DisconnectSource("github", "GitHub", purge = false)
+        assertEquals(AppResult.Success(CatalogDone.STILL_CONNECTED), editor.perform(action))
+    }
+
+    @Test
+    fun `a key without admin cannot disconnect a source`() = runTest {
+        admin = false
+        val action = CatalogAction.DisconnectSource("github", "GitHub", purge = true)
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED),
+            editor.perform(action).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    private fun disconnectAnswer(purged: Int, env: String = "[]") =
+        """{"ok":true,"removed_fields":["token"],"items_purged":$purged,"items_kept":0,""" +
+            """"configured":false,"env_overrides":$env}"""
+
     private fun syncAnswer(name: String, outcome: String) =
         """{"results":{"$name":{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"$outcome","error":null}}}"""
 
@@ -327,15 +382,15 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("archive_delete"))
         reply(200, Fixtures.load("archive_delete"))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteForever(listOf("a", "b"))))
-        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive(2)))
         val one = server.takeRequest()
-        assertEquals("DELETE", one.method)
-        assertEquals("/api/v1/archive/items", one.requestUrl!!.encodedPath)
-        assertEquals(listOf("a", "b"), one.requestUrl!!.queryParameterValues("ids"))
+        assertEquals("POST", one.method)
+        assertEquals("/api/v1/archive/purge", one.requestUrl!!.encodedPath)
+        assertEquals("""{"ids":["a","b"]}""", one.body.readUtf8())
         val all = server.takeRequest()
-        assertEquals("DELETE", all.method)
-        assertEquals("/api/v1/archive", all.requestUrl!!.encodedPath)
-        assertEquals("EMPTY ARCHIVE", all.requestUrl!!.queryParameter("confirm"))
+        assertEquals("POST", all.method)
+        assertEquals("/api/v1/archive/purge", all.requestUrl!!.encodedPath)
+        assertEquals("""{"all":true,"confirm":"EMPTY ARCHIVE"}""", all.body.readUtf8())
     }
 
     @Test
@@ -344,7 +399,7 @@ class CatalogEditorTest {
         admin = false
         val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
         assertEquals(denied, editor.perform(CatalogAction.DeleteForever(listOf("a"))).errorOrNull())
-        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive(2)).errorOrNull())
         assertEquals(0, server.requestCount)
     }
 
@@ -401,12 +456,13 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `restoring a project posts to its restore route and says when it went to the top level`() = runTest {
+    fun `restoring a project patches it unarchived and says when it went to the top level`() = runTest {
         reply(200, """{"id":"p1","name":"Ledger","archived":false,"moved_to_root":true}""")
         val result = editor.perform(CatalogAction.UnarchiveProject("p1", "Ledger"))
         assertEquals(AppResult.Success(CatalogDone.MOVED_TO_ROOT), result)
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/p1/restore", request.path)
+        assertEquals("PATCH /api/v1/projects/p1", "${request.method} ${request.path}")
+        assertEquals("""{"archived":false}""", request.body.readUtf8())
     }
 
     @Test
@@ -426,7 +482,7 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
         val sent = server.takeRequest()
         assertEquals("POST", sent.method)
-        assertEquals("/api/v1/agent-sessions/a1/stop", sent.path)
+        assertEquals("/api/v1/agents/a1/stop", sent.path)
     }
 
     @Test
@@ -434,7 +490,7 @@ class CatalogEditorTest {
         reply(200, "{}")
         val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
-        assertEquals("/api/v1/agent-sessions/a1/stop-answer", server.takeRequest().path)
+        assertEquals("/api/v1/agents/a1/stop-answer", server.takeRequest().path)
     }
 
     @Test

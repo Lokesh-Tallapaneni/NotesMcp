@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import PRIORITY_LEVELS
 
 
 def check_priority(level: str | None) -> None:

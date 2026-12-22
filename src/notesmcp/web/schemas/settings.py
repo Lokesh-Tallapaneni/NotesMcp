@@ -35,9 +35,9 @@ class SettingsSourceCardResponse(WireModel):
     fields: list[SettingsSourceFieldResponse]
 
 
-class SettingsSourcesResponse(WireModel):
+class SettingsSourcesResponse(PageFields):
     locked: bool
-    sources: list[SettingsSourceCardResponse]
+    items: list[SettingsSourceCardResponse]
 
 
 class SaveSourceResponse(WireModel):
@@ -76,6 +76,8 @@ class ConnectClientResponse(WireModel):
 
 class ConnectClientsResponse(WireModel):
     clients: list[ConnectClientResponse]
+    # The action groups a tool's key may be limited to, as in the API keys list.
+    group_choices: list[KeyGroupChoiceResponse]
 
 
 class KeptKeyResponse(WireModel):
@@ -200,6 +202,27 @@ class MintedKeyResponse(WireModel):
 
 class PasswordStateResponse(WireModel):
     set: bool
+
+
+class TwoStepStateResponse(WireModel):
+    """Whether sign-in asks for a code, and how many recovery codes are left."""
+
+    on: bool
+    recovery_left: int
+
+
+class TwoStepSetupResponse(WireModel):
+    """What to put in an authenticator app: scan ``qr_svg`` or type ``secret``."""
+
+    secret: str
+    uri: str
+    qr_svg: str
+
+
+class TwoStepCodesResponse(WireModel):
+    """Recovery codes, each good once; shown now and never again."""
+
+    recovery_codes: list[str]
 
 
 class ReloginResponse(WireModel):

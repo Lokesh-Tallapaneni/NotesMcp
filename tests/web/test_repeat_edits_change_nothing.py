@@ -21,7 +21,7 @@ def _view(client: TestClient, item: str) -> dict:  # noqa: F811
 
 
 def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    rows = client.get(f"/api/v1/items/{item}/history", headers=H).json()["items"]
+    rows = client.get(f"/api/v1/changes?item_id={item}", headers=H).json()["items"]
     return [c["op"] for c in rows]
 
 

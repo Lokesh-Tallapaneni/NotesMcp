@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private const val CODE_LENGTH = 2
 private const val MULTI_SOURCE = 2
@@ -36,6 +37,12 @@ fun sourceCode(source: String, sources: Map<String, SourceLabel>): String =
 /** The name people read ("GitHub", "Local notes"); the source's own name when the server did not list it. */
 fun sourceName(source: String, sources: Map<String, SourceLabel>): String = sources[source]?.title ?: source
 
+/** An item's id as people quote it ("#123", "repo#42"): quiet mono text that is never cut. */
+@Composable
+fun ItemRef(ref: String, modifier: Modifier = Modifier) {
+    AppText(ref, style = AppTheme.type.mono, color = AppTheme.colors.ink3, maxLines = 1, modifier = modifier)
+}
+
 /** Mono two-letter box that says where an item comes from. */
 @Composable
 fun SourceTag(source: String, modifier: Modifier = Modifier) {
@@ -47,7 +54,7 @@ fun SourceTag(source: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .semantics { contentDescription = sourceName(source, sources) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = Spacing.xs, vertical = 1.dp)
     )
 }
 
@@ -64,6 +71,6 @@ fun SourceMark(code: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clearAndSetSemantics { testTag = sourceMarkTag(code) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .padding(horizontal = Spacing.xs, vertical = 1.dp)
     )
 }

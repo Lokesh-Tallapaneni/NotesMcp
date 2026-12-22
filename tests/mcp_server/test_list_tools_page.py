@@ -10,11 +10,9 @@ from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
-CAPPED = {"list_comments", "list_project_people"}
+CAPPED = {"list_comments", "list_project_people", "list_sources", "list_record_types"}
 # Consumption queues and capped groups: what is read is gone or grouped, so they say ``truncated``.
-# A small fixed set under its own key: one card per provider, one project's record types.
-BOUNDED = {"list_sources", "list_record_types"}
-NOT_PAGED = {"receive_messages", "drain_messages", "get_today", "get_review", "get_agent_context"}
+NOT_PAGED = {"receive_messages", "get_review", "get_agent_context"}
 
 
 async def _tools() -> dict[str, dict[str, Any]]:
@@ -35,11 +33,7 @@ def _outputs(tool: dict[str, Any]) -> set[str]:
 
 async def test_every_list_and_find_tool_declares_limit_and_returns_next_cursor() -> None:
     tools = await _tools()
-    named = [
-        name
-        for name in tools
-        if name.startswith(("list_", "find_")) and name not in BOUNDED | CAPPED
-    ]
+    named = [name for name in tools if name.startswith(("list_", "find_")) and name not in CAPPED]
     assert named
     wrong = {
         name: (sorted(_inputs(tools[name]) & {"limit", "cursor"}), sorted(_outputs(tools[name])))

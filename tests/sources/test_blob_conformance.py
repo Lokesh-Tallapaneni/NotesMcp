@@ -20,10 +20,10 @@ class _SwitchableStore(FakeBlobStore):
         super().__init__(None)
         self.failure: Exception | None = None
 
-    async def download(self) -> bytes | None:
+    def _bytes(self) -> bytes | None:
         if self.failure is not None:
             raise self.failure
-        return await super().download()
+        return super()._bytes()
 
 
 class TestBlobConformance(SourceConformance):

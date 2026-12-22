@@ -64,6 +64,8 @@ class JsonRpc:
         self._on_notification = on_notification
         self._on_request = on_request
         self._results: dict[int, dict[str, Any]] = {}
+        # Seconds the running ``pump`` adds to its cap: time a request handler waited on a person.
+        self._grace = 0.0
 
     def _send(self, message: dict[str, Any]) -> None:
         if self._header:
@@ -95,19 +97,24 @@ class JsonRpc:
     def pump(self, done: Callable[[], T | None], limits: Limits) -> T:
         """Read messages until ``done()`` returns a value; any message resets the idle clock."""
         deadline = time.monotonic() + limits.cap_s
+        self._grace = 0.0
         while True:
             value = done()
             if value is not None:
                 return value
-            left = deadline - time.monotonic()
+            left = deadline + self._grace - time.monotonic()
             if left <= 0:
                 raise TurnError("cap", f"the turn ran longer than {limits.cap_s:.0f} s")
             line = self._transport.receive(min(limits.idle_s, left))
             if line is None:
-                if time.monotonic() >= deadline:
+                if time.monotonic() >= deadline + self._grace:
                     raise TurnError("cap", f"the turn ran longer than {limits.cap_s:.0f} s")
                 raise TurnError("idle", f"no output for {limits.idle_s:.0f} s")
             self._dispatch(line)
+
+    def extend(self, seconds: float) -> None:
+        """Add ``seconds`` to the running pump's cap (a handler waited on a person)."""
+        self._grace += seconds
 
     def drain(self) -> None:
         """Handle whatever already arrived, without waiting."""

@@ -26,6 +26,16 @@ class GraphViewportTest {
     }
 
     @Test
+    fun `the visible part is the screen mapped back into the graph`() {
+        val view = GraphViewport(scale = 2f, pan = Offset(-400f, -100f))
+        val seen = view.visible(Size(1000f, 600f))
+        assertEquals(200f, seen.left, delta)
+        assertEquals(50f, seen.top, delta)
+        assertEquals(500f, seen.width, delta)
+        assertEquals(300f, seen.height, delta)
+    }
+
+    @Test
     fun `zoom stops at its limits`() {
         var view = GraphViewport()
         repeat(20) { view = view.zoomed(ZOOM_STEP, Offset.Zero) }

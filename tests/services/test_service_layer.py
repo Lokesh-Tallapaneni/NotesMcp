@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import ast
 import base64
+import importlib
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,7 +100,28 @@ def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
         for f in _web_modules()
         if f.name != "deps.py" and "get_cache_and_wake" in f.read_text(encoding="utf-8")
     }
-    assert users == {"agents.py", "agent_chats.py"}
+    assert users == {"agents.py", "agent_chats.py", "agent_conversations.py"}
+
+
+_AGENT_SERVICES = sorted(Path(services_pkg.__file__).parent.glob("agent*.py"))
+_STORES = ("cache", "agg")
+
+
+@pytest.mark.parametrize("module", _AGENT_SERVICES, ids=lambda p: p.stem)
+def test_agent_services_take_their_store_then_wake_then_sup(module: Path) -> None:
+    """One order for every agent service, so a caller never has to look it up."""
+    offenders = []
+    for n in ast.parse(module.read_text(encoding="utf-8")).body:
+        if not isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) or n.name.startswith("_"):
+            continue
+        names = [a.arg for a in n.args.args + n.args.kwonlyargs]
+        if not set(names) & {*_STORES, "wake", "sup"}:
+            continue  # pure helpers (titles, statuses) take no store
+        expected = [s for s in _STORES if s in names][:1]
+        expected += [x for x in ("wake", "sup") if x in names]
+        if names[: len(expected)] != expected or len(set(names) & set(_STORES)) != 1:
+            offenders.append(f"{n.name}{tuple(names)}")
+    assert offenders == [], f"{module.name}: " + ", ".join(offenders)
 
 
 def test_the_cache_class_is_only_imported_for_typing_outside_deps() -> None:
@@ -121,6 +145,56 @@ def test_services_do_not_import_the_web_layer() -> None:
                 x.startswith("notesmcp.web") for x in names
             ):
                 offenders.append(f.name)
+    assert offenders == []
+
+
+def test_services_never_read_the_wall_clock_themselves() -> None:
+    """Now comes from ``agg.clock``, or ``cache.agents.clock`` where only the cache is at hand."""
+    offenders = []
+    for f in (SRC / "services").glob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if (
+                isinstance(n, ast.Attribute)
+                and n.attr in {"now", "utcnow", "today", "time"}
+                and isinstance(n.value, ast.Name)
+                and n.value.id in {"datetime", "date", "time"}
+            ) or (isinstance(n, ast.Name) and n.id == "utc_now"):
+                offenders.append(f"{f.name}:{n.lineno}")
+    assert offenders == []
+
+
+def test_services_take_page_urls_from_core_paths() -> None:
+    """A page path written out by hand in a service drifts when the page is renamed."""
+    pattern = re.compile(r"""["']/(item|projects|search)[/?]""")
+    offenders = [
+        f"{f.name}:{n}"
+        for f in (SRC / "services").glob("*.py")
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
+    assert offenders == []
+
+
+def test_no_service_reaches_into_another_services_private_names() -> None:
+    offenders = []
+    for f in (SRC / "services").glob("*.py"):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        aliases = {
+            a.asname or a.name
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module == "notesmcp.services"
+            for a in n.names
+        }
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("notesmcp.services."):
+                offenders += [f"{f.name}: {a.name}" for a in n.names if a.name.startswith("_")]
+            if (
+                isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id in aliases
+                and n.attr.startswith("_")
+            ):
+                offenders.append(f"{f.name}: {n.value.id}.{n.attr}")
     assert offenders == []
 
 
@@ -252,7 +326,7 @@ async def test_agent_rules_toggle_and_reject_unknown(agg: AggregatorService) -> 
     name = listing["rules"][0]["rule"]
     flipped = await agent_rules.set_rule(agg, name, not listing["rules"][0]["enabled"])
     assert flipped["rules"][0]["enabled"] is (not listing["rules"][0]["enabled"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(NotFoundError):
         await agent_rules.set_rule(agg, "no-such-rule", True)
 
 
@@ -375,14 +449,14 @@ async def test_inbox_feed_checks_its_window_and_accept_all_is_zero_when_empty(
     agg: AggregatorService,
 ) -> None:
     await _item(agg)
-    feed = await inbox.activity_feed(agg, limit=10_000, days=365)
+    feed = await inbox.list_changes(agg, limit=10_000, days=365)
     assert isinstance(feed["items"], list) and feed["next_cursor"] is None
     with pytest.raises(ValidationError):
-        await inbox.activity_feed(agg, limit=10, days=10_000)
+        await inbox.list_changes(agg, limit=10, days=10_000)
     assert await inbox.accept_all(agg) == 0
-    assert (await inbox.unreviewed_changes(agg, 10_000))["total"] == 0
+    assert (await inbox.list_changes(agg, limit=10_000, review="pending"))["total"] == 0
     with pytest.raises(ValidationError):
-        await inbox.unreviewed_changes(agg, 0)
+        await inbox.list_changes(agg, limit=0, review="pending")
 
 
 async def test_palette_routes_prefixes_and_dedupes(agg: AggregatorService) -> None:
@@ -439,3 +513,29 @@ async def test_latest_changes_names_who_changed_an_item(agg: AggregatorService) 
     assert await changes.latest_changes(agg, []) == {}
     latest = await changes.latest_changes(agg, [item])
     assert item in latest and latest[item]["op"]
+
+
+@pytest.mark.parametrize(
+    ("shape", "model"),
+    [
+        ("services.today:PlannedRow", "web.schemas.today:PlannedTaskRowResponse"),
+        ("services.today:HoldingUp", "web.schemas.today:HoldingUpResponse"),
+        ("services.today:ProjectTally", "web.schemas.today:ProjectTallyResponse"),
+        ("services.today:RecentEntry", "web.schemas.today:RecentEntryResponse"),
+        ("services.today:SnoozeReturn", "web.schemas.today:BackFromSnoozeResponse"),
+        ("services.today:PinnedNote", "web.schemas.today:PinnedNoteResponse"),
+        ("services.today:PlanView", "web.schemas.tasks:PlanResponse"),
+        ("services.inbox:ChangeEntry", "web.schemas.inbox:ChangeResponse"),
+        ("services.inbox:ChangePreview", "web.schemas.inbox:ChangePreviewResponse"),
+        ("services.palette:PaletteEntry", "web.schemas.nav:PaletteEntryResponse"),
+    ],
+)
+def test_a_service_shape_names_the_same_fields_as_its_route_model(shape: str, model: str) -> None:
+    """A field added on one side only would otherwise surface first at the route or on Android."""
+
+    def load(ref: str) -> Any:
+        module, name = ref.split(":")
+        return getattr(importlib.import_module(f"notesmcp.{module}"), name)
+
+    typed = load(shape)
+    assert typed.__required_keys__ | typed.__optional_keys__ == set(load(model).model_fields)

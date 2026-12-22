@@ -5,6 +5,6 @@
 {% block content %}
 {{ setup_steps(2) }}
 <div data-reach-first aria-busy="true"><div class="skeleton s-dc39b8f"></div></div>
-<p class="meta auth-foot">You can change all of this later in Settings, Network.</p>
+<p class="meta auth-foot">You can change this later in Settings › Network</p>
 {% endblock %}
-{% block scripts %}<div class="toast-stack" role="status" aria-live="polite"></div><script src="/static/ds.js?v={{ asset_v }}"></script><script src="/static/api.js?v={{ asset_v }}"></script><script src="/static/itemactions.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<div class="toast-stack" role="status" aria-live="polite"></div><script src="/static/ds.js?v={{ asset_v }}"></script><script src="/static/api.js?v={{ asset_v }}"></script><script src="/static/itemactions.js?v={{ asset_v }}"></script><script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script>{% endblock %}

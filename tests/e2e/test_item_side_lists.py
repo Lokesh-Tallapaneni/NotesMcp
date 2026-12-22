@@ -20,12 +20,14 @@ LONG = "PLA-1000 Platform handbook section on the escalation path for very long 
 MEASURE = """(host) => {
   const row = document.querySelector('#' + host + ' .rel');
   const title = row.querySelector('.rel-title') || row.querySelector('a');
-  const pill = row.querySelector('.pill');
+  const kind = row.querySelector('.rel-body > .meta');
   const line = parseFloat(getComputedStyle(title).lineHeight) || 20;
   return {
     title_lines: Math.round(title.getBoundingClientRect().height / line),
     tip: title.getAttribute('title'),
-    pill_above: pill ? pill.getBoundingClientRect().bottom <= title.getBoundingClientRect().top + 1 : null,
+    boxed: row.querySelector('.pill') !== null,
+    kind: kind ? kind.textContent : null,
+    kind_below: kind ? kind.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 1 : null,
   };
 }"""
 
@@ -45,7 +47,9 @@ def _side(seeded: Seeded, target_id: str) -> dict[str, Any]:
     return out
 
 
-async def test_linked_and_mentioned_titles_are_clamped_with_the_pill_above(seeded: Seeded) -> None:
+async def test_linked_and_mentioned_titles_are_clamped_and_only_an_unusual_link_kind_is_named(
+    seeded: Seeded,
+) -> None:
     target = await seeded.svc.add_item(title="Draft pricing page", is_task=False)
     source = await seeded.svc.add_item(title=LONG, is_task=False)
     other = await seeded.svc.add_item(title=LONG + " (out)", is_task=False)
@@ -56,14 +60,17 @@ async def test_linked_and_mentioned_titles_are_clamped_with_the_pill_above(seede
         from_item_id=str(source.id), to_item_id=str(target.id), link_type="references"
     )
     await seeded.svc.link_items(
-        from_item_id=str(target.id), to_item_id=str(other.id), link_type="references"
+        from_item_id=str(target.id), to_item_id=str(other.id), link_type="duplicates"
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _side(seeded, str(target.id)))
     for host in ("linked-in", "linked-out", "mentioned"):
         assert out[host]["title_lines"] <= 2, host
         assert out[host]["tip"] and out[host]["tip"].startswith("PLA-1000"), host
-    assert out["linked-in"]["pill_above"] is True
-    assert out["linked-out"]["pill_above"] is True
+        # The kind is never a bordered box that reads as a button.
+        assert out[host]["boxed"] is False, host
+    # Most links are references, so that kind is not named; another kind is quiet text under the title.
+    assert out["linked-in"]["kind"] is None
+    assert out["linked-out"]["kind"] == "duplicates" and out["linked-out"]["kind_below"] is True
 
 
 def _marks(seeded: Seeded, item_id: str) -> list[str]:

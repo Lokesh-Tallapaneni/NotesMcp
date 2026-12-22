@@ -42,8 +42,25 @@ class ArchiveDeleteTest {
     @Test
     fun everyMessageThatQuotesANameKeepsTheQuotes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        listOf(R.string.archive_delete_message, R.string.project_archive_message, R.string.attachment_delete_message)
+        listOf(R.string.archive_delete_message, R.string.attachment_delete_message)
             .forEach { assertTrue(context.getString(it, "Ops").startsWith("\"Ops\" ")) }
+    }
+
+    @Test
+    fun archivingAProjectAndDeletingATagNameHowManyTheyTouch() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        assertEquals(
+            "Archive Ops with 6 open tasks?",
+            res.getQuantityString(R.plurals.project_archive_with_open, 6, "Ops", 6)
+        )
+        assertEquals(
+            "Delete #urgent from 14 items?",
+            res.getQuantityString(R.plurals.tag_delete_from, 14, "urgent", 14)
+        )
+        assertEquals(
+            "Its tasks and notes are hidden until you restore it.",
+            res.getString(R.string.project_archive_message)
+        )
     }
 
     @Test

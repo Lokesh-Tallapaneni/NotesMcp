@@ -22,12 +22,9 @@ pytestmark = pytest.mark.asyncio
 async def test_new_tools_are_published() -> None:
     server = await make_server(await make_service())
     names = await list_tool_names(server)
-    assert {
-        "list_item_history",
-        "get_project",
-        "get_stats",
-        "list_activity",
-    } <= names
+    assert "list_activity" in names
+    # One project is read with list_projects(ids=...); get_item answers the relationships.
+    assert not names & {"get_project", "get_item_relationships"}
 
 
 # --- find_items ids ------------------------------------------------------------------------------
@@ -56,11 +53,11 @@ async def test_item_history_lists_changes_and_404s_for_unknown_items() -> None:
     server = await make_server(svc)
     item = await add_item_via_service(svc, title="History")
     await mcp_call(server, "update_item", item_id=item["id"], title="History 2")
-    out = await mcp_call(server, "list_item_history", item_id=item["id"])
-    assert out["item_id"] == item["id"]
+    out = await mcp_call(server, "list_activity", item_id=item["id"])
+    assert {c["item_id"] for c in out["items"]} == {item["id"]}
     assert any(c["op"] == "update_item" for c in out["items"])
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "list_item_history", item_id="01NOSUCHITEM000000000000")
+        await mcp_call(server, "list_activity", item_id="01NOSUCHITEM000000000000")
     assert err.value.code == "not_found"
 
 
@@ -95,18 +92,32 @@ async def test_find_items_rejects_a_malformed_date_filter() -> None:
         await mcp_call(server, "find_items", updated_before="not a date")
 
 
-# --- get_project ----------------------------------------------------------------------------
+# --- list_projects ids ---------------------------------------------------------------------
 
 
-async def test_get_project_reads_one_project_and_404s_for_unknown() -> None:
+async def test_list_projects_reads_projects_by_id_in_order_archived_too() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    project = await svc.create_project(name="Alpha")
-    out = await mcp_call(server, "get_project", project_id=str(project.id))
-    assert out["name"] == "Alpha"
+    alpha = str((await svc.create_project(name="Alpha")).id)
+    beta = str((await svc.create_project(name="Beta")).id)
+    await mcp_call(server, "update_project", project_id=beta, archived=True)
+    unknown = "01NOSUCHPROJECT0000000000"
+    out = await mcp_call(server, "list_projects", ids=[beta, unknown, alpha])
+    assert [p["name"] for p in out["items"]] == ["Beta", "Alpha"]
+    assert out["items"][0]["archived"] is True and out["next_cursor"] is None
+
+
+async def test_list_projects_by_id_takes_no_other_argument() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    alpha = str((await svc.create_project(name="Alpha")).id)
+    for extra in ({"include_archived": True}, {"cursor": "x"}):
+        with pytest.raises(McpToolError) as err:
+            await mcp_call(server, "list_projects", ids=[alpha], **extra)
+        assert err.value.code == "validation"
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "get_project", project_id="01NOSUCHPROJECT0000000000")
-    assert err.value.code == "not_found"
+        await mcp_call(server, "list_projects", ids=[alpha] * 101)
+    assert err.value.code == "validation"
 
 
 # --- restore_item ---------------------------------------------------------------------------
@@ -151,41 +162,6 @@ async def test_find_items_by_external_id_resolves_a_synced_item_and_matches_noth
         await mcp_call(server, "find_items", source="nosuchsource", external_id="x")
 
 
-# --- stats ----------------------------------------------------------------------------------
-
-
-async def test_stats_counts_items_and_rejects_a_bad_window() -> None:
-    svc = await make_service()
-    server = await make_server(svc)
-    for n in range(3):
-        await add_item_via_service(svc, title=f"t{n}", is_task=True)
-    out = await mcp_call(server, "get_stats")
-    assert out["total"] == 3
-    assert out["by_source"]["local"]["total"] == 3
-    assert sum(out["created_per_day"].values()) == 3
-    with pytest.raises(McpToolError):
-        await mcp_call(server, "get_stats", days=0)
-
-
-async def test_stats_count_what_find_items_lists() -> None:
-    # Stats once counted snoozed items and items in archived projects, which every list hides,
-    # so an agent comparing get_stats with find_items saw numbers that looked like a bug.
-    svc = await make_service()
-    server = await make_server(svc)
-    old = await svc.create_project("Old")
-    project = await svc.create_project("Live")
-    await svc.add_item(title="open", is_task=True, project_id=project.id)
-    await svc.add_item(title="in an archived project", is_task=True, project_id=old.id)
-    await svc.archive_project(old.id)
-    sleeping = await svc.add_item(title="snoozed", is_task=True)
-    await svc.snooze(sleeping.id, datetime.now(UTC) + timedelta(days=2))
-    stats = await mcp_call(server, "get_stats")
-    listed = await mcp_call(server, "find_items", is_task=True, done=False, with_total=True)
-    assert stats["total"] == listed["total"] == 1
-    assert stats["by_source"]["local"]["open_tasks"] == 1
-    assert set(stats["by_project"]) == {str(project.id)}
-
-
 # --- tag tools -------------------------------------------------------------------------------
 
 
@@ -200,12 +176,13 @@ async def test_rename_merge_and_delete_tags_by_id() -> None:
     a = await add_item_via_service(svc, title="a", tags=["old", "keep"])
     b = await add_item_via_service(svc, title="b", tags=["dup"])
 
-    renamed = await mcp_call(server, "rename_tag", tag_id=await _tag_id(server, "old"), name="new")
+    renamed = await mcp_call(server, "update_tag", tag_id=await _tag_id(server, "old"), name="new")
     assert renamed["name"] == "new"
 
     keep = await _tag_id(server, "keep")
-    kept = await mcp_call(server, "merge_tags", tag_id=await _tag_id(server, "dup"), into_id=keep)
-    assert kept["name"] == "keep"
+    # A name another tag has merges into that tag.
+    kept = await mcp_call(server, "update_tag", tag_id=await _tag_id(server, "dup"), name="keep")
+    assert kept["name"] == "keep" and kept["id"] == keep
     found = await mcp_call(server, "get_item", item_id=b["id"])
     assert found["tag_names"] == ["keep"]
 
@@ -220,16 +197,20 @@ async def test_tag_tools_refuse_bad_requests() -> None:
     await add_item_via_service(svc, title="a", tags=["one", "two"])
     one = await _tag_id(server, "one")
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "rename_tag", tag_id="01NOSUCHTAG0000000000000000", name="x")
+        await mcp_call(server, "update_tag", tag_id="01NOSUCHTAG0000000000000000", name="x")
     assert err.value.code == "not_found"
-    with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "rename_tag", tag_id=one, name="two")
-    assert err.value.code == "conflict"
     with pytest.raises(McpToolError):
-        await mcp_call(server, "rename_tag", tag_id=one)
+        await mcp_call(server, "update_tag", tag_id=one)
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "merge_tags", tag_id=one, into_id=one)
+        await mcp_call(server, "update_tag", tag_id=one, name="   ")
     assert err.value.code == "validation"
+
+
+async def test_tags_are_changed_through_one_update_tool() -> None:
+    server = await make_server(await make_service())
+    names = await list_tool_names(server)
+    assert "update_tag" in names
+    assert not names & {"rename_tag", "merge_tags"}
 
 
 # --- bulk_apply: complete / move / set_due --------------------------------------------------
@@ -253,10 +234,10 @@ async def test_bulk_apply_complete_move_and_set_due() -> None:
     assert len((await mcp_call(server, "find_items", project_id=str(project.id)))["items"]) == 3
 
     due = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-    dated = await mcp_call(server, "bulk_update_items", action="set_due", query={}, until=due)
+    dated = await mcp_call(server, "bulk_update_items", action="set_due", query={}, due=due)
     assert dated["applied"] == 3
     assert len((await mcp_call(server, "find_items", has_due=True))["items"]) == 3
-    cleared = await mcp_call(server, "bulk_update_items", action="set_due", query={})
+    cleared = await mcp_call(server, "bulk_update_items", action="set_due", query={}, due=None)
     assert cleared["applied"] == 3
     assert (await mcp_call(server, "find_items", has_due=True))["items"] == []
 
@@ -270,7 +251,7 @@ async def test_bulk_apply_rejects_unknown_actions_and_bad_dates() -> None:
     with pytest.raises((McpToolError, ValueError)):
         await mcp_call(server, "bulk_update_items", action="explode", query={})
     with pytest.raises(McpToolError):
-        await mcp_call(server, "bulk_update_items", action="set_due", query={}, until="not a date")
+        await mcp_call(server, "bulk_update_items", action="set_due", query={}, due="not a date")
 
 
 async def test_bulk_complete_skips_blocked_tasks_instead_of_failing() -> None:
@@ -313,12 +294,14 @@ async def test_agent_broadcast_rejects_an_empty_body() -> None:
 # --- health ---------------------------------------------------------------------------------
 
 
-async def test_health_reports_database_and_sources() -> None:
+async def test_list_sources_reports_the_database_and_the_server() -> None:
+    # get_health and check_source_health folded into list_sources and get_source(live=true).
     server = await make_server(await make_service())
-    out = await mcp_call(server, "get_health")
-    assert out["database"] == "ok"
-    assert out["status"] in {"ready", "degraded"}
-    assert out["not_configured"] == []
+    names = await list_tool_names(server)
+    assert "get_health" not in names and "check_source_health" not in names
+    out = await mcp_call(server, "list_sources")
+    assert out["database"] == "ok" and len(out["instance_id"]) > 8
+    assert [s["name"] for s in out["items"]] == ["local"]
 
 
 async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
@@ -333,7 +316,7 @@ async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
         "items": [],
         "next_cursor": None,
         "limit": 50,
-        "total": None,
+        "total": 0,
     }
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "list_comments", item_id="01NOSUCHITEM000000000000")

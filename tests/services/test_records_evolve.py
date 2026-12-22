@@ -95,7 +95,7 @@ async def test_editing_a_type_recomputes_the_violation_list_and_stamps_the_versi
     assert listed["total"] == 2
     assert {r["id"] for r in listed["items"]} == {first.record["id"], second.record["id"]}
     assert {r["errors"][0]["rule"] for r in listed["items"]} == {"required"}
-    stored = await agg.cache.get_record(first.record["id"])
+    stored = await agg.cache.records.get_record(first.record["id"])
     assert stored is not None and stored["validated_version"] == 2
 
 
@@ -125,7 +125,7 @@ async def test_describe_types_shows_the_violation_count_only_when_there_is_one(
     await _write(agg, project, {"n": -1})
     one = await record_types.describe_types(agg, project)
     assert one["types"][0]["violations"] == 1
-    assert (await record_types.describe_types(agg, project, "Loose"))["violations"] == 1
+    assert (await record_types.describe_type(agg, project, "Loose"))["violations"] == 1
 
 
 async def test_the_violation_list_is_empty_for_an_unknown_type(agg: AggregatorService) -> None:
@@ -314,5 +314,25 @@ async def test_a_field_added_with_a_default_is_given_to_the_records_already_stor
         fields=["resolved"],
     )
     assert [r["id"] for r in found["items"]] == [old.record["id"]]
-    stored = await agg.cache.get_record(old.record["id"])
+    stored = await agg.cache.records.get_record(old.record["id"])
     assert stored is not None and stored["data"]["resolved"] is False
+
+
+async def test_the_violation_list_reads_its_records_in_one_go(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, each listed violation read its record on its own.
+    project, _ = await _setup(agg)
+    for n in range(3):
+        await _write(agg, project, {"n": -1 - n})
+    one_by_one: list[str] = []
+    real = agg.cache.records.get_record
+
+    async def counted(record_id: str) -> Any:
+        one_by_one.append(record_id)
+        return await real(record_id)
+
+    monkeypatch.setattr(agg.cache.records, "get_record", counted)
+    listed = await record_history.list_violations(agg, project, "Loose")
+    assert listed["total"] == 3 and len(listed["items"]) == 3
+    assert one_by_one == []

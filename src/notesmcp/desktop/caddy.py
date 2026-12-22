@@ -22,17 +22,24 @@ from pathlib import Path
 from typing import IO, Final
 
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.release_manifest import verify_file, verify_manifest
-from notesmcp.desktop.release_info import ReleaseInfo
+from notesmcp.desktop.release_info import ReleaseInfo, load_release_info
 from notesmcp.desktop.updates import fetch_release_file, manifest_name
+from notesmcp.security.release_manifest import verify_file, verify_manifest
 
 logger = logging.getLogger(__name__)
 
 # The Caddy release scripts/release.py publishes (its own SHA-512 list is checked at pack time).
 CADDY_VERSION: Final[str] = "2.11.9"
+CADDYFILE: Final[str] = "Caddyfile"
+CADDY_LOG: Final[str] = "caddy.log"
 _STOP_WAIT_SECS: Final[float] = 10.0
 
 Fetch = Callable[[str, str, str], bytes]
+
+
+def install_caddy(data_folder: Path) -> None:
+    """Fetch and verify Caddy for an own domain, once, under ``data_folder``."""
+    ensure_caddy(caddy_dir(data_folder), info=load_release_info())
 
 
 def caddy_dir(data_folder: Path) -> Path:
@@ -153,11 +160,11 @@ class CaddyProcess:
 
     @property
     def log_path(self) -> Path:
-        return self._data / "caddy.log"
+        return self._data / CADDY_LOG
 
     def start(self) -> None:
         self._data.mkdir(parents=True, exist_ok=True)
-        config = self._data / "Caddyfile"
+        config = self._data / CADDYFILE
         config.write_text(
             caddyfile(self._domain, self._upstream_port, internal_ca=self._internal_ca),
             encoding="utf-8",
@@ -207,10 +214,13 @@ class CaddyProcess:
 
 
 __all__ = [
+    "CADDYFILE",
+    "CADDY_LOG",
     "CADDY_VERSION",
     "CaddyProcess",
     "archive_name",
     "caddy_dir",
     "caddyfile",
     "ensure_caddy",
+    "install_caddy",
 ]

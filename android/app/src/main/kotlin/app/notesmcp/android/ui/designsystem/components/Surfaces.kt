@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -131,7 +132,14 @@ fun Chip(
         if (onClick == null) {
             Box(at) { body() }
         } else {
-            TouchTarget(onClick, at, role = Role.Button, interactionSource = source, description = description) {
+            TouchTarget(
+                onClick,
+                at,
+                role = Role.Button,
+                interactionSource = source,
+                description = description,
+                pressFeedback = false
+            ) {
                 body()
             }
         }
@@ -178,7 +186,7 @@ fun Avatar(initials: String, isAgent: Boolean, modifier: Modifier = Modifier) {
 
 /** Badge that marks something created offline and not yet sent. */
 @Composable
-fun PendingBadge(modifier: Modifier = Modifier, label: String = "Pending") {
+fun PendingBadge(modifier: Modifier = Modifier, label: String = stringResource(R.string.row_pending_badge)) {
     val colors = AppTheme.colors
     AppText(
         text = label,

@@ -8,11 +8,13 @@ from typing import Any, ClassVar
 import httpx
 
 from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
 
 logger = logging.getLogger(__name__)
 
 _API_VERSION = "7.1"
+_RECYCLE_BIN_API_VERSION = "7.1-preview.2"
 # Attachments are user files of any type, so only they may answer 2xx with HTML.
 _ATTACHMENTS_PATH = "/wit/attachments/"
 _SIGN_IN_HINT = "the personal access token is expired, revoked or lacks access"
@@ -39,10 +41,12 @@ class AzureClient(HttpClientBase):
         project: str,
         token: str,
         request_timeout: float = 30.0,
+        clock: Clock = utc_now,
     ) -> None:
         super().__init__(
             base_url=f"https://dev.azure.com/{org}/{project}/_apis",
             timeout=httpx.Timeout(10.0, read=request_timeout),
+            clock=clock,
         )
         self._org = org
         self._project = project
@@ -55,14 +59,6 @@ class AzureClient(HttpClientBase):
     @property
     def project(self) -> str:
         return self._project
-
-    @property
-    def ratelimit_remaining(self) -> int | None:
-        return self._ratelimit_remaining
-
-    @property
-    def ratelimit_resets_at(self) -> str | None:
-        return self._ratelimit_resets_at
 
     # HttpClientBase hooks ------------------------------------------------
 
@@ -231,6 +227,17 @@ class AzureClient(HttpClientBase):
         as_of = body.get("asOf")
         ids = [int(w["id"]) for w in body.get("workItems", [])]
         return ids, as_of if isinstance(as_of, str) else None
+
+    async def recycle_bin_ids(self) -> list[int]:
+        """Ids of the project's deleted work items still in its recycle bin (a preview API)."""
+        body = await self._json(
+            "GET",
+            "/wit/recyclebin",
+            what="the recycle bin listing",
+            params={"api-version": _RECYCLE_BIN_API_VERSION},
+            idempotent=True,
+        )
+        return [int(w["id"]) for w in body.get("value", [])]
 
     async def get_work_items(self, ids: list[int]) -> list[dict[str, Any]]:
         """Batch-fetch work items by id (chunks of 200, $expand=all), collected into one list."""

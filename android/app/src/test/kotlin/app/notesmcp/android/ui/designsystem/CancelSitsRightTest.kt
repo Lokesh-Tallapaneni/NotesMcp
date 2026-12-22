@@ -22,10 +22,13 @@ class CancelSitsRightTest {
                 val lines = file.readLines()
                 lines.indices
                     .filter { lines[it].contains("AppButton(stringResource(R.string.action_cancel)") }
-                    .filterNot { at -> lines.subList(maxOf(0, at - lookback), at).any { it.contains("ActionRow") } }
+                    .filterNot { at -> lines.subList(maxOf(0, at - lookback), at).any { it.inActionRow() } }
                     .map { "${file.name}:${it + 1}" }
             }
             .toList()
         assertEquals(emptyList<String>(), stray)
     }
+
+    /** A dialog's actions slot is drawn in an ActionRow by AppDialog. */
+    private fun String.inActionRow() = contains("ActionRow") || contains("actions = {")
 }

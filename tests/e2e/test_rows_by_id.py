@@ -106,3 +106,34 @@ async def test_replacing_a_screenful_swaps_in_one_pass_without_fading_rows(seede
     assert out["bulk"] == {"total": 30, "fading": 0, "entering": 0}
     # a handful of changes still fade and enter
     assert out["small"]["fading"] == 2 and out["small"]["entering"] == 1
+
+
+def _close_gap(seeded: Seeded, reduce: bool) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        context = browser.new_context(reduced_motion="reduce" if reduce else "no-preference")
+        page = context.new_page()
+        page.goto(f"{seeded.base_url}/today")
+        out = page.evaluate("""() => new Promise(resolve => {
+          const host = document.createElement('div'); document.body.appendChild(host);
+          const row = k => '<div class="row" tabindex="0" data-key="' + k + '" style="height:40px">' + k + '</div>';
+          NM.reconcile(host, row('a') + row('b') + row('c'));
+          const c = host.children[2]; c.focus();
+          NM.reconcile(host, row('a') + row('c'));
+          setTimeout(() => resolve({
+            rows: host.children.length,
+            same: host.children[1] === c,
+            sliding: getComputedStyle(c).transform !== 'none',
+            focused: document.activeElement === c,
+          }), NM.ROW_EXIT_MS + 40);
+        })""")
+        browser.close()
+    return out
+
+
+@pytest.mark.parametrize("reduce", [False, True])
+async def test_rows_below_a_removed_row_slide_up_instead_of_jumping(
+    seeded: Seeded, reduce: bool
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _close_gap(seeded, reduce))
+    assert out == {"rows": 2, "same": True, "sliding": not reduce, "focused": True}

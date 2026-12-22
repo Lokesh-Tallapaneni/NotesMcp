@@ -62,7 +62,7 @@ class DesktopApp:
         logger.info("desktop_started", extra={"port": port, "background": self.background})
 
     def attach(self, app: Any) -> None:
-        """Give the web app the desktop controls (``/api/v1/desktop/*``, restart, sign-in)."""
+        """Give the web app the desktop controls (``/desktop/*``, restart, sign-in)."""
         app.state.desktop_token = self.token
         app.state.desktop_show = self.show
         app.state.desktop_quit = self.quit

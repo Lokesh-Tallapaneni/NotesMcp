@@ -15,10 +15,11 @@ from typing import Annotated, Any, Literal
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core.errors import ConflictError, NotFoundError
+from notesmcp.desktop.caddy import install_caddy
 from notesmcp.services import reach as service
 from notesmcp.services.reach import ReachView
 from notesmcp.web import state as app_state
-from notesmcp.web.deps import Agg, needs_person, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
 from notesmcp.web.schemas import ReachResponse, StartAtSignInResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -80,6 +81,7 @@ async def settings_reach_put(
         via=via,
         public_url=public_url,
         start_at_sign_in=_start_at_sign_in(request),
+        install_https=install_caddy,
     )
     return _answer(view)
 
@@ -106,14 +108,15 @@ async def settings_restart(request: Request) -> None:
     dependencies=[needs_scope("admin"), needs_person("change start at sign-in")],
 )
 async def settings_start_at_sign_in(
-    request: Request, enabled: Annotated[bool, Body(embed=True)]
+    request: Request, enabled: Annotated[Flag, Body(embed=True)]
 ) -> StartAtSignInResponse:
     """Start the desktop app (in the tray) when you sign in to this computer."""
     set_autostart = _desktop(request, "desktop_set_autostart")
     if set_autostart is None:
         raise NotFoundError("starting at sign-in is part of the NotesMCP desktop app")
-    await asyncio.to_thread(set_autostart, enabled)
-    return StartAtSignInResponse(enabled=enabled)
+    on = read_flag(enabled, "enabled")
+    await asyncio.to_thread(set_autostart, on)
+    return StartAtSignInResponse(enabled=on)
 
 
 __all__ = ["router"]

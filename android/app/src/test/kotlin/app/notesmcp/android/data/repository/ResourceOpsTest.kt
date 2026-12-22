@@ -1,7 +1,9 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.FixedClock
 import app.notesmcp.android.OFFLINE
 import app.notesmcp.android.core.result.AppResult
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +29,24 @@ class FakeResource<D>(initial: Cached<D>? = null) : Resource<D> {
 class ResourceOpsTest {
     private val early = Instant.parse("2026-11-13T10:00:00Z")
     private val late = Instant.parse("2026-11-13T12:00:00Z")
+
+    @Test
+    fun `combineWith redraws when the flow changes and keeps the resource's age`() = runTest {
+        val day = MutableStateFlow(1)
+        val joined = FakeResource(Cached("tasks", early)).combineWith(day) { value, d -> "$value on $d" }
+        assertEquals(Cached("tasks on 1", early), joined.observe().first())
+        day.value = 2
+        assertEquals(Cached("tasks on 2", early), joined.observe().first())
+    }
+
+    @Test
+    fun `combineWith has no data before the resource does and refreshes the resource`() = runTest {
+        val source = FakeResource<String>()
+        val joined = source.combineWith(MutableStateFlow(1)) { value, d -> "$value$d" }
+        assertNull(joined.observe().first())
+        joined.refresh()
+        assertEquals(1, source.refreshes)
+    }
 
     @Test
     fun `mapValue transforms the value and keeps the time`() = runTest {
@@ -78,5 +98,19 @@ class ResourceOpsTest {
     fun `combined refresh succeeds when every part does`() = runTest {
         val ok = combineResources(FakeResource<Int>(), FakeResource<Int>()) { x, y -> x + y }
         assertEquals(AppResult.Success(Unit), ok.refresh())
+    }
+
+    @Test
+    fun `refreshIfOlderThan skips a fresh answer and refreshes a stale or missing one`() = runTest {
+        val clock = FixedClock(late)
+        val fresh = FakeResource(Cached("p", late.minus(Duration.ofMinutes(4))))
+        fresh.refreshIfOlderThan(Duration.ofMinutes(5), clock)
+        assertEquals(0, fresh.refreshes)
+        val stale = FakeResource(Cached("p", late.minus(Duration.ofMinutes(5))))
+        stale.refreshIfOlderThan(Duration.ofMinutes(5), clock)
+        assertEquals(1, stale.refreshes)
+        val missing = FakeResource<String>()
+        missing.refreshIfOlderThan(Duration.ofMinutes(5), clock)
+        assertEquals(1, missing.refreshes)
     }
 }

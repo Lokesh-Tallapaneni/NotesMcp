@@ -1,3 +1,4 @@
 <resources>
     <color name="app_background">#FF141311</color>
+    <color name="accent">#FF7A9CF0</color>
 </resources>

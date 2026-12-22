@@ -73,6 +73,6 @@ async def test_due_before_today_matches_the_today_overdue_bucket() -> None:
         due_at=svc.local_day.start_of(svc.local_day.today()) + timedelta(hours=1),
     )
     found = await mcp_call(server, "find_items", due_before="today", is_task=True)
-    today = await mcp_call(server, "get_today")
+    today = await mcp_call(server, "get_agent_context")
     assert [i["title"] for i in found["items"]] == [i["title"] for i in today["overdue"]]
     assert [i["title"] for i in found["items"]] == ["late"]

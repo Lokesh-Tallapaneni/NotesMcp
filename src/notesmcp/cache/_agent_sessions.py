@@ -62,6 +62,8 @@ class ReplyTurn:
     attempt: int
     # Whole seconds from the turn's start to its end; None when it has no end.
     took_s: int | None = None
+    # Why the turn ended early, if it did (the answer is then what was written by then).
+    error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,7 +373,8 @@ class AgentSessionsMixin(CacheHost):
             return {}
         marks = ", ".join("?" for _ in reply_ids)
         async with self._db.query(
-            "SELECT t.reply_message_id AS reply, t.attempt, t.started_at, t.ended_at, s.steps "
+            "SELECT t.reply_message_id AS reply, t.attempt, t.started_at, t.ended_at, t.error, "
+            "s.steps "
             "FROM agent_turns t "
             "LEFT JOIN agent_turn_steps s ON s.turn_id = t.id "
             f"WHERE t.reply_message_id IN ({marks})",
@@ -382,6 +385,7 @@ class AgentSessionsMixin(CacheHost):
                     steps=len(json.loads(r["steps"])) if r["steps"] is not None else 0,
                     attempt=int(r["attempt"]),
                     took_s=_seconds_between(r["started_at"], r["ended_at"]),
+                    error=r["error"],
                 )
                 async for r in cur
             }

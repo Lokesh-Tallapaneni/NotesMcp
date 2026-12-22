@@ -27,8 +27,8 @@ def client() -> TestClient:
 
 
 def test_change_log_lists_share_one_set_of_names(client: TestClient) -> None:
-    review = client.get("/api/v1/inbox/changes", headers=H).json()["items"]
-    feed = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    review = client.get("/api/v1/changes?review=pending", headers=H).json()["items"]
+    feed = client.get("/api/v1/changes", headers=H).json()["items"]
     shared = {"id", "item_id", "item_title", "source", "is_task", "op", "actor", "actor_kind", "at"}
     for entries in (review, feed):
         assert entries
@@ -38,17 +38,17 @@ def test_change_log_lists_share_one_set_of_names(client: TestClient) -> None:
             assert "actor_label" not in e
 
 
-def test_recent_activity_uses_the_event_names(client: TestClient) -> None:
-    events = client.get("/api/v1/queries/recent-activity", headers=H).json()["items"]
+def test_the_change_log_uses_the_event_names(client: TestClient) -> None:
+    events = client.get("/api/v1/changes", headers=H).json()["items"]
     assert events
     for e in events:
-        assert {"kind", "item_id", "item_title", "at", "actor"} <= set(e)
-        assert "title" not in e and "occurred_at" not in e
+        assert {"id", "item_id", "item_title", "op", "at", "actor", "review"} <= set(e)
+        assert "title" not in e and "occurred_at" not in e and "change_id" not in e
 
 
 def test_item_history_has_no_second_actor_name(client: TestClient) -> None:
     item_id = client.get("/api/v1/queries/find-items", headers=H).json()["items"][0]["id"]
-    changes = client.get(f"/api/v1/items/{item_id}/history", headers=H).json()["items"]
+    changes = client.get(f"/api/v1/changes?item_id={item_id}", headers=H).json()["items"]
     assert changes and all("actor_label" not in c and c["actor"] for c in changes)
 
 

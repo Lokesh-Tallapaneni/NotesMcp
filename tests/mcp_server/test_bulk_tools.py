@@ -6,14 +6,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.web.api.bulk import bulk_update_items
-from notesmcp.web.schemas import ItemQueryRequest
-from tests.mcp_server._helpers import make_service
+from tests.mcp_server._helpers import McpToolError, make_server, make_service, mcp_call
 
 pytestmark = pytest.mark.asyncio
 
 
 _BULK_RESULT_KEYS = {"matched", "applied", "skipped", "duration_ms", "results"}
+
+
+async def _bulk(svc, **arguments) -> dict:
+    return await mcp_call(await make_server(svc), "bulk_update_items", **arguments)
 
 
 async def _seed_local_task(svc, item_id: str) -> None:
@@ -34,10 +36,8 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
     await _seed_local_task(svc, "L2")
 
     until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    query = ItemQueryRequest(is_task=True, done=False)
-    payload = (
-        await bulk_update_items(action="snooze", query=query, svc=svc, until=until)
-    ).model_dump()
+    query = {"is_task": True, "done": False}
+    payload = await _bulk(svc, action="snooze", query=query, until=until)
 
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 2
@@ -50,8 +50,8 @@ async def test_bulk_archive_tool_response_keys() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    query = ItemQueryRequest(is_task=True, done=False)
-    payload = (await bulk_update_items(action="archive", query=query, svc=svc)).model_dump()
+    query = {"is_task": True, "done": False}
+    payload = await _bulk(svc, action="archive", query=query)
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 1
     assert payload["applied"] == 1
@@ -62,10 +62,8 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    query = ItemQueryRequest(is_task=True, done=False)
-    payload = (
-        await bulk_update_items(action="tag", query=query, svc=svc, add=["urgent"], remove=[])
-    ).model_dump()
+    query = {"is_task": True, "done": False}
+    payload = await _bulk(svc, action="tag", query=query, add_tags=["urgent"], remove_tags=[])
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["applied"] == 1
 
@@ -77,27 +75,22 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
 async def test_bulk_apply_dispatches_each_action() -> None:
     """The consolidated bulk_apply tool (N-004) covers archive/snooze/tag."""
     svc = await make_service()
-    q = ItemQueryRequest(is_task=True, done=False)
-    arch = (await bulk_update_items(action="archive", query=q, svc=svc)).model_dump()
+    q = {"is_task": True, "done": False}
+    arch = await _bulk(svc, action="archive", query=q)
     assert set(arch) >= {"matched", "applied", "skipped", "duration_ms"}
-    tagged = (await bulk_update_items(action="tag", query=q, svc=svc, add=["urgent"])).model_dump()
+    tagged = await _bulk(svc, action="tag", query=q, add_tags=["urgent"])
     assert "applied" in tagged
-    snoozed = (
-        await bulk_update_items(action="snooze", query=q, svc=svc, until="2099-01-01T00:00:00Z")
-    ).model_dump()
+    snoozed = await _bulk(svc, action="snooze", query=q, until="2099-01-01T00:00:00Z")
     assert "applied" in snoozed
 
 
 @pytest.mark.asyncio
 async def test_bulk_apply_validates_action_and_required_fields() -> None:
-    from notesmcp.core.errors import ValidationError
-    from notesmcp.web.api.bulk import bulk_update_items
-
     svc = await make_service()
-    q = ItemQueryRequest(is_task=True)
+    q = {"is_task": True}
     # action="nonsense" is caught at the ItemQueryRequest Literal validation layer;
     # bypass the request model to exercise the handler's else-branch guard.
-    with pytest.raises(ValidationError):
-        await bulk_update_items(action="snooze", query=q, svc=svc)  # missing until
-    with pytest.raises(ValidationError):
-        await bulk_update_items(action="tag", query=q, svc=svc)  # missing add/remove
+    with pytest.raises(McpToolError):
+        await _bulk(svc, action="snooze", query=q)  # missing until
+    with pytest.raises(McpToolError):
+        await _bulk(svc, action="tag", query=q)  # missing add_tags/remove_tags

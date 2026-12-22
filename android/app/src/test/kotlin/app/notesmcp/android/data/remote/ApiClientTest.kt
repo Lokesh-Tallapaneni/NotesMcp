@@ -1,5 +1,8 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.connectivity.API_REVISION_HEADER
+import app.notesmcp.android.core.connectivity.ApiMismatch
+import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
@@ -70,7 +73,7 @@ class ApiClientTest {
         assertEquals("dBptRSll", result.getOrNull()?.prefix)
         val request = server.takeRequest()
         assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
-        assertEquals("/api/v1/agents/whoami", request.path)
+        assertEquals("/api/v1/messages/peers/me", request.path)
     }
 
     @Test
@@ -193,6 +196,20 @@ class ApiClientTest {
         enqueue(200, """{"status":"ok"}""")
         timed.health()
         assertEquals(Instant.parse("2026-11-24T10:00:00Z"), serverTime.now())
+    }
+
+    @Test
+    fun `the API revision header of an answer reaches the watch`() = runTest {
+        val watch = ApiRevisionWatch(builtFor = 1)
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        val watched = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers, apiRevision = watch))
+        enqueue(404, """{"code":"route_not_found","message":"no route"}""", API_REVISION_HEADER to "2")
+        watched.health()
+        assertEquals(ApiMismatch.APP_IS_OLDER, watch.mismatch.value)
     }
 
     @Test

@@ -34,8 +34,11 @@ from veloce import request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
+from notesmcp import __version__
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
+from notesmcp.core.limits import MAX_REQUEST_BYTES
+from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.agent_rate_limit import BroadcastLimiter
@@ -49,6 +52,7 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.security.two_step import PendingSignIns
 from notesmcp.services import agents as agent_service
 from notesmcp.services import outbound_webhooks as webhook_service
 from notesmcp.services.agents import SendRefusals
@@ -57,7 +61,7 @@ from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX, UI_PREFIX
-from notesmcp.web.api.events import BG_CONCURRENCY
+from notesmcp.web.background import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.pages import settings as routes_settings
 from notesmcp.whats_new import latest
@@ -108,12 +112,13 @@ class _ApiRateLimit(RateLimitMiddleware):
 
 
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
-    # A live health ping calls the provider: 30/min per client stops a scripted loop.
-    f"{API_PREFIX}/sources/{{name}}/health": FixedWindow(limit=30, window=60),
+    # get_source(live=true) pings the provider: 30/min per client stops a scripted loop.
+    f"{API_PREFIX}/sources/{{name}}": FixedWindow(limit=30, window=60),
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
     "/settings/login": TokenBucket(rate=10, per=60, burst=5),
+    "/settings/login/phone": TokenBucket(rate=10, per=60, burst=5),
     # Session lifecycle. Logout is one call per real user; capping it stops
     # a hostile writer from burning through their own session cookies to
     # invalidate other tabs.
@@ -121,12 +126,14 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/setup": FixedWindow(limit=10, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
-    f"{API_PREFIX}/settings/api-keys": FixedWindow(limit=30, window=60),
-    f"{API_PREFIX}/settings/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/api-keys": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
     f"{API_PREFIX}/settings/master-key": FixedWindow(limit=10, window=60),
     f"{API_PREFIX}/settings/sign-in-password": FixedWindow(limit=10, window=60),
-    f"{API_PREFIX}/settings/connect-ai": FixedWindow(limit=20, window=60),
-    f"{API_PREFIX}/settings/connect-phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/api-keys/ai": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/api-keys/phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/sources/{{name}}/credentials": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/sign-in-codes": FixedWindow(limit=10, window=60),
     f"{API_PREFIX}/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.
@@ -135,10 +142,9 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
-    f"{API_PREFIX}/agents/send": SlidingWindow(limit=120, window=60),
-    f"{API_PREFIX}/agents/register": FixedWindow(limit=20, window=60),
-    f"{API_PREFIX}/agents/drain": SlidingWindow(limit=300, window=60),
-    f"{API_PREFIX}/agents/recv": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/messages": SlidingWindow(limit=120, window=60),
+    f"{API_PREFIX}/messages/peers/me": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/messages/receive": SlidingWindow(limit=300, window=60),
 }
 
 
@@ -325,6 +331,15 @@ async def _static_cache_headers(
     return response
 
 
+async def _api_revision_header(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Every answer names the API revision, so a client sees a mismatch on any call."""
+    response = await call_next(request)
+    response.headers[API_REVISION_HEADER] = str(API_REVISION)
+    return response
+
+
 def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
@@ -340,6 +355,7 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
     app.add_http_middleware(_static_cache_headers)
+    app.add_http_middleware(_api_revision_header)
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -569,11 +585,16 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     # carries ``instance_id`` so a client can tell it reached the same server as before (another
     # address, a restart and an upgrade keep it); it is random, so it reveals nothing.
     @app.get("/healthz", exclude_middleware=["ratelimit"])
-    async def _healthz() -> dict[str, str]:
+    async def _healthz() -> dict[str, str | int]:
+        answer: dict[str, str | int] = {
+            "status": "ok",
+            "api_revision": API_REVISION,
+            "server_version": __version__,
+        }
         store: AppSettingsStore | None = app.state.get("app_settings_store")
-        if store is None:
-            return {"status": "ok"}
-        return {"status": "ok", "instance_id": await store.instance_id()}
+        if store is not None:
+            answer["instance_id"] = await store.instance_id()
+        return answer
 
     @app.get("/readyz", exclude_middleware=["ratelimit"])
     async def _readyz() -> Response:
@@ -685,7 +706,7 @@ def create_app(
     # while still bounding attacker-controlled webhook payloads. Webhooks
     # additionally cap themselves at WEBHOOK_MAX_BODY_BYTES (1 MiB) inside
     # the handler to keep HMAC verification work bounded.
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
     # Tool schemas say `additionalProperties: false`, so a strict client knows an unknown argument
     # is refused (install_argument_check refuses it, and REST body keys and query parameters too).
     app.config["MCP_CLOSED_INPUT_SCHEMAS"] = True
@@ -710,12 +731,6 @@ def create_app(
 
     app.state.templates.env.filters["safe_url"] = safe_url
     app.state.templates.env.globals["asset_v"] = ASSET_VERSION
-    from notesmcp.services.dates import format_human_date
-
-    display_tz = app.state.settings.display_timezone
-    app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
-        format_human_date(value, tz_name=display_tz, with_time=with_time)
-    )
     # In-process wake registry for receive_messages waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
@@ -723,6 +738,7 @@ def create_app(
     app.state.wake_registry = _WakeRegistry()
     app.state.mcp_sessions = LiveMcpSessions()
     app.state.broadcast_limiter = BroadcastLimiter()
+    app.state.pending_sign_ins = PendingSignIns()
     app.state.agent_send_refusals = SendRefusals()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()

@@ -5,6 +5,8 @@ The web client is run for real: every operation in ``NM.server`` (static/api.js)
 with stand-in arguments and the request it builds is checked against ``/openapi.json``. The Android
 paths are read from the copy of ``Endpoints.kt`` under ``android/``. A server route that is renamed
 or removed, or a client that keeps calling it, fails here instead of in a browser or on a phone.
+The method each Android call sends is read from its API classes (``_android_calls.py``), so a
+route that moves from PATCH to PUT fails here too.
 The reviewed list of every route is checked by ``test_route_snapshot.py``, which needs no node.
 """
 
@@ -23,7 +25,10 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
+from notesmcp.services._shared import PATH_SEPARATOR
 from notesmcp.web.app import create_app
+from tests.web._android_calls import android_calls
 from tests.web.conftest import _build_aggregator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,8 +40,9 @@ METHODS = ("get", "post", "put", "patch", "delete")
 # Operations that do not go through NM.api (an upload with progress); their route is asserted elsewhere.
 NOT_THROUGH_NM_API = {"attachments.upload"}
 
-# Android paths that are served outside the versioned API (checked by the health probe tests).
-OUTSIDE_THE_API = {"healthz"}
+# Android paths served outside the versioned API: the health probe (its own tests) and the
+# password sign-in, a sign-in page route (tests/web/test_sign_in_codes.py).
+OUTSIDE_THE_API = {"healthz", "settings/login/phone"}
 
 ENUMERATE = """
 (async function () {
@@ -180,6 +186,25 @@ def test_every_android_path_is_a_server_route(spec: dict[str, Any]) -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_every_android_call_uses_a_method_its_route_answers(spec: dict[str, Any]) -> None:
+    routes = _routes(spec)
+    paths = _android_paths()
+    calls, unsettled = android_calls()
+    assert not unsettled, "no HTTP method found for: " + ", ".join(unsettled)
+    assert len(calls) > 100, "the reading found too few calls"
+    problems: list[str] = []
+    for method, name in sorted(calls):
+        path = paths[name]
+        if path in OUTSIDE_THE_API:
+            continue
+        answers = {m for _, regex, methods in routes if regex.match("/" + path) for m in methods}
+        if method not in answers:
+            problems.append(
+                f"{method.upper()} {name} /{path} (the route answers {sorted(answers)})"
+            )
+    assert not problems, "\n".join(problems)
+
+
 SEED_SCRIPT = ROOT / "scripts" / "seed_realistic.py"
 SEED_CALL = re.compile(
     r'self\.(?:post|send)\(\s*f?"(/api/v1/[^"]+)"(?:[^\n]*"(GET|PATCH|PUT|DELETE)"\))?'
@@ -200,3 +225,22 @@ def test_every_route_the_realistic_seed_calls_is_a_server_route(spec: dict[str, 
         if not any(r[1].match(path) and (method or "POST").lower() in r[2] for r in routes)
     ]
     assert not missing, missing
+
+
+def test_the_app_is_built_for_the_servers_api_revision() -> None:
+    source = (
+        ROOT / "android/app/src/main/kotlin/app/notesmcp/android/core/connectivity/ApiRevision.kt"
+    ).read_text(encoding="utf-8")
+    built_for = re.search(r"const val BUILT_FOR_API_REVISION = (\d+)", source)
+    header = re.search(r'const val API_REVISION_HEADER = "([^"]+)"', source)
+    assert built_for and int(built_for.group(1)) == API_REVISION, "raise both revisions together"
+    assert header and header.group(1) == API_REVISION_HEADER
+
+
+def test_the_app_names_projects_by_path_with_the_servers_separator() -> None:
+    source = (
+        ROOT / "android/app/src/main/kotlin/app/notesmcp/android/domain/project/ProjectTree.kt"
+    ).read_text(encoding="utf-8")
+    separator = re.search(r'const val SEPARATOR = "([^"]+)"', source)
+    # One project written two ways (Today from the server, a picker on the phone) reads as two.
+    assert separator and separator.group(1) == PATH_SEPARATOR

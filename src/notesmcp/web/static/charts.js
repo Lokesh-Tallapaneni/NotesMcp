@@ -13,17 +13,17 @@
     day: function (n, W) {
       var H = 170, pad = 28, bw = (W - pad) / n, step = Math.max(1, Math.ceil(30 / bw)), w = bw / 2 - 4;
       function value(cx, top, count) {
-        return count && w >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + count + "</text>" : "";
+        return count && w >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" fill="var(--ink-2)" text-anchor="middle">' + count + "</text>" : "";
       }
       return {
         H: H, base: H - 24, span: H - 40, aria: "day",
         axis: '<line x1="' + pad + '" x2="' + W + '" y1="' + (H - 24) + '" y2="' + (H - 24) + '" stroke="var(--line)"/>',
-        head: function (max) { return '<text x="0" y="14" font-size="12" fill="var(--ink-3)">' + max + "</text>"; },
+        head: function (max) { return '<text x="0" y="14" fill="var(--ink-3)">' + max + "</text>"; },
         place: function (idx) { var x = pad + idx * bw; return { x1: x + 3, x2: x + bw / 2, w: w, mid: x + bw / 2 }; },
         title: function (b, what) { return b.key + " " + what + " " + (what === "created" ? b.c : b.d); },
         labels: function (b, idx, g, top1, top2) {
           return value(g.x1 + w / 2, top1, b.c) + value(g.x2 + w / 2, top2, b.d) +
-            (idx % step === 0 ? '<text x="' + g.mid + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + Number(b.key.slice(8)) + "</text>" : "");
+            (idx % step === 0 ? '<text x="' + g.mid + '" y="' + (H - 8) + '" fill="var(--ink-3)" text-anchor="middle">' + Number(b.key.slice(8)) + "</text>" : "");
         }
       };
     },
@@ -37,9 +37,9 @@
         title: function (b, what) { return (what === "created" ? "Created " + b.c : "Done " + b.d); },
         labels: function (b, idx, g, top1, top2) {
           // An empty week draws no figures: a row of zeros reads louder than the bars that matter.
-          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
-            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
-            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
+          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
+            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
+            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
         }
       };
     }
@@ -121,23 +121,25 @@
       if (t < 1) requestAnimationFrame(step);
     })(start);
   };
-  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. */
-  if (window.MutationObserver) {
-    new MutationObserver(function (records) {
+  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. Only the box around a
+     skeleton is watched, and only until the skeleton is gone; a script that draws a skeleton passes it here. */
+  NM.watchSkeleton = function (skeleton) {
+    var box = skeleton && (skeleton.parentElement && skeleton.parentElement.closest("[id]") || skeleton.parentElement);
+    if (!box || box.nmSkeletonWatch || !window.MutationObserver) return;
+    var watch = box.nmSkeletonWatch = new MutationObserver(function (records) {
       records.forEach(function (r) {
         var host = r.target;
         if (!(host instanceof Element) || host.querySelector(".skeleton")) return;
         var hadSkeleton = Array.prototype.some.call(r.removedNodes, function (n) {
           return n.nodeType === 1 && (n.classList.contains("skeleton") || n.querySelector(".skeleton"));
         });
-        if (!hadSkeleton || calm.matches) return;
-        host.classList.remove("fill-in");
-        void host.offsetWidth;
-        host.classList.add("fill-in");
-        setTimeout(function () { host.classList.remove("fill-in"); }, 400);
+        if (hadSkeleton) NM.fillIn(host);
       });
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  }
+      if (!box.querySelector(".skeleton")) { watch.disconnect(); box.nmSkeletonWatch = null; }
+    });
+    watch.observe(box, { childList: true, subtree: true });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll(".skeleton"), NM.watchSkeleton);
   /* The tick of a checkbox you just checked pops in; ticks drawn with the page do not. */
   document.addEventListener("change", function (e) {
     var box = e.target;

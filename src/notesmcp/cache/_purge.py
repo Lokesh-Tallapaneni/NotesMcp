@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import utc_iso
+
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
@@ -27,6 +30,8 @@ _DEPENDENT_TABLES = (
     ("idempotency_keys", "target_id"),
     ("item_remote_keys", "item_id"),
 )
+# Ids per statement: well under every backend's bound-parameter limit.
+_CHUNK = 500
 
 
 # The day an item was archived, as an extra column of every item read.
@@ -48,6 +53,7 @@ async def mark_archiving(db: Any, item_id: str, archived: bool, at: str) -> None
 class PurgeMixin(CacheHost):
     """Delete archived local items for good."""
 
+    @writes
     async def delete_archived_items(
         self, item_ids: list[str]
     ) -> tuple[list[str], list[dict[str, str]], list[str]]:
@@ -59,7 +65,6 @@ class PurgeMixin(CacheHost):
         db = self._db
         deleted: list[str] = []
         skipped: list[dict[str, str]] = []
-        files: list[str] = []
         for item_id in dict.fromkeys(item_ids):
             async with db.query(
                 "SELECT source, archived FROM items WHERE id = ?", (item_id,)
@@ -72,24 +77,30 @@ class PurgeMixin(CacheHost):
             elif row["source"] != "local":
                 skipped.append({"id": item_id, "reason": "synced item: delete it at the source"})
             else:
-                files.extend(await self._remove_item(item_id))
                 deleted.append(item_id)
-        return deleted, skipped, files
+        return deleted, skipped, await self._remove_items(deleted)
 
-    async def _remove_item(self, item_id: str) -> list[str]:
-        """Delete one item and its dependent rows in one transaction; returns its file names."""
+    async def _remove_items(self, item_ids: list[str]) -> list[str]:
+        """Delete items and their dependent rows, a chunk of ids per statement, all in one
+        block; returns their attachments' file names."""
+        files: list[str] = []
         async with self.transaction() as db:
-            async with db.query(
-                "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
-                (item_id,),
-            ) as cur:
-                files = [str(r["stored_name"]) async for r in cur]
-            for table, column in _DEPENDENT_TABLES:
-                await db.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
-            await db.execute(
-                "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
-            )
-            await db.execute("DELETE FROM items WHERE id = ?", (item_id,))
+            for start in range(0, len(item_ids), _CHUNK):
+                chunk = item_ids[start : start + _CHUNK]
+                marks = ", ".join("?" * len(chunk))
+                async with db.query(
+                    f"SELECT stored_name FROM attachments WHERE item_id IN ({marks}) "
+                    "AND stored_name IS NOT NULL",
+                    chunk,
+                ) as cur:
+                    files.extend([str(r["stored_name"]) async for r in cur])
+                for table, column in _DEPENDENT_TABLES:
+                    await db.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", chunk)
+                await db.execute(
+                    f"UPDATE items SET parent_item_id = NULL WHERE parent_item_id IN ({marks})",
+                    chunk,
+                )
+                await db.execute(f"DELETE FROM items WHERE id IN ({marks})", chunk)
         return files
 
     async def list_archived_local_ids(
@@ -102,10 +113,11 @@ class PurgeMixin(CacheHost):
         if archived_before is not None:
             # Counted from the archiving: an edit to an archived item must not restart it.
             sql += " AND id IN (SELECT item_id FROM item_archived_at WHERE at < ?)"
-            params.append(archived_before.isoformat())
+            params.append(utc_iso(archived_before))
         async with db.query(sql, params) as cur:
             return [str(r["id"]) async for r in cur]
 
+    @writes
     async def remove_items_missing_upstream(
         self, *, source: str, present_external_ids: set[str]
     ) -> tuple[list[str], list[str]]:
@@ -126,11 +138,9 @@ class PurgeMixin(CacheHost):
             gone = [
                 str(r["id"]) async for r in cur if str(r["external_id"]) not in present_external_ids
             ]
-        files: list[str] = []
-        for item_id in gone:
-            files.extend(await self._remove_item(item_id))
-        return gone, files
+        return gone, await self._remove_items(gone)
 
+    @writes
     async def remove_source_items(self, source: str) -> tuple[list[str], list[str]]:
         """Drop every cached item of a remote ``source``; returns (ids, file names)."""
         if source == "local":
@@ -138,11 +148,9 @@ class PurgeMixin(CacheHost):
         db = self._db
         async with db.query("SELECT id FROM items WHERE source = ?", (source,)) as cur:
             gone = [str(r["id"]) async for r in cur]
-        files: list[str] = []
-        for item_id in gone:
-            files.extend(await self._remove_item(item_id))
-        return gone, files
+        return gone, await self._remove_items(gone)
 
+    @writes
     async def remove_items_by_external_id(
         self, *, source: str, external_ids: set[str]
     ) -> tuple[list[str], list[str]]:
@@ -158,11 +166,9 @@ class PurgeMixin(CacheHost):
                 row = await cur.fetchone()
             if row is not None:
                 gone.append(str(row["id"]))
-        files: list[str] = []
-        for item_id in gone:
-            files.extend(await self._remove_item(item_id))
-        return gone, files
+        return gone, await self._remove_items(gone)
 
+    @writes
     async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
         """Drop ``source``'s placeholder rows that no item, edge, link or user data points at.
 
@@ -184,6 +190,5 @@ class PurgeMixin(CacheHost):
             (source,),
         ) as cur:
             orphans = [str(r["id"]) for r in await cur.fetchall()]
-        for item_id in orphans:
-            await self._remove_item(item_id)
+        await self._remove_items(orphans)
         return orphans

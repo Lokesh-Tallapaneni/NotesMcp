@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, nullcontext
 
 import pytest
 
-from notesmcp.core.errors import ConflictError, NotesMCPError, ValidationError
+from notesmcp.core.errors import AdapterError, ConflictError, NotesMCPError, ValidationError
 from notesmcp.storage.contract import Database
 
 
@@ -47,8 +48,40 @@ async def test_a_constraint_failure_is_a_typed_error(
     assert [r["id"] for r in await db.fetch_all("SELECT id FROM child")] == ["c"]
 
 
-async def test_a_missing_table_is_an_adapter_error(db: Database) -> None:
-    from notesmcp.core.errors import AdapterError
+_ANSWERS = {
+    "unique": "This would duplicate something that already exists.",
+    "foreign-key": "reference: names something that does not exist",
+    "check": "value: is not an allowed value",
+    "not-null": "parent_id: is required",
+}
+_FAILING = {
+    "unique": "INSERT INTO child (id, parent_id, n) VALUES ('c', 'p', 2)",
+    "foreign-key": "INSERT INTO child (id, parent_id, n) VALUES ('d', 'nobody', 2)",
+    "check": "INSERT INTO child (id, parent_id, n) VALUES ('d', 'p', 0)",
+    "not-null": "INSERT INTO child (id, parent_id, n) VALUES ('d', NULL, 2)",
+}
 
-    with pytest.raises(AdapterError, match="no_such_table"):
+
+@pytest.mark.parametrize("kind", list(_FAILING))
+async def test_a_refusal_reads_the_same_on_every_backend_and_names_no_table(
+    db: Database, kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="notesmcp.storage.errors")
+    with pytest.raises(NotesMCPError) as caught:
+        await db.execute(_FAILING[kind])
+    assert str(caught.value) == _ANSWERS[kind]
+    assert "child" not in str(caught.value) and "constraint" not in str(caught.value)
+    # The database's own words stay on the server.
+    assert any(getattr(r, "detail", "") for r in caplog.records)
+
+
+async def test_a_missing_table_is_a_store_failure_that_keeps_its_words_off_the_wire(
+    db: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    with pytest.raises(AdapterError) as caught:
         await db.fetch_all("SELECT * FROM no_such_table")
+    assert str(caught.value).endswith("The database could not complete this request.")
+    assert "no_such_table" not in str(caught.value)
+    assert "no_such_table" not in str(caught.value.details())
+    assert "no_such_table" in (caught.value.driver_detail or "")
+    assert any("no_such_table" in getattr(r, "detail", "") for r in caplog.records)

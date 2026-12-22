@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +29,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ItemDetail
@@ -36,6 +41,8 @@ import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** The part of an item that is being edited where it is shown. */
@@ -59,7 +66,7 @@ class InlineEdits(
     }
 }
 
-/** The title as a field: Done on the keyboard or Save keeps it, Cancel or Back leaves it as it was. */
+/** The title as a field: Done on the keyboard or Save keeps it, Cancel leaves it as it was (Back asks first). */
 @Composable
 internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
     var title by rememberSaveable(detail.id) { mutableStateOf(detail.title) }
@@ -68,7 +75,7 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
         title = detail.title
         edits.onCancel()
     }
-    InPlaceEditor(cancel, title.isNotBlank(), save) { focus ->
+    InPlaceEditor(cancel, title.isNotBlank(), save, changed = title != detail.title) { focus ->
         AppTextField(
             title,
             { title = it },
@@ -80,26 +87,42 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
     }
 }
 
-/** The notes as one field, with the same @ suggestions as a comment; Save keeps them, Cancel or Back does not. */
+/** The notes as one field, with the same @ suggestions as a comment; Save keeps them, Cancel does not (Back asks). */
 @Composable
 internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
-    var body by rememberSaveable(detail.id) { mutableStateOf(detail.body) }
+    // A note can be hundreds of KB, more than the saved-state Bundle may hold (about 1 MB, crashing the app when it
+    // stops). The draft lives in a view model across a rotation; the saved state keeps it for process death only
+    // while it is small.
+    val draft: BodyDraft =
+        viewModel(key = "body-draft:${detail.id}", factory = viewModelFactory { initializer { BodyDraft() } })
+    var restored by rememberSaveable(detail.id, stateSaver = SmallDraft) { mutableStateOf<String?>(null) }
+    val body = draft.text ?: restored ?: detail.body
+    val edit: (String) -> Unit = {
+        draft.text = it
+        restored = it
+    }
     // The field is its own list item and a list keeps a gone item's saved state, so Cancel drops the draft itself.
     val cancel = {
-        body = detail.body
+        draft.text = null
+        restored = null
         edits.onCancel()
     }
-    InPlaceEditor(cancel, canSave = true, onSave = { edits.finish(detail, detail.title, body) }) { focus ->
+    InPlaceEditor(
+        cancel,
+        canSave = true,
+        onSave = { edits.finish(detail, detail.title, body) },
+        changed = body != detail.body
+    ) { focus ->
         AppTextField(
             body,
-            { body = it },
+            edit,
             // A long note scrolls inside the field, so Cancel and Save under it stay above the keyboard.
             Modifier.heightIn(max = notesMaxHeight()),
             label = stringResource(R.string.edit_body_label),
             singleLine = false,
             focusRequester = focus
         )
-        MentionSuggestions(body, detail.projectId) { body = it }
+        MentionSuggestions(body, detail.projectId, edit)
     }
 }
 
@@ -108,12 +131,13 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
 private fun notesMaxHeight(): Dp {
     val window = LocalConfiguration.current.screenHeightDp.dp
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    return (window - keyboard - EDITOR_RESERVE).coerceAtLeast(EDITOR_MIN)
+    return (window - keyboard - Sizes.editorReserve).coerceAtLeast(Sizes.editorMin)
 }
 
 /**
- * A field with Cancel and Save under it; it takes the cursor on arrival, and Back cancels. When the keyboard opens or
- * closes, the whole editor is brought into view, so the buttons are never left under the keyboard.
+ * A field with Cancel and Save under it; it takes the cursor on arrival. Back cancels, but once the text is [changed]
+ * it asks first: Back is also how a keyboard is put away, so one press too many must not lose an edit. When the
+ * keyboard opens or closes, the whole editor is brought into view, so the buttons are never left under the keyboard.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -121,6 +145,7 @@ private fun InPlaceEditor(
     onCancel: () -> Unit,
     canSave: Boolean,
     onSave: () -> Unit,
+    changed: Boolean,
     field: @Composable (FocusRequester) -> Unit
 ) {
     val focus = remember { FocusRequester() }
@@ -128,7 +153,22 @@ private fun InPlaceEditor(
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(keyboard) { whole.bringIntoView() }
-    BackHandler(onBack = onCancel)
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (changed) askDiscard = true else onCancel() }
+    if (askDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.edit_discard_title),
+            message = stringResource(R.string.edit_discard_message),
+            confirmLabel = stringResource(R.string.edit_discard_confirm),
+            onConfirm = {
+                askDiscard = false
+                onCancel()
+            },
+            onDismiss = { askDiscard = false },
+            cancelLabel = stringResource(R.string.edit_discard_keep),
+            danger = true
+        )
+    }
     Column(
         Modifier.fillMaxWidth().bringIntoViewRequester(whole).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -141,8 +181,19 @@ private fun InPlaceEditor(
     }
 }
 
-private val EDITOR_RESERVE = 220.dp
-private val EDITOR_MIN = 120.dp
+/** The notes being edited, kept while the item page is open (a rotation included), whatever their size. */
+internal class BodyDraft : ViewModel() {
+    var text by mutableStateOf<String?>(null)
+}
+
+/** Characters of a draft the saved state keeps (UTF-16, so about 100 KB of the Bundle's 1 MB); a longer one is not. */
+internal const val SAVED_DRAFT_MAX_CHARS = 50_000
+
+/** Saves a draft only while it is at most [SAVED_DRAFT_MAX_CHARS] long. */
+internal val SmallDraft: Saver<String?, String> = Saver(
+    save = { it?.takeIf { text -> text.length <= SAVED_DRAFT_MAX_CHARS } },
+    restore = { it }
+)
 
 /** Only what changed is sent; a changed title and body travel together so neither is dropped. */
 internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {

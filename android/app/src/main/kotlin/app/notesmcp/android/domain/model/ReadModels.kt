@@ -28,7 +28,11 @@ data class NoteSummary(
     /** When it was pinned: the newest pin is listed first. */
     val pinnedAt: String? = null,
     /** Empty when the server does not send names (older servers) or the note has none. */
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    /** How people quote it: "#123", or its source's own number; null until the server says. */
+    val ref: String? = null,
+    /** A task's due time, where the list sends one (search); its row then says when it is due. */
+    val dueAt: String? = null
 )
 
 /** Who made a change: a person (shown as "You"), an agent (by its key's label) or the server itself. */
@@ -119,6 +123,10 @@ data class ItemDetail(
     val projectName: String?,
     val tags: List<String>,
     val source: String,
+    /** How people quote the item: "#123", or its source's own number ("repo#42"). */
+    val ref: String? = null,
+    /** The "#123"s the body quotes that are items, to their ids (from the server, which knows them all). */
+    val itemRefs: Map<String, String> = emptyMap(),
     val externalUrl: String,
     val createdAt: String,
     val updatedAt: String,
@@ -140,7 +148,12 @@ data class ItemDetail(
     val assignee: String? = null,
     val pinned: Boolean = false,
     /** The server's phrase for how the task repeats ("Weekly"); null when it does not. */
-    val repeatLabel: String? = null
+    val repeatLabel: String? = null,
+    /** The stored rule ("weeks:1"), so the Repeat sheet can mark the current choice. */
+    val repeatRule: String? = null,
+    /** The day planned for (ISO date) and whether for its evening, so the Plan sheet can mark it. */
+    val planDay: String? = null,
+    val planEvening: Boolean = false
 )
 
 data class ProjectSummary(
@@ -231,7 +244,7 @@ data class ChangeEntry(
     val isTask: Boolean? = null
 )
 
-data class Inbox(val count: Int, val changes: List<ChangeEntry>)
+data class PendingChanges(val count: Int, val changes: List<ChangeEntry>)
 
 data class AgentKey(
     val prefix: String,
@@ -293,7 +306,15 @@ sealed interface MapOverview {
     data class Clusters(val total: Int, val clusters: List<MapCluster>) : MapOverview
 }
 
-data class ProjectStat(val projectName: String, val open: Int, val done: Int, val total: Int)
+/** [projectName] is the project's path ("Data › API"); [known] is false for a project missing from the list. */
+data class ProjectStat(
+    val projectId: String,
+    val projectName: String,
+    val open: Int,
+    val done: Int,
+    val total: Int,
+    val known: Boolean = true
+)
 
 data class DayCount(val day: String, val created: Int, val done: Int)
 
@@ -356,22 +377,12 @@ data class InboxTasks(val tasks: List<TaskSummary>, val total: Int, val more: Bo
 }
 
 /** What Review merges: agent changes to review, sources needing attention, and due or woken tasks. */
-data class InboxContent(
+/** Review holds the agents' changes waiting for Keep or Undo, as on the web; its badge counts only these. */
+data class ReviewContent(
     val changes: List<ChangeEntry>,
-    val sources: List<SourceSummary>,
-    val due: List<TaskSummary>,
     /** Every change still waiting on the server, which Keep all keeps; the list holds only the first page. */
     val changesWaiting: Int = changes.size
-) {
-    /** Every row of the list: the "All" tab and the Inbox badge both show this one number. */
-    val total: Int get() = changes.size + sources.size + due.size
-}
-
-enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
-
-/** Tasks due now plus tasks woken from snooze, each task once: one that is both is listed a single time. */
-fun dueEntries(actNow: List<TaskSummary>, backFromSnooze: List<TaskSummary>): List<TaskSummary> =
-    (actNow + backFromSnooze).distinctBy { it.id }
+)
 
 /** Open work for one project, as the Today table shows it. Progress is done over open plus done. */
 /** One project's open work on Today; [projectId] is null for the "No project" row, which opens nothing. */
@@ -400,3 +411,20 @@ data class TodayExtras(
     val recent: List<RecentChange>,
     val pinned: List<PinnedNote>
 )
+
+/** A key that can reach the server: a phone, a browser's app or an AI tool. [lastUsedAt] is null when never used. */
+data class ConnectedKey(
+    val prefix: String,
+    val label: String,
+    val kind: KeyKind?,
+    val scope: KeyScope?,
+    val lastUsedAt: String?
+) {
+    /** A phone key got by signing in with the password: signing out every browser ends it too. */
+    val signedInWithPassword: Boolean get() = label == SIGNED_IN_PHONE_LABEL
+
+    companion object {
+        /** The server's label for such a key (services/connect_phone.py SIGNED_IN_PHONE_LABEL). */
+        const val SIGNED_IN_PHONE_LABEL = "Phone (signed in with the password)"
+    }
+}

@@ -18,23 +18,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.CountText
+import app.notesmcp.android.ui.designsystem.components.FoldedText
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.MENU_SHEET_SHARE
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-
-private val SHEET_MAX_HEIGHT = 480.dp
 
 /** One group of the Menu sheet as drawn: an optional heading and its entries. */
 data class MenuSection(@StringRes val title: Int?, val entries: List<NavEntry>)
@@ -51,9 +54,13 @@ fun ColumnScope.MenuSheetContent(
     onSelect: (String) -> Unit
 ) {
     val scroll = rememberScrollState()
+    // A share of the window, so a phone on its side or a large font still shows the sheet's end.
+    val window = LocalConfiguration.current.screenHeightDp.dp
     Box(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).verticalScroll(scroll),
+            Modifier.fillMaxWidth().heightIn(
+                max = minOf(Sizes.menuSheetMax, window * MENU_SHEET_SHARE)
+            ).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             groups.forEach { group ->
@@ -103,13 +110,19 @@ private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Un
                 .fillMaxWidth()
                 .heightIn(min = Sizes.control)
                 .clip(Radii.control)
-                .background(if (selected) colors.selected else colors.surface)
+                // Transparent when not chosen, so TouchTarget's pressed tint behind the row shows through.
+                .background(if (selected) colors.selected else Color.Transparent)
                 .padding(start = if (nested) Spacing.md + Spacing.xl else Spacing.md, end = Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppIcon(entry.iconRes, tint = if (nested) colors.ink3 else colors.ink2)
-            AppText(entry.label, modifier = Modifier.weight(1f), maxLines = 1)
+            if (nested) {
+                // A project's full path: a long one folds its middle so its own name stays on the line.
+                FoldedText(entry.label, ProjectTree.SEPARATOR, Modifier.weight(1f))
+            } else {
+                AppText(entry.label, modifier = Modifier.weight(1f), maxLines = 1)
+            }
             if (entry.count > 0) CountText(entry)
         }
     }

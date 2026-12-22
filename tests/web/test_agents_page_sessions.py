@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""The Agents page's wording, run in node (agentsessions.js and agentchats.js after ds.js)."""
+"""The Agents page's wording, run in node (agentsessions.js, agentchatwords.js and agentchats.js after ds.js)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def view(**over: Any) -> dict[str, Any]:
 
 
 def sessions(expression: str) -> Any:
-    return run_ds(expression, extra=("agentsessions.js", "agentchats.js"))
+    return run_ds(expression, extra=("agentsessions.js", "agentchatwords.js", "agentchats.js"))
 
 
 def line(v: dict[str, Any]) -> str:
@@ -106,6 +106,12 @@ def test_one_recipient_status_is_a_word_and_a_failure_gives_the_reason() -> None
     assert status([to("Planner", "failed", "it stopped responding")]) == (
         "Failed: it stopped responding"
     )
+
+
+def test_a_stopped_message_reads_as_your_choice_not_a_failure() -> None:
+    assert status([to("Planner", "stopped")]) == "Stopped by you"
+    got = status([to("Planner", "stopped"), to("Builder", "answered")])
+    assert got == "Stopped for Planner · answered by Builder"
 
 
 def test_several_recipients_are_named_per_status_worst_first() -> None:
@@ -206,7 +212,46 @@ def test_an_approval_notice_says_who_the_message_is_for() -> None:
     assert notice(n) == "Builder wants to send to Reviewer, Critic: please review"
 
 
+def test_an_ask_notice_names_the_agent_and_the_tool_call() -> None:
+    got = notice({"kind": "ask", "author": "Builder", "text": "Run npm test", "post": "k1"})
+    assert got == "Builder asks to: Run npm test"
+
+
 def test_a_long_first_line_is_cut_to_fit_a_toast() -> None:
     got = notice({"kind": "answer", "author": "Builder", "text": "word " * 40})
     assert got.startswith("Builder answered: word word") and got.endswith("…")
     assert len(got) <= len("Builder answered: ") + 81
+
+
+def test_a_mode_note_says_when_the_runtime_runs_commands_without_asking() -> None:
+    hermes = {"runtime_label": "Hermes Agent", "asks_before_commands": False}
+    claude = {"runtime_label": "Claude Code", "asks_before_commands": True}
+    note = sessions(f"NM.agentSessions.modeNote('edit', {json.dumps(hermes)})")
+    assert note == (
+        "It may edit files in the working folder, without asking, but not the folder's agent or git "
+        "settings. Hermes Agent runs commands "
+        "and code without asking, so this limits only its file edits."
+    )
+    assert "without asking, so" not in sessions(
+        f"NM.agentSessions.modeNote('edit', {json.dumps(claude)})"
+    )
+    assert "limits only" not in sessions(f"NM.agentSessions.modeNote('full', {json.dumps(hermes)})")
+    assert sessions(f"NM.agentSessions.modeNote('ask', {json.dumps(hermes)})").endswith(
+        "Hermes Agent runs commands and code without asking, so it asks you only before file edits."
+    )
+
+
+def test_the_model_shows_by_its_name_from_the_providers_list() -> None:
+    models = [{"id": "haiku", "name": "Haiku 5.5", "description": ""}]
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': 'haiku', 'models': models})})")
+        == "Haiku 5.5"
+    )
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': 'opus-x', 'models': models})})")
+        == "opus-x"
+    )
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': None, 'models': models})})")
+        == "Default model"
+    )

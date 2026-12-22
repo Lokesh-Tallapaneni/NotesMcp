@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -13,6 +14,8 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e.test_connect_wizard import Server, unlocked  # noqa: E402, F401
+from tests.e2e.test_settings_plain_language import _sign_in  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -116,17 +119,151 @@ async def test_with_reduced_motion_the_ink_is_already_there(seeded: Seeded) -> N
     assert abs(out["ink"] - (out["tab_left"] + 8)) <= 2, out
 
 
-def _settings_has_no_ink(seeded: Seeded) -> bool:
-    def run(page: Any) -> bool:
-        page.goto(f"{seeded.base_url}/settings")
+SHOWN_INK = "() => [...document.querySelectorAll('#tabs .tab-ink')].filter(e => e.getBoundingClientRect().width > 0).length"
+
+
+INK_TOP = "() => document.querySelector('#tabs .tab-ink').getBoundingClientRect().top"
+
+
+def _settings_ink(server: Server, width: int) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+        # Settings asks for a sign-in; without it the page is the login form and has no tabs at all.
+        _sign_in(page, server, "profile")
+        page.locator("#tabs [aria-selected=true]").wait_for()
+        page.wait_for_function(SHOWN_INK.replace(".length", ".length > 0"))
         page.wait_for_timeout(300)
-        return bool(page.evaluate("() => document.querySelectorAll('.tab-ink').length === 0"))
+        out: dict[str, Any] = {
+            "shown": int(page.evaluate(SHOWN_INK)),
+            "vertical": page.evaluate(
+                "() => document.querySelector('#tabs .tab-ink').classList.contains('tab-ink-v')"
+            ),
+            "start": page.evaluate(INK_TOP),
+        }
+        page.evaluate(
+            "() => { window.__samples = []; const t = performance.now();"
+            " const tick = () => { window.__samples.push(document.querySelector('#tabs .tab-ink').getBoundingClientRect().top);"
+            " if (performance.now() - t < 400) requestAnimationFrame(tick); }; tick(); }"
+        )
+        page.locator('#tabs [data-tab="keys"]').click()
+        page.wait_for_timeout(500)
+        out["samples"] = page.evaluate("() => window.__samples")
+        out["end"] = page.evaluate(INK_TOP)
+        out["tab_top"] = page.evaluate(
+            "() => document.querySelector('#tabs [data-tab=\"keys\"]').getBoundingClientRect().top"
+        )
+        out["chosen_background"] = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#tabs [aria-selected=\"true\"]')).backgroundColor"
+        )
+        out["tab_transition"] = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#tabs .tab')).transitionProperty"
+        )
+        browser.close()
+    return out
 
-    return bool(_browser(seeded, run))
+
+async def test_settings_slides_a_vertical_ink_wide_and_an_underline_on_a_phone(
+    unlocked: Server,
+) -> None:
+    wide = await asyncio.to_thread(_in_browser_thread, lambda: _settings_ink(unlocked, 1280))
+    phone = await asyncio.to_thread(_in_browser_thread, lambda: _settings_ink(unlocked, 390))
+    assert (wide["shown"], phone["shown"]) == (1, 1)
+    assert (wide["vertical"], phone["vertical"]) == (True, False)
+    # The wide list's ink slides down to the chosen row instead of the highlight jumping there.
+    assert abs(wide["end"] - wide["tab_top"]) <= 2, wide
+    between = [
+        s
+        for s in wide["samples"]
+        if min(wide["start"], wide["end"]) + 2 < s < max(wide["start"], wide["end"]) - 2
+    ]
+    assert between, f"the vertical ink jumped instead of sliding: {wide['samples']}"
+    # The ink is the highlight now; the chosen tab draws none of its own.
+    assert wide["chosen_background"] in ("rgba(0, 0, 0, 0)", "transparent"), wide
+    # The tab keeps the shared press transform with its own colour transitions.
+    assert "transform" in wide["tab_transition"], wide
 
 
-async def test_settings_tabs_keep_their_own_highlight(seeded: Seeded) -> None:
-    assert await asyncio.to_thread(_in_browser_thread, lambda: _settings_has_no_ink(seeded))
+# --- the item page -----------------------------------------------------------------------------------------
+
+
+def _item_motion(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.wait_for_selector("#page:not([hidden])")
+        out: dict[str, Any] = {
+            "page_anim": page.evaluate(
+                "() => getComputedStyle(document.getElementById('page')).animationName"
+            )
+        }
+        page.wait_for_selector("#hist-tabs .tab-ink", state="attached")
+        page.locator("#hist-tabs").scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        left = "() => document.querySelector('#hist-tabs .tab-ink').getBoundingClientRect().left"
+        out["start"] = page.evaluate(left)
+        page.evaluate(
+            "() => { window.__samples = []; const t = performance.now();"
+            " const tick = () => { window.__samples.push(document.querySelector('#hist-tabs .tab-ink').getBoundingClientRect().left);"
+            " if (performance.now() - t < 400) requestAnimationFrame(tick); }; tick(); }"
+        )
+        page.locator('#hist-tabs [data-hist="agents"]').click()
+        out["hist_class"] = page.evaluate("() => document.getElementById('hist').className")
+        page.wait_for_timeout(500)
+        out["samples"] = page.evaluate("() => window.__samples")
+        out["end"] = page.evaluate(left)
+        for text in ("First note on it", "Second note on it"):
+            page.fill("#cm-text", text)
+            page.click("#cm-send")
+            row = page.locator("#cm-list [data-key]", has_text=text)
+            row.wait_for()
+            out[text] = row.evaluate("(r) => r.classList.contains('row-in')")
+        return out
+
+    return _browser(seeded, run)
+
+
+async def test_the_item_page_fades_in_slides_history_and_fades_in_comments(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Moving parts", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _item_motion(seeded, str(item.id)))
+    assert out["page_anim"] == "fade-in", out  # the page fades in over its skeleton
+    # History's strip was placed when the page showed, so the very first switch slides.
+    between = [
+        s
+        for s in out["samples"]
+        if min(out["start"], out["end"]) + 2 < s < max(out["start"], out["end"]) - 2
+    ]
+    assert out["end"] > out["start"] and between, out
+    assert "swap-r" in out["hist_class"], out  # a later tab: the list enters from the right
+    # The first comment on a shown thread and the ones after it fade in instead of popping.
+    assert out["First note on it"] is True and out["Second note on it"] is True, out
+
+
+# --- toasts past the cap -----------------------------------------------------------------------------
+
+
+def _fourth_toast(seeded: Seeded) -> dict[str, Any]:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{seeded.base_url}/today")
+        page.wait_for_function("() => window.NM && NM.toast")
+        page.evaluate("() => ['One', 'Two', 'Three', 'Four'].forEach(m => NM.toast(m))")
+        out = {
+            "first_leaving": page.evaluate(
+                "() => document.querySelector('.toast-stack .toast').classList.contains('leaving')"
+            )
+        }
+        page.wait_for_timeout(800)
+        out["left"] = page.locator(".toast-stack .toast").all_inner_texts()
+        return out
+
+    return dict(_browser(seeded, run))
+
+
+async def test_the_oldest_toast_leaves_through_its_exit_when_a_fourth_arrives(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _fourth_toast(seeded))
+    assert out["first_leaving"] is True, out
+    assert [t.split("\n")[0] for t in out["left"]] == ["Two", "Three", "Four"], out
 
 
 # --- the list swap and the stale refresh ---------------------------------------------------------------
@@ -304,3 +441,35 @@ async def test_a_segmented_control_slides_its_thumb(seeded: Seeded) -> None:
     assert out["end"] > out["start"], out
     assert abs(out["end"] - out["button_left"]) <= 2, out
     assert out["pressed_background"] in ("rgba(0, 0, 0, 0)", "transparent"), out
+
+
+# --- the last row leaving ------------------------------------------------------------------------------
+
+WATCH_EXITS = """() => {
+  window.__rowOuts = 0;
+  new MutationObserver(rs => rs.forEach(r => {
+    if (r.target.classList && r.target.classList.contains('row-out')) window.__rowOuts++;
+  })).observe(document.getElementById('act'), { subtree: true, attributes: true, attributeFilter: ['class'] });
+}"""
+
+
+def _complete_the_last_act_row(seeded: Seeded) -> dict[str, Any]:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Only one due")
+        row.wait_for()
+        page.evaluate(WATCH_EXITS)
+        row.get_by_role("button", name="Complete: Only one due").click()
+        expect(page.locator("#act .empty")).to_be_visible()
+        return {
+            "exits": page.evaluate("() => window.__rowOuts"),
+            "rows": page.locator("#act .row").count(),
+        }
+
+    return dict(_browser(seeded, run))
+
+
+async def test_completing_the_last_task_on_today_fades_it_out(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="Only one due", is_task=True, due_at=datetime.now(UTC))
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _complete_the_last_act_row(seeded))
+    assert out["exits"] >= 1 and out["rows"] == 0, out

@@ -1,0 +1,18 @@
+{
+  "_about": "Values the server decides and both apps also hold: the server, the web (tests/web/test_shared_limits.py) and Android (SharedLimitsTest) are each checked against this file. Not a server answer.",
+  "max_attachment_bytes": 5242880,
+  "phone_tabs_default": [
+    "today",
+    "inbox",
+    "tasks",
+    "notes"
+  ],
+  "task_tabs": [
+    "all",
+    "overdue",
+    "today",
+    "waiting",
+    "nodue"
+  ],
+  "empty_archive_confirm": "EMPTY ARCHIVE"
+}

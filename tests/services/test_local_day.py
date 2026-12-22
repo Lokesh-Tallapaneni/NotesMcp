@@ -140,8 +140,8 @@ async def test_nav_reports_utc_by_default(make: Any) -> None:
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
-        (AFTER_IST_MIDNIGHT, {"due_today": 1, "overdue": 1}),
-        (BEFORE_IST_MIDNIGHT, {"due_today": 1, "overdue": 0}),
+        (AFTER_IST_MIDNIGHT, {"today": 1, "overdue": 1}),
+        (BEFORE_IST_MIDNIGHT, {"today": 1, "overdue": 0}),
     ],
 )
 async def test_tasks_view_counts_use_local_days(
@@ -149,7 +149,7 @@ async def test_tasks_view_counts_use_local_days(
 ) -> None:
     agg = await make("Asia/Kolkata", now)
     await _three_plain_dates(agg)
-    counts = (await tasks.tasks_view(agg))["counts"]
+    counts = (await tasks.tasks_view(agg))["tab_counts"]
     assert {k: counts.get(k, 0) for k in expected} == expected
 
 
@@ -161,7 +161,7 @@ async def test_tasks_view_now_stays_utc(make: Any) -> None:
 async def test_days_overdue_counts_local_days(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     late = await _task(agg, "late", "2026-11-10")
-    status = (await tasks.task_statuses(agg, [str(late)]))[str(late)]
+    status = (await tasks.statuses_for(agg, [str(late)]))[str(late)]
     assert status["status"] == "overdue" and status["days_overdue"] == 4
 
 

@@ -16,6 +16,7 @@ class RoutesTest {
         DetailRoute.RecordForm("p1", "Job", null),
         DetailRoute.RecordForm("p1", "Job", "r2"),
         DetailRoute.Queue,
+        DetailRoute.AgentAdmin,
         DetailRoute.MapCluster(null, "No project"),
         DetailRoute.MapCluster("p1", "Data › API"),
         DetailRoute.Attachment("a1", "report|final.pdf", "application/pdf", 1234)

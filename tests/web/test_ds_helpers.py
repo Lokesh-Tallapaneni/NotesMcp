@@ -201,7 +201,7 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
     assert len(out["urls"]) == 3
 
 
-@pytest.mark.parametrize("name", ["notes.js", "lists.js", "upcoming.js"])
+@pytest.mark.parametrize("name", ["notes.js", "archive.js", "upcoming.js"])
 def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.findItemsPager(" in text and "pager.footer()" in text
@@ -316,11 +316,15 @@ def test_the_timing_spec_is_one_object_with_longer_time_for_a_toast_with_an_acti
 
 
 def test_toasts_stop_at_three_and_drop_the_oldest() -> None:
+    """The oldest leaves through its exit (still there, leaving), then is gone after the fade."""
     out = run_ds(
         "(() => { ['a', 'b', 'c', 'd'].forEach((m) => NM.toast(m));"
-        " return document.body.children[0].children.map((t) => t.children[0].textContent); })()"
+        " const stack = document.body.children[0];"
+        " const leaving = stack.children.filter((t) => t.nmLeaving).map((t) => t.children[0].textContent);"
+        " return new Promise((done) => setTimeout(() => done([leaving,"
+        " stack.children.map((t) => t.children[0].textContent)]), 250)); })()"
     )
-    assert out == ["b", "c", "d"]
+    assert out == [["a"], ["b", "c", "d"]]
 
 
 def test_a_toast_action_can_be_named() -> None:
@@ -417,7 +421,7 @@ def test_an_empty_bulk_selection_does_nothing() -> None:
     assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
 
 
-@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "inbox.js"])
+@pytest.mark.parametrize("name", ["tasks.js", "archive.js", "inbox.js"])
 def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.itemActions." in text and "allSettled" not in text
@@ -446,7 +450,7 @@ def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
 def test_a_source_chip_shows_only_when_it_tells_rows_apart(
     source: str, body: dict[str, str], shown: bool
 ) -> None:
-    out = run_ds(f'NM.srcTag("{source}", "#12")', body)
+    out = run_ds(f'NM.srcTag("{source}")', body)
     assert ("src-tag" in out) is shown
 
 
@@ -623,7 +627,7 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
 @pytest.mark.parametrize(
     ("key", "n", "label"),
     [
-        ("unsorted", 3, "3 to sort"),
+        ("inbox", 3, "3 to sort"),
         ("review", 1, "1 change to review"),
         ("review", 6, "6 changes to review"),
         # Today counts overdue and due-today tasks: the words Android's badge uses.
@@ -753,8 +757,9 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
     assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
-    # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
-    assert '<form id="create" class="hstack wrap">' in page
+    # Wide screens keep the header form (it wraps); a phone opens the same fields in a sheet from +.
+    assert '<form id="create" class="hstack wrap phone-hide">' in page
+    assert '<form id="create-sheet" class="sheet-form">' in page
     assert "NM.server.projects.create(name, parent || null)" in admin
     assert "NM.server.projects.update(" in admin and "parent_id: to.value || null" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
@@ -775,7 +780,12 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     script = (DS.parent / "project.js").read_text(encoding="utf-8")
     assert page.index('id="add-task"') < page.index('<div id="tasks">')
     assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
-    assert "NM.projectTree(" in script and '$("sub-sec").hidden = !kids.length' in script
+    # The path and sub-projects come with the project's own view, not a read of every project.
+    assert "place(d.project)" in script and '$("sub-sec").hidden = !p.children.length' in script
+    # Only the Move picker, opened on demand, reads every project.
+    move = script.index("function moveProject(")
+    assert script.count("projects.all(") == 1
+    assert move < script.index("projects.all(") < script.index("function archiveProject(")
 
 
 def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
@@ -789,7 +799,6 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
 @pytest.mark.parametrize(
     ("change", "name", "badge"),
     [
-        ({"actor_kind": "person", "actor": "my phone"}, "You", "YO"),
         ({"actor_kind": "agent", "actor": "claude"}, "claude", "AI"),
         ({"actor_kind": "system", "actor": "system"}, "NotesMCP", "NM"),
         ({"actor_kind": "source", "actor": "Todoist"}, "Todoist", "TO"),
@@ -800,6 +809,29 @@ def test_a_change_is_labelled_by_the_kind_of_actor(
 ) -> None:
     out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
     assert out[0] == name and f">{badge}</span>" in out[1]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"actor_kind": "person", "actor": "my phone"},
+        {"actor": "local"},  # an older row without a kind is also yours
+    ],
+)
+def test_your_own_change_has_an_empty_badge_slot_not_yo(change: dict[str, str]) -> None:
+    # "YO" beside "You" said the same thing twice; the slot keeps the row's text in line.
+    out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
+    assert out[0] == "You"
+    assert out[1] == '<span class="who self" aria-hidden="true"></span>', out[1]
+
+
+def test_a_parent_change_reads_as_a_sentence_in_history_and_activity() -> None:
+    # set_parent had no sentence, so the item page fell back to "set parent" and Activity to "set parent".
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    ops = re.search(r"var OPS = (\{.*?\});", item)
+    assert ops, "item.js has no OPS table"
+    assert run_ds(f"({ops.group(1)}).set_parent") == "changed the parent"
+    assert run_ds('NM.verb("set_parent")') == "changed the parent of"
 
 
 def test_a_toast_reserves_room_under_the_page_while_it_shows() -> None:
@@ -889,18 +921,28 @@ def test_the_local_source_reads_as_local_notes() -> None:
     assert run_ds("NM.srcName('local')") == "Local notes"
 
 
-def test_a_ref_is_hidden_exactly_for_the_providers_the_catalog_says() -> None:
-    names = [entry.name for entry in lookup.catalog()]
+def test_the_source_chip_no_longer_carries_the_id_which_shows_on_its_own() -> None:
     tags = run_ds(
-        f"{json.dumps(names)}.map(function (n) {{ return NM.srcTag(n, 'R-12'); }})",
+        "[NM.srcTag('github'), NM.srcTag('github', 'https://github.com/o/r/issues/4')]",
         {"data-sources": "local,github"},
     )
-    assert [("R-12" not in tag) for tag in tags] == [entry.hide_ref for entry in lookup.catalog()]
+    assert all("#" not in tag.split(">", 1)[1] for tag in tags)
+    assert 'href="https://github.com/o/r/issues/4"' in tags[1]
+
+
+@pytest.mark.parametrize("ref", ["#123", "repo#42", "AB#1234"])
+def test_an_item_id_reads_as_people_quote_it_and_is_never_translated(ref: str) -> None:
+    out = run_ds(f"NM.refTag({json.dumps(ref)})")
+    assert out == f'<span class="item-ref mono" translate="no">{ref}</span>'
+
+
+def test_an_item_without_an_id_shows_nothing() -> None:
+    assert run_ds("[NM.refTag(null), NM.refTag('')]") == ["", ""]
 
 
 def test_without_the_catalog_a_source_is_its_raw_name_and_nothing_throws() -> None:
     out = run_ds(
-        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github', '#1'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
+        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
         {"data-sources": "local,github"},
         meta={},
     )
@@ -1222,24 +1264,35 @@ def test_the_failed_load_block_is_not_hand_written_per_page() -> None:
     assert offenders == []
 
 
-def test_a_page_error_goes_into_err_and_clears_ok() -> None:
+def test_a_failed_action_is_a_toast_not_a_line_on_the_page() -> None:
     out = run_ds(
-        "(function () { var els = { err: { textContent: '' }, ok: { textContent: 'Saved' } };"
-        " document.getElementById = function (id) { return els[id] || null; };"
-        " NM.showError(new Error('nope')); var a = [els.err.textContent, els.ok.textContent];"
-        " NM.showError('plain'); return a.concat([els.err.textContent]); })()"
+        "(function () { var said = [], err = { textContent: '' };"
+        " NM.toast = function (text) { said.push(text); };"
+        " document.getElementById = function (id) { return id === 'err' ? err : null; };"
+        " NM.showError(new Error('nope')); NM.showError('plain');"
+        " return said.concat([err.textContent]); })()"
     )
-    assert out == ["nope", "", "plain"]
+    assert out == ["nope", "plain", ""]
 
 
-def test_no_page_defines_its_own_fail_into_err() -> None:
-    offenders = [
-        f"{path.name}:{number}"
-        for path in sorted(DS.parent.glob("*.js"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if "function fail(e)" in line
-    ]
-    assert offenders == []
+# Forms keep a message beside them until the next try clears it; list pages use the toast.
+FORM_ERRORS = {"settings.js", "connect.js", "item.js", "graph.js"}
+FORM_PAGES = {"settingspage.html", "connectpage.html", "itempage.html", "graphpage.html"}
+
+
+def test_only_form_pages_write_an_error_line() -> None:
+    writers = {
+        path.name
+        for path in DS.parent.glob("*.js")
+        if path.name != "ds.js" and '"err"' in path.read_text(encoding="utf-8")
+    }
+    assert writers <= FORM_ERRORS, writers - FORM_ERRORS
+    pages = {
+        path.name
+        for path in (DS.parent.parent / "templates").glob("*.html")
+        if 'id="err"' in path.read_text(encoding="utf-8")
+    }
+    assert pages <= FORM_PAGES, pages - FORM_PAGES
 
 
 def test_local_date_keys_round_trip_through_one_pair_of_helpers() -> None:
@@ -1261,9 +1314,9 @@ def test_only_ds_js_builds_a_date_key_by_hand() -> None:
 @pytest.mark.parametrize(
     ("created", "done", "text"),
     [
-        ({"a": 5, "b": 2}, {"a": 3}, "More is coming in than going out: 7 created and 3 done."),
-        ({"a": 2}, {"a": 4, "b": 1}, "2 created and 5 done."),
-        ({}, {}, "0 created and 0 done."),
+        ({"a": 5, "b": 2}, {"a": 3}, "7 created, 3 done"),
+        ({"a": 2}, {"a": 4, "b": 1}, "2 created, 5 done"),
+        ({}, {}, "0 created, 0 done"),
     ],
 )
 def test_the_created_versus_done_sentence_is_written_once(
@@ -1566,7 +1619,7 @@ def test_the_palette_and_the_item_page_read_the_same_flags() -> None:
 
 
 def test_no_page_decides_an_ability_by_a_source_name() -> None:
-    pages = ("item.js", "upcoming.js", "notes.js", "lists.js", "pickers.js", "paletteactions.js")
+    pages = ("item.js", "upcoming.js", "notes.js", "archive.js", "pickers.js", "paletteactions.js")
     for path in (DS.parent / name for name in pages):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name
@@ -1643,7 +1696,11 @@ def test_both_credential_forms_show_what_the_save_reported() -> None:
             "1 synced, 1 failed, 1 need setup",
         ),
         ({}, None, "Nothing to sync"),
-        ({"all": {"outcome": "running"}}, None, "Sync running in the background"),
+        (
+            {"github": {"outcome": "running"}, "todoist": {"outcome": "running"}},
+            None,
+            "Sync running in the background",
+        ),
         ({"a": {"outcome": "ok", "items_upserted": 1}}, "a", "Synced 1 item"),
         ({"a": {"outcome": "failed", "error": "boom"}}, "a", "Sync failed: boom"),
     ],
@@ -1955,4 +2012,158 @@ def test_a_picked_agent_stays_tagged_only_while_its_whole_tag_is_there(
     # The same boundaries as the server's parse_mentions, so a picked id never rides along on a
     # longer name the person typed over it.
     expression = f"NM.agentChats.hasTag({json.dumps(body)}, '@Ann')"
-    assert run_ds(expression, extra=("agentchats.js",)) is kept
+    assert run_ds(expression, extra=("agentchatwords.js", "agentchats.js")) is kept
+
+
+_HELPER_STEPS = [
+    {"id": "s1", "label": "Read CLAUDE.md", "outcome": "done"},
+    {"id": "h1", "label": "Helper: Web pages", "outcome": "running", "kind": "helper"},
+    {"id": "c1", "label": "Read login.html", "outcome": "done", "parent": "h1"},
+    {"id": "c2", "label": "Ran npm test", "outcome": "running", "parent": "h1"},
+    {"id": "h2", "label": "Helper: Android", "outcome": "stopped", "kind": "helper"},
+]
+
+
+def test_a_helpers_own_steps_fold_under_it_and_say_what_it_is_doing() -> None:
+    html = run_ds(
+        f"NM.agentChatWords.stepsHtml({json.dumps(_HELPER_STEPS)}, {{h1: true}})",
+        extra=("agentchatwords.js",),
+    )
+    # The agent's own step, then each helper with its own steps inside it, not beside it.
+    assert (
+        html.index("Read CLAUDE.md")
+        < html.index("Helper: Web pages")
+        < html.index("Read login.html")
+    )
+    assert html.count('class="ac-step ') == 5
+    assert '<details class="ac-helper-steps" data-ac-helper="h1" open>' in html
+    assert "2 steps" in html
+    # A running helper says what it is doing now; a stopped one reads stopped.
+    assert '<span class="meta">· Ran npm test</span>' in html
+    assert "ac-step-stopped" in html and "(stopped)" in html
+
+
+def test_the_steps_line_counts_helpers_still_working() -> None:
+    progress = {
+        "order": [s["id"] for s in _HELPER_STEPS],
+        "steps": {s["id"]: s for s in _HELPER_STEPS},
+    }
+    line = run_ds(
+        f"NM.agentChatWords.stepsLine({json.dumps(progress)})", extra=("agentchatwords.js",)
+    )
+    assert line == "5 steps, 1 helper working"
+
+
+def test_cpu_and_memory_read_as_android_words_them() -> None:
+    mb = 1024 * 1024
+    words = run_ds(
+        f"[NM.agentChatWords.usageText({{cpu_percent: 12.4, memory_bytes: {210 * mb}}}),"
+        f" NM.agentChatWords.usageText({{cpu_percent: 180.6, memory_bytes: {1536 * mb}}}),"
+        " NM.agentChatWords.usageText({cpu_percent: 0, memory_bytes: 1000}),"
+        " NM.agentChatWords.usageText(null)]",
+        extra=("agentchatwords.js",),
+    )
+    # Several busy cores read above 100%; memory is never "0 MB".
+    assert words == ["CPU 12% · 210 MB", "CPU 181% · 1.5 GB", "CPU 0% · 1 MB", ""]
+
+
+def test_an_agents_conversations_are_counted_in_words() -> None:
+    lines = run_ds(
+        "[NM.agentChatWords.conversationsLine(1, 0), NM.agentChatWords.conversationsLine(3, 1)]",
+        extra=("agentchatwords.js",),
+    )
+    assert lines == ["1 conversation", "3 conversations · 1 running"]
+
+
+def test_a_calendar_day_reads_as_words() -> None:
+    days = run_ds(
+        "[NM.todayKey(), NM.addDays(NM.todayKey(), 1), NM.addDays(NM.todayKey(), -1),"
+        " NM.dayOfKey('2031-03-14')].map(function (k, i) { return i < 3 ? NM.dayOfKey(k) : k; })"
+    )
+    assert days == ["Today", "Tomorrow", "Yesterday", "Fri 14 Mar"]
+
+
+DUE_ON_DAY_CASES = json.loads(
+    (DS.parents[4] / "android" / "fixtures" / "due_on_day.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", DUE_ON_DAY_CASES, ids=[c["why"] for c in DUE_ON_DAY_CASES])
+def test_a_day_picked_for_an_item_keeps_its_time_as_on_the_phone(
+    browser_in_los_angeles: None, case: dict[str, Any]
+) -> None:
+    # The same cases drive Android's PickDate test. Upcoming sent 12:00 and the item page midnight.
+    sent = run_ds(
+        f"NM.dueOnDay({json.dumps(case['day'])}, {json.dumps(case['due_at'])})",
+        meta={"source-catalog": source_catalog_json(), "server-zone": case["zone"]},
+    )
+    assert sent == case["wall"] + ":00"
+
+
+def test_upcoming_and_the_item_page_move_a_due_with_the_shared_rule() -> None:
+    upcoming = (DS.parent / "upcoming.js").read_text(encoding="utf-8")
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    assert '"12:00"' not in upcoming and "NM.dueOnDay(NM.ymd(day), before)" in upcoming
+    assert "NM.dueOnDay(c.date, v.item.due_at)" in item
+
+
+_ANNOUNCE = (
+    "(function () { var status = { textContent: '' }; var heard = [];"
+    " document.getElementById = function (id) { return id === 'sr-status' ? status : null; };"
+    " function wait() { return new Promise(function (r) { setTimeout(function () { heard.push(status.textContent);"
+    " r(); }, 450); }); }"
+)
+
+
+def test_the_status_line_says_only_the_last_of_a_burst_and_never_repeats() -> None:
+    heard = run_ds(
+        _ANNOUNCE + " NM.announce('D'); NM.announce('Due Fri'); NM.announce('Due Fri, Tag x');"
+        " return wait().then(function () { status.textContent = 'cleared'; NM.announce('Due Fri, Tag  x');"
+        " return wait(); }).then(function () { return heard; }); })()"
+    )
+    # Typing "D", "Due Fri", ... says only the last; the same words again are not said twice.
+    assert heard == ["Due Fri, Tag x", "cleared"]
+
+
+def test_the_count_line_gives_way_to_a_fuller_line_from_the_same_render() -> None:
+    heard = run_ds(
+        _ANNOUNCE + " NM.announce('March 2027. 4 tasks'); NM.announce('4 tasks', true);"
+        " return wait().then(function () { NM.announce('5 tasks', true); return wait(); })"
+        ".then(function () { return heard; }); })()"
+    )
+    assert heard == ["March 2027. 4 tasks", "5 tasks"]
+
+
+def _posts(*ids: str) -> str:
+    return "[" + ",".join(f"{{id:'{i}'}}" for i in ids) + "]"
+
+
+@pytest.mark.parametrize(
+    ("before", "fresh", "kept"),
+    [
+        # Two earlier pages read back, one new post: the earlier ones stay above the fresh page.
+        (_posts("a", "b", "c", "d"), _posts("c", "d", "e"), ["a", "b", "c", "d", "e"]),
+        # More arrived than a page: the fresh page no longer reaches what was shown, so it stands alone.
+        (_posts("a", "b"), _posts("x", "y"), ["x", "y"]),
+        # Nothing was read back: the fresh page as it is.
+        (_posts("c", "d"), _posts("c", "d", "e"), ["c", "d", "e"]),
+    ],
+    ids=["keeps-earlier", "gap", "nothing-earlier"],
+)
+def test_a_chat_refresh_keeps_the_messages_read_back(
+    before: str, fresh: str, kept: list[str]
+) -> None:
+    out = run_ds(
+        f"(function () {{ var v = NM.agentChatWords.keepEarlier({{posts: {before}, next_cursor: 'old'}},"
+        f" {{posts: {fresh}, next_cursor: 'new', chat: {{id: 'c1'}}}});"
+        " return [v.posts.map(function (p) { return p.id; }), v.next_cursor, v.chat.id]; })()",
+        extra=("agentchatwords.js",),
+    )
+    cursor = "old" if kept[0] == "a" else "new"
+    assert out == [kept, cursor, "c1"]
+
+
+def test_a_chat_refresh_keeps_opened_step_lists() -> None:
+    js = (DS.parent / "agentchats.js").read_text(encoding="utf-8")
+    assert "view = NM.agentChatWords.keepEarlier(before, v);" in js
+    assert 'querySelectorAll("[data-ac-steps][open]")' in js

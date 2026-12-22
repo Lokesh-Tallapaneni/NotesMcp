@@ -1,18 +1,22 @@
 {
   "items": [
     {
+      "id": "01M7B38E1A2B3C4D5E6F7G8H9J",
       "name": "backend",
       "item_count": 7
     },
     {
+      "id": "01M7B38E1B2C3D4E5F6G7H8J9K",
       "name": "design",
       "item_count": 7
     },
     {
+      "id": "01M7B38E1C2D3E4F5G6H7J8K9M",
       "name": "errand",
       "item_count": 5
     },
     {
+      "id": "01M7B38E1D2E3F4G5H6J7K8M9N",
       "name": "waiting-on-vendor",
       "item_count": 2
     }

@@ -33,6 +33,10 @@ class SourceCard:
     error: str | None
     unconfigured: bool = False
     warnings: tuple[str, ...] = ()
+    # When the provider's rate limit frees up, from the source's own sync state.
+    ratelimit_remaining: int | None = None
+    ratelimit_resets_at: datetime | None = None
+    next_retry_after: datetime | None = None
 
     @property
     def health(self) -> HealthLight:

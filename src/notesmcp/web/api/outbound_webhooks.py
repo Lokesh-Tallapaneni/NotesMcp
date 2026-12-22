@@ -10,7 +10,7 @@ from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.services import outbound_webhooks as service
 from notesmcp.services.outbound_webhooks import WebhookView
 from notesmcp.web.api._responses import answer_created
-from notesmcp.web.deps import Agg, needs_person, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
 from notesmcp.web.schemas import (
     WebhookAttemptResponse,
     WebhookAttemptsResponse,
@@ -20,7 +20,7 @@ from notesmcp.web.schemas import (
     WebhookTestResponse,
 )
 
-router = APIRouter(prefix="/settings/webhooks", tags=["settings"])
+router = APIRouter(prefix="/webhooks/outbound", tags=["webhooks"])
 
 
 def _webhook(view: WebhookView) -> WebhookResponse:
@@ -73,8 +73,8 @@ async def settings_webhooks_update(
     url: Annotated[str | None, Body(None, embed=True)] = None,
     events: Annotated[list[str] | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
-    all_projects: Annotated[bool, Body(embed=True)] = False,
-    enabled: Annotated[bool | None, Body(None, embed=True)] = None,
+    all_projects: Annotated[Flag, Body(embed=True)] = False,
+    enabled: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> WebhookResponse:
     """Change the address, events or project (``all_projects`` drops it), or turn it on or off.
 
@@ -86,7 +86,7 @@ async def settings_webhooks_update(
         url=url,
         events=events,
         project_id=project_id,
-        clear_project=all_projects,
+        clear_project=read_flag(all_projects, "all_projects", default=False),
         enabled=enabled,
     )
     return _webhook(view)

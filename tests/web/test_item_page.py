@@ -83,8 +83,8 @@ def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> Non
     blocker = client.post("/api/v1/items", json={"title": "Write the spec", "is_task": True}).json()
     blocked = client.post("/api/v1/items", json={"title": "Ship it", "is_task": True}).json()
     client.post(
-        "/api/v1/dependencies",
-        json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]},
+        "/api/v1/links",
+        json={"from_item_id": blocker["id"], "to_item_id": blocked["id"], "link_type": "blocks"},
     )
     view = client.get(f"/api/ui/items/{blocked['id']}/view").json()
     assert view["status"] == "waiting"
@@ -97,10 +97,11 @@ def test_toggle_body_task_route_persists_checkbox() -> None:
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [ ] two"))
     r = c.post(
         f"/api/v1/items/{item.id}/body/task",
-        json={"line": 1, "checked": True},
+        json={"line": 1, "checked": True, "expected_updated_at": item.updated_at.isoformat()},
         headers={"X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 200
+    assert r.headers["ETag"] == '"' + r.json()["updated_at"] + '"'
     assert asyncio.run(svc.get_item(item.id)).item.body == "- [ ] one\n- [x] two"
 
 
@@ -115,15 +116,15 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
     a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
     b = client.post("/api/v1/items", json={"title": "B", "is_task": True}).json()["id"]
     client.patch(f"/api/v1/items/{a}", json={"parent_id": epic})
-    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
-    data = client.get("/api/v1/graph").json()
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": b, "link_type": "blocks"})
+    data = client.get("/api/ui/graph").json()
     nodes = {n["title"]: n for n in data["items"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
     assert [a, b] in data["blocks"]
 
 
 def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
-    assert client.get("/api/v1/graph").json() == {
+    assert client.get("/api/ui/graph").json() == {
         "items": [],
         "blocks": [],
         "next_cursor": None,
@@ -145,8 +146,8 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     target = client.post("/api/v1/items", json={"title": "Target", "is_task": True}).json()["id"]
     for blocker in (late, ok):
         client.post(
-            "/api/v1/dependencies",
-            json={"blocker_id": blocker, "blocked_id": target},
+            "/api/v1/links",
+            json={"from_item_id": blocker, "to_item_id": target, "link_type": "blocks"},
         )
     waits = client.get(f"/api/ui/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
@@ -156,7 +157,7 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
 def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Do it", "is_task": True})
     client.post("/api/v1/items", json={"title": "Write it", "is_task": False})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
+    nodes = {n["title"]: n for n in client.get("/api/ui/graph").json()["items"]}
     assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False
 
 
@@ -166,7 +167,7 @@ def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # no
         "/api/v1/items", json={"title": "In", "is_task": True, "project_id": proj}
     ).json()["id"]
     client.post("/api/v1/items", json={"title": "Out", "is_task": True})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
+    nodes = {n["title"]: n for n in client.get("/api/ui/graph").json()["items"]}
     assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
     assert nodes["Out"]["project_id"] is None
 
@@ -199,6 +200,8 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
     )
     view = client.get("/api/ui/items/01AZURE00000000000000000A/view").json()
     assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
+    # Read from the source's record, which stays on the server, as in an export.
+    assert "meta" not in view and "AttachedFile" not in json.dumps(view)
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
     assert client.get(f"/api/ui/items/{plain}/view").json()["remote_attachments"] == []
 
@@ -244,7 +247,7 @@ def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
         json={"title": "t"},
         headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
     ).json()
-    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["items"]
+    (change,) = client.get(f"/api/v1/changes?item_id={item['id']}").json()["items"]
     assert change["actor"] == "phone" and change["is_agent"] is is_agent
 
 
@@ -255,3 +258,55 @@ def test_the_item_page_files_history_by_key_kind_not_by_label() -> None:
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "item.js"
     ).read_text(encoding="utf-8")
     assert "c.is_agent" in item_js and 'c.actor === "local" || c.actor === "web"' not in item_js
+
+
+def test_ticking_a_checkbox_without_the_version_read_is_refused(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    r = _toggle(client, item["id"])
+    assert r.status_code == 422 and r.json()["details"]["field"] == "expected_updated_at"
+    body = client.get(f"/api/ui/items/{item['id']}/view").json()["item"]["body"]
+    assert body == "- [ ] one"
+
+
+def test_a_stale_if_match_on_a_tick_is_a_412(client: TestClient) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new\n- [ ] one"})
+    r = client.post(
+        f"/api/v1/items/{item['id']}/body/task",
+        json={"line": 0, "checked": True},
+        headers={"X-Requested-With": "NotesMCP", "If-Match": f'"{item["updated_at"]}"'},
+    )
+    assert r.status_code == 412
+
+
+def test_a_stale_tick_is_reported_as_stale_even_when_its_line_is_gone(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post(
+        "/api/v1/items", json={"title": "list", "body": "intro\n- [ ] one\n- [ ] two"}
+    ).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] only"})
+    r = client.post(
+        f"/api/v1/items/{item['id']}/body/task",
+        json={"line": 2, "checked": True, "expected_updated_at": item["updated_at"]},
+        headers={"X-Requested-With": "NotesMCP"},
+    )
+    assert r.status_code == 409 and r.json()["code"] == "stale_write"
+
+
+def test_an_item_names_its_dependencies_once_and_in_plain_direction(
+    client: TestClient,  # noqa: F811
+) -> None:
+    a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
+    c = client.post("/api/v1/items", json={"title": "C", "is_task": True}).json()["id"]
+    client.post("/api/v1/links", json={"from_item_id": a, "to_item_id": c, "link_type": "blocks"})
+    first = client.get(f"/api/v1/items/{a}").json()
+    second = client.get(f"/api/v1/items/{c}").json()
+    for detail in (first, second):
+        assert "blockers" not in detail and "blocked_by" not in detail
+    assert [n["id"] for n in first["relationships"]["holds_up"]] == [c]
+    assert first["relationships"]["waits_on"] == []
+    assert [n["id"] for n in second["relationships"]["waits_on"]] == [a]
+    assert second["relationships"]["holds_up"] == []

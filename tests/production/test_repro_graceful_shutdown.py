@@ -37,7 +37,7 @@ async def _open_clients(port: int) -> tuple[httpx.AsyncClient, list[asyncio.Task
 
     async def hold_long_poll() -> None:
         await client.post(
-            "/api/v1/agents/recv",
+            "/api/v1/messages/receive",
             json={"wait_secs": 60},
             headers={"X-Requested-With": "NotesMCP"},
         )

@@ -162,3 +162,32 @@ async def test_heat_shading_tells_small_from_large_in_each_column(
         by_n = sorted(cells, key=lambda c: c["n"])
         assert by_n[-1]["alpha"] - by_n[0]["alpha"] >= 0.2, (column, by_n)
         assert all(c["contrast"] >= 4.5 for c in cells), (column, cells)
+
+
+def _who(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        feed: list[str] = []
+        page.on("request", lambda r: feed.append(r.url) if "/api/v1/changes" in r.url else None)
+        page.goto(f"{seeded.base_url}/insights")
+        expect(page.locator("#who .num").first).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        out = {"agents": page.locator('#who [data-who="agents"]').inner_text(), "feed": feed}
+        browser.close()
+        return out
+
+
+async def test_who_changed_things_counts_the_whole_week_on_the_server(seeded: Seeded) -> None:
+    for _ in range(205):
+        await seeded.svc.cache.record_item_change(
+            item_id="i1",
+            op="update_item",
+            actor_prefix="k1",
+            actor_label="agent",
+            request_id=None,
+            by_agent=True,
+            diff={"title": ["a", "b"]},
+        )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _who(seeded))
+    assert out["agents"] == "205" and out["feed"] == [], out

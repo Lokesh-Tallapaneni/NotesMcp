@@ -62,8 +62,14 @@ def test_a_type_is_defined_replaced_switched_and_archived(client: TestClient) ->
     r = client.patch(url, json={"mode": "report"}, headers=H)
     assert r.status_code == 200 and r.json()["mode"] == "report"
     assert client.patch(url, json={"mode": "loud"}, headers=H).status_code == 422
-    archived = client.post(f"{url}/archive", headers=H)
+    # Archiving is a field of the type's update, as for items and projects.
+    archived = client.patch(url, json={"archived": True}, headers=H)
     assert archived.status_code == 200 and archived.json()["archived"] is True
+    restored = client.patch(url, json={"archived": False}, headers=H)
+    assert restored.status_code == 200 and restored.json()["archived"] is False
+    assert client.patch(url, json={}, headers=H).status_code == 422
+    for gone in ("archive", "restore"):
+        assert client.post(f"{url}/{gone}", headers=H).status_code in (404, 405)
 
 
 def test_a_breaking_edit_still_needs_confirmation(client: TestClient) -> None:  # noqa: F811
@@ -102,7 +108,10 @@ def test_a_missing_field_is_a_422_naming_it(
 
 
 def test_an_unknown_type_is_a_404(client: TestClient) -> None:  # noqa: F811
-    assert client.post("/api/v1/record-types/nope/archive", headers=H).status_code == 404
+    assert (
+        client.patch("/api/v1/record-types/nope", json={"archived": True}, headers=H).status_code
+        == 404
+    )
 
 
 def test_defining_needs_the_write_scope(client: TestClient) -> None:  # noqa: F811
@@ -120,12 +129,17 @@ def test_a_record_is_archived_restored_and_deleted(client: TestClient) -> None: 
     project = _project(client)
     _define(client, project)
     record = _company(client, project)
-    archived = client.post(f"/api/v1/records/{record}/archive", headers=H)
-    assert archived.status_code == 200 and archived.json()["archived"] is True
-    assert archived.json()["name"] == "Google" and archived.headers["etag"]
+    # Archiving one record is a field of write_record, its update.
+    body = {"project_id": project, "type_name": "Company", "record_id": record}
+    archived = client.post("/api/v1/records", json={**body, "archived": True}, headers=H)
+    assert archived.status_code == 200 and archived.json()["record"]["archived"] is True
+    assert archived.json()["record"]["name"] == "Google" and archived.headers["etag"]
+    assert archived.json()["created"] is False
     assert _total(client, project) == 0 and _total(client, project, include_archived=True) == 1
-    restored = client.post(f"/api/v1/records/{record}/restore", headers=H)
-    assert restored.status_code == 200 and restored.json()["archived"] is False
+    restored = client.post("/api/v1/records", json={**body, "archived": False}, headers=H)
+    assert restored.status_code == 200 and restored.json()["record"]["archived"] is False
+    for gone in ("archive", "restore"):
+        assert client.post(f"/api/v1/records/{record}/{gone}", headers=H).status_code in (404, 405)
     assert _total(client, project) == 1
     gone = client.delete(f"/api/v1/records/{record}", headers=H)
     assert gone.status_code == 204 and gone.content == b""

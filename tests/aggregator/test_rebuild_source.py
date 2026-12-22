@@ -94,7 +94,6 @@ async def test_a_sync_queued_behind_a_rebuild_runs_on_the_new_source(
     svc: AggregatorService,
 ) -> None:
     ran_on: list[object] = []
-    lock = svc._locks["local"]
     old = svc._sources["local"]
 
     def track(source: object) -> None:
@@ -107,7 +106,7 @@ async def test_a_sync_queued_behind_a_rebuild_runs_on_the_new_source(
         source.sync = sync  # type: ignore[attr-defined]
 
     track(old)
-    async with lock:  # stands in for the rebuild holding the source lock
+    async with svc._sync._holding_source("local"):  # stands in for the rebuild
         queued = asyncio.create_task(svc.sync_source("local"))
         await asyncio.sleep(0.05)
         new = await LocalSource.from_context(

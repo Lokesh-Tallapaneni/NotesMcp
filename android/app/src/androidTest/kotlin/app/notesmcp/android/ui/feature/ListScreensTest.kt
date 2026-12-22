@@ -131,7 +131,7 @@ class ListScreensTest {
         rule.onNodeWithText("1 item").assertIsDisplayed()
         rule.onNodeWithText("Reconcile refunds").assertIsDisplayed()
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("What's holding things up").assertIsDisplayed()
+        rule.onNodeWithText("Holding things up").assertIsDisplayed()
         rule.onNodeWithText("Rest of this week").assertDoesNotExist()
         // Nothing is due in the next seven days here, so the link to Upcoming is not drawn.
         rule.onNodeWithText("See upcoming", substring = true).assertDoesNotExist()
@@ -230,7 +230,7 @@ class ListScreensTest {
     fun theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem() {
         tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
         val lastRow = rule.onNodeWithText("B").fetchSemanticsNode().boundsInRoot
-        val notice = rule.onNodeWithText("The server sent only part", substring = true)
+        val notice = rule.onNodeWithText("Showing part of your tasks", substring = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(notice.top >= lastRow.bottom)
     }

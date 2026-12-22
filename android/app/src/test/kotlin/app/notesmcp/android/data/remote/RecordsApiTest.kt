@@ -93,7 +93,7 @@ class RecordsApiTest {
         server.enqueue(MockResponse().setBody("""{"total":0,"next_cursor":null,"items":[]}"""))
         assertTrue(api.search("back end") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
-        assertEquals("/api/v1/record-search", url.encodedPath)
+        assertEquals("/api/ui/record-search", url.encodedPath)
         assertEquals("back end", url.queryParameter("q"))
     }
 

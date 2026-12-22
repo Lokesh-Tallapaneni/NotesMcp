@@ -24,12 +24,15 @@ import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.Problem
 import app.notesmcp.android.domain.outbox.QueuedChange
+import app.notesmcp.android.domain.outbox.WaitReason
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -271,39 +274,32 @@ class OutboxTest {
     }
 
     @Test
-    fun followUpsAreOnlyQueuedForValuesTheUserSet() = runBlocking {
+    fun aCreateCarriesOnlyTheValuesTheUserSetAndQueuesNoFollowUps() = runBlocking {
         repository.createItem(item("a"))
         repository.createItem(item("b", due = "2026-11-20T17:00:00+00:00"))
         repository.createItem(item("c", priority = Priority.HIGH))
-        assertEquals("[]", rows()[0].followUps)
-        assertTrue(rows()[1].followUps.contains("\"due\""))
-        assertFalse(rows()[1].followUps.contains("priority"))
-        assertTrue(rows()[2].followUps.contains("\"priority\""))
+        assertTrue(rows().all { it.followUps == "[]" })
+        assertFalse(rows()[0].payload.contains("2026") || rows()[0].payload.contains("high"))
+        assertTrue(rows()[1].payload.contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
+        assertTrue(rows()[2].payload.contains("\"priority\":\"high\""))
     }
 
     @Test
-    fun dueDateAndPriorityAreSentAsSeparateCallsAfterTheCreate() = runBlocking {
+    fun dueDateAndPriorityAreSentInTheCreateItself() = runBlocking {
         repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.URGENT))
         on("/api/v1/items") { ok(itemJson("SRV1")) }
-        on("/api/v1/items/SRV1", "PATCH") { ok(itemJson("SRV1")) }
         assertTrue(processor.processAll().finished)
-        assertEquals(
-            listOf("POST /api/v1/items", "PATCH /api/v1/items/SRV1", "PATCH /api/v1/items/SRV1"),
-            requests.map {
-                "${it.method} ${it.path}"
-            }
-        )
-        assertTrue(bodies[1].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
-        assertTrue(bodies[2].contains("\"priority\":\"urgent\""))
-        assertFalse(
-            "create must not carry due or priority",
-            bodies[0].contains("due") || bodies[0].contains("priority")
-        )
+        assertEquals(listOf("POST /api/v1/items"), requests.map { "${it.method} ${it.path}" })
+        assertTrue(bodies[0].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
+        assertTrue(bodies[0].contains("\"priority\":\"urgent\""))
+        assertFalse("a value the user did not set is not sent", bodies[0].contains("repeat"))
     }
 
     @Test
-    fun aFailedFollowUpIsRetriedWithoutSendingTheCreateAgain() = runBlocking {
-        repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.LOW))
+    fun aCreateQueuedByAnOlderBuildSendsItsFollowUpsAndRetriesOnlyThem() = runBlocking {
+        repository.createItem(item("a"))
+        val olderBuild = """[{"kind":"due","value":"2026-11-20T17:00:00+00:00"},{"kind":"priority","value":"low"}]"""
+        db.outboxDao().update(row().copy(followUps = olderBuild))
         var patches = 0
         on("/api/v1/items") { ok(itemJson("SRV1")) }
         on("/api/v1/items/SRV1", "PATCH") {
@@ -622,7 +618,7 @@ class OutboxTest {
     }
 
     @Test
-    fun checkOnAnItemFoundOnTheServerStillSendsItsFollowUps() = runBlocking {
+    fun checkOnAnItemFoundOnTheServerFinishesItBecauseTheCreateCarriedEverything() = runBlocking {
         repository.createItem(item("Buy milk", due = "2026-11-20T17:00:00+00:00", priority = Priority.HIGH))
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
@@ -634,7 +630,7 @@ class OutboxTest {
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
         val after = row()
         assertEquals("FOUND", after.serverId)
-        assertEquals("the follow-ups are still to be sent, not dropped", OutboxState.PENDING.name, after.state)
+        assertEquals("nothing is left to send", OutboxState.DONE.name, after.state)
     }
 
     @Test
@@ -876,7 +872,49 @@ class OutboxTest {
             listOf("PATCH /api/v1/items/t1", "PATCH /api/v1/items/t1", "PATCH /api/v1/items/t1"),
             requests.map { "${it.method} ${it.path}" }
         )
-        assertEquals(3, sent)
+        // Three sends, one refresh of the lists after the run.
+        assertEquals(1, sent)
+        assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun each_queued_change_carries_the_version_it_was_made_on_and_the_next_follows_the_answer() = runBlocking {
+        savedItem("t1")
+        var version = 0
+        on("/api/v1/items/t1", method = "PATCH") {
+            version++
+            ok("""{"id":"t1","title":"x","created_at":"2026-11-13T12:00:00+00:00","updated_at":"v$version"}""")
+        }
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        val sentVersions = bodies.map {
+            json.parseToJsonElement(it).jsonObject["expected_updated_at"]?.jsonPrimitive?.content
+        }
+        // The phone's own first change moves the second to the version it left, so it is not refused.
+        assertEquals(listOf("2026-11-13T12:00:00+00:00", "v1"), sentVersions)
+        assertEquals("v2", db.itemDao().getItem("t1")!!.updatedAt)
+    }
+
+    @Test
+    fun a_change_refused_as_changed_elsewhere_waits_for_the_person_and_apply_anyway_sends_it_over() = runBlocking {
+        savedItem("t1")
+        var stale = true
+        on("/api/v1/items/t1", method = "PATCH") {
+            if (stale) {
+                MockResponse().setResponseCode(409).setBody("""{"code":"stale_write","message":"changed"}""")
+            } else {
+                ok(itemJson("t1"))
+            }
+        }
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        processor.processAll()
+        val held = repository.actions.first().single()
+        assertEquals(Problem.ChangedElsewhere, held.problem)
+        stale = false
+        repository.applyAnyway(held.id)
+        assertTrue(processor.processAll().finished)
+        assertFalse("expected_updated_at" in json.parseToJsonElement(bodies.last()).jsonObject)
         assertTrue(repository.actions.first().isEmpty())
     }
 
@@ -924,5 +962,56 @@ class OutboxTest {
         now = now.plus(Duration.ofHours(48))
         remembering.processAll()
         assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun a_completion_that_waits_on_other_items_stops_for_the_user_and_never_holds_the_queue() = runBlocking {
+        savedItem("t1")
+        savedItem("t2")
+        on("/api/v1/items/t1", method = "PATCH") {
+            if (it.body.clone().readUtf8().contains("\"force\":true")) {
+                ok("{}")
+            } else {
+                MockResponse().setResponseCode(409)
+                    .setBody(
+                        """{"code":"blocked_by_dependencies","message":"blocked","details":{"blocker_ids":["a","b"]}}"""
+                    )
+            }
+        }
+        on("/api/v1/items/t2", method = "PATCH") { ok("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t2", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        val stuck = repository.actions.first().single()
+        assertEquals(Problem.Blocked(2), stuck.problem)
+        assertEquals("t1", stuck.change!!.itemId)
+        repository.completeAnyway(stuck.id)
+        assertTrue(processor.processAll().finished)
+        assertTrue(repository.actions.first().isEmpty())
+        assertTrue(bodies.last().contains("\"force\":true"))
+    }
+
+    @Test
+    fun a_server_answer_that_sending_again_cannot_change_does_not_hold_the_later_actions() = runBlocking {
+        savedItem("t1")
+        savedItem("t2")
+        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(405).setBody("{}") }
+        on("/api/v1/items/t2", method = "PATCH") { ok("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t2", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        assertEquals(Problem.Unexpected("HTTP 405"), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun a_change_waiting_to_be_tried_again_says_why() = runBlocking {
+        savedItem("t1")
+        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(503).setBody("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        processor.processAll()
+        val waiting = repository.actions.first().single()
+        assertEquals(ActionState.PENDING, waiting.state)
+        assertNull(waiting.problem)
+        assertEquals(WaitReason.SERVER_UNAVAILABLE, waiting.waiting)
     }
 }

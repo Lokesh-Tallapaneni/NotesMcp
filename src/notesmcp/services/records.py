@@ -28,7 +28,7 @@ from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDe
 from notesmcp.security import scope
 from notesmcp.services import record_changes, record_history
 from notesmcp.services._shared import require_item, require_project
-from notesmcp.services.record_reads import record_titles
+from notesmcp.services.record_reader import record_titles
 from notesmcp.services.record_types import TypeHandle, require_type
 
 MAX_DEPENDENTS_SHOWN = 10
@@ -89,17 +89,24 @@ async def _reference_errors(
     agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
 ) -> list[RecordError]:
     errors: list[RecordError] = []
-    found: dict[str, tuple[dict[str, Any] | None, str]] = {}
-    for field, path, target_id in _reference_ids(definition, data):
-        if target_id not in found:
-            target = await agg.cache.get_record(target_id)
-            target_type = await agg.cache.get_record_type(target["type_id"]) if target else None
-            # A record of an archived type is not of the live type that now has its name.
-            name = target_type["name"] if target_type else ""
-            if target_type and target_type["archived"]:
-                name = f"{name} (archived type)"
-            found[target_id] = (target, name)
-        target, name = found[target_id]
+    refs = list(_reference_ids(definition, data))
+    # Every target and its type in one read each, however many references there are; a
+    # reference repeated in a list is read once.
+    wanted = list(dict.fromkeys(target_id for _, _, target_id in refs))
+    targets = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
+    types = {
+        str(t["id"]): t
+        for t in await agg.cache.records.get_record_types_by_ids(
+            [str(r["type_id"]) for r in targets.values()]
+        )
+    }
+    for field, path, target_id in refs:
+        target = targets.get(target_id)
+        target_type = types.get(str(target["type_id"])) if target else None
+        # A record of an archived type is not of the live type that now has its name.
+        name = target_type["name"] if target_type else ""
+        if target_type and target_type["archived"]:
+            name = f"{name} (archived type)"
         if target is None or target["project_id"] != project_id:
             errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
             continue
@@ -113,7 +120,7 @@ async def _reference_errors(
 async def _require_record(
     agg: AggregatorService, record_id: str, handle: TypeHandle, project_id: str
 ) -> dict[str, Any]:
-    record = await agg.cache.get_record(record_id)
+    record = await agg.cache.records.get_record(record_id)
     if (
         record is None
         or record["type_id"] != handle.row["id"]
@@ -141,7 +148,7 @@ async def _locate(
             raise RecordValidationError.single(
                 "upsert", "key_required", "a unique key with every key field set"
             )
-        existing = await agg.cache.find_record_by_key(handle.row["id"], key)
+        existing = await agg.cache.records.find_record_by_key(handle.row["id"], key)
     else:
         return None
     if existing is not None and existing["archived"]:
@@ -167,11 +174,11 @@ async def _persist(
     version = int(handle.row["version"])
     refs = sorted({(f.name, target) for f, _, target in _reference_ids(handle.definition, stored)})
     if existing is not None:
-        record = await agg.cache.update_record(
+        record = await agg.cache.records.update_record(
             existing["id"], data_json=data_json, key_norm=key_norm, validated_version=version
         )
     else:
-        record = await agg.cache.insert_record(
+        record = await agg.cache.records.insert_record(
             type_id=handle.row["id"],
             project_id=project_id,
             data_json=data_json,
@@ -179,7 +186,7 @@ async def _persist(
             author=author,
             validated_version=version,
         )
-    await agg.cache.replace_record_refs(record["id"], refs)
+    await agg.cache.records.replace_record_refs(record["id"], refs)
     before = existing["data"] if existing is not None else {}
     await record_changes.log_change(
         agg,
@@ -209,7 +216,7 @@ def _datetime_resolver(day: LocalDay) -> Callable[[str], str]:
     return resolve
 
 
-async def _write_locked(
+async def write_locked(
     agg: AggregatorService,
     project_id: str,
     type_name: str,
@@ -254,7 +261,7 @@ async def _write_locked(
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
         return WriteResult(existing, False, violations)
     if key_norm is not None and (existing is None or key_norm != existing["key_norm"]):
-        clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
+        clash = await agg.cache.records.find_record_by_key(handle.row["id"], key_norm)
         if clash is not None and (existing is None or clash["id"] != existing["id"]):
             clash_id = str(clash["id"])
             title = (await record_titles(agg, [clash_id]))[clash_id]
@@ -264,7 +271,7 @@ async def _write_locked(
                 details={"existing_id": clash_id, "existing_title": title},
             )
     record = await _persist(agg, handle, project_id, existing, stored, key_norm, author)
-    await agg.cache.set_record_violations(
+    await agg.cache.records.set_record_violations(
         record["id"], handle.row["id"], int(handle.row["version"]), list(violations)
     )
     return WriteResult(record, existing is None, violations)
@@ -282,7 +289,7 @@ async def _write_once(
 ) -> WriteResult:
     """One write, read-check-store inside a single transaction so concurrent writes serialize."""
     async with agg.cache.transaction():
-        return await _write_locked(
+        return await write_locked(
             agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
         )
 
@@ -305,7 +312,7 @@ async def write_record(
     await require_project(agg, project_id, "write")
     try:
         try:
-            return await _write_once(
+            result = await _write_once(
                 agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
             )
         except StaleWriteError:
@@ -313,10 +320,10 @@ async def write_record(
         except ConflictError:
             if not upsert or record_id is not None:
                 raise
-        # Another call took the key between our lookup and insert: join the record it made.
-        return await _write_once(
-            agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
-        )
+            # Another call took the key between our lookup and insert: join the record it made.
+            result = await _write_once(
+                agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
+            )
     except RecordValidationError as exc:
         await record_history.log_failure(
             agg,
@@ -329,11 +336,13 @@ async def write_record(
             author=author,
         )
         raise
+    agg.announce_record_change(project_id, str(result.record["id"]))
+    return result
 
 
 async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
     missing = f"record not found: {record_id}"
-    record = await agg.cache.get_record(record_id)
+    record = await agg.cache.records.get_record(record_id)
     if record is None:
         raise NotFoundError(missing)
     scope.require_project(record["project_id"], "write", missing=missing)
@@ -343,6 +352,15 @@ async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[st
 async def guard_record(agg: AggregatorService, op: str, target: str) -> None:
     """Hold an agent's record archive or delete when the owner's rule says so."""
     await guard(agg.cache, op, item_id=target, synced=False, is_note=False)
+
+
+async def set_archived(agg: AggregatorService, record: dict[str, Any], archived: bool) -> None:
+    """Archive or restore one read record and log it; nothing when it already is. Call it in a
+    write block, after the guards; one record and a bulk action share this rule."""
+    if bool(record["archived"]) != archived:
+        record_id = str(record["id"])
+        await agg.cache.records.set_record_archived(record_id, archived)
+        await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
 
 
 async def archive_record(
@@ -362,27 +380,44 @@ async def archive_record(
     async with agg.cache.transaction():
         record = await _require_any_record(agg, record_id)
         check_expected(record, expected_updated_at, "record")
-        if bool(record["archived"]) != archived:
-            await agg.cache.set_record_archived(record_id, archived)
-            await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
+        await set_archived(agg, record, archived)
+    agg.announce_record_change(str(record["project_id"]), record_id)
     return await _require_any_record(agg, record_id)
+
+
+async def archive_in_type(
+    agg: AggregatorService,
+    project_id: str,
+    type_name: str,
+    record_id: str,
+    archived: bool,
+    *,
+    expected_updated_at: datetime | None = None,
+) -> WriteResult:
+    """``write_record``'s ``archived``: archive (or restore) one record of this project's type."""
+    await require_project(agg, project_id, "write")
+    handle = await require_type(agg, project_id, type_name)
+    await _require_record(agg, record_id, handle, project_id)
+    record = await archive_record(agg, record_id, archived, expected_updated_at=expected_updated_at)
+    return WriteResult(record=record, created=False, violations=())
 
 
 async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictError | None:
     """Why ``record_id`` cannot be deleted yet (the records still pointing at it), or None."""
-    rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
+    rows, total = await agg.cache.records.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
     return await _used_by(agg, rows, total) if total else None
 
 
 async def delete_record(agg: AggregatorService, record_id: str) -> None:
     """Delete a record nothing points at; otherwise name the records that do."""
-    await _require_any_record(agg, record_id)
+    record = await _require_any_record(agg, record_id)
     await guard_record(agg, "delete_record", f"record:{record_id}")
     async with agg.cache.transaction():
         refusal = await referrer_refusal(agg, record_id)
         if refusal is not None:
             raise refusal
-        await agg.cache.delete_record(record_id)
+        await agg.cache.records.delete_record(record_id)
+    agg.announce_record_change(str(record["project_id"]), record_id)
 
 
 async def _used_by(
@@ -392,7 +427,7 @@ async def _used_by(
     names: dict[str, str] = {}
     for row in rows:
         if row["type_id"] not in names:
-            found = await agg.cache.get_record_type(row["type_id"])
+            found = await agg.cache.records.get_record_type(row["type_id"])
             names[row["type_id"]] = found["name"] if found else "record"
     titles = await record_titles(agg, [str(r["record_id"]) for r in rows])
     referrers = [
@@ -415,8 +450,9 @@ async def _used_by(
 
 async def link_record(
     agg: AggregatorService, record_id: str, item_id: str, link_type: str, *, remove: bool = False
-) -> None:
-    """Link (or unlink) a record and an ordinary note or task."""
+) -> bool:
+    """Link (or unlink) a record and an ordinary note or task; False when unlinking found no
+    such link."""
     try:
         kind = LinkType(link_type).value
     except ValueError as exc:
@@ -427,6 +463,6 @@ async def link_record(
     await _require_any_record(agg, record_id)
     await require_item(agg, item_id)
     if remove:
-        await agg.cache.unlink_record_item(record_id, item_id, kind)
-    else:
-        await agg.cache.link_record_item(record_id, item_id, kind)
+        return await agg.cache.records.unlink_record_item(record_id, item_id, kind)
+    await agg.cache.records.link_record_item(record_id, item_id, kind)
+    return True

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,13 +27,17 @@ import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
+import app.notesmcp.android.domain.model.AgentsView
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.GroupsView
 import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.domain.model.UsageReadings
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
@@ -43,7 +48,9 @@ import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rememberTabSlide
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
@@ -59,7 +66,19 @@ class AgentChatsInput(
     val changes: Flow<Unit>,
     val createGroup: suspend (String, List<String>, ChatMode) -> AppResult<Chat>,
     val onOpen: (String) -> Unit,
-    val search: ChatSearchInput? = null
+    val directory: DirectoryInput,
+    val search: ChatSearchInput? = null,
+    /** Adding an agent; a key that may not manage agents has none. */
+    val newAgent: NewAgentInput? = null
+)
+
+/** The agents' and groups' cards, their live use, and where a card leads. */
+class DirectoryInput(
+    val agents: ResourceViewModel<AgentsView>,
+    val groups: ResourceViewModel<GroupsView>,
+    val usage: Flow<UsageReadings>,
+    val onOpenAgent: (String) -> Unit,
+    val onOpenGroup: (String) -> Unit
 )
 
 /** The chats with agents, then which keys have connected, what each may do, and the rules that hold changes. */
@@ -68,20 +87,32 @@ fun AgentsRoute(
     viewModel: ResourceViewModel<AgentsOverview>,
     catalog: CatalogActionsViewModel,
     chats: AgentChatsInput,
+    onOpenKeys: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val chatState by chats.chats.state.collectAsStateWithLifecycle()
+    val agentsState by chats.directory.agents.state.collectAsStateWithLifecycle()
+    val groupsState by chats.directory.groups.state.collectAsStateWithLifecycle()
+    val readings by chats.directory.usage.collectAsStateWithLifecycle(initialValue = null)
+    var tab by rememberSaveable { mutableStateOf(DirectoryTab.AGENTS) }
     var showOlder by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var addingAgent by rememberSaveable { mutableStateOf(false) }
     val declining = rememberDeclineTarget((chatState as? ResourceState.Content)?.value?.held.orEmpty())
-    val search = chats.search?.let { rememberChatSearch(it) }
+    // The search looks in the tab shown, and keeps its text when the tab changes.
+    val search = chats.search?.let { rememberChatSearch(it, tab.within) }
+    val slide = rememberTabSlide(tab.ordinal)
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
+    WhileVisible(chats.directory.agents) { chats.directory.agents.keepFresh() }
+    WhileVisible(chats.directory.groups) { chats.directory.groups.keepFresh() }
     LaunchedEffect(chats.changes) {
-        // Several changes in a burst read the list once.
+        // Several changes in a burst read the lists once.
         chats.changes.conflate().collect {
             chats.chats.refreshNow()
+            chats.directory.agents.refreshNow()
+            chats.directory.groups.refreshNow()
             delay(LIVE_SETTLE_MS)
         }
     }
@@ -101,9 +132,35 @@ fun AgentsRoute(
         onOpenHit = { hit -> chats.search?.onOpen(hit.chatId, hit.postId) }
     )
     Box(modifier) {
-        ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
-            chatList(chatState, ChatFolds(showOlder, showArchived), actions, search)
-            agentContent(overview, catalogState, catalog::onEvent)
+        CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
+            ResourceRoute(
+                viewModel,
+                stringResource(R.string.agents_title),
+                headerEnd = {
+                    HeaderIconButton(R.drawable.ic_settings, stringResource(R.string.agents_keys_and_rules), onOpenKeys)
+                }
+            ) { _ ->
+                val directory = DirectoryContent(
+                    tab = tab,
+                    agents = agentsState,
+                    groups = groupsState,
+                    readings = readings,
+                    actions = DirectoryActions(
+                        onTab = { tab = it },
+                        onAdd = { if (it == DirectoryTab.GROUPS) creating = true else addingAgent = true },
+                        onOpenAgent = chats.directory.onOpenAgent,
+                        onOpenGroup = chats.directory.onOpenGroup,
+                        onRestoreGroup = {
+                            catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreGroup(it.id, it.name)))
+                        },
+                        onRetry = {
+                            chats.directory.agents.refreshNow()
+                            chats.directory.groups.refreshNow()
+                        }
+                    )
+                )
+                chatList(chatState, ChatFolds(showOlder, showArchived), actions, directory, search)
+            }
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -111,6 +168,21 @@ fun AgentsRoute(
         DeclineDialog(held.author, held.to, !catalogState.busy, declining::close) { reason ->
             catalog.onEvent(CatalogEvent.Run(CatalogAction.DeclineHeld(held.messageId, held.author, held.to, reason)))
         }
+    }
+    val newAgent = chats.newAgent
+    val created = stringResource(R.string.agents_new_agent_created)
+    if (addingAgent && newAgent != null) {
+        NewAgentDialog(
+            newAgent,
+            onCreated = { name ->
+                addingAgent = false
+                tab = DirectoryTab.AGENTS
+                chats.directory.agents.refreshNow()
+                chats.chats.refreshNow()
+                catalog.onEvent(CatalogEvent.Say(created.format(name)))
+            },
+            onDismiss = { addingAgent = false }
+        )
     }
     if (creating) {
         val list = (chatState as? ResourceState.Content)?.value
@@ -120,7 +192,8 @@ fun AgentsRoute(
             chats.createGroup,
             onCreated = {
                 creating = false
-                chats.chats.refreshNow()
+                chats.directory.groups.refreshNow()
+                tab = DirectoryTab.GROUPS
                 chats.onOpen(it.id)
             },
             onDismiss = { creating = false }
@@ -128,7 +201,8 @@ fun AgentsRoute(
     }
 }
 
-private const val LIVE_SETTLE_MS = 300L
+/** What the search box looks in on this tab, by the server's name. */
+private val DirectoryTab.within: String get() = if (this == DirectoryTab.GROUPS) "groups" else "agents"
 
 /** Sends [held] at once; a single one is named in the toast the way the chat names it. */
 internal fun sendHeld(held: List<HeldMessage>): CatalogAction.SendHeld {

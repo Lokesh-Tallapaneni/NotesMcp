@@ -18,7 +18,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import unquote, urlsplit
 
@@ -48,7 +48,7 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.sources._budget import Checkpoint, SyncBudget, checkpoint_instant
+from notesmcp.sources._budget import Checkpoint, Periodic, SyncBudget, checkpoint_instant
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
@@ -64,6 +64,7 @@ _BACKEND = AZURE_SPEC.name
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 # Azure refuses a WIQL result above 20,000 work items; a listing that hits this cap is incomplete.
 _WIQL_LISTING_CAP = 20_000
+_FULL_LISTING_EVERY = timedelta(hours=6)
 # Newest first: the date a work item reached its done state.
 _DONE_DATE_FIELDS = (
     "Microsoft.VSTS.Common.ClosedDate",
@@ -172,6 +173,7 @@ class AzureSource(BaseSource):
             project=self._project,
             token=ctx.cred("token"),
             request_timeout=ctx.settings.request_timeout,
+            clock=ctx.clock,
         )
         self._opened = False
         # uniqueName -> identity GUID, from the last team listing; a mention link needs the GUID.
@@ -184,6 +186,11 @@ class AzureSource(BaseSource):
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._prune_skipped = False
+        # Deleted work items leave WIQL for the recycle bin: the bin is read on every run, and
+        # the whole project listed (which also finds items purged from the bin) every few hours.
+        self._full_listing = Periodic(
+            ctx.store, f"{self._org}/{self._project}/full_listed_at", _FULL_LISTING_EVERY, ctx.clock
+        )
         self._projects = ProjectIdCache(self._store)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
@@ -234,8 +241,8 @@ class AzureSource(BaseSource):
             state.partial = more
             if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
                 state.deleted += await self._remove_deleted_workitems()
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 
@@ -453,18 +460,31 @@ class AzureSource(BaseSource):
         return True
 
     async def _remove_deleted_workitems(self) -> int:
-        """Remove cached work items the project no longer lists; returns how many went.
+        """Remove cached work items deleted in Azure; returns how many went.
 
-        WIQL leaves out deleted work items (they sit in the recycle bin), so an id the project
-        no longer lists is gone. A listing that reaches Azure's cap may be cut short, so it is
-        never used to remove anything.
+        Between full listings only the recycle bin is read. A full listing (every few hours, or
+        when the bin cannot be read) removes every id the project no longer lists, which also
+        covers items purged from the bin; one that reaches Azure's cap may be cut short, so it
+        never removes anything and is tried again on the next run.
         """
+        if not await self._full_listing.due():
+            try:
+                binned = await self._client.recycle_bin_ids()
+            except AdapterError as exc:
+                # Reading the bin is a preview API and may need a permission the token lacks.
+                logger.info(
+                    "azure_recycle_bin_unread", extra={"source": self.name, "error": str(exc)}
+                )
+            else:
+                return len(await self._store.remove_by_external_id(str(i) for i in binned))
         listed = await self._client.wiql(self._build_wiql(None), top=_WIQL_LISTING_CAP)
         self._prune_skipped = len(listed) >= _WIQL_LISTING_CAP
         if self._prune_skipped:
             logger.warning("azure_listing_capped", extra={"source": self.name})
             return 0
-        return len(await self._store.remove_missing_upstream(str(i) for i in listed))
+        removed = len(await self._store.remove_missing_upstream(str(i) for i in listed))
+        await self._full_listing.ran()
+        return removed
 
     def _build_wiql(self, since: str | None) -> str:
         # Mirrors the legacy adapter's query so behavior stays consistent.
@@ -711,7 +731,29 @@ def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, A
     rev = wi.get("rev")
     if isinstance(rev, int):
         meta["revision"] = rev
+    files = _attached_files(wi)
+    if files:
+        meta["relations"] = files
     return meta
+
+
+def _attached_files(wi: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The work item's attached files as ``extract_attachments`` reads them: link, name and size."""
+    out: list[dict[str, Any]] = []
+    for relation in wi.get("relations") or []:
+        if isinstance(relation, Mapping) and relation.get("rel") == "AttachedFile":
+            attrs = relation.get("attributes") or {}
+            out.append(
+                {
+                    "rel": "AttachedFile",
+                    "url": relation.get("url"),
+                    "attributes": {
+                        "name": attrs.get("name"),
+                        "resourceSize": attrs.get("resourceSize"),
+                    },
+                }
+            )
+    return out
 
 
 _REL_PARENT = "System.LinkTypes.Hierarchy-Reverse"

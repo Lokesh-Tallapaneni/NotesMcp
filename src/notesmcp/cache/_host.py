@@ -22,12 +22,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.storage.console import SqlConsole
 from notesmcp.storage.contract import Backend, Database
-from notesmcp.storage.migrations import baseline_migration, pending_migrations
+from notesmcp.storage.migrations import REBUILD_MARK, baseline_migration, pending_migrations
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.core.fence import Fence
 else:
     CacheHost = object
 
@@ -50,12 +51,9 @@ def _on_a_reader(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitab
     return lent
 
 
-class CacheBase(CacheHost):
-    """Open, close, blocks and schema migrations; the mixins add the queries."""
-
-    _BACKEND: ClassVar[str] = "cache"
-    _MIGRATIONS_DIR: ClassVar[Path] = Path()
-    _POSTGRES_MIGRATIONS_DIR: ClassVar[Path | None] = None
+class CacheRepository(CacheHost):
+    """One domain's queries over the shared ``Database``: each public read on a reader of its
+    own, each write in a block on the writer; the mixins add the queries."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -68,15 +66,7 @@ class CacheBase(CacheHost):
 
     def __init__(self, *, database: Database) -> None:
         self._db = database
-        # A narrowed copy shares the database, so its writes join the original's open block
-        # and its reads the reader that block's task borrowed.
-        self._root: CacheBase = self
-
-    async def open(self) -> None:
-        await self._db.open()
-
-    async def close(self) -> None:
-        await self._db.close()
+        self._fence: Fence | None = None
 
     @asynccontextmanager
     async def transaction(self, *, commit: bool = True) -> AsyncIterator[Database]:
@@ -95,12 +85,36 @@ class CacheBase(CacheHost):
         """
         await self._db.defer_until_commit(callback)
 
+
+class CacheBase(CacheRepository):
+    """Open, close and schema migrations over the database the repositories share."""
+
+    _BACKEND: ClassVar[str] = "cache"
+    _MIGRATIONS_DIR: ClassVar[Path] = Path()
+    _POSTGRES_MIGRATIONS_DIR: ClassVar[Path | None] = None
+
+    def __init__(self, *, database: Database) -> None:
+        super().__init__(database=database)
+        # A narrowed copy shares the database, so its writes join the original's open block
+        # and its reads the reader that block's task borrowed.
+        self._root: CacheBase = self
+
+    async def open(self) -> None:
+        await self._db.open()
+
+    async def close(self) -> None:
+        await self._db.close()
+
     def _require_conn(self) -> Any:
         """Raw SQL for tests, never used in src: SQLite's own connection in use now (its trace
         callback and all), else a console over the database speaking the same ``?`` dialect."""
         if self._db.backend is Backend.SQLITE:
             return cast(Any, self._db).connection()
         return SqlConsole(self._db)
+
+    def claim_background_work(self) -> bool:
+        """Whether this process runs the timed syncs and jobs for the database (one does)."""
+        return self._db.claim_background_work()
 
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
@@ -124,7 +138,7 @@ class CacheBase(CacheHost):
             sql = migration.read_text(encoding="utf-8")
             try:
                 # The script and its version row land together or not at all.
-                async with db.transaction():
+                async with db.migration_block(rebuild=REBUILD_MARK.search(sql) is not None):
                     await self._run_migration_sql(version, sql)
                     await db.execute(
                         "INSERT INTO _schema_version (version, applied_at) VALUES (?, ?)",
@@ -133,7 +147,9 @@ class CacheBase(CacheHost):
             except NotesMCPError as e:
                 kept = f". Your data from before the upgrade is in {backup}" if backup else ""
                 reason = (
-                    str(e).removeprefix(f"[{e.backend}] ") if isinstance(e, AdapterError) else e
+                    e.driver_detail or str(e).removeprefix(f"[{e.backend}] ")
+                    if isinstance(e, AdapterError)
+                    else e
                 )
                 raise AdapterError(
                     backend=self._BACKEND, message=f"migration {version} failed: {reason}{kept}"

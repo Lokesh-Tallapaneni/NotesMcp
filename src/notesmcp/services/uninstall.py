@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConfirmRequiredError
 from notesmcp.core.models import LOCAL_SOURCE
@@ -13,9 +15,13 @@ async def local_item_count(agg: AggregatorService) -> int:
 
 
 async def check_uninstall(
-    agg: AggregatorService, *, delete_data: bool, confirm: int | None
+    agg: AggregatorService, *, delete_data: bool, confirm: int | None, folders: Sequence[str]
 ) -> None:
-    """Deleting the data needs ``confirm`` equal to the count of local items, typed by a person."""
+    """Deleting the data needs ``confirm`` equal to the count of local items, typed by a person.
+
+    ``folders`` are where NotesMCP's files are deleted from, named in the answer so the person
+    sees them before agreeing.
+    """
     if not delete_data:
         return
     count = await local_item_count(agg)
@@ -23,7 +29,7 @@ async def check_uninstall(
         raise ConfirmRequiredError(
             f"this deletes NotesMCP's data with {count} local item(s) for good; "
             "type the count to confirm",
-            details={"items": count},
+            details={"items": count, "folders": list(folders)},
         )
 
 

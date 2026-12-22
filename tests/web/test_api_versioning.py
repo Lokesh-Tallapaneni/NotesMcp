@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
+from notesmcp import __version__
+from notesmcp.core.paths import API_REVISION
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -15,22 +17,22 @@ RENAMED = [
     ("get", "/api/v1/projects", "/api/list-projects"),
     ("get", "/api/ui/tasks/view", "/api/tasks-view"),
     ("get", "/api/ui/today/view", "/api/today-view"),
-    ("get", "/api/v1/graph", "/api/graph-view"),
+    ("get", "/api/ui/graph", "/api/graph-view"),
     ("get", "/api/ui/nav/counts", "/api/nav-counts"),
-    ("get", "/api/v1/agents/connected-keys", "/api/connected-keys"),
-    ("get", "/api/v1/agents/rules", "/api/agent-rules"),
+    ("get", "/api/v1/api-keys/connected", "/api/connected-keys"),
+    ("get", "/api/v1/agent-rules", "/api/agent-rules"),
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
     ("get", "/api/v1/queries/find-items", "/api/find-items"),
-    ("get", "/api/v1/queries/find-items?q=x", "/api/search"),
-    ("get", "/api/v1/activity/feed", "/api/activity-feed"),
-    ("get", "/api/v1/dates/parse?text=tomorrow", "/api/parse-date?text=tomorrow"),
+    ("get", "/api/v1/queries/search?q=x", "/api/search"),
+    ("get", "/api/v1/changes", "/api/activity-feed"),
+    ("get", "/api/ui/dates/parse?text=tomorrow", "/api/parse-date?text=tomorrow"),
     ("get", "/api/ui/palette", "/api/cmdk"),
 ]
 KEPT = [
     ("get", "/api/v1/health"),
     ("get", "/api/v1/export"),
     ("get", "/api/v1/saved-views?scope=tasks"),
-    ("get", "/api/v1/inbox/changes"),
+    ("get", "/api/v1/changes?review=pending"),
     ("get", "/api/v1/sources"),
 ]
 
@@ -66,9 +68,11 @@ def test_a_static_items_route_is_not_swallowed_by_the_item_id_route(
     client: TestClient,  # noqa: F811
 ) -> None:
     made = client.post("/api/v1/items", json={"title": "T", "is_task": True}, headers=H).json()
-    r = client.post("/api/v1/items/authors", json={"ids": [made["id"]]}, headers=H)
-    assert r.status_code == 200 and made["id"] in r.json()["authors"]
-    assert client.post("/api/v1/items/authors", json={}, headers=H).status_code == 422
+    r = client.post(
+        "/api/v1/items/bulk", json={"action": "complete", "ids": [made["id"]]}, headers=H
+    )
+    assert r.status_code == 200, r.text
+    assert client.post("/api/v1/items/bulk", json={}, headers=H).status_code == 422
 
 
 def test_the_item_subresource_routers_share_the_items_prefix(
@@ -81,3 +85,29 @@ def test_the_item_subresource_routers_share_the_items_prefix(
     assert client.get(f"/api/v1/items/{item}/attachments", headers=H).status_code == 200
     assert client.get(f"/api/ui/items/{item}/view", headers=H).status_code == 200
     assert client.get(f"/api/ui/projects/{item}/view", headers=H).status_code in {200, 404}
+
+
+def test_liveness_names_the_api_revision_and_the_server_version(
+    client: TestClient,  # noqa: F811
+) -> None:
+    body = client.get("/healthz").json()
+    assert body["api_revision"] == API_REVISION and body["server_version"] == __version__
+
+
+@pytest.mark.parametrize("path", ["/api/v1/health", "/api/ui/today/view", "/api/v1/nope", "/"])
+def test_every_answer_carries_the_api_revision_header(
+    client: TestClient,  # noqa: F811
+    path: str,
+) -> None:
+    assert client.get(path, headers=H).headers["X-NotesMCP-API-Revision"] == str(API_REVISION)
+
+
+@pytest.mark.parametrize(
+    "page_helper", ["/graph", "/tasks/by-project", "/dates/parse?text=x", "/record-search?q=x"]
+)
+def test_a_page_helper_answers_under_the_ui_prefix_only(
+    client: TestClient,  # noqa: F811
+    page_helper: str,
+) -> None:
+    assert _call(client, "get", "/api/ui" + page_helper).status_code == 200
+    assert _call(client, "get", "/api/v1" + page_helper).status_code == 404

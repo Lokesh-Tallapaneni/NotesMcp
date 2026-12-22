@@ -3,11 +3,13 @@ package app.notesmcp.android.ui.feature
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -20,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +38,7 @@ import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -137,9 +142,13 @@ class ShellTest {
     }
 
     @Test
-    fun mediumRailListsEveryDestination() {
+    fun mediumRailIsThePhoneBarAndItsMenuOpensTheRest() {
         shell(WindowSize.MEDIUM)
-        Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithText("Archive").assertDoesNotExist()
+        rule.onNodeWithText("Menu").performClick()
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Archive").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("content").assertIsDisplayed()
     }
 
@@ -148,6 +157,9 @@ class ShellTest {
         shell(WindowSize.EXPANDED)
         rule.onNodeWithText("NotesMCP").assertIsDisplayed()
         Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        // Grouped as the phone's Menu and the web sidebar are.
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("System").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -212,8 +224,9 @@ class ShellTest {
     @Test
     fun tappingARailDestinationReportsIt() {
         shell(WindowSize.MEDIUM)
-        rule.onNodeWithText("Settings").performScrollTo().performClick()
-        assertEquals(listOf(Destination.SETTINGS), selected)
+        // The rail is the phone's bar: the chosen tabs and Menu.
+        rule.onNodeWithText("Inbox").performClick()
+        assertEquals(listOf(Destination.INBOX), selected)
     }
 
     @Test
@@ -221,6 +234,32 @@ class ShellTest {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("offline", substring = true).assertDoesNotExist()
         rule.onNodeWithText("rejected", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutAPlusButtonTheOfflineChipKeepsAllItsWords() {
+        // A page without the + button (an item or a record) after one whose button named what it adds.
+        var adding by mutableStateOf(true)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.width(411.dp)) {
+                    AppShell(
+                        state = ShellState(Destination.RECORDS, null, ConnectionState.OFFLINE, false),
+                        onSelect = {},
+                        onSignIn = {},
+                        windowSize = WindowSize.COMPACT,
+                        onQuickAdd = {}.takeIf { adding },
+                        addLabel = "Add customer"
+                    ) { AppText("content") }
+                }
+            }
+        }
+        rule.waitForIdle()
+        adding = false
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("You're offline. Showing what was saved.")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().isLineEllipsized(0))
     }
 
     @Test

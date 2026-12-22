@@ -21,13 +21,13 @@ class ProjectTreeTest {
         val nodes = ProjectTree.ordered(projects)
         assertEquals(listOf("mob", "led2", "pay", "led", "ref"), nodes.map { it.project.id })
         assertEquals(listOf(0, 1, 0, 1, 2), nodes.map { it.depth })
-        assertEquals("Payments / Ledger / Refunds", nodes.last().path)
+        assertEquals("Payments › Ledger › Refunds", nodes.last().path)
     }
 
     @Test
     fun `same-named sub-projects are told apart by their path`() {
-        assertEquals("Mobile / Ledger", ProjectTree.pathOf("led2", projects))
-        assertEquals("Payments / Ledger", ProjectTree.pathOf("led", projects))
+        assertEquals("Mobile › Ledger", ProjectTree.pathOf("led2", projects))
+        assertEquals("Payments › Ledger", ProjectTree.pathOf("led", projects))
         assertNull(ProjectTree.pathOf("nope", projects))
     }
 
@@ -57,6 +57,14 @@ class ProjectTreeTest {
         assertEquals(listOf("led", "ref"), ProjectTree.search(nodes, "pay led", emptyList()).map { it.project.id })
         assertEquals(listOf("ref", "led"), ProjectTree.search(nodes, "pay led", listOf("ref")).map { it.project.id })
         assertEquals(5, ProjectTree.search(nodes, "", emptyList()).size)
+    }
+
+    @Test
+    fun `a project picked twice recently is still listed once`() {
+        val nodes = ProjectTree.ordered(projects)
+        val found = ProjectTree.search(nodes, "", listOf("ref", "ref", "led"))
+        assertEquals(found.map { it.project.id }.distinct(), found.map { it.project.id })
+        assertEquals(listOf("ref", "led"), found.take(2).map { it.project.id })
     }
 
     @Test

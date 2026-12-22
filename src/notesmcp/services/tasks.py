@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections import defaultdict
 from datetime import UTC, date, timedelta
 from typing import Any, Literal, TypedDict, get_args
 
@@ -15,7 +15,6 @@ from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
     days_overdue,
-    parse_time,
     tag_names,
     task_row,
     task_status,
@@ -30,15 +29,17 @@ from notesmcp.services.pagination import (
 )
 from notesmcp.services.project_updates import project_health
 
-MAX_STATUS_IDS = 100
 MAX_QUERY_LEN = 200
 # The most rows one tasks/view page returns (and its default page size).
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
 # A Tasks tab, "upcoming" (due today or later, for the phone's Upcoming), "inbox" (the Inbox:
-# no project and no date, newest capture first, as the web Inbox) or "open" (neither overdue nor
-# waiting, the Open column of Insights); "all" is every task.
-TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox", "open"]
+# no project and no date, newest capture first, as the web Inbox), "open" (neither overdue nor
+# waiting, the Open column of Insights) or "done" (finished tasks only, so the phone reads them
+# without the open ones again); "all" is every task.
+TasksTab = Literal[
+    "all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox", "open", "done"
+]
 # A due week as Insights keys it: an ISO week (2026-W51), or "none" for tasks without a date.
 _ISO_WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "nodue")
@@ -47,7 +48,6 @@ _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "no
 class TasksView(PageFields):
     items: list[TaskRow]
     total: int
-    counts: dict[str, int]
     tab_counts: dict[str, int]
     done_total: int
     now: str
@@ -140,34 +140,25 @@ async def tasks_view(
         if last is not None and len(fetched) > limit
         else None
     )
-    total = await agg.cache.count_item_rows(**filters)
-    graph = await agg.relationship_graph()
-    projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
-    tags = await tag_names(agg, [str(r["id"]) for r in rows])
-    priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
+    ids = [str(r["id"]) for r in rows]
+    # Independent reads, each on its own reader connection, run side by side.
+    counts, graph, project_rows, tags, priorities = await asyncio.gather(
+        _counts(agg, narrowed, filters),
+        agg.relationship_graph(),
+        agg.cache.list_project_rows(),
+        tag_names(agg, ids),
+        agg.cache.get_priorities(ids),
+    )
+    projects = {str(p["id"]): str(p["name"]) for p in project_rows}
     items = [
         task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
         for r in rows
     ]
-    counts: dict[str, int] = defaultdict(int)
-    for it in items:
-        counts["all"] += 1
-        counts[it["status"]] += 1
-        if it["due_at"] is None:
-            counts["no_due"] += 1
-        due = parse_time(it["due_at"])
-        if due is not None and due.astimezone(now.tzinfo).date() == now.date() and not it["done"]:
-            counts["due_today"] += 1
-    # What "Show done" adds: the list's own filters (search, assignee, source), done only.
-    done_total = await agg.cache.count_item_rows(
-        **{"is_task": True, "done": True, "include_snoozed": True, **narrowed}
-    )
     return {
         "items": items,
-        "counts": dict(counts),
-        "tab_counts": await _tab_counts(agg, narrowed),
-        "done_total": done_total,
-        "total": total,
+        "tab_counts": {tab: counts[tab] for tab in _COUNTED_TABS},
+        "done_total": counts[_DONE_TOTAL],
+        "total": counts[_TOTAL],
         "limit": limit,
         "next_cursor": next_cursor,
         "now": now.astimezone(UTC).isoformat(),
@@ -192,6 +183,7 @@ def _tab_filters(agg: AggregatorService, tab: TasksTab) -> dict[str, Any]:
         "upcoming": {"due_from": start},
         "inbox": _inbox_filters(agg),
         "open": {"not_overdue_before": start, "ready_only": True},
+        "done": {"done": True},
     }
     return by_tab[tab]
 
@@ -251,17 +243,28 @@ def _inbox_filters(agg: AggregatorService) -> dict[str, Any]:
     return {key: query[key] for key in ("no_project", "has_due", "include_snoozed")}
 
 
-async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[str, int]:
-    """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
+_TOTAL = "total"
+_DONE_TOTAL = "done_total"
 
-    Same filters as the list (snoozed tasks included); ``narrowed`` is the text search and
-    assignee (if any), so the counts follow them.
+
+async def _counts(
+    agg: AggregatorService, narrowed: dict[str, Any], filters: dict[str, Any]
+) -> dict[str, int]:
+    """Open tasks per Tasks tab, the list's total and the done total, in one pass over the rows.
+
+    Counted in SQL over every row, so they hold past the row cap. The tabs use the list's
+    filters (snoozed tasks included); ``narrowed`` is the text search, assignee and source, so
+    every count follows them. Each count picks a subset of ``within``, which is read once.
     """
-    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
-    return {
-        tab: await agg.cache.count_item_rows(**_both(base, _tab_filters(agg, tab)))
-        for tab in _COUNTED_TABS
+    within: dict[str, Any] = {"is_task": True, "include_snoozed": True, **narrowed}
+    base = {**within, "done": False}
+    groups: dict[str, dict[str, Any]] = {
+        tab: _both(base, _tab_filters(agg, tab)) for tab in _COUNTED_TABS
     }
+    groups[_TOTAL] = filters
+    # What "Show done" adds: the list's own filters (search, assignee, source), done only.
+    groups[_DONE_TOTAL] = {**within, "done": True}
+    return await agg.cache.count_item_rows_each(groups, within=within)
 
 
 async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
@@ -319,15 +322,8 @@ async def _health(agg: AggregatorService, figures: dict[str, dict[str, Any]]) ->
     return {pid: h for pid, h in health.items() if h != "on_track"}
 
 
-async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
-    if len(ids) > MAX_STATUS_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_STATUS_IDS} ids per request")
-    return await statuses_for(agg, ids)
-
-
 async def statuses_for(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """`task_statuses` without the request-size cap, for ids the server has just listed itself."""
+    """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
     rows = [r for r in await agg.cache.get_item_rows_by_ids(ids) if r["is_task"]]
     if not rows:
         return {}

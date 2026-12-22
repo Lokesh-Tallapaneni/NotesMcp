@@ -1,4 +1,5 @@
-"""The ``find_items`` read model: filtered cursor-paged listing and the lookup modes."""
+"""The ``find_items`` read model (filtered cursor-paged listing and the lookups by id) and the
+``search_items`` text search."""
 
 from __future__ import annotations
 
@@ -122,22 +123,15 @@ def rows_after(
     return [i for i in ordered if item_sort_key(i, order_by) < mark]
 
 
-LookupMode = Literal["list", "ids", "external", "text"]
+LookupMode = Literal["list", "ids", "external"]
 
 # What each way of reading may be combined with; everything else must be left at its default.
 _LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
     "list": frozenset(),
-    "ids": frozenset({"ids", "compact"}),
+    "ids": frozenset({"ids", "compact", "with_status", "with_made_by"}),
     "external": frozenset({"source", "external_id", "compact"}),
-    "text": frozenset({"q", "source", "limit", "cursor", "compact", "remote", "sort"}),
 }
-_DEFAULTS: dict[str, object] = {
-    "limit": 100,
-    "order_by": "updated",
-    "order": "desc",
-    "remote": "auto",
-    "sort": "best",
-}
+_DEFAULTS: dict[str, object] = {"limit": 100, "order_by": "updated", "order": "desc"}
 
 
 _TRI_STATE = frozenset({"is_task", "done", "assigned_to_me", "has_due", "archived_only", "pinned"})
@@ -153,14 +147,14 @@ def _is_set(name: str, value: object) -> bool:
 
 
 def lookup_mode(params: dict[str, Any]) -> LookupMode:
-    """How ``find_items`` reads: a filtered list, by ids, by provider id or by text.
+    """How ``find_items`` reads: a filtered list, by ids or by provider id.
 
     ``params`` holds every find_items argument by name. Two ways of reading at once, or an
     argument the chosen way does not use, is refused naming both fields.
     """
     chosen = [
         (mode, name)
-        for mode, name in (("ids", "ids"), ("external", "external_id"), ("text", "q"))
+        for mode, name in (("ids", "ids"), ("external", "external_id"))
         if params.get(name) is not None
     ]
     if len(chosen) > 1:
@@ -170,12 +164,9 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
     mode: LookupMode = cast(LookupMode, chosen[0][0]) if chosen else "list"
     if mode == "external" and params.get("source") is None:
         raise ValidationError(field="source", reason="is required with external_id")
-    given = {name for name, value in params.items() if _is_set(name, value)}
     if mode == "list":
-        for name in ("remote", "sort"):
-            if name in given:
-                raise ValidationError(field=name, reason="only applies together with q")
         return mode
+    given = {name for name, value in params.items() if _is_set(name, value)}
     anchor = chosen[0][1]
     extra = sorted(given - _LOOKUP_ALLOWS[mode])
     if extra:
@@ -357,20 +348,19 @@ async def find_items_page(
 MAX_BATCH_IDS = 100
 
 # find_items arguments that pick a way of reading or shape rows, not list filters.
-_NOT_LIST_FILTERS = frozenset(
-    {"compact", "with_status", "ids", "external_id", "q", "remote", "sort"}
-)
+_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "with_made_by", "ids", "external_id"})
 
 
 @dataclass(frozen=True, slots=True)
 class ItemRows:
-    """What ``find_items`` returns for every way of reading; search facts only for text."""
+    """What ``find_items`` and ``search_items`` return; the search facts only for a search."""
 
     items: list[Item]
     limit: int
     next_cursor: str | None = None
     total: int | None = None
     statuses: dict[str, dict[str, Any]] | None = None
+    made_by: dict[str, str] | None = None
     snippets: dict[str, str] | None = None
     searched_sources: list[SearchedSource] | None = None
     remote_hits: list[RemoteHit] | None = None
@@ -381,43 +371,42 @@ class ItemRows:
 
 
 async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows:
-    """Run ``find_items``: a filtered list, or a read by ids, by provider id or by text.
+    """Run ``find_items``: a filtered list, or a read by ids or by provider id.
 
     ``params`` holds every find_items argument by name.
     """
-    validate_remote(params["remote"])
-    if params["sort"] not in SEARCH_SORTS:
-        raise ValidationError(
-            field="sort", reason=f"must be one of {list(SEARCH_SORTS)}; got {params['sort']!r}"
-        )
     mode = lookup_mode(params)
     if mode == "ids":
-        return await _read_by_ids(svc, params["ids"])
-    if mode == "external":
+        rows = await _read_by_ids(svc, params["ids"])
+    elif mode == "external":
         return await _read_by_external(svc, params["source"], params["external_id"])
-    require_source(svc, params["source"])
-    if mode == "text":
-        return await _search(
-            svc,
-            text=params["q"],
-            limit=params["limit"],
-            cursor=params["cursor"],
-            source=params["source"],
-            remote=params["remote"],
-            sort=params["sort"],
+    else:
+        require_source(svc, params["source"])
+        filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
+        page = await find_items_page(svc, **filters)
+        rows = ItemRows(
+            items=page.items, limit=page.limit, next_cursor=page.next_cursor, total=page.total
         )
-    filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
-    page = await find_items_page(svc, **filters)
-    statuses = None
-    if params["with_status"]:
-        statuses = await statuses_for(svc, [str(i.id) for i in page.items if i.is_task])
-    return ItemRows(
-        items=page.items,
-        limit=page.limit,
-        next_cursor=page.next_cursor,
-        total=page.total,
-        statuses=statuses,
+    return await _with_row_facts(
+        svc, rows, status=params["with_status"], made_by=params["with_made_by"]
     )
+
+
+async def _with_row_facts(
+    svc: AggregatorService, rows: ItemRows, *, status: bool, made_by: bool
+) -> ItemRows:
+    """Add each task's status and the agent behind each agent-made item, read once per page."""
+    statuses = (
+        await statuses_for(svc, [str(i.id) for i in rows.items if i.is_task]) if status else None
+    )
+    agents = await _agent_creators(svc, rows.items) if made_by else None
+    return replace(rows, statuses=statuses, made_by=agents)
+
+
+async def _agent_creators(svc: AggregatorService, items: list[Item]) -> dict[str, str]:
+    """Item id to the agent's label, for each item an agent key created."""
+    creators = await svc.cache.get_creators_by_ids([str(i.id) for i in items])
+    return {item_id: c["actor"] for item_id, c in creators.items() if c["is_agent"]}
 
 
 async def _read_by_ids(svc: AggregatorService, ids: list[str]) -> ItemRows:
@@ -436,7 +425,7 @@ async def _read_by_external(svc: AggregatorService, source: str, external_id: st
     return ItemRows(items=items, limit=1, total=len(items))
 
 
-async def _search(
+async def search_items(
     svc: AggregatorService,
     *,
     text: str,
@@ -450,6 +439,12 @@ async def _search(
 
     Hits come in ``sort`` order (rank by default), so the cursor is an offset bound to the
     words, source and sort searched."""
+    validate_remote(remote)
+    if sort not in SEARCH_SORTS:
+        raise ValidationError(
+            field="sort", reason=f"must be one of {list(SEARCH_SORTS)}; got {sort!r}"
+        )
+    require_source(svc, source)
     limit = clip_limit(limit)
     query = query_fingerprint("search", text, source, sort)
     offset = read_offset_cursor(cursor, query)

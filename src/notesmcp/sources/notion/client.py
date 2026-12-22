@@ -7,7 +7,9 @@ from typing import Any, ClassVar
 import httpx
 
 from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.providers.kit import follow_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -21,21 +23,21 @@ class NotionClient(HttpClientBase):
     _BACKEND: ClassVar[str] = "notion"
     _DISPLAY_NAME: ClassVar[str] = "Notion"
 
-    def __init__(self, *, token: str, database_id: str, request_timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        token: str,
+        database_id: str,
+        request_timeout: float = 30.0,
+        clock: Clock = utc_now,
+    ) -> None:
         super().__init__(
             base_url=_BASE_URL,
             timeout=httpx.Timeout(10.0, read=request_timeout),
+            clock=clock,
         )
         self._token = token
         self._database_id = database_id
-
-    @property
-    def ratelimit_remaining(self) -> int | None:
-        return self._ratelimit_remaining
-
-    @property
-    def ratelimit_resets_at(self) -> str | None:
-        return self._ratelimit_resets_at
 
     # HttpClientBase hooks ------------------------------------------------
 
@@ -65,13 +67,6 @@ class NotionClient(HttpClientBase):
             message=f"unexpected probe status: {resp.status_code}",
         )
 
-    def _record_rate_limit(self, resp: httpx.Response) -> None:
-        # Notion sends Retry-After on 429; no remaining-count header.
-        retry = resp.headers.get("Retry-After")
-        if retry is not None:
-            self._ratelimit_resets_at = retry
-            self._ratelimit_reset_wallclock = self._reset_wallclock(retry)
-
     # Public verb helpers -------------------------------------------------
 
     async def get(self, path: str) -> httpx.Response:
@@ -100,8 +95,8 @@ class NotionClient(HttpClientBase):
         sorts: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[list[dict[str, Any]]]:
         """Yield one result page at a time so callers can store as they go."""
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             body: dict[str, Any] = {"page_size": 100}
             if filter is not None:
                 body["filter"] = filter
@@ -116,15 +111,18 @@ class NotionClient(HttpClientBase):
                 json=body,
                 idempotent=True,  # a query only reads
             )
-            yield list(payload.get("results", []))
             if not payload.get("has_more"):
-                return
-            cursor = payload.get("next_cursor")
-            if cursor is None:
+                return list(payload.get("results", [])), None
+            following = payload.get("next_cursor")
+            if following is None:
                 raise AdapterError(
                     backend=self._BACKEND,
                     message="notion paginate: has_more=true but next_cursor=null",
                 )
+            return list(payload.get("results", [])), str(following)
+
+        async for page in follow_cursor(fetch, backend=self._BACKEND, what="database query"):
+            yield page
 
 
 __all__ = ["NotionClient"]

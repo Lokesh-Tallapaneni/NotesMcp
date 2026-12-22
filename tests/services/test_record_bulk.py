@@ -61,7 +61,7 @@ async def _bulk(
 
 
 async def _data(agg: AggregatorService, record_id: str) -> dict[str, Any]:
-    record = await agg.cache.get_record(record_id)
+    record = await agg.cache.records.get_record(record_id)
     assert record is not None
     return dict(record["data"])
 
@@ -139,7 +139,7 @@ async def test_restore_finds_archived_records_and_undo_puts_them_back(
     await _bulk(agg, project, "Company", "archive", ids=[a, b])
     restored = await _bulk(agg, project, "Company", "restore", filters=[])
     assert restored.applied == 2 and all(r.previous == {"archived": True} for r in restored.results)
-    record = await agg.cache.get_record(a)
+    record = await agg.cache.records.get_record(a)
     assert record is not None and not record["archived"]
 
 
@@ -155,7 +155,8 @@ async def test_delete_skips_a_record_still_used_and_names_who_uses_it(
         (free, True, None),
     ]
     assert gone.results[0].details and gone.results[0].details["referrers"][0]["title"] == "Ann"
-    assert await agg.cache.get_record(used) is not None and await agg.cache.get_record(free) is None
+    store = agg.cache.records
+    assert await store.get_record(used) is not None and await store.get_record(free) is None
 
 
 async def test_records_pointing_at_each_other_inside_the_selection_are_all_deleted(
@@ -234,7 +235,7 @@ async def test_the_hold_rule_holds_an_agents_record_archive_and_delete(
 ) -> None:
     project = await _project(agg)
     a, b = await _companies(agg, project, "Acme", "Beta")
-    await agg.cache.set_agent_rule(HOLD_DELETES, True)
+    await agg.cache.agents.set_agent_rule(HOLD_DELETES, True)
     with acting_as(AGENT):
         with pytest.raises(HeldByRuleError):
             await records.archive_record(agg, a, True)
@@ -247,7 +248,8 @@ async def test_the_hold_rule_holds_an_agents_record_archive_and_delete(
         handle = await record_types.require_type(agg, project, "Company")
         with pytest.raises(HeldByRuleError):
             await record_types.archive_type(agg, str(handle.row["id"]))
-    assert await agg.cache.get_record(a) is not None and await agg.cache.get_record(b) is not None
+    store = agg.cache.records
+    assert await store.get_record(a) is not None and await store.get_record(b) is not None
     # People are never held.
     assert (await records.archive_record(agg, a, True))["archived"]
 
@@ -259,3 +261,25 @@ async def test_a_stale_archive_is_refused(agg: AggregatorService) -> None:
         await records.archive_record(
             agg, a, True, expected_updated_at=datetime(2000, 1, 1, tzinfo=UTC)
         )
+
+
+async def test_records_named_by_id_are_read_in_one_go(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, each id was its own read.
+    project = await _project(agg)
+    ids = await _companies(agg, project, "Acme", "Beta", "Cara")
+    handle = await record_types.require_type(agg, project, "Company")
+    one_by_one: list[str] = []
+    real = agg.cache.records.get_record
+
+    async def counted(record_id: str) -> Any:
+        one_by_one.append(record_id)
+        return await real(record_id)
+
+    monkeypatch.setattr(agg.cache.records, "get_record", counted)
+    picked, missing = await record_bulk._picked(
+        agg, handle, [*ids, ids[0], "rec_missing"], (), None, False
+    )
+    assert [r["id"] for r in picked] == ids and missing == ["rec_missing"]
+    assert one_by_one == []

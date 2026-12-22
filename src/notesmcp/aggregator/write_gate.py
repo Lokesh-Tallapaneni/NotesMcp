@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
@@ -68,6 +69,26 @@ class WriteGate(CallerCache):
         """Per-source write lock (created on demand for sources not configured at startup)."""
         return self._locks[source]
 
+    @asynccontextmanager
+    async def _writing(self, row: dict[str, Any]) -> AsyncIterator[None]:
+        """Hold the write lock of ``row``'s source while one item is written.
+
+        A sync of that source does not take this lock; the item is held from the run going on
+        (before and after the write, as a run may start while the write waits) so a page it read
+        before the write cannot overwrite it.
+        """
+        source = str(row["source"])
+        held = None if is_local(source) else self._cache.get_source_store(source)
+        external_id = row.get("external_id")
+        async with self._lock(source):
+            if held is not None:
+                held.hold(str(row["id"]), external_id)
+            try:
+                yield
+            finally:
+                if held is not None:
+                    held.hold(str(row["id"]), external_id)
+
     @staticmethod
     def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:
         check_expected(row, expected)
@@ -106,7 +127,8 @@ class WriteGate(CallerCache):
             synced=not local_only and not is_local(source),
             is_note=not first["is_task"],
         )
-        async with self._lock(LOCAL_SOURCE if local_only else source):
+        lock = self._lock(LOCAL_SOURCE) if local_only else self._writing(first)
+        async with lock:
             # Re-read inside the lock: the row we act on must be the latest committed one.
             row = await self._require_item(item_id)
             self._check_expected(row, expected_updated_at)

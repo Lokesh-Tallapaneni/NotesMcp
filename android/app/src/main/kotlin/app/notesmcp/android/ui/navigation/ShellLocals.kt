@@ -14,6 +14,7 @@ import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.LocalAttachmentLinks
 import app.notesmcp.android.ui.common.LocalNoteImages
 import app.notesmcp.android.ui.common.LocalOpenSearch
@@ -31,8 +32,10 @@ import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.LocalToastClearance
+import app.notesmcp.android.ui.designsystem.components.LocalToastTurn
 import app.notesmcp.android.ui.designsystem.components.SourceLabel
 import app.notesmcp.android.ui.designsystem.components.ToastClearance
+import app.notesmcp.android.ui.designsystem.components.ToastTurn
 import app.notesmcp.android.ui.feature.attachment.decodeImage
 import kotlinx.coroutines.withContext
 
@@ -65,10 +68,12 @@ internal fun ShellLocals(
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
         LocalToastClearance provides remember { ToastClearance() },
+        LocalToastTurn provides remember { ToastTurn() },
         LocalOpenSearch provides openSearch,
         LocalSearchFor provides onSearchFor,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
+        LocalAppClock provides container.clock,
         LocalSourceCount provides enabledSourceCount(sources),
         LocalSources provides remember(sources) { sourceLabels(sources) },
         // [[Title]] opens the saved note of that title.
@@ -95,7 +100,7 @@ private fun RefreshMyName(container: AppContainer) {
 @Composable
 private fun rememberNotes(container: AppContainer): List<NoteSummary> {
     val resource = remember(container) { container.readRepository.notes() }
-    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    val saved by remember(resource) { resource.observe() }.collectAsStateWithLifecycle(initialValue = null)
     return saved?.value.orEmpty()
 }
 

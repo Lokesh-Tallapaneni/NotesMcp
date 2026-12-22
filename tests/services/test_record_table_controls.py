@@ -66,7 +66,7 @@ async def test_the_definition_says_what_a_table_can_filter_and_sort(
     agg: AggregatorService,
 ) -> None:
     project = await _project(agg)
-    described = await record_types.describe_types(agg, project, "Lead")
+    described = await record_types.describe_type(agg, project, "Lead")
     assert described["filterable"] == {
         "name": ["contains", "eq", "ne"],
         "notes": ["contains", "eq", "ne"],

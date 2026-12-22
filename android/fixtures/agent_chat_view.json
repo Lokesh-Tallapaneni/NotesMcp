@@ -54,7 +54,7 @@
         {"message_id": "01JF1MSG000000000000000003", "prefix": "local", "name": "You", "status": "read", "reason": null}
       ],
       "steps": 3,
-      "after_restart": true, "took_s": 42
+      "after_restart": true, "stopped": true, "took_s": 42
     },
     {
       "id": "01JF1POSTHELD000000000001",
@@ -107,11 +107,18 @@
       "text": "Looking at the changes",
       "thinking": "Start from the change log",
       "steps": [
-        {"id": "s1", "label": "Read the change log", "outcome": "done"},
-        {"id": "s2", "label": "Search items", "outcome": "running"}
+        {"id": "s1", "label": "Read the change log", "outcome": "done", "kind": "tool", "parent": ""},
+        {"id": "s2", "label": "Helper: Check the tests", "outcome": "running", "kind": "helper", "parent": ""},
+        {"id": "s3", "label": "Search items", "outcome": "running", "kind": "tool", "parent": "s2"}
       ],
       "more_steps": 0,
-      "part": 3
+      "part": 3,
+      "asking": {
+        "id": "k1",
+        "label": "Run npm test",
+        "detail": "npm test",
+        "at": "2026-12-13T10:16:00.000000+00:00"
+      }
     }
   ],
   "next_cursor": null

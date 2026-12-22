@@ -25,6 +25,8 @@ _IDEMPOTENT_METHODS = frozenset({"GET", "HEAD"})
 # A Retry-After beyond this is not waited for: a hostile or long header must not stall a sync.
 MAX_RETRY_WAIT_SECONDS = 30.0
 _DEFAULT_RETRY_WAIT_SECONDS = 1.0
+# How long a rate-limit refusal without Retry-After pauses requests.
+_REFUSAL_PAUSE_SECONDS = 60.0
 
 
 async def _retry_sleep(seconds: float) -> None:
@@ -232,6 +234,16 @@ class HttpClientBase:
         self._warn_if_rate_limit_low()
 
     @property
+    def ratelimit_remaining(self) -> int | None:
+        """Requests left in the current window, as the backend last said, or None."""
+        return self._ratelimit_remaining
+
+    @property
+    def ratelimit_resets_at(self) -> str | None:
+        """When the window resets, in the backend's own words (an ISO time), or None."""
+        return self._ratelimit_resets_at
+
+    @property
     def ratelimit_reset_wallclock(self) -> datetime | None:
         """When the current rate-limit window resets, or None when the backend never said."""
         return self._ratelimit_reset_wallclock
@@ -284,7 +296,8 @@ class HttpClientBase:
 
         Status-code translation contract:
         - **5xx** → raises ``AdapterError`` (transient upstream failure).
-        - **429** → raises ``AdapterError`` mentioning rate-limit reset.
+        - **429** → raises ``RateLimitedError`` and pauses later requests until its
+          ``Retry-After`` (a minute without one).
         - **4xx other than 429** → response returned unchanged; subclasses
           interpret per-endpoint semantics (404 vs 403 vs 422) since they
           carry adapter-specific meaning.
@@ -335,14 +348,36 @@ class HttpClientBase:
                 backend=self._BACKEND,
                 message=f"{self._upstream_label()} upstream error: {resp.status_code}",
             )
-        if resp.status_code == 429:
+        if self._is_rate_limit_refusal(resp):
+            self._pause_until_retry_after(resp)
             raise RateLimitedError(
                 backend=self._BACKEND,
                 message=(
-                    f"{self._BACKEND} rate limit (429); resets at {self._ratelimit_resets_at}"
+                    f"{self._BACKEND} rate limit ({resp.status_code}); "
+                    f"resets at {self._ratelimit_resets_at}"
                 ),
             )
         return resp
+
+    def _is_rate_limit_refusal(self, resp: httpx.Response) -> bool:
+        """True when ``resp`` refuses for the rate limit; GitHub adds its secondary-limit 403."""
+        return resp.status_code == 429
+
+    def _pause_until_retry_after(self, resp: httpx.Response) -> None:
+        """Refuse further requests until the refusal's Retry-After (a minute without one).
+
+        Not every provider sends X-RateLimit-Remaining, so a refusal itself spends the window.
+        """
+        raw = resp.headers.get("Retry-After")
+        seconds = _retry_after_seconds(raw.strip(), self._clock()) if raw else None
+        until = self._clock() + timedelta(
+            seconds=_REFUSAL_PAUSE_SECONDS if seconds is None else seconds
+        )
+        if self._ratelimit_reset_wallclock is not None and self._ratelimit_reset_wallclock > until:
+            until = self._ratelimit_reset_wallclock
+        self._ratelimit_remaining = 0
+        self._ratelimit_reset_wallclock = until
+        self._ratelimit_resets_at = until.isoformat()
 
     def _retry_wait(self, resp: httpx.Response) -> float | None:
         """Seconds to wait before retrying ``resp``, or None when it is not worth a retry."""

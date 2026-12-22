@@ -6,6 +6,7 @@ import dataclasses
 import inspect
 from datetime import UTC, datetime
 
+from notesmcp.cache._item_where import item_where
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import ItemQuery
 
@@ -19,7 +20,9 @@ def test_every_item_query_field_is_mapped_to_a_cache_argument() -> None:
 
 
 def test_every_mapped_argument_is_accepted_by_find_item_rows() -> None:
+    # find_item_rows takes paging and order itself and passes every filter to item_where.
     accepted = set(inspect.signature(UnifiedCache.find_item_rows).parameters)
+    accepted |= set(inspect.signature(item_where).parameters)
     assert set(ItemQuery().row_filters()) <= accepted
 
 

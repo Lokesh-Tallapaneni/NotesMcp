@@ -163,3 +163,54 @@ async def test_a_context_without_notion_settings_is_refused(cache: UnifiedCache)
     bare = dataclasses.replace(ctx, settings=dataclasses.replace(ctx.settings, own=None))
     with pytest.raises(ConfigError, match="notion settings missing"):
         NotionSource(bare)
+
+
+@pytest.mark.asyncio
+async def test_a_synced_page_keeps_its_files(cache: UnifiedCache) -> None:
+    """The sync stores the page's file properties, which the item view lists."""
+    import json
+
+    from notesmcp.sources._remote_attachments import remote_attachments
+
+    page = {
+        **_PAGE,
+        "properties": {
+            **_PAGE["properties"],  # type: ignore[dict-item]
+            "Files": {
+                "id": "f1",
+                "type": "files",
+                "files": [
+                    {
+                        "name": "brief.pdf",
+                        "type": "file",
+                        "file": {
+                            "url": "https://files.notion.so/brief.pdf",
+                            "expiry_time": "2099-01-01T00:00:00.000Z",
+                        },
+                    },
+                    {"name": "ext.png", "type": "external", "external": {"url": "https://e/x.png"}},
+                ],
+            },
+        },
+    }
+    settings = Settings()
+    settings.notion_token = SecretStr("secret_test")
+    settings.notion_database_id = "db-123"
+    src = NotionSource(source_context(cache, "notion", settings))
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+        )
+        mock.post("/v1/databases/db-123/query").mock(
+            return_value=Response(200, json={"results": [page], "has_more": False})
+        )
+        await src.sync(since=None, identity="notion-user-uuid-1")
+    [row] = await cache.find_item_rows(source="notion")
+    stored = json.loads(str(row["raw_payload"]))
+    listed = remote_attachments("notion", stored)
+    assert [a["name"] for a in listed] == ["brief.pdf", "ext.png"]
+    # Notion's own file link expires within the hour; the page it sits on does not.
+    assert [a["href"] for a in listed] == [_PAGE["url"], "https://e/x.png"]
+    assert "files.notion.so" not in row["raw_payload"]
+    # The body and other properties are not copied into the stored record.
+    assert "World" not in row["raw_payload"] and "rich_text" not in row["raw_payload"]
