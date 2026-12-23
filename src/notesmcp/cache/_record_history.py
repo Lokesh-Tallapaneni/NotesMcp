@@ -153,6 +153,13 @@ class RecordHistoryMixin(CacheHost):
         )
 
     @writes
+    async def restamp_type_violations(self, type_id: str, version: int) -> None:
+        """Carry a type's stored violations to ``version`` (an edit that changed no rule)."""
+        await self._db.execute(
+            "UPDATE record_violations SET version = ? WHERE type_id = ?", (version, type_id)
+        )
+
+    @writes
     async def stamp_validated_version(self, type_id: str, version: int) -> None:
         """Mark a type's records as checked against ``version`` (their edit time is left alone)."""
         await self._db.execute(

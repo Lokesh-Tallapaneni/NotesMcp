@@ -258,14 +258,14 @@ async def test_a_key_change_reads_the_types_records_once(
     for n in range(3):
         await _write(agg, project, "Company", {"name": f"Acme {n}", "website": f"https://{n}.io"})
     company = await record_types.require_type(agg, project, "Company")
-    real = agg.cache.records.list_records
+    real = agg.cache.records.page_type_records
     reads: list[str] = []
 
     async def spy(type_id: str, **kw: Any) -> Any:
         reads.append(type_id)
         return await real(type_id, **kw)
 
-    monkeypatch.setattr(agg.cache.records, "list_records", spy)
+    monkeypatch.setattr(agg.cache.records, "page_type_records", spy)
     fields = tuple(
         replace(f, required=True) if f.name == "website" else f for f in company.definition.fields
     )

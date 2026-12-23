@@ -425,6 +425,25 @@ class RecordsMixin(CacheHost):
         async with self._db.query(sql) as cur:
             return [_type_row(row) async for row in cur]
 
+    async def page_type_records(
+        self, type_id: str, *, limit: int, after: tuple[str, str] | None = None
+    ) -> list[dict[str, Any]]:
+        """One type's records, archived too, oldest first, keyset-paged after (created_at, id).
+
+        No count and no OFFSET, so reading a whole type stays linear in its size (a type edit
+        checks every record).
+        """
+        clauses, params = ["type_id = ?"], [type_id]
+        fence, fence_params = fence_sql(self._fence, "project_id")
+        clauses.extend(fence)
+        params.extend(fence_params)
+        if after is not None:
+            clauses.append("(created_at, id) > (?, ?)")
+            params.extend(after)
+        sql = f"SELECT * FROM records WHERE {' AND '.join(clauses)} ORDER BY created_at, id LIMIT ?"
+        async with self._db.query(sql, [*params, limit]) as cur:
+            return [_record_row(row) async for row in cur]
+
     async def list_all_records(
         self, *, limit: int, after: tuple[str, str] | None = None
     ) -> list[dict[str, Any]]:
