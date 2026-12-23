@@ -16,11 +16,13 @@ from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from notesmcp.registry import lookup
 from notesmcp.services.sources import health_report
 from tests.databases import make_cache
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
-BUDGET = Settings().stale_secs("todoist")
+# The default budget, read from the spec: Settings() here would run before the test fixtures.
+BUDGET = lookup.get("todoist").sync.stale_secs
 
 
 class _Source(BaseSource):
