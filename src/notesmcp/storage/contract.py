@@ -212,6 +212,14 @@ class Database(Protocol):
         """
         ...
 
+    def get_ownership_epoch(self) -> int:
+        """A number that changes each time this server hands its database over or takes it back.
+
+        What was cached from the database before it changed (a verified API key) may be stale:
+        the server that held the database meanwhile may have changed it.
+        """
+        ...
+
     def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
         """``work`` (a follow-up a write starts, which may outlive it) counted as a write in
         flight from now until it ends, so a handoff waits for it instead of refusing it."""

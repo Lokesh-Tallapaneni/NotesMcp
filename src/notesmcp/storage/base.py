@@ -277,6 +277,9 @@ class DriverBase(ABC, Generic[C]):
     def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
         return work
 
+    def get_ownership_epoch(self) -> int:
+        return 0
+
     async def _writer_ready(self) -> C:
         """The connection a new block runs on, called under the write lock."""
         return self._writer if self._writer is not None else self.connection()

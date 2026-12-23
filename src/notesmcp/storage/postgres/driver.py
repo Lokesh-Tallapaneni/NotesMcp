@@ -177,6 +177,8 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._drained = asyncio.Event()
         self._drained.set()
         self._stepping_down = False
+        # Moves on every handover and take-back; see ``get_ownership_epoch``.
+        self._epoch = 0
         # Polls the watcher finished, for tests that must know one ran.
         self.handoff_checks = 0
 
@@ -275,6 +277,9 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                 self._write_ended()
 
         return carried()
+
+    def get_ownership_epoch(self) -> int:
+        return self._epoch
 
     def _write_ended(self) -> None:
         self._in_flight -= 1
@@ -421,6 +426,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                     return  # the replacement stopped waiting: keep serving
                 await self._unlock(writer, _SERVER_LOCK)
                 self._handed_over = True
+                self._epoch += 1
                 logger.warning("postgres_handed_over")
         finally:
             self._stepping_down = False
@@ -435,6 +441,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             ):
                 # The replacement went away before or after taking the lock: serve again.
                 self._handed_over = False
+                self._epoch += 1
                 logger.warning("postgres_took_database_back")
 
     async def _create_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:

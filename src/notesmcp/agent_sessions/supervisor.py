@@ -197,9 +197,11 @@ class Supervisor:
             await asyncio.gather(*self._cleanups, return_exceptions=True)
         if self._claimed:
             self._claimed = False
-            stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
-            if stored is not None and stored.token == self._token:
-                await self._host.cache.delete_app_setting(CLAIM_KEY)
+            # A server that handed its database over may not write: its lease simply lapses.
+            if self._database_is_ours():
+                stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
+                if stored is not None and stored.token == self._token:
+                    await self._host.cache.delete_app_setting(CLAIM_KEY)
 
     def wake_all(self) -> None:
         """Let every agent look again at its waiting messages, as after a limit changed."""
@@ -474,10 +476,17 @@ class Supervisor:
         while True:
             await asyncio.sleep(CLAIM_RENEW_S)
             if not self._claimed:
-                if await self._claim(quiet=True):
-                    renewed = time.monotonic()
-                    logger.info("agent_claim_taken_over")
-                    await self._begin_running()
+                try:
+                    if await self._claim(quiet=True):
+                        renewed = time.monotonic()
+                        logger.info("agent_claim_taken_over")
+                        await self._begin_running()
+                except Exception:
+                    # The database refused (a handoff again) or failed: try on the next tick. A
+                    # claim taken but not started is renewed, and starts once renewal works.
+                    logger.exception("agent_claim_retry_failed")
+                    if self._claimed:
+                        self._paused = True
                 continue
             if not self._database_is_ours():
                 # Handing the database over: the new server runs the agents once this lease

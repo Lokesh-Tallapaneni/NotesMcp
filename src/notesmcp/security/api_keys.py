@@ -111,24 +111,28 @@ def _now_iso() -> str:
 # for auth, hammering the Postgres pool. Keyed on sha256(secret) bytes so
 # a submitted-wrong-secret request never cache-hits a different key's
 # APIKey. One cache per database; revoke() clears it and bumps its generation, so a
-# verify() that read the row before the revoke cannot put it back afterwards.
+# verify() that read the row before the revoke cannot put it back afterwards. An entry also keeps
+# the database's ownership epoch: after a Postgres handoff and take-back the server that held the
+# database meanwhile may have revoked or narrowed the key, so the row is read again.
 _VERIFY_TTL_SECS: Final[float] = 60.0
 _VERIFY_CACHE_MAX: Final[int] = 4096
 
 
 @dataclass(slots=True)
 class _VerifyCache:
-    entries: dict[bytes, tuple[APIKey, float]] = field(default_factory=dict)
+    entries: dict[bytes, tuple[APIKey, float, int]] = field(default_factory=dict)
     generation: int = 0
 
-    def store(self, secret_hash: bytes, key: APIKey, until: float, *, generation: int) -> None:
+    def store(
+        self, secret_hash: bytes, key: APIKey, until: float, *, generation: int, epoch: int
+    ) -> None:
         if generation != self.generation:
             return
         if len(self.entries) >= _VERIFY_CACHE_MAX:
             # Approximate LRU: dicts keep insertion order, so drop the oldest half.
             for old_key in list(self.entries)[: len(self.entries) - _VERIFY_CACHE_MAX // 2]:
                 self.entries.pop(old_key, None)
-        self.entries[secret_hash] = (key, until)
+        self.entries[secret_hash] = (key, until, epoch)
 
     def clear(self) -> None:
         self.entries.clear()
@@ -259,8 +263,9 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     now_mono = time.monotonic()
     verify_cache = _verify_cache(cache)
     generation = verify_cache.generation
+    epoch = cache.get_ownership_epoch()
     cached = verify_cache.entries.get(secret_hash)
-    if cached is not None and cached[1] > now_mono:
+    if cached is not None and cached[1] > now_mono and cached[2] == epoch:
         return None if cached[0].is_expired else cached[0]
 
     row = await cache.get_active_api_key(prefix)
@@ -285,7 +290,9 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         # Every project it was fenced to is gone: refuse rather than fall back to no fence.
         return None
     key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
-    verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
+    verify_cache.store(
+        secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
+    )
     return key
 
 

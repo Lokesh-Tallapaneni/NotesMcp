@@ -2360,3 +2360,53 @@ async def test_a_server_handing_its_database_over_stops_its_agents(
     assert "agents_stopped_database_handed_over" in caplog.text
     handed_over = False  # the replacement went away and this server took the database back
     await until(lambda: sup.state_of(agent) == "idle", timeout=5)
+
+
+async def test_the_claim_retry_survives_the_database_refusing_it(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second overlapping deploy can refuse the claim attempt; the retry must go on."""
+    from notesmcp.core.errors import DatabaseBusyError
+
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    agent = await env.add_agent("Planner")
+    lapses = datetime.now(UTC) + timedelta(seconds=0.5)
+    elsewhere = json.dumps(
+        {"pid": 999_999, "host": "another-instance", "token": "other", "until": lapses.isoformat()}
+    )
+    await env.cache.set_app_setting("agent_supervisor", elsewhere)
+    refusals = 5
+    read_row = type(env.cache).get_app_setting_row
+
+    async def refusing(self: Any, key: str) -> Any:
+        nonlocal refusals
+        if key == "agent_supervisor" and refusals and datetime.now(UTC) > lapses:
+            refusals -= 1
+            raise DatabaseBusyError(backend="postgres", message="handing over")
+        return await read_row(self, key)
+
+    monkeypatch.setattr(type(env.cache), "get_app_setting_row", refusing)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle", timeout=10)
+    assert refusals == 0
+
+
+async def test_a_handed_over_server_shuts_down_without_writing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its claim simply lapses; the new server takes it then."""
+    from notesmcp.core.errors import DatabaseBusyError
+
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+
+    def refusing(self: Any) -> None:
+        raise DatabaseBusyError(backend="postgres", message="handing over")
+
+    monkeypatch.setattr(type(env.cache), "ensure_accepts_writes", refusing)
+    await sup.stop()
+    row = await env.cache.get_app_setting_row("agent_supervisor")
+    assert row is not None, "the claim is left to lapse, not deleted"

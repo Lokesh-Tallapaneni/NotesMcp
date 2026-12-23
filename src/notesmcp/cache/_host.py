@@ -126,6 +126,10 @@ class CacheBase(CacheRepository):
         """Around a provider write and its record, which a database handoff waits for."""
         return self._db.claim_write()
 
+    def get_ownership_epoch(self) -> int:
+        """Changes when this server hands its database over or takes it back (stale caches)."""
+        return self._db.get_ownership_epoch()
+
     def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
         """A follow-up a write starts, counted as a write until it ends (a handoff waits)."""
         return self._db.claim_write_for(work)

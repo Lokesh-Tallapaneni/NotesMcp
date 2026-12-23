@@ -184,3 +184,36 @@ def test_parse_token_handles_edge_cases() -> None:
     # bug. The dot separator is unambiguous because urlsafe-base64 secrets
     # never contain it.
     assert ak.parse_token("nmcp_abc12345.x_y_z") == ("abc12345", "x_y_z")
+
+
+async def test_a_key_revoked_while_the_database_was_handed_over_is_not_trusted_after(
+    postgres_container: object,
+) -> None:
+    """After a failback the old server's cached verification may be stale: read the key again."""
+    import asyncio
+
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    try:
+        await old.migrate()
+        minted = await ak.mint(old, label="x", scope="write")
+        assert await ak.verify(old, token=minted.token) is not None  # now cached on the old one
+        new = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+        await asyncio.wait_for(new.open(), 20)
+        try:
+            assert await ak.revoke(new, prefix=minted.prefix)
+        finally:
+            await new.close()  # the new version failed; the old one takes the database back
+
+        async def taken_back() -> None:
+            while not old.claim_background_work():
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(taken_back(), 15)
+        assert await ak.verify(old, token=minted.token) is None
+    finally:
+        await old.close()
