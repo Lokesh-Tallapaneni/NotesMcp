@@ -116,6 +116,10 @@ class CacheBase(CacheRepository):
         """Whether this process runs the timed syncs and jobs for the database (one does)."""
         return self._db.claim_background_work()
 
+    def check_accepts_writes(self) -> None:
+        """Raise ``DatabaseBusyError`` while this server must change nothing (a handoff)."""
+        self._db.check_accepts_writes()
+
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
         await self._db.backup_to(dest)

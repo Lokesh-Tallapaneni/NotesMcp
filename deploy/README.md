@@ -67,6 +67,9 @@ service. The old server then hands the database over: for the 10 to 30 s the new
 "try again in a moment" (503 with Retry-After) while reads keep working, and if the new one fails to come up the
 old one takes the database back. The first deploy after adding the setting still meets an old server without it:
 deploy that one while the instance sleeps (about 15 minutes without requests), or it fails as before.
+Without a disk, attachment files stay on the instance (`NOTESMCP_ATTACHMENTS_PATH`) while their records are in
+Postgres, so an upload is lost on the next deploy or restart; such a deployment does not keep attachments.
+`deploy/render-start.sh` checks Postgres for an API key before the first start, so a restart mints nothing.
 
 ## Connecting clients
 

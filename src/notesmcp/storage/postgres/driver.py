@@ -51,10 +51,12 @@ _HANDOFF_LOCK = 0x4E4D435048414E44
 _HANDOFF_POLL_S = 0.5
 _HELD_ELSEWHERE = "another NotesMCP server is using this database (it holds the write lock)"
 _HANDING_OVER = "this server is handing over the database to its replacement; try again in a moment"
-# A bigint advisory lock shows in pg_locks as its high and low 32 bits.
+# A bigint advisory lock shows in pg_locks as its high and low 32 bits; pg_locks lists the whole
+# cluster, and advisory locks belong to one database, so only this database's waiter counts.
 _WAITER_SQL = (
     "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted "
-    "AND classid::bigint = ? AND objid::bigint = ? AND objsubid = 1)"
+    "AND classid::bigint = ? AND objid::bigint = ? AND objsubid = 1 "
+    "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
 )
 _MIN_SERVER = 160000
 _CONNECT_TIMEOUT_S = 10
@@ -222,6 +224,10 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         """
         return not self._handed_over
 
+    def check_accepts_writes(self) -> None:
+        if self._handed_over:
+            raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
+
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
         return ""
@@ -308,8 +314,15 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         # Under the write lock, so the server lock is never released in the middle of a block.
         async with self._tx_lock:
             writer = self._writer
-            if writer is None or writer.closed or writer.broken:
+            if writer is None:
                 return
+            if writer.closed or writer.broken:
+                if not self._handed_over:
+                    return  # the next block reconnects and takes the lock back
+                # A standby whose connection dropped: reconnect so it can still take the
+                # database back; it holds no lock until it does.
+                await self._disconnect(writer)
+                self._writer = writer = await self._connect()
             high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
             rows = await self._fetch(writer, _WAITER_SQL, (high, low), one=True)
             waiting = bool(rows and rows[0][0])
@@ -347,8 +360,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         writer = self._writer
         if writer is None:
             raise AdapterError(backend=self.label, message=self._not_open_message)
-        if self._handed_over:
-            raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
+        self.check_accepts_writes()
         idle = time.monotonic() - self._writer_used
         stale = idle > CHECK_AFTER_S and not await is_alive(writer)
         if writer.closed or writer.broken or stale:

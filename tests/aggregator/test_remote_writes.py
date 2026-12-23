@@ -420,3 +420,34 @@ async def test_a_blank_comment_is_refused_before_the_provider_is_called(
     with pytest.raises(ValidationError, match="body: must not be empty"):
         await svc.add_comment("R1", body)
     assert gh.calls == []
+
+
+async def test_a_server_handing_over_never_sends_a_write_to_the_provider(
+    postgres_container: object,
+) -> None:
+    """The provider must not change and then the database refuse to record it."""
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    try:
+        await old.migrate()
+        gh = _WritableSource("github")
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False), "github": gh})
+        await old.upsert_item(
+            id="R1", source="github", external_id="42",
+            external_url="https://github.com/owner/repo/issues/42",
+            title="gh issue", body="", is_task=True, done=False,
+        )  # fmt: skip
+        await asyncio.wait_for(replacement.open(), 20)
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await svc.mark_done("R1")  # type: ignore[arg-type]
+        assert gh.calls == []
+    finally:
+        await replacement.close()
+        await old.close()

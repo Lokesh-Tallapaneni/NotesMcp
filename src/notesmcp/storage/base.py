@@ -265,6 +265,9 @@ class DriverBase(ABC, Generic[C]):
     @abstractmethod
     def _conn_in_transaction(self, conn: C) -> bool: ...
 
+    def check_accepts_writes(self) -> None:
+        """Every driver accepts writes unless it says otherwise (a Postgres handoff)."""
+
     async def _writer_ready(self) -> C:
         """The connection a new block runs on, called under the write lock."""
         return self._writer if self._writer is not None else self.connection()

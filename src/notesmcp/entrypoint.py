@@ -361,7 +361,7 @@ async def serve_web(
     """
     # Build adapter + service inside the running event loop so aiosqlite/psycopg connections are
     # tied to the loop that will actually drive them.
-    service, master_key = await build_service(settings)
+    service, master_key = await build_service(settings, serving=True)
     https: Any = None
     supervisor: Any = None
     try:

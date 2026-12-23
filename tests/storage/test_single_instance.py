@@ -32,6 +32,29 @@ async def _write(db: Any, value: str) -> None:
         await tx.execute("INSERT INTO t (id) VALUES (?)", (value,))
 
 
+async def _wait_for_waiter(dsn: str, *, timeout: float = 10.0) -> None:
+    """Until a server holds the handoff lock on this database, read from pg_locks."""
+    from notesmcp.storage.postgres.driver import _HANDOFF_LOCK
+
+    high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
+    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+
+        async def held() -> None:
+            while True:
+                cur = await conn.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND "
+                    "granted AND classid::bigint = %s AND objid::bigint = %s AND database = "
+                    "(SELECT oid FROM pg_database WHERE datname = current_database()))",
+                    (high, low),
+                )
+                row = await cur.fetchone()
+                if row and row[0]:
+                    return
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(held(), timeout)
+
+
 async def test_a_replacement_takes_over_when_both_servers_allow_a_handoff(
     postgres_container: Any,
 ) -> None:
@@ -47,6 +70,8 @@ async def test_a_replacement_takes_over_when_both_servers_allow_a_handoff(
         assert not old.claim_background_work(), "the old server stops its timed work"
         with pytest.raises(DatabaseBusyError, match="handing over"):
             await _write(old, "old")
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            old.check_accepts_writes()  # what the aggregator asks before a provider write
         await _write(new, "new")
         async with old.reading():
             assert [r["id"] for r in await old.fetch_all("SELECT id FROM t")] == ["new"]
@@ -93,6 +118,51 @@ async def test_the_holder_takes_the_database_back_when_its_replacement_goes_away
         await old.close()
 
 
+async def test_a_waiter_for_another_database_does_not_move_this_one(
+    postgres_container: Any,
+) -> None:
+    """pg_locks lists the whole cluster; advisory locks belong to one database."""
+    from notesmcp.storage.postgres.driver import _HANDOFF_LOCK, PostgresDatabase
+
+    mine = await fresh_postgres_dsn(postgres_container)
+    other = await fresh_postgres_dsn(postgres_container)
+    holder = PostgresDatabase(mine, handoff_wait_s=_WAIT_S)
+    await holder.open()
+    try:
+        await holder.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        async with await psycopg.AsyncConnection.connect(other, autocommit=True) as waiter:
+            await waiter.execute("SELECT pg_advisory_lock(%s)", (_HANDOFF_LOCK,))
+            await _wait_for_waiter(other)
+            await asyncio.sleep(1.5)  # several of the holder's polls
+            assert holder.claim_background_work()
+            await _write(holder, "still mine")
+    finally:
+        await holder.close()
+
+
+async def test_a_standby_whose_connection_dropped_still_takes_the_database_back(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+        await asyncio.wait_for(new.open(), _WAIT_S)
+        assert old._writer is not None
+        standby_pid = old._writer.info.backend_pid
+        async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as admin:
+            await admin.execute("SELECT pg_terminate_backend(%s)", (standby_pid,))
+        await new.close()  # the replacement went away while the standby had no connection
+        await _wait_until(old.claim_background_work, timeout=15)
+        await _write(old, "back")
+    finally:
+        await old.close()
+
+
 async def test_only_one_replacement_may_wait_for_the_database(postgres_container: Any) -> None:
     from notesmcp.storage.postgres.driver import PostgresDatabase
 
@@ -102,7 +172,7 @@ async def test_only_one_replacement_may_wait_for_the_database(postgres_container
     first = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
     waiting = asyncio.create_task(first.open())
     try:
-        await asyncio.sleep(1)
+        await _wait_for_waiter(dsn)
         second = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
         with pytest.raises(ConfigError, match="already waiting"):
             await second.open()

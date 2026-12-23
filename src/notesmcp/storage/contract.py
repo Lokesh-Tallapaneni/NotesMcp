@@ -194,6 +194,14 @@ class Database(Protocol):
         """
         ...
 
+    def check_accepts_writes(self) -> None:
+        """Raise ``DatabaseBusyError`` while this server must change nothing, here or remotely.
+
+        A Postgres server handing the database over to its replacement refuses writes, and a
+        write to a provider must be refused before it is sent, not after it landed.
+        """
+        ...
+
 
 __all__ = [
     "Backend",

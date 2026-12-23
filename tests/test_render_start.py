@@ -37,11 +37,12 @@ def _fake_bin(tmp_path: Path) -> Path:
     return bin_dir
 
 
-def _run(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+def _run(tmp_path: Path, **extra: str) -> subprocess.CompletedProcess[str]:
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "NOTESMCP_DATABASE_URL"},
         "PATH": str(_fake_bin(tmp_path)) + os.pathsep + os.environ.get("PATH", ""),
         "NOTESMCP_SQLITE_PATH": (tmp_path / "data" / "notes.db").as_posix(),
+        **extra,
     }
     return subprocess.run(
         [str(SH), SCRIPT.as_posix()], env=env, capture_output=True, text=True, timeout=60
@@ -68,5 +69,13 @@ def test_no_key_is_minted_when_one_exists(tmp_path: Path) -> None:
         conn.execute("INSERT INTO api_keys VALUES ('abc', NULL)")
     done = _run(tmp_path)
     assert done.returncode == 0, done.stderr
+    assert not (tmp_path / "data" / "FIRST_ADMIN_KEY").exists()
+    assert TOKEN not in done.stdout
+
+
+def test_postgres_starts_the_server_without_minting_a_key(tmp_path: Path) -> None:
+    done = _run(tmp_path, NOTESMCP_DATABASE_URL="postgresql://u:p@db.example.com:5432/postgres")
+    assert done.returncode == 0, done.stderr
+    assert "server started" in done.stdout
     assert not (tmp_path / "data" / "FIRST_ADMIN_KEY").exists()
     assert TOKEN not in done.stdout

@@ -93,10 +93,10 @@ async def test_a_new_server_takes_over_from_the_running_one_with_handoff(
             sqlite_path=tmp_path / "unused.db",
         )
 
-    old, _ = await build_service(settings())
+    old, _ = await build_service(settings(), serving=True)
     try:
         kept = await old.add_item(title="written by the old version")
-        new, _ = await build_service(settings())
+        new, _ = await build_service(settings(), serving=True)
         try:
             assert not old.cache.claim_background_work()
             assert new.cache.claim_background_work()
@@ -106,3 +106,26 @@ async def test_a_new_server_takes_over_from_the_running_one_with_handoff(
             await new.cache.close()
     finally:
         await old.cache.close()
+
+
+async def test_a_one_off_command_never_takes_the_database_from_the_running_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postgres_container: Any
+) -> None:
+    """Doctor, backup and stdio cannot replace the server, so they must not pause it."""
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "test-key")
+    dsn = await fresh_postgres_dsn(postgres_container)
+    settings = Settings(
+        sources="local",
+        database_url=dsn,
+        database_handoff_wait_s=30,
+        sqlite_path=tmp_path / "unused.db",
+    )
+    server, _ = await build_service(settings, serving=True)
+    try:
+        with pytest.raises(ConfigError, match="another NotesMCP server is using this database"):
+            await build_service(settings)
+        assert server.cache.claim_background_work()
+        await server.add_item(title="the server kept the database")
+    finally:
+        await server.cache.close()
