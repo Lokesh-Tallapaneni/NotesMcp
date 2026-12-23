@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import ClassVar
 from urllib.parse import quote
 
@@ -25,6 +26,9 @@ from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
 # state, matching the single-process deployment); a successful sign-in clears the counter.
 LOGIN_BACKOFF_BASE_SECS = 1.0
 LOGIN_BACKOFF_CAP_SECS = 60.0
+# Doublings until the wait reaches its cap; more would only overflow a float (about 1,025
+# failures in, every sign-in from that address then failed, the right passphrase included).
+_DOUBLINGS_TO_CAP = math.ceil(math.log2(LOGIN_BACKOFF_CAP_SECS / LOGIN_BACKOFF_BASE_SECS))
 _LOGIN_FAILURES: dict[str, tuple[int, float]] = {}
 _LOGIN_FAILURES_MAX = 1024
 
@@ -59,7 +63,8 @@ def login_retry_after(ip: str, now: float) -> float:
     if entry is None:
         return 0.0
     failures, last_at = entry
-    wait = min(LOGIN_BACKOFF_BASE_SECS * (2 ** (failures - 1)), LOGIN_BACKOFF_CAP_SECS)
+    doublings = min(failures - 1, _DOUBLINGS_TO_CAP)
+    wait = min(LOGIN_BACKOFF_BASE_SECS * (2**doublings), LOGIN_BACKOFF_CAP_SECS)
     remaining = (last_at + wait) - now
     return remaining if remaining > 0 else 0.0
 

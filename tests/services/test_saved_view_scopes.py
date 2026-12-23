@@ -178,3 +178,22 @@ async def test_the_export_keeps_every_page_and_its_scope(agg: AggregatorService)
         (lead, "Won deals"),
         ("tasks", "Mine"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("page", "state"),
+    [
+        ("tasks", {"tab": []}),
+        ("tasks", {"group": {}}),
+        ("tasks", {"layout": ["board"]}),
+        ("lead", {"layout": []}),
+        ("lead", {"cols": [["name"]]}),
+    ],
+)
+async def test_a_list_or_object_where_a_choice_belongs_is_refused(
+    agg: AggregatorService, page: str, state: dict[str, Any]
+) -> None:
+    """A 422 naming the field, never a crash on an unhashable value."""
+    scope = (await _lead_scope(agg))[1] if page == "lead" else "tasks"
+    with pytest.raises(ValidationError):
+        await saved_views.create_view(agg, scope, "Odd", state)

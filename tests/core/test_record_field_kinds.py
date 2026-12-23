@@ -77,6 +77,10 @@ def test_a_valid_value_is_stored_in_its_canonical_form(
         (PRICE, "12.50", "money"),
         (PRICE, {"amount": "1", "currency": "USD"}, "currency"),
         (ANY_PRICE, {"amount": "1", "currency": "ZZZ"}, "currency"),
+        (ANY_PRICE, {"amount": "1", "currency": "XXQ"}, "currency"),
+        # A list or object is a wrong value like any other, never a crash on hashing it.
+        (ANY_PRICE, {"amount": "1", "currency": ["EUR"]}, "currency"),
+        (ANY_PRICE, {"amount": "1", "currency": {"code": "EUR"}}, "currency"),
         (ANY_PRICE, {"amount": "1"}, "currency"),
         (PRICE, {"amount": "-0.01"}, "minimum"),
         (SHARE, 1.5, "maximum"),

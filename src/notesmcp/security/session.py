@@ -100,9 +100,10 @@ def csrf_token(cookie: str | None, *, master_key: str) -> str:
     the POST handler recomputes it from the presented cookie and compares. An
     attacker's cross-site form cannot read the victim's cookie, so it cannot
     produce a matching token even though the browser attaches the cookie.
-    Returns "" when there is no session cookie to bind to.
+    Returns "" when there is no session cookie to bind to; a cookie outside ASCII is never one
+    this server issued.
     """
-    if not cookie or not master_key:
+    if not cookie or not master_key or not cookie.isascii():
         return ""
     digest = hmac.new(_csrf_key(master_key), _CSRF_PREFIX + cookie.encode("ascii"), sha256).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii")
@@ -111,7 +112,8 @@ def csrf_token(cookie: str | None, *, master_key: str) -> str:
 def verify_csrf(token: str | None, cookie: str | None, *, master_key: str) -> bool:
     """Constant-time check that ``token`` matches the cookie-bound CSRF token."""
     expected = csrf_token(cookie, master_key=master_key)
-    if not expected or not token:
+    # compare_digest takes only ASCII text; a token outside it is simply not ours.
+    if not expected or not token or not token.isascii():
         return False
     return hmac.compare_digest(token, expected)
 
