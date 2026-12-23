@@ -22,6 +22,8 @@ UNTYPED = frozenset(
         "define_type",
         "edit_type",
         "find_records",
+        # find_records split in two (d904e2a0c); both get a typed result in the same change.
+        "find_records_of",
         "post_update",
         "record_view",
         "require_item",

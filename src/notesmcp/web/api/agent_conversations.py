@@ -7,7 +7,7 @@ of it, like the agents themselves. The Agents and Groups pages read the ``/api/u
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from veloce import APIRouter, Body, Query, Request
 
@@ -43,9 +43,6 @@ from notesmcp.web.schemas import (
 )
 from notesmcp.web.serialization import serialize_chat_summary
 
-if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
-
 router = APIRouter(tags=["agents"])
 ui_router = APIRouter(tags=["agents"])
 
@@ -56,7 +53,8 @@ def _group(group: GroupView) -> AgentGroupResponse:
     return AgentGroupResponse.model_validate(asdict(group))
 
 
-async def _new(cache: UnifiedCache, made: NewConversation) -> AgentNewConversationResponse:
+async def _new(request: Request, made: NewConversation) -> AgentNewConversationResponse:
+    cache, _wake = get_cache_and_wake(request)
     summary = await chat_views.get_chat_summary(cache, made.chat.id)
     answer_created()
     return AgentNewConversationResponse(
@@ -128,7 +126,7 @@ async def agent_groups_start_conversation(
     made = await service.start_group_conversation(
         cache, group_id, title=title, start=start, publish_event=get_event_publisher(request)
     )
-    return await _new(cache, made)
+    return await _new(request, made)
 
 
 @router.post(
@@ -146,7 +144,7 @@ async def agent_sessions_start_conversation(
     made = await service.start_agent_conversation(
         cache, agent_id, title=title, start=start, publish_event=get_event_publisher(request)
     )
-    return await _new(cache, made)
+    return await _new(request, made)
 
 
 @router.get("/agents/usage", dependencies=[needs_scope("admin"), _PERSON])

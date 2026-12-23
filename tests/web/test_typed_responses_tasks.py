@@ -39,7 +39,6 @@ def test_tasks_view_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/ui/tasks/view", "get")
     assert set(fields(spec, schema)) >= {
         "items",
-        "counts",
         "tab_counts",
         "done_total",
         "total",

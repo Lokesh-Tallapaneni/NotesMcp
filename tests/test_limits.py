@@ -13,6 +13,7 @@ from notesmcp.core import limits
 from notesmcp.core import models as core_models
 from notesmcp.services import (
     attachments,
+    inbound_webhooks,
     inbox,
     pagination,
     project_updates,
@@ -20,7 +21,6 @@ from notesmcp.services import (
     record_types,
     remote_media,
     saved_views,
-    webhooks,
 )
 from notesmcp.web.api import archive
 from notesmcp.web.app import create_app
@@ -47,7 +47,7 @@ def test_the_modules_that_enforce_a_limit_use_the_central_value() -> None:
     assert attachments.MAX_ATTACHMENT_BYTES == limits.MAX_ATTACHMENT_BYTES
     assert remote_media.MAX_IMAGE_BYTES == limits.MAX_REMOTE_IMAGE_BYTES
     assert project_updates.MAX_UPDATE_CHARS == limits.MAX_PROJECT_UPDATE_CHARS
-    assert webhooks.WEBHOOK_MAX_BODY_BYTES == limits.MAX_WEBHOOK_BODY_BYTES
+    assert inbound_webhooks.WEBHOOK_MAX_BODY_BYTES == limits.MAX_WEBHOOK_BODY_BYTES
     assert core_models.MAX_TAGS_PER_CALL == limits.MAX_TAGS_PER_CALL
     assert (pagination.DEFAULT_LIMIT, pagination.MAX_LIMIT) == (
         limits.DEFAULT_PAGE_SIZE,
