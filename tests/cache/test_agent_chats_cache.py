@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -216,3 +218,52 @@ async def test_a_message_after_a_pruned_one_is_unread_past_the_read_mark(
     await _post(cache, chat.id, ["__local__"], from_prefix="amy", body="a new answer")
     newest = (await cache.agents.get_newest_unread_by_chat("__local__"))[chat.id]
     assert newest.body == "a new answer"
+
+
+async def test_the_newest_unread_per_chat_is_picked_in_sql(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Agents list read every unread message (bodies, five joins) and kept the last per
+    chat in Python; a person who seldom opens chats paid the most (S5-02)."""
+    chats = [
+        await cache.agents.ensure_direct_chat("amy", now=NOW),
+        await cache.agents.ensure_direct_chat("zed", now=NOW),
+    ]
+    for chat, sender in zip(chats, ("amy", "zed"), strict=True):
+        for n in range(5):
+            await _post(cache, chat.id, ["__local__"], from_prefix=sender, body=f"{sender} {n}")
+    rows_read = 0
+    real = cache._db.query
+
+    @contextlib.asynccontextmanager
+    async def counting(sql: str, params: Any = ()) -> Any:
+        nonlocal rows_read
+        async with real(sql, params) as cur:
+
+            async def rows() -> Any:
+                nonlocal rows_read
+                async for row in cur:
+                    rows_read += 1
+                    yield row
+
+            yield rows()
+
+    monkeypatch.setattr(cache._db, "query", counting)
+    newest = await cache.agents.get_newest_unread_by_chat("__local__")
+    assert {chat: row.body for chat, row in newest.items()} == {
+        chats[0].id: "amy 4",
+        chats[1].id: "zed 4",
+    }
+    assert rows_read == 2
+
+
+@pytest.mark.sqlite_only(reason="reads SQLite's query plan")
+async def test_post_and_reply_lookups_use_an_index(cache: UnifiedCache) -> None:
+    conn = cache._require_conn()
+    for sql in (
+        "SELECT * FROM agent_message_chat WHERE post_id = 'p'",
+        "SELECT * FROM agent_turns WHERE reply_message_id = 'm'",
+    ):
+        async with conn.execute("EXPLAIN QUERY PLAN " + sql) as cur:
+            plan = " ".join(str(row[3]) for row in await cur.fetchall())
+        assert "USING INDEX" in plan, (sql, plan)

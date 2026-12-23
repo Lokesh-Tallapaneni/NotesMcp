@@ -119,8 +119,9 @@ class AgentChatsMixin(AgentMessagesMixin):
 
         Held rows are the Waiting for you queue, not unread messages.
         """
+        newest = f"SELECT c.chat_id, MAX(o.seq) {_ROW_FROM} {_UNREAD_FOR_PERSON} GROUP BY c.chat_id"
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} {_UNREAD_FOR_PERSON} ORDER BY o.seq ASC",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE (c.chat_id, o.seq) IN ({newest})",
             (loopback,),
         ) as cur:
             return {row.chat_id: row async for row in (_message(r) async for r in cur)}
