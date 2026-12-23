@@ -14,6 +14,7 @@ from notesmcp.security import settings_auth
 from notesmcp.security.api_key_middleware import rate_limit_key
 from notesmcp.security.session import COOKIE_NAME, issue
 from notesmcp.web.app import create_app
+from tests._trust import app_with_switches, apply_switches
 from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-behind-a-proxy"
@@ -59,20 +60,20 @@ def test_uvicorn_reads_forwarded_headers_only_from_declared_proxies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", "10.0.0.2, 10.0.0.1")
-    cfg = build_server(object(), host="127.0.0.1", port=0, service=None).config
+    cfg = build_server(app_with_switches(), host="127.0.0.1", port=0, service=None).config
     assert cfg.proxy_headers is True
     assert cfg.forwarded_allow_ips == ["10.0.0.1", "10.0.0.2"]
 
 
 def test_the_same_box_flag_trusts_only_loopback_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
-    cfg = build_server(object(), host="127.0.0.1", port=0, service=None).config
+    cfg = build_server(app_with_switches(), host="127.0.0.1", port=0, service=None).config
     assert cfg.proxy_headers is True
     assert cfg.forwarded_allow_ips == ["127.0.0.1", "::1"]
 
 
 def test_without_a_declared_proxy_uvicorn_believes_no_forwarded_header() -> None:
-    cfg = build_server(object(), host="127.0.0.1", port=0, service=None).config
+    cfg = build_server(app_with_switches(), host="127.0.0.1", port=0, service=None).config
     assert cfg.proxy_headers is False
 
 
@@ -80,6 +81,7 @@ def test_the_cookie_is_secure_behind_a_trusted_https_proxy(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     assert "secure" in _login_cookie(client, HTTPS).lower()
 
 
@@ -109,6 +111,7 @@ def test_hsts_is_sent_over_https_through_a_trusted_proxy(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     r = client.get("/healthz", headers=HTTPS)
     assert r.headers.get("strict-transport-security", "").startswith("max-age=")
 
@@ -162,6 +165,7 @@ def test_anonymous_traffic_through_the_proxy_does_not_lock_out_the_owner(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     _login_cookie(client, {"X-Forwarded-For": "198.51.100.50"})
     cookie = client.cookies.get(COOKIE_NAME)
     client.cookies.clear()
@@ -196,6 +200,7 @@ def test_a_visitor_behind_a_declared_proxy_is_backed_off_alone(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     assert _bad_login(client, "203.0.113.5") == 401
     assert _bad_login(client, "203.0.113.5") == 429
     # Another visitor through the same proxy is not locked out by the first one.
@@ -206,8 +211,10 @@ def test_a_proxy_on_this_machine_is_not_treated_as_loopback(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
+    apply_switches(client.app)
     # The proxy sent no client address: the sender is still somebody else.
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     assert _bad_login(client, None) == 401
     assert _bad_login(client, None) == 429
 
@@ -217,6 +224,7 @@ def test_the_phone_sign_in_backoff_is_the_usual_rate_limited_answer(
 ) -> None:
     # It answered its own "too_many_attempts" code, missing from the error table.
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    apply_switches(client.app)
     assert _bad_login(client, "203.0.113.7") == 401
     r = client.post(
         "/settings/login/phone",

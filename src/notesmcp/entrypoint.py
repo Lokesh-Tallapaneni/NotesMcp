@@ -50,7 +50,6 @@ from notesmcp.mcp_surface import http_mcp_options, mcp_mount_options, stdio_iden
 from notesmcp.registry import lookup
 from notesmcp.security.public_listener import mark_remote
 from notesmcp.security.startup import check_bind_safety
-from notesmcp.security.trust import TrustPolicy
 from notesmcp.storage.contract import Backend
 from notesmcp.web import state as app_state
 from notesmcp.web.app import create_app
@@ -278,7 +277,7 @@ def build_server(
     ``public`` is the internet-mode listener: ``mark_remote`` already decided the caller, the
     main server runs the app's startup and owns the signals.
     """
-    forwarded_ips = None if public else TrustPolicy.from_env().uvicorn_forwarded_ips()
+    forwarded_ips = None if public else app.state.trust_policy.uvicorn_forwarded_ips()
     config = uvicorn.Config(
         app,
         host=host,
@@ -365,7 +364,11 @@ async def serve_web(
     https: Any = None
     supervisor: Any = None
     try:
-        await check_bind_safety(settings.web_host, service.cache)
+        await check_bind_safety(
+            settings.web_host,
+            service.cache,
+            allow_unauthenticated=settings.allow_unauthenticated_api,
+        )
         service.start_background_sync()
         app = create_app(service=service, settings=settings, master_key=master_key)
         if configure_app is not None:

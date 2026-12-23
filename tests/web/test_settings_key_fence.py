@@ -125,10 +125,8 @@ def test_fence_notice_gone_when_local_calls_need_a_key(monkeypatch: pytest.Monke
         revoked_at=None,
         projects=(("acme", "read"),),
     )
-    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
-    assert fence_notice([fenced]) is None
-    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "0")
-    assert fence_notice([fenced]) == FENCE_NOTICE
+    assert fence_notice([fenced], require_auth=True) is None
+    assert fence_notice([fenced], require_auth=False) == FENCE_NOTICE
 
 
 def test_reach_line_on_settings_and_agents(authed_client: TestClient) -> None:

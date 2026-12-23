@@ -14,7 +14,6 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
 from notesmcp.security.actions import ACTION_GROUPS, GROUP_LABELS, expand_groups
 from notesmcp.security.scope import KINDS, current_actor, require_person
-from notesmcp.security.trust import TrustPolicy
 from notesmcp.services._shared import project_path
 
 # Settings lists a revoked key this long, then leaves it out unless asked.
@@ -236,10 +235,10 @@ FENCE_NOTICE = (
 )
 
 
-def fence_notice(keys: Sequence[ak.APIKey]) -> str | None:
+def fence_notice(keys: Sequence[ak.APIKey], *, require_auth: bool) -> str | None:
     """A warning while a fenced key is live but a local caller may still skip keys altogether."""
     live = any(k.is_fenced and not k.revoked_at and not k.is_expired for k in keys)
-    return FENCE_NOTICE if live and not TrustPolicy.from_env().require_auth else None
+    return FENCE_NOTICE if live and not require_auth else None
 
 
 def _actions_of(groups: Sequence[str] | None) -> list[str] | None:

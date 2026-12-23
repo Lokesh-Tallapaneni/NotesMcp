@@ -124,7 +124,7 @@ def _is_cross_origin_csrf(request: Request) -> bool:
 
 def _is_loopback_client(request: Request) -> bool:
     """Detect requests from the same host as the server."""
-    return is_loopback_peer(request.client, request.headers)
+    return is_loopback_peer(request.client, request.headers, policy=request_policy(request))
 
 
 def _is_loopback_ip(value: str) -> bool:
@@ -134,7 +134,9 @@ def _is_loopback_ip(value: str) -> bool:
         return False
 
 
-def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
+def is_loopback_peer(
+    client: object | None, headers: Mapping[str, str], *, policy: TrustPolicy
+) -> bool:
     """Shared loopback decision for HTTP requests and WebSocket upgrades.
 
     Trust decisions:
@@ -144,7 +146,7 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
       so the API-key gate still applies — never blank-check the caller.
     - Behind a reverse proxy on the same box (nginx / Caddy / Traefik) the
       socket peer is always 127.0.0.1, which would falsely mark every remote
-      request as loopback. Opt-in via NOTESMCP_TRUST_PROXY_HEADERS=1 so the
+      request as loopback. Opt-in via ``policy`` (trust_proxy_headers) so the
       middleware honours the RIGHT-most X-Forwarded-For entry — the value our
       immediate trusted proxy appended — as the true client IP. The left-most
       entry is attacker-controlled (any client can send X-Forwarded-For:
@@ -162,7 +164,7 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
     host = getattr(client, "host", "") or ""
     forwarded = any(headers.get(name) for name in _FORWARDED_HEADERS)
     # Forwarded headers count only from a declared proxy peer, or (same-box flag) a loopback peer.
-    trusted = TrustPolicy.from_env().may_forward(host)
+    trusted = policy.may_forward(host)
     if forwarded and not trusted:
         # A proxy is in front of us but was not declared: the true client is unknown, so it
         # cannot be called local.
@@ -283,7 +285,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             if token is None:
                 # No key is presented, so the loopback trust alone is being used: a page in the
                 # user's own browser must not be able to use it.
-                reason = host_refusal(request.headers)
+                reason = host_refusal(request.headers, allowed=policy.allowed_hosts)
                 if reason is None and request.method in _STATE_CHANGING_METHODS:
                     reason = cross_site_refusal(request.headers)
                 if reason is not None:

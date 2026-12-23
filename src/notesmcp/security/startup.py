@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.security.api_keys import has_any_active_key
-from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -30,7 +29,7 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-async def check_bind_safety(host: str, cache: UnifiedCache) -> None:
+async def check_bind_safety(host: str, cache: UnifiedCache, *, allow_unauthenticated: bool) -> None:
     """Refuse to listen beyond loopback while the API would be reachable without a key.
 
     Mint a key first (``notesmcp --mint-key LABEL``) or set
@@ -38,7 +37,7 @@ async def check_bind_safety(host: str, cache: UnifiedCache) -> None:
     """
     if is_loopback_host(host):
         return
-    if TrustPolicy.from_env().allow_unauthenticated:
+    if allow_unauthenticated:
         logger.warning("unauthenticated_api_on_public_bind", extra={"host": host})
         return
     if await has_any_active_key(cache):

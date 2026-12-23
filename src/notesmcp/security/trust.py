@@ -5,45 +5,47 @@ One definition used by the API-key gate and the dashboard IP allowlist, so the t
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.security._flags import env_flag
+if TYPE_CHECKING:
+    from notesmcp.config import Settings
 
 # Peer addresses, never a Host header: over TCP a peer is an IP, so "testclient" (the in-process
 # test client's peer) cannot be claimed by a real caller.
 LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
-_TRUSTED_PROXIES_ENV: Final = "NOTESMCP_TRUSTED_PROXIES"
-_TRUST_PROXY_ENV: Final = "NOTESMCP_TRUST_PROXY_HEADERS"
-_REQUIRE_AUTH_ENV: Final = "NOTESMCP_REQUIRE_AUTH"
-_ALLOW_UNAUTH_ENV: Final = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
 
 
 @dataclass(frozen=True, slots=True)
 class TrustPolicy:
-    """Every environment switch that decides who is trusted, read together at one point.
+    """Every switch that decides who is trusted, read together from ``Settings``.
 
-    ``NOTESMCP_TRUST_PROXY_HEADERS`` believes ``X-Forwarded-For`` from a loopback peer,
-    ``NOTESMCP_TRUSTED_PROXIES`` names the proxy peers whose header is believed,
-    ``NOTESMCP_REQUIRE_AUTH`` demands a key even from loopback, and
-    ``NOTESMCP_ALLOW_UNAUTHENTICATED_API`` is the explicit open-API escape hatch.
+    They are settings like any other, so the environment, ``.env`` and ``config.toml`` set them
+    with the usual precedence: ``trust_proxy_headers`` believes ``X-Forwarded-For`` from a
+    loopback peer, ``trusted_proxies`` names the proxy peers whose header is believed,
+    ``require_auth`` demands a key even from loopback, ``allow_unauthenticated`` is the explicit
+    open-API escape hatch, ``allowed_hosts`` names hosts besides this machine that browsers may
+    use, and ``gating_disabled`` is the lockout escape hatch.
     """
 
     trust_proxy_headers: bool = False
     trusted_proxies: frozenset[str] = frozenset()
     require_auth: bool = False
     allow_unauthenticated: bool = False
+    allowed_hosts: frozenset[str] = frozenset()
+    gating_disabled: bool = False
 
     @classmethod
-    def from_env(cls) -> TrustPolicy:
-        """The policy the process environment describes right now."""
+    def from_settings(cls, settings: Settings) -> TrustPolicy:
+        """The policy ``settings`` describe."""
         return cls(
-            trust_proxy_headers=env_flag(_TRUST_PROXY_ENV),
-            trusted_proxies=trusted_proxy_peers(),
-            require_auth=env_flag(_REQUIRE_AUTH_ENV),
-            allow_unauthenticated=env_flag(_ALLOW_UNAUTH_ENV),
+            trust_proxy_headers=settings.trust_proxy_headers,
+            trusted_proxies=_names(settings.trusted_proxies),
+            require_auth=settings.require_auth,
+            allow_unauthenticated=settings.allow_unauthenticated_api,
+            allowed_hosts=frozenset(h.lower() for h in _names(settings.allowed_hosts)),
+            gating_disabled=settings.disable_gating,
         )
 
     def may_forward(self, peer_host: str) -> bool:
@@ -81,30 +83,24 @@ class TrustPolicy:
         return None
 
 
-def request_policy(request: Any) -> TrustPolicy:
-    """The policy for one request: read from the environment once, kept on ``request.state``."""
-    state = getattr(request, "state", None)
+def request_policy(conn: Any) -> TrustPolicy:
+    """The policy for one request or WebSocket: the app's (built from its Settings by create_app),
+    kept on the connection's state. An app not built by create_app reads Settings once here."""
+    state = getattr(conn, "state", None)
     policy = getattr(state, "trust_policy", None)
     if isinstance(policy, TrustPolicy):
         return policy
-    policy = TrustPolicy.from_env()
+    app_state = getattr(getattr(conn, "app", None), "state", None)
+    policy = getattr(app_state, "trust_policy", None)
+    if not isinstance(policy, TrustPolicy):
+        from notesmcp.config import Settings
+
+        policy = TrustPolicy.from_settings(Settings())
     if state is not None:
         state.trust_policy = policy
     return policy
 
 
-def trusted_proxy_peers() -> frozenset[str]:
-    """Peer addresses declared as proxies (``NOTESMCP_TRUSTED_PROXIES``); may be empty."""
-    raw = os.environ.get(_TRUSTED_PROXIES_ENV, "")
-    return frozenset(p.strip() for p in raw.split(",") if p.strip())
-
-
-def peer_may_forward(peer_host: str, *, flag_enabled: bool) -> bool:
-    """True when ``X-Forwarded-For`` from this socket peer can be believed.
-
-    With a declared proxy list only those peers count. With only the same-box flag, the socket
-    peer itself must be loopback: a remote host connecting directly can send any header it likes.
-    """
-    return TrustPolicy(
-        trust_proxy_headers=flag_enabled, trusted_proxies=trusted_proxy_peers()
-    ).may_forward(peer_host)
+def _names(raw: str) -> frozenset[str]:
+    """A comma-separated list as a set, blanks dropped."""
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())

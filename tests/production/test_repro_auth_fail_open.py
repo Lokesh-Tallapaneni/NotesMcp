@@ -9,9 +9,12 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
+from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.security import api_keys as ak
 from notesmcp.security.startup import check_bind_safety
+from notesmcp.security.trust import TrustPolicy
+from tests._trust import apply_switches
 from tests.databases import make_cache
 
 REMOTE = {"X-Forwarded-For": "203.0.113.9"}
@@ -43,6 +46,7 @@ def test_p1_require_auth_mode_demands_a_token_even_from_loopback(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    apply_switches(client.app)
     r = client.get("/api/v1/sources")
     assert r.status_code == 401
     assert r.json()["code"] in {"no_api_keys", "missing_api_key"}
@@ -60,6 +64,7 @@ def test_p1_require_auth_mode_accepts_a_valid_token(
 
     token = asyncio.run(_mint(client))
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    apply_switches(client.app)
     r = client.get("/api/v1/sources", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200, r.text
 
@@ -70,6 +75,7 @@ def test_p1_xff_is_ignored_unless_the_peer_is_a_configured_proxy(
     # Trust is limited to listed proxy peers: the in-process peer is not listed, so the
     # claimed client address cannot make a request look local.
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", "10.9.8.7")
+    apply_switches(client.app)
     r = client.get("/api/v1/sources", headers={"X-Forwarded-For": "127.0.0.1"})
     assert r.status_code == 401
 
@@ -80,10 +86,10 @@ async def test_p1_startup_refuses_public_bind_without_keys() -> None:
     await cache.migrate()
     try:
         with pytest.raises(ConfigError, match="API key"):
-            await check_bind_safety("0.0.0.0", cache)
-        await check_bind_safety("127.0.0.1", cache)
+            await check_bind_safety("0.0.0.0", cache, allow_unauthenticated=False)
+        await check_bind_safety("127.0.0.1", cache, allow_unauthenticated=False)
         await ak.mint(cache, label="first")
-        await check_bind_safety("0.0.0.0", cache)
+        await check_bind_safety("0.0.0.0", cache, allow_unauthenticated=False)
     finally:
         await cache.close()
 
@@ -96,7 +102,8 @@ async def test_p1_startup_check_honours_the_documented_escape_hatch(
     await cache.migrate()
     try:
         monkeypatch.setenv("NOTESMCP_ALLOW_UNAUTHENTICATED_API", "1")
-        await check_bind_safety("0.0.0.0", cache)
+        allowed = Settings().allow_unauthenticated_api
+        await check_bind_safety("0.0.0.0", cache, allow_unauthenticated=allowed)
     finally:
         await cache.close()
 
@@ -138,12 +145,13 @@ def test_xff_is_ignored_when_the_socket_peer_is_remote_even_with_the_proxy_flag(
     """Remote host connecting directly (no proxy) sends X-Forwarded-For: 127.0.0.1."""
     from notesmcp.security.api_key_middleware import is_loopback_peer
 
-    monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
+    policy = TrustPolicy(trust_proxy_headers=True)
     spoof = {"x-forwarded-for": "127.0.0.1"}
-    assert is_loopback_peer(_Peer("203.0.113.9"), spoof) is False
+    assert is_loopback_peer(_Peer("203.0.113.9"), spoof, policy=policy) is False
     # positive: a same-box proxy (loopback peer) is believed, and sees a remote client
-    assert is_loopback_peer(_Peer("127.0.0.1"), spoof) is True
-    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "198.51.100.4"}) is False
+    assert is_loopback_peer(_Peer("127.0.0.1"), spoof, policy=policy) is True
+    remote = {"x-forwarded-for": "198.51.100.4"}
+    assert is_loopback_peer(_Peer("127.0.0.1"), remote, policy=policy) is False
 
 
 @pytest.mark.parametrize("name", ["testclient", "localhost", "LOCALHOST", "testserver"])
@@ -153,9 +161,9 @@ def test_a_forwarded_host_name_is_never_loopback(
     """Only a loopback IP literal in X-Forwarded-For counts; names are text anyone can write."""
     from notesmcp.security.api_key_middleware import is_loopback_peer
 
-    monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
-    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": name}) is False
-    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "::1"}) is True
+    policy = TrustPolicy(trust_proxy_headers=True)
+    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": name}, policy=policy) is False
+    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "::1"}, policy=policy) is True
 
 
 def test_dashboard_allowlist_ignores_forwarded_for_from_a_remote_peer() -> None:

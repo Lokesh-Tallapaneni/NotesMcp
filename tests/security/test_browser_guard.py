@@ -50,12 +50,12 @@ async def test_the_test_clients_names_are_not_trusted_unless_declared(
     assert (response.status_code, response.json()["code"]) == (403, "browser_request_refused")
 
 
-async def test_a_declared_host_name_is_allowed(
-    server: LiveServer, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_declared_host_name_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A setting the server starts with, so it is set before the app is built.
     monkeypatch.setenv("NOTESMCP_ALLOWED_HOSTS", "notes.lan, other.lan")
-    assert (await server.get(_PATH, headers={"Host": "notes.lan:8765"})).status_code == 200
-    assert (await server.get(_PATH, headers={"Host": "evil.example"})).status_code == 403
+    async with LiveServer(create_app(service=await _build_aggregator())) as server:
+        assert (await server.get(_PATH, headers={"Host": "notes.lan:8765"})).status_code == 200
+        assert (await server.get(_PATH, headers={"Host": "evil.example"})).status_code == 403
 
 
 @pytest.mark.parametrize("site", ["cross-site", "same-site"])
@@ -97,7 +97,7 @@ async def test_a_cross_site_read_is_not_a_write_so_only_the_host_is_checked(
     ],
 )
 def test_host_names_are_read_without_their_port(header: str, expected: str | None) -> None:
-    reason = host_refusal({"host": header})
+    reason = host_refusal({"host": header}, allowed=frozenset())
     assert (reason is None) == (expected is None)
     if expected is not None:
         assert expected in (reason or "")

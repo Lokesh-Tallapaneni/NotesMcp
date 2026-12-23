@@ -168,18 +168,12 @@ _RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_b
 OTHER_ENV_VARS = frozenset(
     {
         "NOTESMCP_AGENT_TOKEN",
-        "NOTESMCP_ALLOWED_HOSTS",
-        "NOTESMCP_ALLOW_UNAUTHENTICATED_API",
         "NOTESMCP_BRIDGE_KEY",
         "NOTESMCP_CODEX_TOKEN",
         "NOTESMCP_CONFIG_DIR",
-        "NOTESMCP_DISABLE_GATING",
         "NOTESMCP_MASTER_KEY",
         "NOTESMCP_PLUGINS",
-        "NOTESMCP_REQUIRE_AUTH",
         "NOTESMCP_SERVICE",
-        "NOTESMCP_TRUSTED_PROXIES",
-        "NOTESMCP_TRUST_PROXY_HEADERS",
         "NOTESMCP_UPDATE_SOURCE",
     }
 )
@@ -402,6 +396,20 @@ class Settings(BaseSettings):
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
     api_key: SecretStr | None = None
+    # Who is trusted (security/trust.py builds its TrustPolicy from these, once per app). They are
+    # settings, so .env and config.toml set them as the environment does.
+    # Demand a key even from this computer; a loopback caller otherwise needs none.
+    require_auth: bool = False
+    # Proxy peers whose X-Forwarded-For is believed: comma-separated addresses.
+    trusted_proxies: str = ""
+    # Believe X-Forwarded-For from a loopback peer (a proxy on this same machine).
+    trust_proxy_headers: bool = False
+    # Listen beyond loopback with no API key minted: the explicit open-API escape hatch.
+    allow_unauthenticated_api: bool = False
+    # Turn the API-key gate off: the escape hatch when every key is lost.
+    disable_gating: bool = False
+    # Host names besides this machine's that browsers may reach the server by: comma-separated.
+    allowed_hosts: str = ""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.

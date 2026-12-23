@@ -11,6 +11,7 @@ import uvicorn
 
 from notesmcp.entrypoint import SHUTDOWN_TIMEOUT_SECS, build_server
 from notesmcp.web.app import create_app
+from tests._trust import app_with_switches
 from tests.web.conftest import _build_aggregator
 
 BUDGET_SECS = 15.0
@@ -87,7 +88,7 @@ async def test_p20_streams_are_closed_by_the_app_before_the_timeout() -> None:
 
 
 def test_p20_server_config_sets_bounded_timeouts() -> None:
-    server = build_server(object(), host="127.0.0.1", port=0, service=None)  # type: ignore[arg-type]
+    server = build_server(app_with_switches(), host="127.0.0.1", port=0, service=None)  # type: ignore[arg-type]
     cfg = server.config
     assert cfg.timeout_graceful_shutdown == SHUTDOWN_TIMEOUT_SECS
     assert cfg.timeout_keep_alive > 0
