@@ -190,7 +190,7 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
         "(() => { const urls = [];"
         " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
         " NM.api = (url) => { urls.push(url);"
-        " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
+        r" const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
         " return Promise.resolve({ items: rows.slice(at, at + 2),"
         " next_cursor: at + 2 < rows.length ? String(at + 2) : null }); };"
         " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"

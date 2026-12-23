@@ -21,7 +21,7 @@ from tests.e2e.test_ui_smoke import (  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 # Runs in the page: text-bearing elements with their resolved colours, and unnamed controls.
-AUDIT_JS = """
+AUDIT_JS = r"""
 () => {
   const rgba = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
     const p = m[1].split(',').map(x => parseFloat(x)); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };

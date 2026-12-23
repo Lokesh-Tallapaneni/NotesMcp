@@ -355,7 +355,7 @@ async def _plan_edit(
     _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
     compile_record_model(type_def)
     changes = _diff(old, type_def)
-    breaking = [sentence for is_breaking, sentence in changes if is_breaking]
+    breaking = breaking_changes(old, type_def)
     # A field added with a default is given to the records already stored, so reads and
     # filters see it as they would on a record written now.
     stored = await _all_records(agg, type_id)

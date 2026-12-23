@@ -17,6 +17,7 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import export as export_service
 from tests.databases import make_cache
+from tests.services._export import exported
 
 
 async def _aggregator(tmp_path: Path) -> AggregatorService:
@@ -46,7 +47,7 @@ async def test_a_write_between_two_sections_is_not_in_the_export(
         return sections
 
     monkeypatch.setattr(export_service, "_small_sections", then_write)
-    body = await export_service.build_export(agg)
+    body = await exported(agg)
     assert [i["title"] for i in body["items"]] == ["Early"]
     assert await agg.cache.get_item_row("late") is not None
     await agg.cache.close()
@@ -59,7 +60,7 @@ async def test_an_abandoned_export_releases_its_snapshot(tmp_path: Path) -> None
     await chunks.aclose()
     async with agg.cache.transaction():
         await agg.cache.upsert_item(id="w", source="local", external_id=None, title="w")
-    body = await export_service.build_export(agg)
+    body = await exported(agg)
     assert [i["id"] for i in body["items"]] == ["w"]
     await agg.cache.close()
 

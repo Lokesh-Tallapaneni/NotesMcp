@@ -44,7 +44,7 @@ NOT_THROUGH_NM_API = {"attachments.upload"}
 # password sign-in, a sign-in page route (tests/web/test_sign_in_codes.py).
 OUTSIDE_THE_API = {"healthz", "settings/login/phone"}
 
-ENUMERATE = """
+ENUMERATE = r"""
 (async function () {
   var out = [], current = null;
   NM.api = function (path, opts) {

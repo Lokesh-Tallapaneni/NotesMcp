@@ -22,7 +22,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
-READ_ALL = """
+READ_ALL = r"""
 var asked = [];
 NM.api = function (path) {
   asked.push(path);

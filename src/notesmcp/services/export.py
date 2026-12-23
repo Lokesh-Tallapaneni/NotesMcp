@@ -195,10 +195,3 @@ async def export_chunks(agg: AggregatorService) -> AsyncGenerator[bytes]:
             async for piece in _section(name, cache, small):
                 yield piece
         yield b"}"
-
-
-async def build_export(agg: AggregatorService) -> dict[str, Any]:
-    """The whole export as one dict (tests and small callers); the route streams instead."""
-    chunks = [chunk async for chunk in export_chunks(agg)]
-    parsed: dict[str, Any] = json.loads(b"".join(chunks))
-    return parsed

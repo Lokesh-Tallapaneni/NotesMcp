@@ -7,11 +7,6 @@ from collections.abc import Iterable
 from notesmcp.aggregator import AggregatorService
 
 
-async def pinned_ids(agg: AggregatorService) -> list[str]:
-    """Ids of pinned items, most recently pinned first."""
-    return await agg.cache.list_pinned_ids()
-
-
 async def pinned_among(svc: AggregatorService, ids: Iterable[str]) -> dict[str, str]:
     """Which of ``ids`` are pinned, and when, reading only those items."""
     return await svc.cache.get_pinned_times_by_ids(list(dict.fromkeys(ids)))
