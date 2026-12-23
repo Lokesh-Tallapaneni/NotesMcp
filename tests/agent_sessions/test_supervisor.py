@@ -509,6 +509,18 @@ async def test_missing_program_fails_once(env: Env) -> None:
     assert len(script.configs) == 1
 
 
+async def test_a_start_that_fails_unexpectedly_still_stops_the_runtime(env: Env) -> None:
+    """A start that dies of anything but a TurnError (a setup answer without its session id)
+    once left the child and its MCP servers running until the next server start (S8-02)."""
+    script = Script(start_error=KeyError("sessionId"))
+    await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: script.stopped >= 1)
+    assert len(script.configs) == 1
+
+
 async def test_missing_working_folder_fails(env: Env) -> None:
     agent = await env.add_agent("Planner", workdir=str(env.tmp / "gone"))
     sup = env.make_supervisor()
