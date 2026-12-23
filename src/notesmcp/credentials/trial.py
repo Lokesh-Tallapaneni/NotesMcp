@@ -26,8 +26,14 @@ async def trial_health_check(
     cache: UnifiedCache,
     settings: Settings,
 ) -> HealthCheck:
+    from notesmcp.aggregator.sync import safe_close
+
     src = await _build_trial_source(name, creds, cache=cache, settings=settings)
-    return await src.health_check()
+    try:
+        return await src.health_check()
+    finally:
+        # A throwaway source: its HTTP client is closed whether the check answered or failed.
+        await safe_close(src)
 
 
 async def _build_trial_source(
