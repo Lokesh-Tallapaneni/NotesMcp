@@ -296,7 +296,8 @@ async def _summaries(
     waiting: dict[str, int] = {}
     unread: dict[str, StoredChatMessage] = {}
     if any(c.archived_at is None for c in chats):  # only open chats wait or count as unread
-        waiting = _held_counts(await cache.agents.list_held(None))
+        open_ids = [c.id for c in chats if c.archived_at is None]
+        waiting = await cache.agents.count_held_by_chat(open_ids)
         unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
     return [
         await _summary(agents, c, rows, 0)
@@ -411,8 +412,11 @@ async def list_chats(
     stored = await cache.agents.list_chats(before=None, limit=MAX_CHATS, archived=True)
     listed = stored if with_archived else [c for c in stored if c.id in waiting]
     archived = await _summaries(cache, agents, listed, None)
-    # An archived direct chat is started too: it must not come back as an empty one.
+    # Started means it exists, archived or past the newest MAX_CHATS too: a real direct chat
+    # must not come back as an empty one.
     started.update(c.id for c in stored)
+    missing = [f"{DIRECT_PREFIX}{p}" for p in active if f"{DIRECT_PREFIX}{p}" not in started]
+    started.update(await cache.agents.get_chats(missing))
     for prefix, name in active.items():
         if f"{DIRECT_PREFIX}{prefix}" not in started:
             recent.append(_unstarted_direct(prefix, name, agents))
@@ -470,7 +474,8 @@ async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
         return await _unstarted_summary(cache, chat_id)
     agents = await Agents.load(cache)
     rows = await _ChatRows.load(cache, [chat])
-    return await _summary(agents, chat, rows, len(await cache.agents.list_held(chat_id)))
+    waiting = (await cache.agents.count_held_by_chat([chat_id])).get(chat_id, 0)
+    return await _summary(agents, chat, rows, waiting)
 
 
 class _PostReader:
