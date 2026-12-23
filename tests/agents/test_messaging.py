@@ -738,6 +738,32 @@ async def test_an_agent_cannot_take_another_live_agents_name(cache: UnifiedCache
         await register(cache, prefix="b", display_name="reviewer")
 
 
+@pytest.mark.parametrize(
+    "lookalike",
+    [
+        "R\u0435viewer",  # a Cyrillic e
+        "\uff32eviewer",  # a full-width R
+        "Re\u0301viewer",  # an accent added
+        "Reviewer.",
+        "  reviewer ",
+    ],
+)
+async def test_a_name_that_reads_like_another_live_agents_is_taken(
+    cache: UnifiedCache, lookalike: str
+) -> None:
+    """Names are compared as a reader sees them, as the reserved names are."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    with pytest.raises(ValidationError, match="already called 'Reviewer'"):
+        await register(cache, prefix="b", display_name=lookalike)
+
+
+async def test_a_name_with_different_words_is_free(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    assert (await register(cache, prefix="b", display_name="Reviewer two")).display_name
+
+
 async def test_two_agents_registering_one_name_at_once_get_it_once(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -183,10 +183,6 @@ _LOOKALIKES: Final = str.maketrans(
 )
 
 
-def _name_key(name: str) -> str:
-    return " ".join(name.casefold().split())
-
-
 def _name_words(name: str) -> tuple[str, ...]:
     """The words a reader sees in ``name``, with width, case, lookalikes and punctuation folded."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
@@ -204,13 +200,14 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
 
     A keyless MCP session holds no name: it cannot prove it is the client that used one before.
     """
-    key = _name_key(name)
+    # Compared as a reader sees them, so a lookalike of another agent's name is taken too.
+    words = _name_words(name)
     if _is_reserved(name):
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
     for other, other_name in (await cache.agents.list_keyed_agent_names(_now_iso())).items():
-        if other != prefix and _name_key(other_name) == key:
+        if other != prefix and _name_words(other_name) == words:
             raise ValidationError(
                 field="display_name", reason=f"another agent is already called {other_name!r}"
             )
