@@ -378,7 +378,7 @@ class WriteBase(WriteGate):
             raise ValueError(f"unknown remote write op: {op!r}")
         # Before the provider is called: a server handing over must not change the source and
         # then fail to record it.
-        self._cache.check_accepts_writes()
+        self._cache.ensure_accepts_writes()
         source_name = str(row["source"])
         item_id = str(row["id"])
         source = self._sources.get(source_name)

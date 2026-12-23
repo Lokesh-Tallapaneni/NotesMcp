@@ -78,7 +78,8 @@ class StateWrites(WriteBase):
             # Already done: keep its done time; a follow-up an earlier try could not create is
             # created now.
             done_item = await self._enrich(row_to_item(row))
-            await asyncio.shield(self._follow_ups.spawn_next(done_item))
+            follow_up = self._cache.claim_write_for(self._follow_ups.spawn_next(done_item))
+            await asyncio.shield(follow_up)
             return done_item
         if not force:
             blocker_ids = await self._cache.list_blockers(item_id=str(item_id))
@@ -110,7 +111,7 @@ class StateWrites(WriteBase):
             expected_updated_at=expected_updated_at,
         )
         # Shielded: a client leaving mid-request must not strand a follow-up without its rule.
-        await asyncio.shield(self._follow_ups.spawn_next(done))
+        await asyncio.shield(self._cache.claim_write_for(self._follow_ups.spawn_next(done)))
         return done
 
     async def mark_undone(

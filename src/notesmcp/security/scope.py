@@ -301,6 +301,7 @@ def guard_methods(
     before: Callable[..., Awaitable[Any]] | None = None,
     on_refused: Callable[..., Awaitable[None]] | None = None,
     around: Callable[[Any], AbstractAsyncContextManager[Any]] | None = None,
+    outside_around: frozenset[str] = frozenset(),
 ) -> Callable[[type], type]:
     """Class decorator: every public coroutine method requires ``needed`` unless listed.
 
@@ -308,7 +309,8 @@ def guard_methods(
     helpers called from already-authorised methods). ``before`` runs first and its return value
     is handed to ``after``, which runs after a successful call; ``on_refused`` runs when the
     caller's scope is too low, so a refusal can be logged whichever transport carried the call.
-    ``around(self)`` is a context the whole call runs in, ``before`` and ``after`` included.
+    ``around(self)`` is a context the whole call runs in, ``before`` and ``after`` included;
+    ``outside_around`` methods keep the scope check but skip it (a read on a write class).
     """
 
     def decorate(cls: type) -> type:
@@ -322,7 +324,15 @@ def guard_methods(
                     continue
                 # A method already wrapped by a guarded base class is not wrapped a second time.
                 if inspect.iscoroutinefunction(fn) and not getattr(fn, _GUARDED_MARK, False):
-                    setattr(cls, name, _guarded(fn, needed, after, before, on_refused, around))
+                    wrapped = _guarded(
+                        fn,
+                        needed,
+                        after,
+                        before,
+                        on_refused,
+                        None if name in outside_around else around,
+                    )
+                    setattr(cls, name, wrapped)
         return cls
 
     return decorate

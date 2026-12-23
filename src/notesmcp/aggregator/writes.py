@@ -36,7 +36,7 @@ from notesmcp.aggregator.state_writes import StateWrites
 
 def _whole_write(self: Any) -> AbstractAsyncContextManager[None]:
     """One write with its change-log record, which a database handoff waits for or refuses."""
-    return cast("AbstractAsyncContextManager[None]", self._cache.write_in_flight())
+    return cast("AbstractAsyncContextManager[None]", self._cache.claim_write())
 
 
 @guard_methods(
@@ -47,6 +47,8 @@ def _whole_write(self: Any) -> AbstractAsyncContextManager[None]:
     before=_snapshot_before,
     on_refused=_record_refusal,
     around=_whole_write,
+    # A read the bulk run makes after a write; it must not be refused as a new write.
+    outside_around=frozenset({"next_copy_due"}),
 )
 class WritesCollaborator(
     ItemWrites,

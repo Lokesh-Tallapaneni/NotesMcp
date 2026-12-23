@@ -287,8 +287,12 @@ async def _write_once(
     author: str,
     expected_updated_at: datetime | None = None,
 ) -> WriteResult:
-    """One write, read-check-store inside a single transaction so concurrent writes serialize."""
-    async with agg.cache.transaction():
+    """One write, read-check-store inside a single transaction so concurrent writes serialize.
+
+    A write in flight, like an item write: a database handoff waits for it, or refuses it
+    while handing over.
+    """
+    async with agg.cache.claim_write(), agg.cache.transaction():
         return await write_locked(
             agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
         )

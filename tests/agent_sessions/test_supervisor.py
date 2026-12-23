@@ -2315,3 +2315,48 @@ async def test_with_nobody_listening_no_process_tree_is_read(
     await until(lambda: any(list(w.running()) for w, _ in sup._workers.values()))
     await asyncio.sleep(0.2)
     assert reads == [] and not any(e.get("type") == "agent_usage" for e in seen)
+
+
+async def test_another_machines_claim_holds_for_its_lease_then_is_taken_over(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Render runs the new instance on another machine: a process id from there means nothing
+    here, so its lease alone decides; once it lapses this server starts the agents itself."""
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    agent = await env.add_agent("Planner")
+    lapses = datetime.now(UTC) + timedelta(seconds=1.5)
+    elsewhere = json.dumps(
+        {"pid": 999_999, "host": "another-instance", "token": "other", "until": lapses.isoformat()}
+    )
+    await env.cache.set_app_setting("agent_supervisor", elsewhere)
+    sup = env.make_supervisor()
+    await sup.start()
+    await asyncio.sleep(0.5)
+    assert sup.state_of(agent) == "stopped", "a live lease from another machine is respected"
+    await until(lambda: sup.state_of(agent) == "idle", timeout=10)
+    row = await env.cache.get_app_setting_row("agent_supervisor")
+    assert row is not None and json.loads(row[0])["token"] != "other"
+
+
+async def test_a_server_handing_its_database_over_stops_its_agents(
+    env: Env, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The new server runs them once this lease lapses; both must never run a turn at once."""
+    from notesmcp.core.errors import DatabaseBusyError
+
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    handed_over = True
+
+    def refusing(self: Any) -> None:
+        if handed_over:
+            raise DatabaseBusyError(backend="postgres", message="handing over")
+
+    monkeypatch.setattr(type(env.cache), "ensure_accepts_writes", refusing)
+    await until(lambda: sup.state_of(agent) == "stopped", timeout=5)
+    assert "agents_stopped_database_handed_over" in caplog.text
+    handed_over = False  # the replacement went away and this server took the database back
+    await until(lambda: sup.state_of(agent) == "idle", timeout=5)

@@ -12,7 +12,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
+
+T = TypeVar("T")
 
 Params = Sequence[Any] | Mapping[str, Any]
 
@@ -194,7 +196,7 @@ class Database(Protocol):
         """
         ...
 
-    def check_accepts_writes(self) -> None:
+    def ensure_accepts_writes(self) -> None:
         """Raise ``DatabaseBusyError`` while this server must change nothing, here or remotely.
 
         A Postgres server handing the database over to its replacement refuses writes, and a
@@ -202,12 +204,17 @@ class Database(Protocol):
         """
         ...
 
-    def write_in_flight(self) -> AbstractAsyncContextManager[None]:
+    def claim_write(self) -> AbstractAsyncContextManager[None]:
         """Around a write that reaches a provider and records the result here.
 
         A server handing the database over refuses new ones (``DatabaseBusyError``) and waits for
         the running ones, so a provider change is never left without its record.
         """
+        ...
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        """``work`` (a follow-up a write starts, which may outlive it) counted as a write in
+        flight from now until it ends, so a handoff waits for it instead of refusing it."""
         ...
 
 

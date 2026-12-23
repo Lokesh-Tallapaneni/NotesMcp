@@ -85,7 +85,7 @@ class WriteGate(CallerCache):
             if held is None:
                 yield
                 return
-            async with self._cache.write_in_flight():
+            async with self._cache.claim_write():
                 held.hold(str(row["id"]), external_id)
                 try:
                     yield

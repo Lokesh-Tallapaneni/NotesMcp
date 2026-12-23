@@ -72,7 +72,7 @@ async def test_a_replacement_takes_over_when_both_servers_allow_a_handoff(
         with pytest.raises(DatabaseBusyError, match="handing over"):
             await _write(old, "old")
         with pytest.raises(DatabaseBusyError, match="handing over"):
-            old.check_accepts_writes()  # what the aggregator asks before a provider write
+            old.ensure_accepts_writes()  # what the aggregator asks before a provider write
         await _write(new, "new")
         async with old.reading():
             assert [r["id"] for r in await old.fetch_all("SELECT id FROM t")] == ["new"]
@@ -131,12 +131,12 @@ async def test_a_provider_write_already_running_finishes_before_the_handover(
     new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
     try:
         await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
-        async with old.write_in_flight():
+        async with old.claim_write():
             opening = asyncio.create_task(new.open())
             await _wait_until(lambda: old._stepping_down)
 
             async def another_request() -> None:
-                async with old.write_in_flight():
+                async with old.claim_write():
                     pass
 
             # Another request, not a write nested in this one: a task with a context of its own.
@@ -286,3 +286,59 @@ async def test_a_dropped_writer_reconnects_and_keeps_the_lock(postgres_container
             await other.open()
     finally:
         await db.close()
+
+
+async def test_a_write_still_running_when_the_drain_ends_keeps_the_database_here(
+    postgres_container: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Letting go would leave a provider changed without its record; the deploy fails instead."""
+    from notesmcp.storage.postgres import driver
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    monkeypatch.setattr(driver, "_DRAIN_S", 0.5)
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        async with old.claim_write():
+            new = PostgresDatabase(dsn, handoff_wait_s=3)
+            with pytest.raises(ConfigError, match="did not hand it over within 3 s"):
+                await new.open()
+            assert old.claim_background_work()
+            await _write(old, "the slow write records its result")
+    finally:
+        await old.close()
+
+
+async def test_a_follow_up_a_write_started_holds_the_handover_until_it_ends(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    release = asyncio.Event()
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+
+        async def follow_up() -> None:
+            await release.wait()
+            await _write(old, "follow-up")
+
+        # Started inside a write that has since ended (a request cancelled mid-way).
+        async with old.claim_write():
+            carried = asyncio.ensure_future(old.claim_write_for(follow_up()))
+        opening = asyncio.create_task(new.open())
+        await _wait_until(lambda: old._stepping_down)
+        assert not opening.done()
+        release.set()
+        await asyncio.wait_for(carried, 10)
+        await asyncio.wait_for(opening, _WAIT_S)
+        async with new.reading():
+            assert [r["id"] for r in await new.fetch_all("SELECT id FROM t")] == ["follow-up"]
+    finally:
+        await new.close()
+        await old.close()

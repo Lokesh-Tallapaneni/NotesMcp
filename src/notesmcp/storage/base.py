@@ -21,6 +21,7 @@ from notesmcp.core.errors import AdapterError
 from notesmcp.storage.contract import Backend, Cursor, Params, Row
 
 C = TypeVar("C")
+T = TypeVar("T")
 
 
 class TransactionBlock(Generic[C]):
@@ -265,13 +266,16 @@ class DriverBase(ABC, Generic[C]):
     @abstractmethod
     def _conn_in_transaction(self, conn: C) -> bool: ...
 
-    def check_accepts_writes(self) -> None:
+    def ensure_accepts_writes(self) -> None:
         """Every driver accepts writes unless it says otherwise (a Postgres handoff)."""
 
     @asynccontextmanager
-    async def write_in_flight(self) -> AsyncIterator[None]:
+    async def claim_write(self) -> AsyncIterator[None]:
         """Nothing to wait for unless the driver hands its database over (Postgres)."""
         yield
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        return work
 
     async def _writer_ready(self) -> C:
         """The connection a new block runs on, called under the write lock."""

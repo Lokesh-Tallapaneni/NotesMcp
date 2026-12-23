@@ -504,3 +504,62 @@ async def test_a_provider_write_running_when_the_handoff_starts_is_recorded(
     finally:
         await replacement.close()
         await old.close()
+
+
+async def test_while_handing_over_reads_answer_and_new_writes_are_refused(
+    postgres_container: object,
+) -> None:
+    """A bulk run's read after a write is not a write; item and record writes wait their turn."""
+    import contextvars
+
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+    from notesmcp.services import record_types, records
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    release = asyncio.Event()
+    try:
+        await old.migrate()
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False)})
+        project = str((await svc.create_project("Sales")).id)
+        company = RecordTypeDef(
+            name="Company", purpose="", fields=(FieldDef("name", FieldKind.TEXT),)
+        )
+        await record_types.define_type(svc, project, company, author="t")
+        task = await svc.add_item(title="pay rent", is_task=True)
+
+        async def running_write() -> None:
+            async with old.claim_write():
+                await release.wait()
+
+        fresh = contextvars.Context
+        holding = asyncio.create_task(running_write(), context=fresh())
+        opening = asyncio.create_task(replacement.open())
+
+        async def draining() -> None:
+            while not old._db._stepping_down:  # type: ignore[attr-defined]
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(draining(), 10)
+        due = svc._writes.next_copy_due(task.id)  # what a bulk complete reads after each write
+        assert await asyncio.create_task(due, context=fresh()) is None
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await asyncio.create_task(svc.mark_done(task.id), context=fresh())
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await asyncio.create_task(
+                records.write_record(svc, project, "Company", {"name": "Acme"}, author="t"),
+                context=fresh(),
+            )
+        release.set()
+        await asyncio.wait_for(holding, 10)
+        await asyncio.wait_for(opening, 20)
+    finally:
+        release.set()
+        await replacement.close()
+        await old.close()

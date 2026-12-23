@@ -17,12 +17,14 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.storage.console import SqlConsole
 from notesmcp.storage.contract import Backend, Database
 from notesmcp.storage.migrations import REBUILD_MARK, baseline_migration, pending_migrations
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -116,13 +118,17 @@ class CacheBase(CacheRepository):
         """Whether this process runs the timed syncs and jobs for the database (one does)."""
         return self._db.claim_background_work()
 
-    def check_accepts_writes(self) -> None:
+    def ensure_accepts_writes(self) -> None:
         """Raise ``DatabaseBusyError`` while this server must change nothing (a handoff)."""
-        self._db.check_accepts_writes()
+        self._db.ensure_accepts_writes()
 
-    def write_in_flight(self) -> AbstractAsyncContextManager[None]:
+    def claim_write(self) -> AbstractAsyncContextManager[None]:
         """Around a provider write and its record, which a database handoff waits for."""
-        return self._db.write_in_flight()
+        return self._db.claim_write()
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        """A follow-up a write starts, counted as a write until it ends (a handoff waits)."""
+        return self._db.claim_write_for(work)
 
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""

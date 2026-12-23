@@ -72,7 +72,7 @@ on the running server before deploying. The first deploy after adding the settin
 deploy that one while the instance sleeps (about 15 minutes without requests), or it fails as before.
 Without a disk, attachment files stay on the instance (`NOTESMCP_ATTACHMENTS_PATH`) while their records are in
 Postgres, so an upload is lost on the next deploy or restart; such a deployment does not keep attachments.
-`deploy/render-start.sh` checks Postgres for an API key before the first start, so a restart mints nothing.
+`deploy/render-start.sh` checks Postgres for an API key before the first start, so a restart mints nothing; it recognises Postgres only from `NOTESMCP_DATABASE_URL` in the service environment written as `postgresql://` or `postgres://` (not from `.env` or `config.toml`), so set it there in that form.
 
 ## Connecting clients
 

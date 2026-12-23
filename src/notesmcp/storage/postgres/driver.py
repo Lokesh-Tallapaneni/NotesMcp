@@ -18,12 +18,12 @@ import contextlib
 import itertools
 import logging
 import time
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Awaitable, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import ContextVar
 from importlib import resources
 from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Self, TypeVar
 
 import psycopg
 from psycopg.pq import TransactionStatus
@@ -41,6 +41,8 @@ from notesmcp.storage.portable import to_pyformat
 from notesmcp.storage.postgres.errors import translate
 from notesmcp.storage.postgres.readers import CHECK_AFTER_S, ReaderPool, is_alive
 from notesmcp.storage.postgres.search import PostgresSearch
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -236,12 +238,12 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         """
         return not self._handed_over
 
-    def check_accepts_writes(self) -> None:
+    def ensure_accepts_writes(self) -> None:
         if self._handed_over:
             raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
 
     @asynccontextmanager
-    async def write_in_flight(self) -> AsyncIterator[None]:
+    async def claim_write(self) -> AsyncIterator[None]:
         """A write and its record; a handoff waits for it, and refuses new ones.
 
         One already running in this task (a write calling another) just goes on.
@@ -251,7 +253,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             return
         if self._stepping_down:
             raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
-        self.check_accepts_writes()
+        self.ensure_accepts_writes()
         self._in_flight += 1
         self._drained.clear()
         token = _WRITE_IN_FLIGHT.set(self)
@@ -259,9 +261,25 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             yield
         finally:
             _WRITE_IN_FLIGHT.reset(token)
-            self._in_flight -= 1
-            if not self._in_flight:
-                self._drained.set()
+            self._write_ended()
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        # Counted now, while the write that starts it still runs, so the count never dips to 0.
+        self._in_flight += 1
+        self._drained.clear()
+
+        async def carried() -> T:
+            try:
+                return await work
+            finally:
+                self._write_ended()
+
+        return carried()
+
+    def _write_ended(self) -> None:
+        self._in_flight -= 1
+        if not self._in_flight:
+            self._drained.set()
 
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
@@ -387,9 +405,13 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             try:
                 await asyncio.wait_for(self._drained.wait(), _DRAIN_S)
             except TimeoutError:
+                # Letting go now would leave a provider changed without its record: keep the
+                # database; the replacement gives up when its own wait ends.
                 logger.warning(
-                    "postgres_handoff_writes_still_running", extra={"count": self._in_flight}
+                    "postgres_handoff_refused_writes_still_running",
+                    extra={"count": self._in_flight},
                 )
+                return
             # Under the write lock, so the server lock is never released in the middle of a block.
             async with self._tx_lock:
                 writer = await self._standby_writer()
@@ -440,7 +462,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         writer = self._writer
         if writer is None:
             raise AdapterError(backend=self.label, message=self._not_open_message)
-        self.check_accepts_writes()
+        self.ensure_accepts_writes()
         idle = time.monotonic() - self._writer_used
         stale = idle > CHECK_AFTER_S and not await is_alive(writer)
         if writer.closed or writer.broken or stale:
