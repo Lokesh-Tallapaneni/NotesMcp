@@ -14,6 +14,7 @@ import aiosqlite
 import pytest
 
 from tests.databases import make_cache
+from tests.legacy_standalone_db import make_standalone_app_database
 
 pytestmark = pytest.mark.sqlite_only(
     reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
@@ -176,3 +177,31 @@ async def test_legacy_items_remain_findable_after_alignment(tmp_path: Path) -> N
         assert {r["id"] for r in local_rows} == {"i1", "i2"}
     finally:
         await cache.close()
+
+
+@pytest.mark.sqlite_only(reason="the standalone app was SQLite only")
+async def test_a_file_that_began_as_the_standalone_app_gets_the_snooze_index(
+    tmp_path: Path,
+) -> None:
+    """Its own idx_items_snoozed (on the raw column) once kept the julianday() index out."""
+    path = tmp_path / "standalone.db"
+    await make_standalone_app_database(path)
+    cache = make_cache(str(path))
+    await cache.open()
+    try:
+        await cache.migrate()
+        conn = cache._require_conn()
+        async with conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name IN "
+            "('items', 'dependencies') AND sql IS NOT NULL"
+        ) as cur:
+            indexes = {str(name): str(sql) for name, sql in await cur.fetchall()}
+    finally:
+        await cache.close()
+    assert "julianday(snoozed_until)" in indexes["idx_items_snoozed"]
+    assert not {
+        "idx_items_due",
+        "idx_items_archived",
+        "idx_deps_blocked",
+        "idx_deps_blocker",
+    } & set(indexes)
