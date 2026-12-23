@@ -8,12 +8,15 @@ from typing import Any
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
+
 expect = sync_api.expect
 
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef  # noqa: E402
 from notesmcp.services import record_types, records  # noqa: E402
 from tests.e2e.test_records_ui import World, world  # noqa: E402, F401
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
+
+pytestmark = pytest.mark.e2e
 
 
 def _rows(world: World, project_id: str) -> dict[str, Any]:  # noqa: F811

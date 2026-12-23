@@ -133,10 +133,13 @@ async def test_tick_skips_unconfigured(tmp_path) -> None:  # type: ignore[no-unt
     stub = UnconfiguredSource(
         name="github", schema=CredentialSchema(source="github", title="GitHub", fields=())
     )
-    svc, cache = await _make_service(tmp_path, {"github": stub})
+    todoist = _FakeSource("todoist")
+    svc, cache = await _make_service(tmp_path, {"github": stub, "todoist": todoist})
     try:
         bg = BackgroundSync(service=svc)
         await bg._tick()
+        # The stub is passed over without failing the tick: the configured source still syncs.
+        assert todoist.sync_calls == 1
     finally:
         await cache.close()
 
@@ -204,12 +207,18 @@ async def test_start_stop_clean(tmp_path) -> None:  # type: ignore[no-untyped-de
             "background_sync_interval_secs": 60,
         },
     )
+
+    def tickers() -> list[asyncio.Task[object]]:
+        return [t for t in asyncio.all_tasks() if t.get_name() == "aggregator-background-sync"]
+
     try:
         svc.start_background_sync()
-        svc.start_background_sync()  # idempotent
+        svc.start_background_sync()  # idempotent: still one ticker
         await asyncio.sleep(0)
+        (ticker,) = tickers()
         await svc.stop_background_sync()
         await svc.stop_background_sync()  # idempotent
+        assert ticker.done() and tickers() == []
     finally:
         await cache.close()
 

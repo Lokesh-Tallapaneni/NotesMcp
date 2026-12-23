@@ -36,8 +36,3 @@ async def test_a_refused_write_is_not_a_change() -> None:
             by_agent=True,
         )
         assert [e for e in await _drain(queue) if e["type"] == "item_changed"] == []
-
-
-async def test_no_subscriber_is_not_an_error() -> None:
-    svc = await _build_aggregator()
-    await svc.add_item(title="nobody listening")

@@ -19,7 +19,7 @@ _ISSUE = {
     "title": "Hello",
     "body": "World",
     "state": "open",
-    "assignees": [{"login": "Lokesh-Tallapaneni"}],
+    "assignees": [{"login": "octo-owner"}],
     "labels": [],
     "created_at": "2026-06-01T00:00:00Z",
     "updated_at": "2026-06-02T00:00:00Z",
@@ -49,7 +49,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[_ISSUE]))
-        result = await src.sync(since=None, identity="Lokesh-Tallapaneni")
+        result = await src.sync(since=None, identity="octo-owner")
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 1
@@ -70,7 +70,7 @@ async def test_github_sync_refuses_when_ratelimit_zero(cache: UnifiedCache) -> N
     # Force ratelimit_remaining to 0 (test-only access; the prod path drains
     # naturally via _record_rate_limit on real responses).
     src._client._ratelimit_remaining = 0
-    result = await src.sync(since=None, identity="Lokesh-Tallapaneni")
+    result = await src.sync(since=None, identity="octo-owner")
     assert result.outcome == "failed"
     assert "rate limit" in (result.error or "").lower() or result.error in {"AdapterError"}
 
@@ -88,7 +88,7 @@ async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[issue]))
-        await src.sync(since=None, identity="Lokesh-Tallapaneni")
+        await src.sync(since=None, identity="octo-owner")
     rows = await cache.find_item_rows(source="github")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
@@ -107,7 +107,7 @@ async def test_github_sync_emits_repo_project_and_assigns_item(cache: UnifiedCac
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[_ISSUE]))
-        await src.sync(since=None, identity="Lokesh-Tallapaneni")
+        await src.sync(since=None, identity="octo-owner")
     projects = await cache.list_project_rows(source="github")
     assert len(projects) == 1
     assert projects[0]["external_id"] == "owner/repo"
@@ -144,7 +144,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[issue]))
-        await src.sync(since=None, identity="Lokesh-Tallapaneni")
+        await src.sync(since=None, identity="octo-owner")
     rows = await cache.find_item_rows(source="github")
     meta = _json.loads(str(rows[0]["raw_payload"]))
     assert meta["state"] == "open"
@@ -152,7 +152,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
     assert meta["milestone"] == "v1.0"
     assert meta["comments"] == 7
     assert meta["work_item_type"] == "Issue"
-    assert meta["assignee"]["displayName"] == "Lokesh-Tallapaneni"
+    assert meta["assignee"]["displayName"] == "octo-owner"
     assert meta["created_by"]["displayName"] == "issue-reporter"
     item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
     assert len(item_tags) == 2  # bug + high-priority; blank and non-dict skipped
@@ -173,11 +173,11 @@ async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> N
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[_ISSUE]))
-        await src.sync(since=None, identity="Lokesh-Tallapaneni")
+        await src.sync(since=None, identity="octo-owner")
         first = await cache.list_project_rows(source="github")
         # Second sync, fresh source instance — the per-instance cache is empty
         # so this exercises the by-external_id lookup path.
         src2 = GitHubSource(source_context(cache, "github", settings))
-        await src2.sync(since=None, identity="Lokesh-Tallapaneni")
+        await src2.sync(since=None, identity="octo-owner")
     second = await cache.list_project_rows(source="github")
     assert [p["id"] for p in first] == [p["id"] for p in second]

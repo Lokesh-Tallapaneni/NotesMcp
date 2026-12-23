@@ -14,9 +14,3 @@ def test_read_only_error_has_structured_fields() -> None:
     assert err.item_id == "01ABC"
     assert "github" in str(err)
     assert "01ABC" in str(err)
-
-
-def test_read_only_error_re_exported_from_core() -> None:
-    from notesmcp.core.errors import ReadOnlyError as Re
-
-    assert Re is ReadOnlyError

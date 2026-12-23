@@ -111,13 +111,15 @@ async def test_align_is_idempotent_on_already_unified_db(tmp_path: Path) -> None
     await cache.open()
     try:
         await cache.migrate()
+        applied = await cache.list_schema_versions()
     finally:
         await cache.close()
 
     cache2 = make_cache(str(tmp_path / "u.db"))
     await cache2.open()
     try:
-        await cache2.migrate()  # must not raise on second open
+        await cache2.migrate()
+        assert await cache2.list_schema_versions() == applied
     finally:
         await cache2.close()
 

@@ -96,7 +96,7 @@ class SourceConformance:
         with self.upstream():
             await self._sync(source)
         assert len(self.expected_external_ids) > 1
-        assert len(opened) <= 1, f"{len(opened)} transactions for one page"
+        assert len(opened) == 1, f"{len(opened)} transactions for one page"
 
     async def test_failed_sync_keeps_the_cache_and_reports_the_error(
         self, cache: UnifiedCache

@@ -7,6 +7,7 @@ from pathlib import Path
 
 _WAIT = re.compile(r"wait_for_function\(\s*((?:\"[^\"]*\"\s*)+)", re.MULTILINE)
 _ASYNC = re.compile(r"\basync\b|\bfetch\(|\.then\(")
+_BROWSER = re.compile(r"importorskip\(\"playwright|^(?:from|import) playwright", re.MULTILINE)
 
 
 def test_no_wait_for_function_predicate_returns_a_promise() -> None:
@@ -17,3 +18,15 @@ def test_no_wait_for_function_predicate_returns_a_promise() -> None:
         if _ASYNC.search(match.group(1))
     ]
     assert found == [], "use _waits.wait_for_fetched for a predicate that awaits: " + str(found)
+
+
+def test_every_browser_test_file_is_marked_e2e() -> None:
+    """A file that drives a browser carries ``pytestmark = pytest.mark.e2e``, so ``-m "not e2e"``
+    really leaves the browser out (test_row_defaults once ran unmarked)."""
+    unmarked = [
+        path.name
+        for path in sorted(Path(__file__).parent.glob("test_*.py"))
+        if _BROWSER.search(text := path.read_text(encoding="utf-8"))
+        and not re.search(r"^pytestmark = .*pytest\.mark\.e2e", text, re.MULTILINE)
+    ]
+    assert unmarked == []

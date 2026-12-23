@@ -27,4 +27,8 @@ async def test_p3_default_sqlite_configuration_still_starts(
 ) -> None:
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "test-key")
     service, _ = await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
-    await service.cache.close()
+    try:
+        assert (tmp_path / "notes.db").is_file()
+        assert (await service.add_item(title="first")).title == "first"
+    finally:
+        await service.close()

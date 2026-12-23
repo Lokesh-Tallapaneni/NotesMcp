@@ -118,6 +118,8 @@ async def test_p9_fresh_database_and_memory_take_no_backup(tmp_path: Path) -> No
     await mem.open()
     await mem.migrate()
     await mem.close()
+    # Nothing to copy, so nothing lands beside the process either.
+    assert not list(Path.cwd().glob("*.bak"))
 
 
 @SQLITE_FILE_BACKUP

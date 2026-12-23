@@ -194,7 +194,9 @@ def test_archive_and_restore_round_trip_through_the_api(client) -> None:  # noqa
 
 
 def test_restore_of_an_unknown_item_is_404(client) -> None:  # noqa: F811
-    assert client.post("/api/v1/items/01NOSUCHITEM000000000000/restore", json={}).status_code == 404
+    # An item is restored by un-archiving it; the 404 must be the item's, not a missing route's.
+    r = client.patch("/api/v1/items/01NOSUCHITEM000000000000", json={"archived": False})
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
 
 
 # --- Projects, Tags, Activity, Sources -------------------------------------------------------

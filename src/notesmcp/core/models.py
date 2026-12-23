@@ -217,14 +217,6 @@ def validate_kept_comment_body(body: str) -> str:
     return body
 
 
-@dataclass(slots=True, frozen=True)
-class Dependency:
-    """Directed blocker → blocked relationship between two tasks."""
-
-    blocker_id: ItemId
-    blocked_id: ItemId
-
-
 OrderBy = Literal["created", "updated", "due", "title"]
 # How a text search orders its hits: by rank, by last edit (newest first) or by due date
 # (soonest first, undated last). Paging keeps the order, so a sort never covers one page alone.
