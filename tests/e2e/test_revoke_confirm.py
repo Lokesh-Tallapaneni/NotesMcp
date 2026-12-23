@@ -46,7 +46,9 @@ def _flow(server: Server) -> dict[str, object]:
         out["enabled_when_typed"] = go.is_enabled()
         go.click()
         page.locator(".toast", has_text="Revoked: ci-agent").wait_for()
-        # A revoked key waits behind Show revoked (C17), so the table shows the keys that work.
+        # A revoked key waits behind Show revoked (C17), so the table shows the keys that work. Its
+        # row fades out first (NM.ROW_EXIT_MS), so wait for it to leave.
+        sync_api.expect(page.locator("tr", has_text="ci-agent")).to_have_count(0)
         out["hidden_after"] = page.locator("tr", has_text="ci-agent").count()
         page.get_by_role("button", name="Show revoked (1)").click()
         out["row_state"] = page.locator("tr", has_text="ci-agent").inner_text()
