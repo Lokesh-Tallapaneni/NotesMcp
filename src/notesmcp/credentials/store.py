@@ -88,9 +88,13 @@ class CredentialStore:
         return mk
 
     async def set(self, source: str, key: str, value: str) -> None:
-        mk = await self._ready_key()
-        ct = encrypt(value, master_key=mk, salt=await self._install_salt())
-        await self._cache.set_credential(source, key, ct)
+        await self._ready_key()  # the slow derivations, before taking the writer
+        # Encrypted and written in one transaction, which a rotation's cannot interleave with:
+        # a value encrypted under the old key never lands after a rotation commits.
+        async with self._cache.transaction():
+            mk = await self._ready_key()
+            ct = encrypt(value, master_key=mk, salt=await self._install_salt())
+            await self._cache.set_credential(source, key, ct)
 
     async def get(self, source: str, key: str) -> str | None:
         mk = await self._ready_key()
@@ -164,22 +168,29 @@ class CredentialStore:
             # Rotation also draws a fresh salt, and rewrites legacy rows in the current format.
             salt = new_salt()
             await derive_key_off_loop(new_key, salt)
-            async with self._cache.transaction():
-                rows = await self._cache.list_credential_rows()
-                # Every row decrypts before anything is written: one bad row rotates nothing.
-                rewritten = [
-                    (
-                        source,
-                        key,
-                        encrypt(decrypt(ct, master_key=old), master_key=new_key, salt=salt),
+            previous = (self._master_key, self._salt, self._derived_for)
+            try:
+                async with self._cache.transaction():
+                    rows = await self._cache.list_credential_rows()
+                    # Every row decrypts before anything is written: one bad row rotates nothing.
+                    rewritten = [
+                        (
+                            source,
+                            key,
+                            encrypt(decrypt(ct, master_key=old), master_key=new_key, salt=salt),
+                        )
+                        for source, key, ct in rows
+                    ]
+                    await self._cache.replace_credential_ciphertexts(rewritten)
+                    await self._cache.set_app_setting(
+                        _SALT_KEY, base64.b64encode(salt).decode("ascii")
                     )
-                    for source, key, ct in rows
-                ]
-                await self._cache.replace_credential_ciphertexts(rewritten)
-                await self._cache.set_app_setting(_SALT_KEY, base64.b64encode(salt).decode("ascii"))
-            self._master_key = new_key
-            self._salt = salt
-            self._derived_for = new_key
+                    # Swapped before the commit, so a save waiting for the writer encrypts with
+                    # the new key; put back if the commit fails.
+                    self._master_key, self._salt, self._derived_for = new_key, salt, new_key
+            except BaseException:
+                self._master_key, self._salt, self._derived_for = previous
+                raise
             return len(rows)
 
 

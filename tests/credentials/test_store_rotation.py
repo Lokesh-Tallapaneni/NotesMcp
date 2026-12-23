@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -138,5 +139,36 @@ async def test_concurrent_rotations_serialize_via_lock(tmp_path: Path) -> None:
         # Final state is reachable with the last-written key.
         assert await store.get("github", "token") == "ghp_xxx"
         assert await store.get("notion", "token") == "secret_yyy"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_credential_saved_during_a_rotation_stays_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that encrypted under the old key must not land after the rotation commits."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="old-secret")
+        await store.set("github", "token", "ghp_aaa")
+        writing, release = asyncio.Event(), asyncio.Event()
+        real = cache.set_credential
+
+        async def held_write(source: str, key: str, ciphertext: str) -> None:
+            writing.set()
+            await release.wait()
+            await real(source, key, ciphertext)
+
+        monkeypatch.setattr(cache, "set_credential", held_write)
+        saving = asyncio.create_task(store.set("notion", "token", "secret_bbb"))
+        await writing.wait()
+        rotating = asyncio.create_task(store.rotate_master_key(new_key="new-secret"))
+        # A rotation that can commit before the save's write lands does so now.
+        await asyncio.wait({rotating}, timeout=1)
+        release.set()
+        await asyncio.gather(saving, rotating)
+        assert await store.get("notion", "token") == "secret_bbb"
+        assert await store.get("github", "token") == "ghp_aaa"
     finally:
         await cache.close()
