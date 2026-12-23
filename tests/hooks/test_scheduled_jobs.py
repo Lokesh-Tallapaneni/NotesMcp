@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -182,3 +184,57 @@ async def test_a_slow_job_holds_up_neither_the_others_nor_the_next_tick(
     assert started == ["a_download"]
     release.set()
     assert await first == ["a_download", "b_deliver"]
+
+
+async def test_two_ticks_at_once_run_a_due_job_once(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tick that is still reading last-run times must not let another pick the same job: it
+    ran twice and sent its webhooks twice (S6-02)."""
+    runs: list[str] = []
+
+    async def deliver(ctx: JobContext) -> None:
+        runs.append(ctx.name)
+        await asyncio.sleep(0.05)
+
+    jobs = ScheduledJobs(
+        (JobSpec(name="deliver", every=timedelta(minutes=1), run=deliver),),
+        cache=cache,
+        context=_context,
+    )
+    read = cache.get_app_setting
+    both_reading = asyncio.Barrier(2)
+
+    async def slow_read(key: str) -> str | None:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(0.5):
+                await both_reading.wait()  # both ticks are past their "already running?" check
+        return await read(key)
+
+    monkeypatch.setattr(cache, "get_app_setting", slow_read)
+    await asyncio.gather(jobs.run_due(NOW), jobs.run_due(NOW))
+    assert runs == ["deliver"]
+
+
+async def test_a_failed_selection_leaves_no_job_marked_running(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs: list[str] = []
+
+    async def deliver(ctx: JobContext) -> None:
+        runs.append(ctx.name)
+
+    jobs = ScheduledJobs(
+        (JobSpec(name="deliver", every=timedelta(minutes=1), run=deliver),),
+        cache=cache,
+        context=_context,
+    )
+
+    async def broken(key: str) -> str | None:
+        raise RuntimeError("database busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "get_app_setting", broken)
+        with pytest.raises(RuntimeError):
+            await jobs.run_due(NOW)
+    assert await jobs.run_due(NOW) == ["deliver"] and runs == ["deliver"]

@@ -47,17 +47,21 @@ class ScheduledJobs:
 
     async def run_due(self, now: datetime, *, wanted: frozenset[str] = frozenset()) -> list[str]:
         """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run."""
+        # Claimed before the first await: a tick running meanwhile skips these instead of picking
+        # the same job and running it (and sending its webhooks) a second time.
+        candidates = [spec for spec in self._specs if spec.name not in self._running]
+        self._running.update(spec.name for spec in candidates)
         due: list[JobSpec] = []
-        for spec in self._specs:
-            if spec.name in self._running:
-                continue
-            last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
-            # A last run in the future means the clock went back: run rather than wait it out.
-            early = spec.name in wanted
-            if not early and last is not None and _not_due(datetime.fromisoformat(last), now, spec):
-                continue
-            due.append(spec)
-        self._running.update(spec.name for spec in due)
+        try:
+            for spec in candidates:
+                last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
+                # A last run in the future means the clock went back: run rather than wait it out.
+                early = spec.name in wanted
+                if early or last is None or not _not_due(datetime.fromisoformat(last), now, spec):
+                    due.append(spec)
+        finally:
+            # Not due, or never reached because the selection failed: free for a later tick.
+            self._running.difference_update(s.name for s in candidates if s not in due)
         await asyncio.gather(*(self._run_one(spec, now) for spec in due))
         return [spec.name for spec in due]
 
