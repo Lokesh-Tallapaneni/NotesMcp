@@ -135,15 +135,19 @@ class CredentialStore:
         rows = await self._cache.list_credential_rows(source)
         return {k: self._decrypt(ct, mk) for (_, k, ct) in rows}
 
-    def _decrypt(self, ciphertext: bytes, current: str) -> str:
-        """A row under the current key, or under the one before the last rotation (a row read
-        while that rotation had not committed yet)."""
-        try:
-            return decrypt(ciphertext, master_key=current)
-        except CredentialsUnreadableError:
-            if self._previous_key is None or self._previous_key == current:
-                raise
-            return decrypt(ciphertext, master_key=self._previous_key)
+    def _decrypt(self, ciphertext: bytes, captured: str) -> str:
+        """A row under one of the keys this store holds: the one the read started with, the one
+        current now (a rotation that failed at commit put the old one back meanwhile), or the
+        one before the last rotation (a row read before that rotation committed)."""
+        keys = dict.fromkeys(k for k in (captured, self._master_key, self._previous_key) if k)
+        unreadable: CredentialsUnreadableError | None = None
+        for key in keys:
+            try:
+                return decrypt(ciphertext, master_key=key)
+            except CredentialsUnreadableError as e:
+                unreadable = unreadable or e
+        assert unreadable is not None  # captured is a key, so one was tried
+        raise unreadable
 
     async def has_credentials(self) -> bool:
         """Whether any credential is stored; works on a locked store."""

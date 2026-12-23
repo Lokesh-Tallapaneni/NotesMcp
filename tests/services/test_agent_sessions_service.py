@@ -207,6 +207,19 @@ async def test_delete_while_working(env: Env) -> None:
     assert not (env.tmp / "agents" / view.id).exists()
 
 
+async def test_a_rename_messaging_refuses_leaves_the_agent_named_as_it_was(env: Env) -> None:
+    """The managed name was saved before messaging checked it, so a refused name left the two
+    disagreeing: the agent row renamed, its messaging name not."""
+    first = await env.create("Reviewer")
+    second = await env.create("Writer")
+    with pytest.raises(ValidationError, match="already called"):
+        await svc.update_agent(env.agg, env.sup, second.id, name="Reviewer.")
+    row = await env.agg.cache.agents.get_managed_agent(second.id)
+    agent = await env.agg.cache.agents.get_agent(second.key_prefix)
+    assert row is not None and row.name == "Writer" and agent["display_name"] == "Writer"
+    assert (await env.agg.cache.agents.get_managed_agent(first.id)).name == "Reviewer"  # type: ignore[union-attr]
+
+
 async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
     view = await env.create()
     await until(lambda: env.sup.state_of(view.id) == "idle")

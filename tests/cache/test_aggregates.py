@@ -84,4 +84,4 @@ async def test_an_impossible_due_date_does_not_fail_the_summary(cache: UnifiedCa
     await cache.upsert_item(id="odd", source="local", external_id=None, title="o", is_task=True)
     await _set(cache, "odd", "due_at", "2026-02-31T10:00:00+00:00")
     rows = await cache.count_grouped(["due_week"], day_start=_DAY_START, zone="UTC")
-    assert sum(r["count"] for r in rows) == 1
+    assert [(r["group"], r["count"]) for r in rows] == [(["No due date"], 1)]

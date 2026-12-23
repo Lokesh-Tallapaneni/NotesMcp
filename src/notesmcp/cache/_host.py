@@ -22,7 +22,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.storage.console import SqlConsole
 from notesmcp.storage.contract import Backend, Database
-from notesmcp.storage.migrations import REBUILD_MARK, baseline_migration, pending_migrations
+from notesmcp.storage.migrations import (
+    REBUILD_MARK,
+    baseline_migration,
+    newer_schema_error,
+    newest_known,
+    pending_migrations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +106,7 @@ class CacheBase(CacheRepository):
         self._root: CacheBase = self
 
     async def open(self) -> None:
+        self._db.expect_schema_at_most(newest_known(self._migrations_dir()))
         await self._db.open()
 
     async def close(self) -> None:
@@ -131,6 +138,7 @@ class CacheBase(CacheRepository):
         if not applied:
             applied = await self._apply_baseline(directory)
         pending = pending_migrations(directory, applied)
+        known = newest_known(directory)
         backup = None
         if pending and applied:
             backup = await db.backup_before_migrate(pending[-1][0])
@@ -141,6 +149,11 @@ class CacheBase(CacheRepository):
                 async with db.migration_block(rebuild=REBUILD_MARK.search(sql) is not None):
                     # Another process on the same SQLite file may have applied it while this one
                     # waited for the write lock; ``pending`` was read before that lock.
+                    # A newer NotesMCP may have upgraded past this binary meanwhile: refused
+                    # first, before a version it applied is skipped as done.
+                    top = await db.fetch_one("SELECT MAX(version) FROM _schema_version")
+                    if top is not None and top[0] is not None and int(top[0]) > known:
+                        raise newer_schema_error(int(top[0]), known)
                     if await db.fetch_one(
                         "SELECT 1 FROM _schema_version WHERE version = ?", (version,)
                     ):
@@ -150,6 +163,8 @@ class CacheBase(CacheRepository):
                         "INSERT INTO _schema_version (version, applied_at) VALUES (?, ?)",
                         (version, datetime.now(UTC).isoformat()),
                     )
+            except ConfigError:
+                raise  # the refusal of a newer database, as it is: no migration failed
             except NotesMCPError as e:
                 kept = f". Your data from before the upgrade is in {backup}" if backup else ""
                 reason = (

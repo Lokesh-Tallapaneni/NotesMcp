@@ -514,6 +514,11 @@ async def update_agent(
                 update["settings"] = settings
             if update:
                 await agg.cache.agents.update_managed_agent(agent_id, **update)
+            if "name" in fields:
+                # In the same transaction: a name messaging refuses leaves the agent unrenamed.
+                await messaging.register(
+                    agg.cache, prefix=row.key_prefix, display_name=fields["name"]
+                )
             if switch:
                 # Another provider cannot resume these sessions; each conversation starts anew.
                 await agg.cache.agents.delete_chat_sessions(agent_id)
@@ -526,8 +531,6 @@ async def update_agent(
             await sup.restart_agent(agent_id)
     else:
         await sup.restart_agent(agent_id, before_start=apply)
-    if "name" in fields:
-        await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
     return await get_agent(agg, sup, agent_id, local=True)
 
 

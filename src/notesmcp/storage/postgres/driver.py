@@ -23,6 +23,7 @@ from psycopg.pq import TransactionStatus
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.storage.base import DriverBase
 from notesmcp.storage.contract import Backend, Cursor, Database, Params, Row
+from notesmcp.storage.migrations import newer_schema_error
 from notesmcp.storage.portable import to_pyformat
 from notesmcp.storage.postgres.errors import translate
 from notesmcp.storage.postgres.readers import CHECK_AFTER_S, ReaderPool, is_alive
@@ -146,6 +147,9 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             await self._check_server(self._writer)
             await self._take_server_lock(self._writer)
             await self._create_schema(self._writer)
+            # Before the functions are reinstalled: a database a newer NotesMCP upgraded keeps
+            # its own functions (and the indexes built on them) when this one refuses it.
+            await self._refuse_newer_schema(self._writer)
             await self._install_functions(self._writer)
             self._shared = await self._connect()
             self._pool = ReaderPool(
@@ -228,6 +232,19 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                 f"create it once (CREATE SCHEMA {SCHEMA} AUTHORIZATION <user>) or grant CREATE "
                 "on the database"
             ) from e
+
+    async def _refuse_newer_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        if self._schema_ceiling is None:
+            return
+        found = await conn.execute(f"SELECT to_regclass('{SCHEMA}._schema_version')")
+        exists = await found.fetchone()
+        if exists is None or exists[0] is None:
+            return  # a new database
+        top = await conn.execute(f"SELECT MAX(version) FROM {SCHEMA}._schema_version")
+        row = await top.fetchone()
+        highest = int(row[0]) if row is not None and row[0] is not None else 0
+        if highest > self._schema_ceiling:
+            raise newer_schema_error(highest, self._schema_ceiling)
 
     async def _install_functions(self, conn: psycopg.AsyncConnection[Any]) -> None:
         sql = resources.files(__package__).joinpath("functions.sql").read_text(encoding="utf-8")

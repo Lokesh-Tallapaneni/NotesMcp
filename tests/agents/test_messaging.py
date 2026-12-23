@@ -767,6 +767,25 @@ async def test_names_of_symbols_only_are_told_apart(cache: UnifiedCache) -> None
         await register(cache, prefix="c", display_name="\U0001f40d")
 
 
+async def test_names_a_mention_cannot_tell_apart_are_one_name(cache: UnifiedCache) -> None:
+    """Two names with different words but the same casefolded text (a combining iota and a
+    capital iota) would let @mentions pick the wrong agent."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="\u0345x")
+    with pytest.raises(ValidationError, match="already called"):
+        await register(cache, prefix="b", display_name="\u0399x")
+
+
+async def test_an_agent_keeps_its_unchanged_name_beside_a_lookalike(cache: UnifiedCache) -> None:
+    """Two agents named before names were compared as words may now look alike; each still
+    registers again under its own name."""
+    await _agent_key(cache, "a")
+    await _agent_key(cache, "b")
+    await register(cache, prefix="a", display_name="Reviewer")
+    await cache.agents.upsert_agent("b", "Reviewer.", "2026-12-01T00:00:00+00:00")  # older rule
+    assert (await register(cache, prefix="b", display_name="Reviewer.")).display_name
+
+
 async def test_a_name_with_different_words_is_free(cache: UnifiedCache) -> None:
     await _agent_key(cache, "a")
     await register(cache, prefix="a", display_name="Reviewer")

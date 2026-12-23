@@ -206,14 +206,20 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
 
     A keyless MCP session holds no name: it cannot prove it is the client that used one before.
     """
-    # Compared as a reader sees them, so a lookalike of another agent's name is taken too.
-    words = _name_match(name)
+    # Compared as a reader sees them, so a lookalike of another agent's name is taken too; and
+    # as @mentions read them (casefolded), so a mention can never pick the wrong agent.
+    words, folded = _name_match(name), name.casefold()
     if _is_reserved(name):
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
+    current = await cache.agents.get_agent(prefix)
+    if current is not None and current["display_name"] == name:
+        return  # its own name, unchanged: kept even where names now compare closer than before
     for other, other_name in (await cache.agents.list_keyed_agent_names(_now_iso())).items():
-        if other != prefix and _name_match(other_name) == words:
+        if other != prefix and (
+            _name_match(other_name) == words or other_name.casefold() == folded
+        ):
             raise ValidationError(
                 field="display_name", reason=f"another agent is already called {other_name!r}"
             )
