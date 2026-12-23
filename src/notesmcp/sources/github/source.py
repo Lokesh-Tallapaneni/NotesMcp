@@ -62,6 +62,9 @@ _LISTED_AT_KEY = "listed_at"
 
 _COMMENT_PAGE = 100  # GitHub's largest page
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# Qualifiers that choose where GitHub searches; repeated ones are ORed, so typed ones would widen
+# a search past the configured owners. A quoted value counts as one.
+_SCOPE_QUALIFIER = re.compile(r'(?i)(?<!\S)-?(?:repo|org|user):(?:"[^"]*"|\S*)')
 
 
 class GitHubSource(BaseSource):
@@ -733,7 +736,8 @@ class GitHubSource(BaseSource):
                 qualifiers.append(f"repo:{owner}")
                 continue
             qualifiers.append(f"{await self._owner_kind(owner)}:{owner}")
-        query = f"{text} is:issue {' '.join(qualifiers)}".strip()
+        typed = " ".join(_SCOPE_QUALIFIER.sub(" ", text).split())
+        query = f"{typed} is:issue {' '.join(qualifiers)}".strip()
         per_page = max(1, min(limit, 100))
         resp = await self._client.get("/search/issues", params={"q": query, "per_page": per_page})
         body = self._client.parse_json(resp, what="issue search")
@@ -741,6 +745,8 @@ class GitHubSource(BaseSource):
         hits = []
         for item in items if isinstance(items, list) else []:
             repo_full = str(item.get("repository_url", "")).split("/repos/", 1)[-1]
+            if not self._repo_is_configured(repo_full):
+                continue  # whatever the query did, only the configured owners are answered
             hits.append(
                 RemoteHit(
                     source=GITHUB_SPEC.name,

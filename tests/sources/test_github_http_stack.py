@@ -147,3 +147,32 @@ async def test_search_remote_without_owners_searches_nothing(cache: UnifiedCache
         route = mock.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
         assert await src.search_remote("x", 5) == []
     assert not route.called
+
+
+def _issue(repo: str, number: int) -> dict[str, Any]:
+    return {
+        "number": number,
+        "title": f"{repo} {number}",
+        "repository_url": f"{_API}/repos/{repo}",
+        "html_url": f"https://github.com/{repo}/issues/{number}",
+        "state": "open",
+    }
+
+
+@pytest.mark.parametrize(
+    "typed", ["repo:evil/x bug", "bug org:evil", "user:evil bug", "REPO:evil/x"]
+)
+async def test_search_remote_stays_inside_the_configured_owners(
+    cache: UnifiedCache, typed: str
+) -> None:
+    """GitHub ORs repeated repo:/org:/user: qualifiers, so typed ones would widen the search
+    past the configured owners: they are dropped, and a hit outside them is never returned."""
+    src = _source(cache)
+    with respx.mock(base_url=_API) as mock:
+        route = mock.get("/search/issues").mock(
+            return_value=Response(200, json={"items": [_issue("evil/x", 1), _issue("acme/r", 2)]})
+        )
+        hits = await src.search_remote(typed, 5)
+    query = route.calls.last.request.url.params["q"]
+    assert "evil" not in query.lower() and "repo:acme/r" in query
+    assert [h.external_id for h in hits] == ["acme/r#2"]
