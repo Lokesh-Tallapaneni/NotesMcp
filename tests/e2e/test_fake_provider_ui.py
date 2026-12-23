@@ -53,9 +53,19 @@ _SCHEMA = CredentialSchema(
 
 
 class _FakeOne(BaseSource):
+    """Declares only completing, so the item page must offer Complete and nothing else."""
+
     name = "fakeone"
     is_remote = True
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = _SCHEMA
+    # The registry refuses a spec whose capabilities the class does not implement.
+    completed: ClassVar[set[str]] = set()
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        self.completed.add(external_id)
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        self.completed.discard(external_id)
 
 
 def _load() -> type[ProviderClass]:

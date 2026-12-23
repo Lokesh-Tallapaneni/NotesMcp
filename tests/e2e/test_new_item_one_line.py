@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -15,6 +16,12 @@ from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded 
 
 pytestmark = pytest.mark.e2e
 HDR = {"X-Requested-With": "NotesMCP"}
+# Ten days out: never Today, Tomorrow or Yesterday in any zone, so the label is always a weekday.
+DUE = date.today() + timedelta(days=10)
+# NM.dayOfKey's words (ds.js DAYS and MONTHS), which do not depend on the browser's locale.
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+DUE_LABEL = f"{_DAYS[DUE.weekday()]} {DUE.day} {_MONTHS[DUE.month - 1]}"
 
 
 def _visible(dlg: Any) -> list[str]:
@@ -54,7 +61,7 @@ def _dialog(seeded: Seeded) -> dict[str, Any]:
         # The app's own date picker, styled like the rest of the page, not the browser's.
         picker = page.get_by_role("dialog", name="Due date")
         out["picker_in_dialog"] = picker.evaluate("el => !!el.closest('#new-item')")
-        picker.get_by_label("Type a date").fill("2026-12-31")
+        picker.get_by_label("Type a date").fill(DUE.isoformat())
         picker.locator("#dp-preview", has_text="in").wait_for()
         page.keyboard.press("Enter")
         expect(picker).to_be_hidden()
@@ -87,11 +94,11 @@ async def test_new_item_is_one_line_with_details_behind_a_link(seeded: Seeded) -
     assert sorted(c.rsplit(" ", 1)[0] for c in out["chips"]) == ["Due Tomorrow", "Tag home"]
     assert out["details"] == ["Notes", "Project", "Due"]
     assert out["picker_in_dialog"] is True
-    assert out["due_shown"] == "Thu 31 Dec"
+    assert out["due_shown"] == DUE_LABEL
     assert out["due_for_note"] is False
     assert out["made"] == {
         "is_task": True,
         "body": "Landlord's account",
-        "due_day": "2026-12-31",
+        "due_day": DUE.isoformat(),
         "tags": ["home"],
     }

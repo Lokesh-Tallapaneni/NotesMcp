@@ -524,7 +524,9 @@ async def test_the_palette_and_an_empty_search_create_what_was_typed(seeded: See
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _create_from_palette_and_search(seeded)
     )
-    rows = [r for r in out["rows"] if r != "See all results"]
+    # Create is the last entry before the Search page link ("See all results for …"), which may
+    # still be on its way when the rows are read.
+    rows = [r for r in out["rows"] if not r.startswith("See all results")]
     assert rows[-1].startswith("Create task"), out["rows"]
     assert out["palette_made"] == [(True, 1)], out
     assert out["filter_offer"] == 0

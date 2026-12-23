@@ -108,12 +108,32 @@ def _a_postgres_database_per_test() -> Iterator[None]:
     forget_test_paths()
 
 
+# How the test run is configured (CI, wt.sh); any other NOTESMCP_ variable is the developer's.
+_RUN_SETTINGS = frozenset(
+    {"NOTESMCP_SKIP_POSTGRES", "NOTESMCP_TEST_DATABASE", "NOTESMCP_TEST_POSTGRES_URL"}
+)
+
+
 @pytest.fixture(scope="session", autouse=True)
-def _test_client_host_names_are_declared() -> Iterator[None]:
-    """The in-process test client sends ``Host: testserver``; the server trusts it only when
-    declared, as an operator declares a LAN name. Session-wide, so module fixtures see it too."""
+def _tests_start_from_a_clean_environment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Settings see only what a test sets: never the developer's NOTESMCP_ variables, the ``.env``
+    in the folder pytest started in, or the real config folder and its master.key.
+
+    Session-wide, so module fixtures see it too, and subprocesses inherit the environment and the
+    empty working folder. The in-process test client sends ``Host: testserver``; the server
+    trusts it only when declared, as an operator declares a LAN name.
+    """
+    start = tmp_path_factory.mktemp("clean-start")
+    (start / "config").mkdir()
     with pytest.MonkeyPatch.context() as patch:
+        for name in [n for n in os.environ if n.startswith("NOTESMCP_")]:
+            if name not in _RUN_SETTINGS:
+                patch.delenv(name)
+        patch.setenv("NOTESMCP_CONFIG_DIR", str(start / "config"))
         patch.setenv("NOTESMCP_ALLOWED_HOSTS", "testserver,testclient")
+        patch.chdir(start)
         yield
 
 

@@ -487,7 +487,9 @@
   },
   "GET /api/v1/agent-chats": {
    "params": [
-    "query:archived"
+    "query:archived",
+    "query:cursor",
+    "query:limit"
    ],
    "body": [],
    "response": [

@@ -6,8 +6,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import Any, TypedDict
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import row_ref
+from notesmcp.aggregator import AggregatorService, row_ref
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.core.wikilinks import plain_title

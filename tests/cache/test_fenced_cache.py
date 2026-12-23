@@ -238,7 +238,7 @@ def _names_in(node: ast.AST) -> set[str]:
 def _unfenced_scoped_reads() -> set[str]:
     reads: dict[str, ast.AST] = {}
     writes_named: set[str] = set()
-    for path in sorted(pathlib.Path("src/notesmcp/cache").glob("*.py")):
+    for path in sorted((pathlib.Path(__file__).parents[2] / "src/notesmcp/cache").glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue

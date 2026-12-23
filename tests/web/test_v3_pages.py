@@ -64,8 +64,9 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     assert by_title["Blocked"]["status"] == "waiting"
     assert by_title["Blocked"]["waiting_on"] == 1
     assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tag_names"] == ["errand"]
-    assert data["counts"]["all"] == 3 and data["counts"]["overdue"] == 1
-    assert data["counts"]["waiting"] == 1 and data["counts"]["no_due"] == 2
+    # tab_counts count every row, not only the page (counts was dropped for that, PERF-305).
+    assert data["tab_counts"]["all"] == 3 and data["tab_counts"]["overdue"] == 1
+    assert data["tab_counts"]["waiting"] == 1 and data["tab_counts"]["nodue"] == 2
 
 
 def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noqa: F811
@@ -81,7 +82,8 @@ def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noq
 
 def test_tasks_view_is_empty_for_a_fresh_workspace(client) -> None:  # noqa: F811
     data = client.get("/api/ui/tasks/view").json()
-    assert data["items"] == [] and data["counts"] == {} and data["next_cursor"] is None
+    assert data["items"] == [] and data["next_cursor"] is None
+    assert data["tab_counts"] == dict.fromkeys(("all", "overdue", "today", "waiting", "nodue"), 0)
 
 
 # --- /api/ui/today/view ------------------------------------------------------------------------
