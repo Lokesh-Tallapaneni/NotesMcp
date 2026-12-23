@@ -283,3 +283,25 @@ async def test_records_named_by_id_are_read_in_one_go(
     )
     assert [r["id"] for r in picked] == ids and missing == ["rec_missing"]
     assert one_by_one == []
+
+
+async def test_a_bulk_delete_holds_the_writer_one_batch_at_a_time(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It held one transaction for every selected record (up to 1,000), so every other write
+    waited; the other bulk actions already go in batches of 100 (S1-05)."""
+    project = await _project(agg)
+    ids = await _companies(agg, project, *(f"Co {n}" for n in range(2 * record_bulk.BATCH + 5)))
+    opened = 0
+    real = agg.cache.transaction
+
+    def counting() -> Any:
+        nonlocal opened
+        if agg.cache._db.current_block() is None:  # a top-level block, not a savepoint
+            opened += 1
+        return real()
+
+    monkeypatch.setattr(agg.cache, "transaction", counting)
+    gone = await _bulk(agg, project, "Company", "delete", ids=ids)
+    assert all(r.ok for r in gone.results)
+    assert opened == 3

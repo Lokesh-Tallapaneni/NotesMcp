@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -160,7 +161,12 @@ class WriteBase(WriteGate):
             )
 
     async def _body_changed(self, item_id: str, body: str, *, op: str, source: str) -> None:
-        await self._body_hooks(BodyChanged(item_id, source, op, body, self._clock()))
+        """Run the body hooks once the write is stored: after the open transaction commits, or
+        now when none is open. Still before the write returns, but never holding the database
+        writer (wikilinks parses Markdown for up to 30 s); the runner logs a failure, never
+        raises it, so a committed write is never reported as failed."""
+        event = BodyChanged(item_id, source, op, body, self._clock())
+        await self._cache.defer_until_commit(functools.partial(self._body_hooks, event))
 
     async def _write_local_row(self, merged: dict[str, Any]) -> None:
         """Persist an existing local row using the merged dict."""

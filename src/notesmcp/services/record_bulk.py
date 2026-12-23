@@ -128,16 +128,19 @@ async def _delete_all(
     pending = records
     for _ in range(_DELETE_PASSES):
         still: list[dict[str, Any]] = []
-        async with agg.cache.transaction():
-            for record in pending:
-                record_id = str(record["id"])
-                refusal = await referrer_refusal(agg, record_id)
-                if refusal is not None:
-                    outcome[record_id] = _failed(record_id, refusal)
-                    still.append(record)
-                    continue
-                await agg.cache.records.delete_record(record_id)
-                outcome[record_id] = BulkItemResult(item_id=record_id, source="", ok=True)
+        for start in range(0, len(pending), BATCH):
+            # A transaction per batch, as the other bulk actions: the writer is never held for
+            # the whole selection (up to 1,000 records) at once.
+            async with agg.cache.transaction():
+                for record in pending[start : start + BATCH]:
+                    record_id = str(record["id"])
+                    refusal = await referrer_refusal(agg, record_id)
+                    if refusal is not None:
+                        outcome[record_id] = _failed(record_id, refusal)
+                        still.append(record)
+                        continue
+                    await agg.cache.records.delete_record(record_id)
+                    outcome[record_id] = BulkItemResult(item_id=record_id, source="", ok=True)
         if len(still) in (0, len(pending)):
             break
         pending = still
