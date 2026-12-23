@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import timedelta, tzinfo
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._change_log import (
     _record_change,
@@ -23,7 +23,7 @@ from notesmcp.core.clock import Clock
 from notesmcp.core.ids import ItemId
 from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider
-from notesmcp.security.scope import guard_methods
+from notesmcp.security.scope import guard_methods, require_key_checked_in
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.people import PeopleCollaborator
@@ -34,9 +34,17 @@ from notesmcp.aggregator.provider_writes import ProviderWrites
 from notesmcp.aggregator.state_writes import StateWrites
 
 
-def _whole_write(self: Any) -> AbstractAsyncContextManager[None]:
-    """One write with its change-log record, which a database handoff waits for or refuses."""
-    return cast("AbstractAsyncContextManager[None]", self._cache.claim_write())
+@asynccontextmanager
+async def _whole_write(self: Any) -> AsyncIterator[None]:
+    """One write with its change-log record, which a database handoff waits for or refuses.
+
+    Its key must have been checked since the database last changed hands here; while the write
+    is claimed, it cannot change hands again.
+    """
+    cache = self._cache
+    async with cache.claim_write():
+        require_key_checked_in(cache.get_ownership_epoch())
+        yield
 
 
 @guard_methods(

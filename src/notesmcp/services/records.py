@@ -293,6 +293,7 @@ async def _write_once(
     while handing over.
     """
     async with agg.cache.claim_write(), agg.cache.transaction():
+        scope.require_key_checked_in(agg.cache.get_ownership_epoch())
         return await write_locked(
             agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
         )

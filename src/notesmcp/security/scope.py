@@ -18,7 +18,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, TypeVar
 
-from notesmcp.core.errors import NotesMCPError, NotFoundError
+from notesmcp.core.errors import DatabaseBusyError, NotesMCPError, NotFoundError
 from notesmcp.core.fence import Fence
 
 __all__ = [
@@ -117,6 +117,27 @@ class Actor:
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
 # The call a change belongs to: set by each transport's entry point and by the background loop.
 _REQUEST_ID: ContextVar[str | None] = ContextVar("notesmcp_request_id", default=None)
+# The database ownership epoch this request's API key was checked in; None when none was.
+_KEY_EPOCH: ContextVar[int | None] = ContextVar("notesmcp_key_epoch", default=None)
+
+
+def note_key_checked(epoch: int) -> None:
+    """Record that this request's key was checked while the database's ownership epoch was so."""
+    _KEY_EPOCH.set(epoch)
+
+
+def require_key_checked_in(epoch: int) -> None:
+    """Refuse a write whose key was checked before the database last changed hands here.
+
+    A server that took its Postgres database back may meet a request authenticated before the
+    other server revoked or narrowed the key; checked again, it gets the current answer.
+    """
+    seen = _KEY_EPOCH.get()
+    if seen is not None and seen != epoch:
+        raise DatabaseBusyError(
+            backend="handoff",
+            message="the server changed hands while this request waited; try again",
+        )
 
 
 def current_actor() -> Actor | None:

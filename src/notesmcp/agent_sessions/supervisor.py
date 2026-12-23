@@ -192,7 +192,10 @@ class Supervisor:
             renewer.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await renewer
-        await self._halt_all()
+        if self._database_is_ours():
+            await self._halt_all()
+        else:
+            await self._drop_workers()  # a handed-over server writes nothing
         while self._cleanups:
             await asyncio.gather(*self._cleanups, return_exceptions=True)
         if self._claimed:
@@ -404,9 +407,11 @@ class Supervisor:
         await worker.shutdown()
         try:
             await worker.close_working_turns(reason, settle=settle)
-        except ClaimLostError:
-            return  # another server runs the agents now and closes what was left
-        await self._host.cache.agents.update_managed_agent(agent_id, state="stopped")
+            await self._host.cache.agents.update_managed_agent(agent_id, state="stopped")
+        except (ClaimLostError, DatabaseBusyError):
+            # Another server runs the agents now, or this one handed its database over: the next
+            # owner closes what was left.
+            return
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 
     def _database_is_ours(self) -> bool:
@@ -483,9 +488,11 @@ class Supervisor:
                         await self._begin_running()
                 except Exception:
                     # The database refused (a handoff again) or failed: try on the next tick. A
-                    # claim taken but not started is renewed, and starts once renewal works.
+                    # claim taken but not started is renewed, and starts once renewal works; a
+                    # paused supervisor has no workers, so drop any that did start.
                     logger.exception("agent_claim_retry_failed")
                     if self._claimed:
+                        await self._drop_workers()
                         self._paused = True
                 continue
             if not self._database_is_ours():
@@ -511,8 +518,14 @@ class Supervisor:
                 continue
             renewed = time.monotonic()
             if self._paused:
+                try:
+                    await self._launch_enabled()
+                except Exception:
+                    # Stay paused, without half the workers: the next renewal tries again.
+                    logger.exception("agent_launch_after_renewal_failed")
+                    await self._drop_workers()
+                    continue
                 self._paused = False
-                await self._launch_enabled()
 
     async def _give_up(self) -> None:
         """Another server holds the claim: stop the agents here without writing anything."""

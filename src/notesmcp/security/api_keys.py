@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.fence import Fence
-from notesmcp.security.scope import KINDS, Actor
+from notesmcp.security.scope import KINDS, Actor, note_key_checked
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -266,7 +266,10 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     epoch = cache.get_ownership_epoch()
     cached = verify_cache.entries.get(secret_hash)
     if cached is not None and cached[1] > now_mono and cached[2] == epoch:
-        return None if cached[0].is_expired else cached[0]
+        if cached[0].is_expired:
+            return None
+        note_key_checked(epoch)
+        return cached[0]
 
     row = await cache.get_active_api_key(prefix)
     if row is None:
@@ -293,6 +296,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     verify_cache.store(
         secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
     )
+    note_key_checked(epoch)
     return key
 
 

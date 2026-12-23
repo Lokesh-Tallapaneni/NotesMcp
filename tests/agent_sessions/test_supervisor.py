@@ -2410,3 +2410,73 @@ async def test_a_handed_over_server_shuts_down_without_writing(
     await sup.stop()
     row = await env.cache.get_app_setting_row("agent_supervisor")
     assert row is not None, "the claim is left to lapse, not deleted"
+
+
+async def test_a_server_that_handed_its_postgres_database_over_stops_cleanly(
+    tmp_path: Path, postgres_container: Any
+) -> None:
+    """A real handover with an agent still running: stop() writes nothing and leaves the claim."""
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    cache = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await cache.open()
+    replacement = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    try:
+        await cache.migrate()
+        agg = AggregatorService(
+            cache=cache,
+            sources={"local": LocalSource(source_context(cache, "local"))},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key="agent-sessions-test-key"),
+        )
+        env = Env(agg=agg, wake=WakeRegistry(), scripts={}, tmp=tmp_path)
+        agent = await env.add_agent("Planner")
+        sup = env.make_supervisor()
+        await sup.start()
+        await until(lambda: sup.state_of(agent) == "idle")
+        await asyncio.wait_for(replacement.open(), 20)  # the old one hands the database over
+        await sup.stop()  # before its renewal noticed: a worker is still there
+        row = await replacement.get_app_setting_row("agent_supervisor")
+        assert row is not None, "the claim is left to lapse, not deleted"
+    finally:
+        await replacement.close()
+        await cache.close()
+
+
+async def test_a_failed_restart_after_renewal_is_tried_again(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The renewal loop must outlive a start that fails, and try it on the next renewal."""
+    from notesmcp.core.errors import DatabaseBusyError
+
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    handed_over = True
+
+    def refusing(self: Any) -> None:
+        if handed_over:
+            raise DatabaseBusyError(backend="postgres", message="handing over")
+
+    monkeypatch.setattr(type(env.cache), "ensure_accepts_writes", refusing)
+    await until(lambda: sup.state_of(agent) == "stopped", timeout=5)
+    failures = 1
+    agents_store = type(env.cache.agents)
+    listed = agents_store.list_managed_agents
+
+    async def failing_once(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise DatabaseBusyError(backend="postgres", message="busy")
+        return await listed(self, *args, **kwargs)
+
+    monkeypatch.setattr(agents_store, "list_managed_agents", failing_once)
+    handed_over = False
+    await until(lambda: sup.state_of(agent) == "idle", timeout=5)
+    assert failures == 0
