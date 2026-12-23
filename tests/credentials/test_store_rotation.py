@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -163,12 +164,42 @@ async def test_a_credential_saved_during_a_rotation_stays_readable(
         monkeypatch.setattr(cache, "set_credential", held_write)
         saving = asyncio.create_task(store.set("notion", "token", "secret_bbb"))
         await writing.wait()
+        # The save is released the moment the rotation asks for the writer (past its key
+        # derivation): a save not holding the writer then has to wait for the rotation's commit
+        # and writes its old-key row after it; one holding it makes the rotation wait.
+        entering = asyncio.Event()
+        real_transaction = cache.transaction
+
+        def watched_transaction() -> Any:
+            entering.set()
+            return real_transaction()
+
+        monkeypatch.setattr(cache, "transaction", watched_transaction)
         rotating = asyncio.create_task(store.rotate_master_key(new_key="new-secret"))
-        # A rotation that can commit before the save's write lands does so now.
-        await asyncio.wait({rotating}, timeout=1)
+        await asyncio.wait_for(entering.wait(), timeout=30)  # a failure bound only
         release.set()
         await asyncio.gather(saving, rotating)
-        assert await store.get("notion", "token") == "secret_bbb"
+        # Read as after a restart: a store that never knew the old key.
+        restarted = CredentialStore(cache=cache, master_key="new-secret")
+        assert await restarted.get("notion", "token") == "secret_bbb"
+        assert await restarted.get("github", "token") == "ghp_aaa"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_reader_during_a_rotation_still_reads_the_rows_it_sees(tmp_path: Path) -> None:
+    """The new key is in use before the rotation commits, so another connection may still read
+    a row under the old key then: it must decrypt, not fail a webhook signature as unreadable."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="old-secret")
+        await store.set("github", "token", "ghp_aaa")
+        before = await cache.get_credential("github", "token")
+        await store.rotate_master_key(new_key="new-secret")
+        # A row as a reader saw it in the window: still the old ciphertext.
+        await cache.set_credential("github", "token", before)
         assert await store.get("github", "token") == "ghp_aaa"
+        assert await store.list_for("github") == {"token": "ghp_aaa"}
     finally:
         await cache.close()

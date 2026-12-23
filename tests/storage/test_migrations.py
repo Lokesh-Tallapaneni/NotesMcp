@@ -45,3 +45,11 @@ def test_a_file_without_a_version_prefix_fails_loudly(tmp_path: Path) -> None:
 
 def test_version_is_the_leading_number() -> None:
     assert migration_version(Path("0017_pinned_items.sql")) == 17
+
+
+def test_a_database_a_newer_version_upgraded_is_refused(tmp_path: Path) -> None:
+    """An older binary would run on a schema it does not know (Postgres reinstalls its own SQL
+    functions over the newer ones on every open), so it refuses and says what to run."""
+    directory = _make(tmp_path, "0001_a.sql", "0002_b.sql")
+    with pytest.raises(ConfigError, match="schema version 3, newer than this NotesMCP knows"):
+        pending_migrations(directory, {1, 2, 3})

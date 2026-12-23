@@ -63,8 +63,15 @@ _LISTED_AT_KEY = "listed_at"
 _COMMENT_PAGE = 100  # GitHub's largest page
 _REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 # Qualifiers that choose where GitHub searches; repeated ones are ORed, so typed ones would widen
-# a search past the configured owners. A quoted value counts as one.
-_SCOPE_QUALIFIER = re.compile(r'(?i)(?<!\S)-?(?:repo|org|user):(?:"[^"]*"|\S*)')
+# a search past the configured owners. A quoted value counts as one; text inside other quotes
+# (label:"sync repo:foo") is matched as a whole by the first branch and kept as typed.
+_SCOPE_QUALIFIER = re.compile(r'"[^"]*"|(?i:(?<!\S)-?(?:repo|org|user):(?:"[^"]*"|\S*))')
+
+
+def _without_scope(text: str) -> str:
+    """``text`` without its scope qualifiers, quoted text left as typed."""
+    kept = _SCOPE_QUALIFIER.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else " ", text)
+    return " ".join(kept.split())
 
 
 class GitHubSource(BaseSource):
@@ -736,7 +743,7 @@ class GitHubSource(BaseSource):
                 qualifiers.append(f"repo:{owner}")
                 continue
             qualifiers.append(f"{await self._owner_kind(owner)}:{owner}")
-        typed = " ".join(_SCOPE_QUALIFIER.sub(" ", text).split())
+        typed = _without_scope(text)
         query = f"{typed} is:issue {' '.join(qualifiers)}".strip()
         per_page = max(1, min(limit, 100))
         resp = await self._client.get("/search/issues", params={"q": query, "per_page": per_page})

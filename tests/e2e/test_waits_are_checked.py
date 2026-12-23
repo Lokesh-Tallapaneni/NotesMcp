@@ -7,7 +7,11 @@ from pathlib import Path
 
 _WAIT = re.compile(r"wait_for_function\(\s*((?:\"[^\"]*\"\s*)+)", re.MULTILINE)
 _ASYNC = re.compile(r"\basync\b|\bfetch\(|\.then\(")
-_BROWSER = re.compile(r"importorskip\(\"playwright|^(?:from|import) playwright", re.MULTILINE)
+# A browser comes from Playwright itself or from the shared helpers that launch one.
+_BROWSER = re.compile(
+    r"importorskip\(\"playwright|^(?:from|import) playwright|\b_launch\b|\b_in_browser_thread\b",
+    re.MULTILINE,
+)
 
 
 def test_no_wait_for_function_predicate_returns_a_promise() -> None:

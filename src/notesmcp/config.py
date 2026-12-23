@@ -560,6 +560,21 @@ class Settings(BaseSettings):
     # the newest copies are kept and older ones are deleted.
     migration_backups_keep: int = 3
 
+    @field_validator(
+        "require_auth",
+        "trust_proxy_headers",
+        "allow_unauthenticated_api",
+        "disable_gating",
+        mode="before",
+    )
+    @classmethod
+    def _switch_text(cls, value: object) -> object:
+        """A switch's text as an environment or .env gives it: stray spaces are dropped and a
+        blank value is off, as before these were settings; other text still stops startup."""
+        if isinstance(value, str):
+            return value.strip() or False
+        return value
+
     @field_validator("web_port", "public_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:

@@ -88,7 +88,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION local_strftime(value text, fmt text, zone text) RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN value ~ '^\d{4}-\d{2}-\d{2}'
+  -- Text that only looks like a date (31 February) is no date, as julianday reads it.
+  SELECT CASE WHEN value ~ '^\d{4}-\d{2}-\d{2}' AND pg_input_is_valid(value, 'timestamptz')
     THEN to_char(value::timestamptz AT TIME ZONE zone, notesmcp_to_char_pattern(fmt)) END
 $$;
 

@@ -9,6 +9,7 @@ import pytest
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
+from tests.databases import SQLITE_DEFAULT
 
 
 def test_p3_the_old_postgres_setting_is_refused_naming_the_one_that_works(
@@ -22,6 +23,7 @@ def test_p3_the_old_postgres_setting_is_refused_naming_the_one_that_works(
     assert not (tmp_path / "notes.db").exists(), "must fail before creating a database"
 
 
+@SQLITE_DEFAULT
 async def test_p3_default_sqlite_configuration_still_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

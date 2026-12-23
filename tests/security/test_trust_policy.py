@@ -30,7 +30,16 @@ def test_the_default_policy_trusts_nothing_extra(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.parametrize("name", list(ENV))
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("1", True), ("true", True), ("YES", True), ("on", True), ("0", False), ("off", False)],
+    [
+        ("1", True),
+        ("true", True),
+        ("YES", True),
+        (" yes ", True),  # stray spaces from an env file
+        ("on", True),
+        ("0", False),
+        ("off", False),
+        ("", False),  # NOTESMCP_REQUIRE_AUTH= in a compose template
+    ],
 )
 def test_each_switch_reads_the_usual_spellings(
     monkeypatch: pytest.MonkeyPatch, name: str, raw: str, expected: bool

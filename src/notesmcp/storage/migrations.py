@@ -24,8 +24,9 @@ def migration_version(path: Path) -> int:
 def pending_migrations(directory: Path, applied: Collection[int]) -> list[tuple[int, Path]]:
     """Unapplied migrations in ascending version order.
 
-    Refuses two files with one number (one would be skipped forever) and an unapplied file
-    numbered below the highest applied version (it would run out of order).
+    Refuses two files with one number (one would be skipped forever), an unapplied file
+    numbered below the highest applied version (it would run out of order), and a database a
+    newer NotesMCP upgraded (its schema, functions and indexes may not suit this one).
     """
     found = sorted((migration_version(p), p) for p in directory.glob("*.sql"))
     by_version: dict[int, list[str]] = {}
@@ -37,6 +38,12 @@ def pending_migrations(directory: Path, applied: Collection[int]) -> list[tuple[
         raise ConfigError(f"migrations in {directory} share a version number ({listed})")
     pending = [(version, path) for version, path in found if version not in applied]
     highest = max(applied, default=0)
+    known = max((version for version, _ in found), default=0)
+    if found and highest > known:
+        raise ConfigError(
+            f"this database is at schema version {highest}, newer than this NotesMCP knows "
+            f"({known}): a newer NotesMCP upgraded it. Run that version or a later one."
+        )
     late = [path.name for version, path in pending if version < highest]
     if late:
         raise ConfigError(

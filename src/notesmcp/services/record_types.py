@@ -207,9 +207,13 @@ def _diff(old: RecordTypeDef, new: RecordTypeDef) -> list[tuple[bool, str]]:
     return changes
 
 
-def breaking_changes(old: RecordTypeDef, new: RecordTypeDef) -> list[str]:
-    """Sentences for each change that existing records may not satisfy."""
-    return [sentence for breaking, sentence in _diff(old, new) if breaking]
+def breaking_changes(
+    old: RecordTypeDef, new: RecordTypeDef, *, changes: list[tuple[bool, str]] | None = None
+) -> list[str]:
+    """Sentences for each change that existing records may not satisfy; ``changes`` is the diff
+    when the caller has it already (comparing a long enum's options twice is not free)."""
+    found = _diff(old, new) if changes is None else changes
+    return [sentence for breaking, sentence in found if breaking]
 
 
 async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, Any]]:
@@ -355,7 +359,7 @@ async def _plan_edit(
     _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
     compile_record_model(type_def)
     changes = _diff(old, type_def)
-    breaking = breaking_changes(old, type_def)
+    breaking = breaking_changes(old, type_def, changes=changes)
     # A field added with a default is given to the records already stored, so reads and
     # filters see it as they would on a record written now.
     stored = await _all_records(agg, type_id)

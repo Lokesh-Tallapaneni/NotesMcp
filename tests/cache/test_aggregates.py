@@ -76,3 +76,12 @@ async def test_a_fenced_count_keeps_an_item_whose_snooze_has_ended(cache: Unifie
     unfenced = await cache.count_grouped(["project"], day_start=_DAY_START, zone="UTC")
     assert [(r["group"], r["count"]) for r in rows] == [(["A"], 2)]
     assert rows == unfenced
+
+
+async def test_an_impossible_due_date_does_not_fail_the_summary(cache: UnifiedCache) -> None:
+    """Old data may hold "2026-02-31"; Postgres' cast in local_strftime refused the whole
+    Insights summary over it, where SQLite reads it as no date."""
+    await cache.upsert_item(id="odd", source="local", external_id=None, title="o", is_task=True)
+    await _set(cache, "odd", "due_at", "2026-02-31T10:00:00+00:00")
+    rows = await cache.count_grouped(["due_week"], day_start=_DAY_START, zone="UTC")
+    assert sum(r["count"] for r in rows) == 1

@@ -70,18 +70,13 @@ async def test_undoing_a_tag_rename_whose_mark_fails_leaves_it_renamed(
     assert await _tags_of(svc, str(item.id)) == {"chore": tag_id}
 
 
-async def test_a_refused_assignee_write_changes_nothing(
-    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The assignee (kept beside the row) is written inside the gate, after its checks, so a
-    write the gate refuses (an edit landed since the caller's If-Match) leaves it as it was."""
+async def test_a_refused_assignee_write_changes_nothing(svc: AggregatorService) -> None:
+    """The assignee (kept beside the row) is written inside the gate, after its If-Match check,
+    so a write carrying a version an edit has replaced since leaves it as it was."""
     item = await svc.add_item(title="task", is_task=True)
     await svc.set_assignee(item.id, "Asha")
-
-    async def _refused(item_id: str, *_: Any, **__: Any) -> None:
-        raise StaleWriteError(resource_id=item_id, current_updated_at="2026-12-23T10:00:00+00:00")
-
-    monkeypatch.setattr(svc._writes, "_gated", _refused)
+    read = (await svc.get_item(item.id)).item.updated_at
+    await svc.update_item(item.id, title="task, renamed")  # moves updated_at on
     with pytest.raises(StaleWriteError):
-        await svc.set_assignee(item.id, "Ben")
+        await svc.set_assignee(item.id, "Ben", expected_updated_at=read)
     assert await svc.cache.get_assignees([str(item.id)]) == {str(item.id): "Asha"}

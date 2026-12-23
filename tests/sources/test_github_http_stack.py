@@ -176,3 +176,12 @@ async def test_search_remote_stays_inside_the_configured_owners(
     query = route.calls.last.request.url.params["q"]
     assert "evil" not in query.lower() and "repo:acme/r" in query
     assert [h.external_id for h in hits] == ["acme/r#2"]
+
+
+async def test_scope_words_inside_quotes_are_left_as_typed(cache: UnifiedCache) -> None:
+    src = _source(cache)
+    with respx.mock(base_url=_API) as mock:
+        route = mock.get("/search/issues").mock(return_value=Response(200, json={"items": []}))
+        await src.search_remote('label:"sync repo:foo" crash', 5)
+    query = route.calls.last.request.url.params["q"]
+    assert query.startswith('label:"sync repo:foo" crash is:issue') and "repo:acme/r" in query

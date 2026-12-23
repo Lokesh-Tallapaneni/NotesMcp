@@ -219,6 +219,41 @@ async def test_two_ticks_at_once_run_a_due_job_once(
 async def test_a_failed_selection_leaves_no_job_marked_running(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The first job is chosen, the second's lookup fails: neither may stay claimed, or every
+    later tick would skip it until a restart."""
+    runs: list[str] = []
+
+    async def record(ctx: JobContext) -> None:
+        runs.append(ctx.name)
+
+    jobs = ScheduledJobs(
+        tuple(
+            JobSpec(name=name, every=timedelta(minutes=1), run=record)
+            for name in ("first", "second")
+        ),
+        cache=cache,
+        context=_context,
+    )
+    read = cache.get_app_setting
+
+    async def second_fails(key: str) -> str | None:
+        if key.endswith("second"):
+            raise RuntimeError("database busy")
+        return await read(key)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "get_app_setting", second_fails)
+        with pytest.raises(RuntimeError):
+            await jobs.run_due(NOW)
+    assert sorted(await jobs.run_due(NOW)) == ["first", "second"]
+    assert sorted(runs) == ["first", "second"]
+
+
+async def test_an_early_run_asked_while_another_tick_holds_the_job_is_kept(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change asks for webhooks now while a tick that finds them not yet due holds the job:
+    the next tick still runs them early instead of waiting for the schedule."""
     runs: list[str] = []
 
     async def deliver(ctx: JobContext) -> None:
@@ -229,12 +264,19 @@ async def test_a_failed_selection_leaves_no_job_marked_running(
         cache=cache,
         context=_context,
     )
+    await cache.set_app_setting(LAST_RUN_PREFIX + "deliver", NOW.isoformat())  # not due
+    read = cache.get_app_setting
+    holding, release = asyncio.Event(), asyncio.Event()
 
-    async def broken(key: str) -> str | None:
-        raise RuntimeError("database busy")
+    async def slow_read(key: str) -> str | None:
+        holding.set()
+        await release.wait()
+        return await read(key)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(cache, "get_app_setting", broken)
-        with pytest.raises(RuntimeError):
-            await jobs.run_due(NOW)
+    monkeypatch.setattr(cache, "get_app_setting", slow_read)
+    first = asyncio.create_task(jobs.run_due(NOW))
+    await holding.wait()
+    assert await jobs.run_due(NOW, wanted=frozenset({"deliver"})) == []  # held by the first
+    release.set()
+    assert await first == []  # the first tick found it not due
     assert await jobs.run_due(NOW) == ["deliver"] and runs == ["deliver"]

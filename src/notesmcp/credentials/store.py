@@ -53,6 +53,9 @@ class CredentialStore:
         self._rotation_lock = asyncio.Lock()
         self._derived_for: str | None = None
         self._salt: bytes | None = None
+        # The key before the last rotation, in memory only: the new key is in use before the
+        # rotation commits, so a reader on another connection may still see rows under this one.
+        self._previous_key: str | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -99,7 +102,7 @@ class CredentialStore:
     async def get(self, source: str, key: str) -> str | None:
         mk = await self._ready_key()
         ciphertext = await self._cache.get_credential(source, key)
-        return None if ciphertext is None else decrypt(ciphertext, master_key=mk)
+        return None if ciphertext is None else self._decrypt(ciphertext, mk)
 
     async def delete(self, source: str, key: str) -> None:
         self._require_key()
@@ -120,7 +123,7 @@ class CredentialStore:
         readable: dict[str, str] = {}
         for _, key, ciphertext in await self._cache.list_credential_rows(source):
             try:
-                readable[key] = decrypt(ciphertext, master_key=mk)
+                readable[key] = self._decrypt(ciphertext, mk)
             except CredentialsUnreadableError:
                 logger.warning(
                     "saved_credential_unreadable", extra={"source": source, "field": key}
@@ -130,7 +133,17 @@ class CredentialStore:
     async def list_for(self, source: str) -> dict[str, str]:
         mk = await self._ready_key()
         rows = await self._cache.list_credential_rows(source)
-        return {k: decrypt(ct, master_key=mk) for (_, k, ct) in rows}
+        return {k: self._decrypt(ct, mk) for (_, k, ct) in rows}
+
+    def _decrypt(self, ciphertext: bytes, current: str) -> str:
+        """A row under the current key, or under the one before the last rotation (a row read
+        while that rotation had not committed yet)."""
+        try:
+            return decrypt(ciphertext, master_key=current)
+        except CredentialsUnreadableError:
+            if self._previous_key is None or self._previous_key == current:
+                raise
+            return decrypt(ciphertext, master_key=self._previous_key)
 
     async def has_credentials(self) -> bool:
         """Whether any credential is stored; works on a locked store."""
@@ -168,7 +181,7 @@ class CredentialStore:
             # Rotation also draws a fresh salt, and rewrites legacy rows in the current format.
             salt = new_salt()
             await derive_key_off_loop(new_key, salt)
-            previous = (self._master_key, self._salt, self._derived_for)
+            previous = (self._master_key, self._salt, self._derived_for, self._previous_key)
             try:
                 async with self._cache.transaction():
                     rows = await self._cache.list_credential_rows()
@@ -187,9 +200,10 @@ class CredentialStore:
                     )
                     # Swapped before the commit, so a save waiting for the writer encrypts with
                     # the new key; put back if the commit fails.
+                    self._previous_key = old
                     self._master_key, self._salt, self._derived_for = new_key, salt, new_key
             except BaseException:
-                self._master_key, self._salt, self._derived_for = previous
+                (self._master_key, self._salt, self._derived_for, self._previous_key) = previous
                 raise
             return len(rows)
 

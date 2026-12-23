@@ -63,9 +63,11 @@ def test_a_refused_session_is_the_providers_sentence_and_leaves_no_process(
     """An agent that is not signed in answers session/new with an error (S8-02)."""
     monkeypatch.setenv("FAKE_SESSION_NEW_ERROR", "authentication required")
     rt = HermesRuntime(_config(tmp_path))
-    with pytest.raises(TurnError, match="authentication required"):
-        rt.start()
-    rt.stop()
+    try:
+        with pytest.raises(TurnError, match="authentication required"):
+            rt.start()
+    finally:
+        rt.stop()
     assert not rt.alive
 
 

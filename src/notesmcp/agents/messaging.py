@@ -190,6 +190,12 @@ def _name_words(name: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[^\W_]+", folded))
 
 
+def _name_match(name: str) -> tuple[str, ...]:
+    """What two names are compared by: their words, or for a name of symbols only (🐍), the
+    name itself folded, so two different symbol names never read as the same."""
+    return _name_words(name) or (unicodedata.normalize("NFKC", name).casefold().strip(),)
+
+
 def _is_reserved(name: str) -> bool:
     words = _name_words(name)
     return any(words[: len(reserved)] == reserved for reserved in _RESERVED_NAMES)
@@ -201,13 +207,13 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
     A keyless MCP session holds no name: it cannot prove it is the client that used one before.
     """
     # Compared as a reader sees them, so a lookalike of another agent's name is taken too.
-    words = _name_words(name)
+    words = _name_match(name)
     if _is_reserved(name):
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
     for other, other_name in (await cache.agents.list_keyed_agent_names(_now_iso())).items():
-        if other != prefix and _name_words(other_name) == words:
+        if other != prefix and _name_match(other_name) == words:
             raise ValidationError(
                 field="display_name", reason=f"another agent is already called {other_name!r}"
             )

@@ -758,6 +758,15 @@ async def test_a_name_that_reads_like_another_live_agents_is_taken(
         await register(cache, prefix="b", display_name=lookalike)
 
 
+async def test_names_of_symbols_only_are_told_apart(cache: UnifiedCache) -> None:
+    """They have no words to compare, so each is compared as written (folded)."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="\U0001f40d")
+    assert (await register(cache, prefix="b", display_name="\U0001f680")).display_name
+    with pytest.raises(ValidationError, match="already called"):
+        await register(cache, prefix="c", display_name="\U0001f40d")
+
+
 async def test_a_name_with_different_words_is_free(cache: UnifiedCache) -> None:
     await _agent_key(cache, "a")
     await register(cache, prefix="a", display_name="Reviewer")
