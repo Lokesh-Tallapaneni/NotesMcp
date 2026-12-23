@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ValidationError
+from notesmcp.providers.contract import searchable
 from tests.databases import make_cache
 
 
@@ -109,6 +111,19 @@ class SourceConformance:
         assert result.outcome == "failed"
         assert await self._external_ids(cache) == sorted(self.expected_external_ids)
         assert source.sync_state().last_error is not None
+
+    @pytest.mark.parametrize("bad", ["../projects/1", "1/../../me", "1?x=1", "a b", ""])
+    async def test_import_remote_refuses_an_id_that_is_not_one(
+        self, cache: UnifiedCache, bad: str
+    ) -> None:
+        """The id lands in an API path: a provider checks its shape before any request, so a
+        caller cannot point it at another endpoint with the owner's token (S7-02)."""
+        source = self.make_source(cache)
+        if not searchable(source, self.source_name):
+            pytest.skip(f"{self.source_name} has no remote search to import from")
+        with self.upstream(), pytest.raises(ValidationError) as caught:
+            await source.import_remote(bad)
+        assert caught.value.field == "external_id"
 
     async def test_source_is_remote(self, cache: UnifiedCache) -> None:
         source = self.make_source(cache)
