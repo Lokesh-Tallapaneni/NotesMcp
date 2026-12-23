@@ -14,7 +14,7 @@ import functools
 import inspect
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -119,6 +119,10 @@ class CacheBase(CacheRepository):
     def check_accepts_writes(self) -> None:
         """Raise ``DatabaseBusyError`` while this server must change nothing (a handoff)."""
         self._db.check_accepts_writes()
+
+    def write_in_flight(self) -> AbstractAsyncContextManager[None]:
+        """Around a provider write and its record, which a database handoff waits for."""
+        return self._db.write_in_flight()
 
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""

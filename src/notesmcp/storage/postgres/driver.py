@@ -20,6 +20,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextvars import ContextVar
 from importlib import resources
 from pathlib import Path
 from typing import Any, ClassVar, Self
@@ -49,6 +50,8 @@ _SERVER_LOCK = 0x4E4F5445534D4350
 _HANDOFF_LOCK = 0x4E4D435048414E44
 # How often a waiting server tries the server lock and a holder looks for a waiting server.
 _HANDOFF_POLL_S = 0.5
+# How long a holder lets provider writes already running finish before it hands over anyway.
+_DRAIN_S = 30
 _HELD_ELSEWHERE = "another NotesMCP server is using this database (it holds the write lock)"
 _HANDING_OVER = "this server is handing over the database to its replacement; try again in a moment"
 # A bigint advisory lock shows in pg_locks as its high and low 32 bits; pg_locks lists the whole
@@ -58,6 +61,8 @@ _WAITER_SQL = (
     "AND classid::bigint = ? AND objid::bigint = ? AND objsubid = 1 "
     "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
 )
+# The database whose write in flight the current task runs inside, so a nested one is no second.
+_WRITE_IN_FLIGHT: ContextVar[object | None] = ContextVar("notesmcp_write_in_flight", default=None)
 _MIN_SERVER = 160000
 _CONNECT_TIMEOUT_S = 10
 # NotesMCP's own schema: hosts grant their API roles rights on ``public`` (Supabase's anon key).
@@ -165,6 +170,13 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._handoff_wait_s = handoff_wait_s
         self._handed_over = False
         self._watcher: asyncio.Task[None] | None = None
+        # Writes reaching a provider that are still running; a handoff waits for them.
+        self._in_flight = 0
+        self._drained = asyncio.Event()
+        self._drained.set()
+        self._stepping_down = False
+        # Polls the watcher finished, for tests that must know one ran.
+        self.handoff_checks = 0
 
     # --- lifecycle ---------------------------------------------------------------------------
 
@@ -227,6 +239,29 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     def check_accepts_writes(self) -> None:
         if self._handed_over:
             raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
+
+    @asynccontextmanager
+    async def write_in_flight(self) -> AsyncIterator[None]:
+        """A write and its record; a handoff waits for it, and refuses new ones.
+
+        One already running in this task (a write calling another) just goes on.
+        """
+        if _WRITE_IN_FLIGHT.get() is self:
+            yield
+            return
+        if self._stepping_down:
+            raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
+        self.check_accepts_writes()
+        self._in_flight += 1
+        self._drained.clear()
+        token = _WRITE_IN_FLIGHT.set(self)
+        try:
+            yield
+        finally:
+            _WRITE_IN_FLIGHT.reset(token)
+            self._in_flight -= 1
+            if not self._in_flight:
+                self._drained.set()
 
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
@@ -311,26 +346,71 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                 logger.warning("postgres_handoff_check_failed", exc_info=True)
 
     async def _handoff_step(self) -> None:
-        # Under the write lock, so the server lock is never released in the middle of a block.
+        try:
+            if self._handed_over:
+                await self._take_back_if_free()
+            elif await self._replacement_waiting():
+                await self._hand_over()
+        finally:
+            self.handoff_checks += 1
+
+    async def _standby_writer(self) -> psycopg.AsyncConnection[Any] | None:
+        """The writer for a handoff check, called under the write lock; None to skip this poll."""
+        writer = self._writer
+        if writer is None:
+            return None
+        if writer.closed or writer.broken:
+            if not self._handed_over:
+                return None  # the next block reconnects and takes the lock back
+            # A standby whose connection dropped: reconnect so it can still take the database
+            # back; it holds no lock until it does.
+            await self._disconnect(writer)
+            self._writer = writer = await self._connect()
+        return writer
+
+    async def _waiter_present(self, conn: psycopg.AsyncConnection[Any]) -> bool:
+        high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
+        rows = await self._fetch(conn, _WAITER_SQL, (high, low), one=True)
+        return bool(rows and rows[0][0])
+
+    async def _replacement_waiting(self) -> bool:
         async with self._tx_lock:
-            writer = self._writer
+            writer = await self._standby_writer()
             if writer is None:
-                return
-            if writer.closed or writer.broken:
-                if not self._handed_over:
-                    return  # the next block reconnects and takes the lock back
-                # A standby whose connection dropped: reconnect so it can still take the
-                # database back; it holds no lock until it does.
-                await self._disconnect(writer)
-                self._writer = writer = await self._connect()
-            high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
-            rows = await self._fetch(writer, _WAITER_SQL, (high, low), one=True)
-            waiting = bool(rows and rows[0][0])
-            if not self._handed_over and waiting:
+                return False
+            return await self._waiter_present(writer)
+
+    async def _hand_over(self) -> None:
+        """Refuse new provider writes, let the running ones finish and record, then let go."""
+        self._stepping_down = True
+        try:
+            try:
+                await asyncio.wait_for(self._drained.wait(), _DRAIN_S)
+            except TimeoutError:
+                logger.warning(
+                    "postgres_handoff_writes_still_running", extra={"count": self._in_flight}
+                )
+            # Under the write lock, so the server lock is never released in the middle of a block.
+            async with self._tx_lock:
+                writer = await self._standby_writer()
+                if writer is None:
+                    return
+                if not await self._waiter_present(writer):
+                    return  # the replacement stopped waiting: keep serving
                 await self._unlock(writer, _SERVER_LOCK)
                 self._handed_over = True
                 logger.warning("postgres_handed_over")
-            elif self._handed_over and not waiting and await self._try_lock(writer, _SERVER_LOCK):
+        finally:
+            self._stepping_down = False
+
+    async def _take_back_if_free(self) -> None:
+        async with self._tx_lock:
+            writer = await self._standby_writer()
+            if writer is None:
+                return
+            if not await self._waiter_present(writer) and await self._try_lock(
+                writer, _SERVER_LOCK
+            ):
                 # The replacement went away before or after taking the lock: serve again.
                 self._handed_over = False
                 logger.warning("postgres_took_database_back")

@@ -9,10 +9,11 @@ with no actor (background sync, tests, in-process use) are trusted.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 from collections.abc import Awaitable, Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, TypeVar
@@ -270,6 +271,7 @@ def _guarded(
     after: Callable[..., Awaitable[None]] | None,
     before: Callable[..., Awaitable[Any]] | None = None,
     on_refused: Callable[..., Awaitable[None]] | None = None,
+    around: Callable[[Any], AbstractAsyncContextManager[Any]] | None = None,
 ) -> F:
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -279,10 +281,11 @@ def _guarded(
             if on_refused is not None:
                 await on_refused(self, fn.__name__, args, kwargs, refusal)
             raise
-        snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
-        result = await fn(self, *args, **kwargs)
-        if after is not None:
-            await after(self, fn.__name__, args, kwargs, result, snapshot)
+        async with around(self) if around is not None else contextlib.nullcontext():
+            snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
+            result = await fn(self, *args, **kwargs)
+            if after is not None:
+                await after(self, fn.__name__, args, kwargs, result, snapshot)
         return result
 
     setattr(wrapper, _GUARDED_MARK, True)
@@ -297,6 +300,7 @@ def guard_methods(
     after: Callable[..., Awaitable[None]] | None = None,
     before: Callable[..., Awaitable[Any]] | None = None,
     on_refused: Callable[..., Awaitable[None]] | None = None,
+    around: Callable[[Any], AbstractAsyncContextManager[Any]] | None = None,
 ) -> Callable[[type], type]:
     """Class decorator: every public coroutine method requires ``needed`` unless listed.
 
@@ -304,6 +308,7 @@ def guard_methods(
     helpers called from already-authorised methods). ``before`` runs first and its return value
     is handed to ``after``, which runs after a successful call; ``on_refused`` runs when the
     caller's scope is too low, so a refusal can be logged whichever transport carried the call.
+    ``around(self)`` is a context the whole call runs in, ``before`` and ``after`` included.
     """
 
     def decorate(cls: type) -> type:
@@ -317,7 +322,7 @@ def guard_methods(
                     continue
                 # A method already wrapped by a guarded base class is not wrapped a second time.
                 if inspect.iscoroutinefunction(fn) and not getattr(fn, _GUARDED_MARK, False):
-                    setattr(cls, name, _guarded(fn, needed, after, before, on_refused))
+                    setattr(cls, name, _guarded(fn, needed, after, before, on_refused, around))
         return cls
 
     return decorate

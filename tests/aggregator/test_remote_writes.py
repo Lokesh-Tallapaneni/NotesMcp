@@ -451,3 +451,56 @@ async def test_a_server_handing_over_never_sends_a_write_to_the_provider(
     finally:
         await replacement.close()
         await old.close()
+
+
+async def test_a_provider_write_running_when_the_handoff_starts_is_recorded(
+    postgres_container: object,
+) -> None:
+    """The old server waits for it: the source changed, so the cache must say so too."""
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    class _SlowSource(_WritableSource):
+        def __init__(self) -> None:
+            super().__init__("github")
+            self.called = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def mark_done(self, *, external_id, external_url) -> None:
+            self.called.set()
+            await self.release.wait()
+            await super().mark_done(external_id=external_id, external_url=external_url)
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    try:
+        await old.migrate()
+        gh = _SlowSource()
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False), "github": gh})
+        await old.upsert_item(
+            id="R1", source="github", external_id="42",
+            external_url="https://github.com/owner/repo/issues/42",
+            title="gh issue", body="", is_task=True, done=False,
+        )  # fmt: skip
+        writing = asyncio.create_task(svc.mark_done("R1"))  # type: ignore[arg-type]
+        await asyncio.wait_for(gh.called.wait(), 10)
+        opening = asyncio.create_task(replacement.open())
+
+        async def draining() -> None:
+            while not old._db._stepping_down:  # type: ignore[attr-defined]
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(draining(), 10)
+        assert not opening.done(), "the handover waits for the provider write"
+        gh.release.set()
+        item = await asyncio.wait_for(writing, 20)
+        assert item.done is True
+        await asyncio.wait_for(opening, 20)
+        row = await old.get_item_row("R1")
+        assert row is not None and row["done"] == 1
+    finally:
+        await replacement.close()
+        await old.close()

@@ -268,6 +268,11 @@ class DriverBase(ABC, Generic[C]):
     def check_accepts_writes(self) -> None:
         """Every driver accepts writes unless it says otherwise (a Postgres handoff)."""
 
+    @asynccontextmanager
+    async def write_in_flight(self) -> AsyncIterator[None]:
+        """Nothing to wait for unless the driver hands its database over (Postgres)."""
+        yield
+
     async def _writer_ready(self) -> C:
         """The connection a new block runs on, called under the write lock."""
         return self._writer if self._writer is not None else self.connection()

@@ -75,18 +75,21 @@ class WriteGate(CallerCache):
 
         A sync of that source does not take this lock; the item is held from the run going on
         (before and after the write, as a run may start while the write waits) so a page it read
-        before the write cannot overwrite it.
+        before the write cannot overwrite it. A provider write and its record run as one write in
+        flight, so a database handoff waits for both instead of leaving the provider changed.
         """
         source = str(row["source"])
         held = None if is_local(source) else self._cache.get_source_store(source)
         external_id = row.get("external_id")
         async with self._lock(source):
-            if held is not None:
-                held.hold(str(row["id"]), external_id)
-            try:
+            if held is None:
                 yield
-            finally:
-                if held is not None:
+                return
+            async with self._cache.write_in_flight():
+                held.hold(str(row["id"]), external_id)
+                try:
+                    yield
+                finally:
                     held.hold(str(row["id"]), external_id)
 
     @staticmethod

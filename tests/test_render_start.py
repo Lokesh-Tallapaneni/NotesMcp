@@ -19,28 +19,47 @@ SH = shutil.which("sh")
 pytestmark = pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
 
 
-def _fake_bin(tmp_path: Path) -> Path:
-    """A `notesmcp` that mints TOKEN, and a `python` that is this interpreter."""
+def _fake_bin(tmp_path: Path, *, key_check: int | None) -> Path:
+    """A `notesmcp` that mints TOKEN and records each call, and a `python`.
+
+    ``key_check`` None runs this interpreter; a number is the exit code of the script's database
+    key check instead (0 a key exists, 1 none, 2 could not check), so no database is reached.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "notesmcp"
+    calls = (tmp_path / "calls.txt").as_posix()
     fake.write_text(
-        '#!/bin/sh\ncase "$1" in\n  --mint-key) echo "' + TOKEN + '" ;;\n'
-        '  --web) echo "server started" ;;\nesac\n',
+        f'#!/bin/sh\necho "$*" >> "{calls}"\ncase "$1" in\n  --mint-key) echo "'
+        + TOKEN
+        + '" ;;\n  --web) echo "server started" ;;\nesac\n',
         encoding="utf-8",
         newline="\n",
     )
     py = bin_dir / "python"
-    py.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n', newline="\n")
+    if key_check is None:
+        script = f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n'
+    else:
+        script = f"#!/bin/sh\ncat > /dev/null\nexit {key_check}\n"
+    py.write_text(script, newline="\n")
     for f in (fake, py):
         f.chmod(0o755)
     return bin_dir
 
 
-def _run(tmp_path: Path, **extra: str) -> subprocess.CompletedProcess[str]:
+def _calls(tmp_path: Path) -> list[str]:
+    path = tmp_path / "calls.txt"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+def _run(
+    tmp_path: Path, *, key_check: int | None = None, **extra: str
+) -> subprocess.CompletedProcess[str]:
     env = {
         **{k: v for k, v in os.environ.items() if k != "NOTESMCP_DATABASE_URL"},
-        "PATH": str(_fake_bin(tmp_path)) + os.pathsep + os.environ.get("PATH", ""),
+        "PATH": str(_fake_bin(tmp_path, key_check=key_check))
+        + os.pathsep
+        + os.environ.get("PATH", ""),
         "NOTESMCP_SQLITE_PATH": (tmp_path / "data" / "notes.db").as_posix(),
         **extra,
     }
@@ -73,9 +92,24 @@ def test_no_key_is_minted_when_one_exists(tmp_path: Path) -> None:
     assert TOKEN not in done.stdout
 
 
-def test_postgres_starts_the_server_without_minting_a_key(tmp_path: Path) -> None:
-    done = _run(tmp_path, NOTESMCP_DATABASE_URL="postgresql://u:p@db.example.com:5432/postgres")
+_PG_URL = "postgresql://u:p@db.example.com:5432/postgres"
+
+
+@pytest.mark.parametrize(
+    ("key_check", "minted"),
+    [
+        (0, False),  # a key exists
+        (1, True),  # none yet: a read-only placeholder whose secret is thrown away
+        (2, False),  # the check failed: start without minting, the server explains
+    ],
+)
+def test_on_postgres_only_a_database_without_keys_gets_a_placeholder(
+    tmp_path: Path, key_check: int, minted: bool
+) -> None:
+    done = _run(tmp_path, key_check=key_check, NOTESMCP_DATABASE_URL=_PG_URL)
     assert done.returncode == 0, done.stderr
-    assert "server started" in done.stdout
+    mints = [c for c in _calls(tmp_path) if c.startswith("--mint-key")]
+    assert mints == (["--mint-key render-bootstrap --scope read --kind person"] if minted else [])
+    assert _calls(tmp_path)[-1] == "--web"
     assert not (tmp_path / "data" / "FIRST_ADMIN_KEY").exists()
     assert TOKEN not in done.stdout

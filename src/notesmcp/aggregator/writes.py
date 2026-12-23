@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import timedelta, tzinfo
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from notesmcp.aggregator._change_log import (
     _record_change,
@@ -33,6 +34,11 @@ from notesmcp.aggregator.provider_writes import ProviderWrites
 from notesmcp.aggregator.state_writes import StateWrites
 
 
+def _whole_write(self: Any) -> AbstractAsyncContextManager[None]:
+    """One write with its change-log record, which a database handoff waits for or refuses."""
+    return cast("AbstractAsyncContextManager[None]", self._cache.write_in_flight())
+
+
 @guard_methods(
     needed="write",
     read_only=frozenset({"list_links", "get_project", "wikilink_warnings"}),
@@ -40,6 +46,7 @@ from notesmcp.aggregator.state_writes import StateWrites
     after=_record_change,
     before=_snapshot_before,
     on_refused=_record_refusal,
+    around=_whole_write,
 )
 class WritesCollaborator(
     ItemWrites,

@@ -202,6 +202,14 @@ class Database(Protocol):
         """
         ...
 
+    def write_in_flight(self) -> AbstractAsyncContextManager[None]:
+        """Around a write that reaches a provider and records the result here.
+
+        A server handing the database over refuses new ones (``DatabaseBusyError``) and waits for
+        the running ones, so a provider change is never left without its record.
+        """
+        ...
+
 
 __all__ = [
     "Backend",

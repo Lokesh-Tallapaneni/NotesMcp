@@ -7,6 +7,7 @@ to hand the database over instead: both opt in with ``handoff_wait_s``.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 from typing import Any
 
 import psycopg
@@ -118,6 +119,41 @@ async def test_the_holder_takes_the_database_back_when_its_replacement_goes_away
         await old.close()
 
 
+async def test_a_provider_write_already_running_finishes_before_the_handover(
+    postgres_container: Any,
+) -> None:
+    """A provider change and its record land together; new ones wait for the new server."""
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        async with old.write_in_flight():
+            opening = asyncio.create_task(new.open())
+            await _wait_until(lambda: old._stepping_down)
+
+            async def another_request() -> None:
+                async with old.write_in_flight():
+                    pass
+
+            # Another request, not a write nested in this one: a task with a context of its own.
+            with pytest.raises(DatabaseBusyError, match="handing over"):
+                await asyncio.create_task(another_request(), context=contextvars.Context())
+            await _write(old, "recorded before the handover")
+            assert not opening.done(), "the handover waits for the write running"
+        await asyncio.wait_for(opening, _WAIT_S)
+        assert not old.claim_background_work()
+        async with new.reading():
+            rows = await new.fetch_all("SELECT id FROM t")
+        assert [r["id"] for r in rows] == ["recorded before the handover"]
+    finally:
+        await new.close()
+        await old.close()
+
+
 async def test_a_waiter_for_another_database_does_not_move_this_one(
     postgres_container: Any,
 ) -> None:
@@ -133,7 +169,8 @@ async def test_a_waiter_for_another_database_does_not_move_this_one(
         async with await psycopg.AsyncConnection.connect(other, autocommit=True) as waiter:
             await waiter.execute("SELECT pg_advisory_lock(%s)", (_HANDOFF_LOCK,))
             await _wait_for_waiter(other)
-            await asyncio.sleep(1.5)  # several of the holder's polls
+            seen = holder.handoff_checks
+            await _wait_until(lambda: holder.handoff_checks >= seen + 2)  # checks ran meanwhile
             assert holder.claim_background_work()
             await _write(holder, "still mine")
     finally:
