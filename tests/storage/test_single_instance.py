@@ -1,13 +1,141 @@
-"""Two servers on one Postgres database would each believe they hold the only write lock."""
+"""Two servers on one Postgres database would each believe they hold the only write lock.
+
+A host that starts the new instance before it stops the old one (Render) needs the old server
+to hand the database over instead: both opt in with ``handoff_wait_s``.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
+import psycopg
 import pytest
 
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import ConfigError, DatabaseBusyError
 from tests.databases import fresh_postgres_dsn
+
+# Long enough for the holder's poll to see the request, short enough to keep the tests quick.
+_WAIT_S = 20
+
+
+async def _wait_until(check: Any, *, timeout: float = 10.0) -> None:
+    async def poll() -> None:
+        while not check():
+            await asyncio.sleep(0.05)
+
+    await asyncio.wait_for(poll(), timeout)
+
+
+async def _write(db: Any, value: str) -> None:
+    async with db.transaction() as tx:
+        await tx.execute("INSERT INTO t (id) VALUES (?)", (value,))
+
+
+async def test_a_replacement_takes_over_when_both_servers_allow_a_handoff(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        await asyncio.wait_for(new.open(), _WAIT_S)
+        assert not old.claim_background_work(), "the old server stops its timed work"
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await _write(old, "old")
+        await _write(new, "new")
+        async with old.reading():
+            assert [r["id"] for r in await old.fetch_all("SELECT id FROM t")] == ["new"]
+    finally:
+        await new.close()
+        await old.close()
+
+
+async def test_a_holder_without_handoff_still_refuses_a_replacement(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    holder = PostgresDatabase(dsn)
+    await holder.open()
+    try:
+        await holder.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        new = PostgresDatabase(dsn, handoff_wait_s=2)
+        with pytest.raises(ConfigError, match="did not hand it over within 2 s"):
+            await new.open()
+        assert not new.is_open
+        await _write(holder, "still mine")
+    finally:
+        await holder.close()
+
+
+async def test_the_holder_takes_the_database_back_when_its_replacement_goes_away(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+        await asyncio.wait_for(new.open(), _WAIT_S)
+        await new.close()  # the new version crashed after starting
+        await _wait_until(old.claim_background_work)
+        await _write(old, "back")
+    finally:
+        await old.close()
+
+
+async def test_only_one_replacement_may_wait_for_the_database(postgres_container: Any) -> None:
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    holder = PostgresDatabase(dsn)  # never hands over, so the first replacement keeps waiting
+    await holder.open()
+    first = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    waiting = asyncio.create_task(first.open())
+    try:
+        await asyncio.sleep(1)
+        second = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+        with pytest.raises(ConfigError, match="already waiting"):
+            await second.open()
+    finally:
+        waiting.cancel()
+        with pytest.raises((asyncio.CancelledError, ConfigError)):
+            await waiting
+        await first.close()
+        await holder.close()
+
+
+async def test_a_reconnect_that_cannot_take_the_lock_back_never_writes_unlocked(
+    postgres_container: Any,
+) -> None:
+    from notesmcp.storage.postgres.driver import _SERVER_LOCK, PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    db = PostgresDatabase(dsn)
+    await db.open()
+    try:
+        await db.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        await db.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
+        async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as other:
+            await other.execute("SELECT pg_advisory_lock(%s)", (_SERVER_LOCK,))
+            db.mark_idle_for_test()
+            for _ in range(2):  # the second try must not find a writer left without the lock
+                with pytest.raises(ConfigError, match="another NotesMCP server"):
+                    await _write(db, "unlocked")
+    finally:
+        await db.close()
 
 
 async def test_a_second_server_on_the_same_database_is_refused(postgres_container: Any) -> None:

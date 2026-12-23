@@ -4,10 +4,17 @@ One writer connection runs every block under the shared write lock and holds a s
 lock, so a second server on the same database is refused instead of interleaving writes. Reads
 borrow a connection (``readers.ReaderPool``) in autocommit READ COMMITTED; one idle long enough
 for the host to have ended it (a scale-to-zero host) is checked and replaced, not handed out.
+
+A host that starts the new instance before it stops the old one (Render) would be refused for
+ever, so with ``handoff_wait_s`` both servers hand the database over instead: the newcomer holds
+a second advisory lock while it waits, the holder sees it, stops writing and timed work and
+releases the server lock, and takes it back if the newcomer goes away before taking it.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import itertools
 import logging
 import time
@@ -20,7 +27,13 @@ from typing import Any, ClassVar, Self
 import psycopg
 from psycopg.pq import TransactionStatus
 
-from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.core.errors import (
+    AdapterError,
+    ConfigError,
+    DatabaseBusyError,
+    NotesMCPError,
+    ValidationError,
+)
 from notesmcp.storage.base import DriverBase
 from notesmcp.storage.contract import Backend, Cursor, Database, Params, Row
 from notesmcp.storage.portable import to_pyformat
@@ -32,6 +45,17 @@ logger = logging.getLogger(__name__)
 
 # "NOTESMCP" in ASCII: the session lock that marks this database as one server's.
 _SERVER_LOCK = 0x4E4F5445534D4350
+# "NMCPHAND": held by the one server waiting for the holder to hand the database over.
+_HANDOFF_LOCK = 0x4E4D435048414E44
+# How often a waiting server tries the server lock and a holder looks for a waiting server.
+_HANDOFF_POLL_S = 0.5
+_HELD_ELSEWHERE = "another NotesMCP server is using this database (it holds the write lock)"
+_HANDING_OVER = "this server is handing over the database to its replacement; try again in a moment"
+# A bigint advisory lock shows in pg_locks as its high and low 32 bits.
+_WAITER_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted "
+    "AND classid::bigint = ? AND objid::bigint = ? AND objsubid = 1)"
+)
 _MIN_SERVER = 160000
 _CONNECT_TIMEOUT_S = 10
 # NotesMCP's own schema: hosts grant their API roles rights on ``public`` (Supabase's anon key).
@@ -127,6 +151,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         label: str = "postgres",
         not_open_message: str = "database not opened",
         pool_max: int = 5,
+        handoff_wait_s: int = 0,
     ) -> None:
         super().__init__(label=label, not_open_message=not_open_message)
         self._dsn = dsn
@@ -134,6 +159,10 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._pool_size = max(1, pool_max - 2)
         self._pool: ReaderPool | None = None
         self._writer_used = time.monotonic()
+        # 0: refuse while another server holds the database, and never hand it over.
+        self._handoff_wait_s = handoff_wait_s
+        self._handed_over = False
+        self._watcher: asyncio.Task[None] | None = None
 
     # --- lifecycle ---------------------------------------------------------------------------
 
@@ -144,7 +173,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._writer = await self._connect()
         try:
             await self._check_server(self._writer)
-            await self._take_server_lock(self._writer)
+            await self._claim_database(self._writer)
             await self._create_schema(self._writer)
             await self._install_functions(self._writer)
             self._shared = await self._connect()
@@ -159,8 +188,17 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             await self.close()
             raise
         self._writer_used = time.monotonic()
+        if self._handoff_wait_s:
+            self._watcher = asyncio.create_task(
+                self._watch_for_replacement(), name="postgres-handoff-watch"
+            )
 
     async def close(self) -> None:
+        if self._watcher is not None:
+            self._watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._watcher
+            self._watcher = None
         if self._pool is not None:
             await self._pool.close()
             self._pool = None
@@ -178,8 +216,11 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         """Nothing: autovacuum already analyzes each table as it changes."""
 
     def claim_background_work(self) -> bool:
-        """Always: ``open`` already holds the lock that keeps every other server off this one."""
-        return True
+        """While this server holds the database: ``open`` took the lock that keeps others off.
+
+        A server that handed the database over to its replacement leaves the timed work to it.
+        """
+        return not self._handed_over
 
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
@@ -211,13 +252,75 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                 "NotesMCP needs Postgres 16 or newer"
             )
 
+    async def _try_lock(self, conn: psycopg.AsyncConnection[Any], key: int) -> bool:
+        rows = await self._fetch(conn, "SELECT pg_try_advisory_lock(?)", (key,), one=True)
+        return bool(rows and rows[0][0])
+
+    async def _unlock(self, conn: psycopg.AsyncConnection[Any], key: int) -> None:
+        await self._run(conn, "SELECT pg_advisory_unlock(?)", (key,))
+
     async def _take_server_lock(self, conn: psycopg.AsyncConnection[Any]) -> None:
-        rows = await self._fetch(conn, "SELECT pg_try_advisory_lock(?)", (_SERVER_LOCK,), one=True)
-        if not rows or not rows[0][0]:
+        if not await self._try_lock(conn, _SERVER_LOCK):
             raise ConfigError(
-                "another NotesMCP server is using this database (it holds the write lock); "
-                "stop that server, or point this one at its own database"
+                f"{_HELD_ELSEWHERE}; stop that server, or point this one at its own database"
             )
+
+    async def _claim_database(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        """Take the server lock; with a handoff wait, ask its holder to hand it over first."""
+        if not self._handoff_wait_s:
+            await self._take_server_lock(conn)
+            return
+        if await self._try_lock(conn, _SERVER_LOCK):
+            return
+        if not await self._try_lock(conn, _HANDOFF_LOCK):
+            raise ConfigError(
+                f"{_HELD_ELSEWHERE}, and another server is already waiting to take it over"
+            )
+        logger.info("postgres_handoff_requested", extra={"wait_s": self._handoff_wait_s})
+        try:
+            deadline = time.monotonic() + self._handoff_wait_s
+            while time.monotonic() < deadline:
+                await asyncio.sleep(_HANDOFF_POLL_S)
+                if await self._try_lock(conn, _SERVER_LOCK):
+                    logger.info("postgres_handoff_received")
+                    return
+        finally:
+            # Taken or not, stop asking; a connection that broke has already let it go.
+            if not (conn.closed or conn.broken):
+                await self._unlock(conn, _HANDOFF_LOCK)
+        raise ConfigError(
+            f"{_HELD_ELSEWHERE}, and it did not hand it over within {self._handoff_wait_s} s: "
+            "it may run a NotesMCP without handoff, or without NOTESMCP_DATABASE_HANDOFF_WAIT_S"
+        )
+
+    async def _watch_for_replacement(self) -> None:
+        """Hand the database over when a server asks for it; take it back if that one leaves."""
+        while True:
+            await asyncio.sleep(_HANDOFF_POLL_S)
+            try:
+                await self._handoff_step()
+            except NotesMCPError:
+                # The database could not be reached; the next poll tries again, and writes in
+                # between report the same failure to their callers.
+                logger.warning("postgres_handoff_check_failed", exc_info=True)
+
+    async def _handoff_step(self) -> None:
+        # Under the write lock, so the server lock is never released in the middle of a block.
+        async with self._tx_lock:
+            writer = self._writer
+            if writer is None or writer.closed or writer.broken:
+                return
+            high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
+            rows = await self._fetch(writer, _WAITER_SQL, (high, low), one=True)
+            waiting = bool(rows and rows[0][0])
+            if not self._handed_over and waiting:
+                await self._unlock(writer, _SERVER_LOCK)
+                self._handed_over = True
+                logger.warning("postgres_handed_over")
+            elif self._handed_over and not waiting and await self._try_lock(writer, _SERVER_LOCK):
+                # The replacement went away before or after taking the lock: serve again.
+                self._handed_over = False
+                logger.warning("postgres_took_database_back")
 
     async def _create_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
         try:
@@ -236,18 +339,28 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     # --- connections -------------------------------------------------------------------------
 
     async def _writer_ready(self) -> psycopg.AsyncConnection[Any]:
-        """The writer, replaced (and its server lock taken again) if the server dropped it."""
+        """The writer, replaced (and its server lock taken again) if the server dropped it.
+
+        A replacement that cannot take the lock back is closed, never kept: the next block tries
+        again instead of writing on a connection that does not hold the database.
+        """
         writer = self._writer
         if writer is None:
             raise AdapterError(backend=self.label, message=self._not_open_message)
+        if self._handed_over:
+            raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
         idle = time.monotonic() - self._writer_used
         stale = idle > CHECK_AFTER_S and not await is_alive(writer)
         if writer.closed or writer.broken or stale:
             logger.warning("postgres_writer_reconnect", extra={"idle_s": round(idle)})
             await self._disconnect(writer)
-            writer = await self._connect()
-            self._writer = writer
-            await self._take_server_lock(writer)
+            replacement = await self._connect()
+            try:
+                await self._take_server_lock(replacement)
+            except BaseException:
+                await self._disconnect(replacement)
+                raise
+            self._writer = writer = replacement
         self._writer_used = time.monotonic()
         return writer
 

@@ -60,6 +60,14 @@ visitors share one rate-limit bucket (a signed-in browser and each API key still
 
 Backups: Render disks have snapshots; also copy the database off the machine with `notesmcp --backup` from a shell.
 
+Render on Postgres instead of a disk (`NOTESMCP_DATABASE_URL`, e.g. the free plan with Supabase): without a disk
+Render starts the new instance while the old one still runs and holds the database, and the new one would be
+refused, so every deploy failed while the old one was awake. Set `NOTESMCP_DATABASE_HANDOFF_WAIT_S=90` on the
+service. The old server then hands the database over: for the 10 to 30 s the new one takes to start, saves answer
+"try again in a moment" (503 with Retry-After) while reads keep working, and if the new one fails to come up the
+old one takes the database back. The first deploy after adding the setting still meets an old server without it:
+deploy that one while the instance sleeps (about 15 minutes without requests), or it fails as before.
+
 ## Connecting clients
 
 Use the HTTP MCP endpoint, not stdio, so every device shares one database.

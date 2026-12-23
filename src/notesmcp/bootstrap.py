@@ -59,6 +59,7 @@ def cache_for(settings: Settings) -> UnifiedCache:
         settings.database(),
         attachments_path=settings.attachments_path,
         pool_max=settings.database_pool_max,
+        handoff_wait_s=settings.database_handoff_wait_s,
         keep_migration_backups=settings.migration_backups_keep,
     )
 

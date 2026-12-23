@@ -514,3 +514,24 @@ def test_database_pool_max_is_checked(
     monkeypatch.setenv("NOTESMCP_DATABASE_POOL_MAX", bad)
     with pytest.raises(ConfigError, match="database_pool_max"):
         Settings()
+
+
+@pytest.mark.parametrize("bad", ["-1", "601"])
+def test_database_handoff_wait_is_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DATABASE_HANDOFF_WAIT_S", bad)
+    with pytest.raises(ConfigError, match="database_handoff_wait_s"):
+        Settings()
+
+
+def test_database_handoff_is_off_unless_asked_for(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    assert Settings().database_handoff_wait_s == 0
+    monkeypatch.setenv("NOTESMCP_DATABASE_HANDOFF_WAIT_S", "90")
+    assert Settings().database_handoff_wait_s == 90

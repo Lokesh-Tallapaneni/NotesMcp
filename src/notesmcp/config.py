@@ -361,6 +361,10 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     # Most connections a Postgres database is opened with (one writer, the rest readers).
     database_pool_max: int = 5
+    # Seconds a Postgres server starting while another holds the database waits for it to hand
+    # over, for hosts that start the new instance before stopping the old (Render). Both servers
+    # must set it; 0 refuses at once, the guard against two servers on one database.
+    database_handoff_wait_s: int = 0
     display_timezone: str = Field(default_factory=_default_timezone)
     # IANA zone that decides the server's calendar day: today, overdue, due today, week starts,
     # per-day counts and what a plain date such as 2026-11-20 means. Timestamps stay UTC.
@@ -582,6 +586,13 @@ class Settings(BaseSettings):
     def _database_pool_max_in_range(cls, v: int) -> int:
         if not 1 <= v <= 50:
             raise ConfigError(f"database_pool_max must be 1..50, got {v}")
+        return v
+
+    @field_validator("database_handoff_wait_s")
+    @classmethod
+    def _database_handoff_wait_s_in_range(cls, v: int) -> int:
+        if not 0 <= v <= 600:
+            raise ConfigError(f"database_handoff_wait_s must be 0..600, got {v}")
         return v
 
     @field_validator("migration_backups_keep")
