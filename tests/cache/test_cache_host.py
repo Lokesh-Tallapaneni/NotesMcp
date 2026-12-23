@@ -266,6 +266,38 @@ async def test_a_failed_upgrade_names_the_backup_made_before_it(tmp_path: Path) 
         await cache.close()
 
 
+async def test_a_second_process_skips_the_upgrade_the_first_one_applied(tmp_path: Path) -> None:
+    """Two processes on one SQLite file (stdio beside --web) both see version 2 pending; the
+    second waits for the write lock while the first applies it, and must not run it again."""
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    cls = _make_subclass(migrations)
+    path = tmp_path / "db.sqlite"
+    first, second_db = (
+        _open(cls, path),
+        SqliteDatabase(path, label=cls._BACKEND, not_open_message="cache not opened"),
+    )
+    second = cls(database=second_db)
+    await first.open()
+    await second.open()
+    try:
+        await first.migrate()
+        _write_migration(migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;")
+        backup = second_db.backup_before_migrate
+
+        async def first_upgrades_meanwhile(version: int) -> str | None:
+            # The second has read its pending list; the first finishes the upgrade now.
+            await first.migrate()
+            return await backup(version)
+
+        second_db.backup_before_migrate = first_upgrades_meanwhile  # type: ignore[method-assign]
+        await second.migrate()
+        assert await second.list_schema_versions() == [1, 2]
+    finally:
+        await first.close()
+        await second.close()
+
+
 _PARENT_AND_CHILD = (
     "CREATE TABLE parent (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('a')));"
     "CREATE TABLE child (id TEXT PRIMARY KEY,"

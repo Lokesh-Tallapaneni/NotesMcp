@@ -139,6 +139,12 @@ class CacheBase(CacheRepository):
             try:
                 # The script and its version row land together or not at all.
                 async with db.migration_block(rebuild=REBUILD_MARK.search(sql) is not None):
+                    # Another process on the same SQLite file may have applied it while this one
+                    # waited for the write lock; ``pending`` was read before that lock.
+                    if await db.fetch_one(
+                        "SELECT 1 FROM _schema_version WHERE version = ?", (version,)
+                    ):
+                        continue
                     await self._run_migration_sql(version, sql)
                     await db.execute(
                         "INSERT INTO _schema_version (version, applied_at) VALUES (?, ?)",
