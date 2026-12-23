@@ -158,15 +158,10 @@ class UnifiedCache(
         url: DatabaseUrl,
         *,
         attachments_path: Path | None = None,
-        pool_max: int = 5,
-        handoff_wait_s: int = 0,
         keep_migration_backups: int = 3,
+        **postgres: int,
     ) -> UnifiedCache:
-        """The cache on the database ``url`` names (not opened yet, like the constructor).
-
-        ``handoff_wait_s`` (Postgres only) lets a server starting beside another take the
-        database over; see ``PostgresDatabase``.
-        """
+        """The cache on ``url`` (not opened yet); ``postgres`` options go to its Postgres driver."""
         if url.backend is Backend.SQLITE and url.path is not None:
             return cls(
                 path=str(url.path),
@@ -178,11 +173,7 @@ class UnifiedCache(
         from notesmcp.storage.postgres.driver import PostgresDatabase
 
         database = PostgresDatabase(
-            url.dsn,
-            label=_BACKEND,
-            not_open_message="cache not opened",
-            pool_max=pool_max,
-            handoff_wait_s=handoff_wait_s,
+            url.dsn, label=_BACKEND, not_open_message="cache not opened", **postgres
         )
         return cls(database=database, attachments_path=attachments_path)
 
