@@ -12,16 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
+import contextvars
 import functools
 import json
 import logging
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.conversation_limits import read_limits
@@ -1078,7 +1081,7 @@ class ManagedAgent:
         conv.progress, conv.pump = progress, pump
         pumping = asyncio.create_task(pump.run())
         try:
-            return await asyncio.to_thread(
+            return await _in_own_thread(
                 conv.runtime.run_turn,
                 text,
                 idle_s=self._setting("idle_s", DEFAULT_IDLE_S),
@@ -1413,6 +1416,44 @@ def _cut_to(text: str, size: int) -> str:
 
 def _retention_cutoff() -> str:
     return (datetime.now(UTC) - messaging.ACKED_MESSAGE_RETENTION).isoformat()
+
+
+_T = TypeVar("_T")
+
+
+async def _in_own_thread(fn: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
+    """``fn`` on a thread of its own, not the shared pool ``asyncio.to_thread`` uses.
+
+    A turn holds its thread for up to its cap (15 minutes by default) and a tool question for up
+    to 30 more; on the shared pool a few busy agents filled it, and the interrupt or stop that
+    should end a turn, a source's HTTP call and markdown rendering all waited behind them (S8-01).
+    Control calls stay on the pool, which turns no longer occupy. Like ``to_thread`` it carries
+    the caller's context; a cancelled wait leaves the thread to finish on its own.
+    """
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[_T] = loop.create_future()
+    context = contextvars.copy_context()
+
+    def settle(result: _T | None, error: BaseException | None) -> None:
+        if future.done():  # the waiter was cancelled
+            return
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result(result)  # type: ignore[arg-type]
+
+    def work() -> None:
+        try:
+            result: _T | None = context.run(fn, *args, **kwargs)
+            error: BaseException | None = None
+        except BaseException as e:  # handed to the waiter, which re-raises it
+            result, error = None, e
+        # A loop that closed while the turn ran has nobody waiting.
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(settle, result, error)
+
+    threading.Thread(target=work, name="agent-turn", daemon=True).start()
+    return await future
 
 
 __all__ = [
