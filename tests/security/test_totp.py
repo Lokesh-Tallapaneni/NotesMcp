@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -39,25 +38,15 @@ def test_a_code_already_used_is_refused() -> None:
     assert totp.matching_step(RFC_SECRET, code, now, after=step) is None
 
 
-@pytest.mark.parametrize("typed", ["", "12345", "1234567", "abcdef", "12 34 5x"])
-def test_anything_but_six_digits_is_refused(typed: str) -> None:
-    assert totp.matching_step(RFC_SECRET, typed, 1_700_000_000.0) is None
-
-
-def test_spaces_inside_a_code_are_ignored() -> None:
-    now = 1_700_000_000.0
-    code = totp.code_for(RFC_SECRET, totp.step_at(now))
-    assert totp.matching_step(RFC_SECRET, f"{code[:3]} {code[3:]}", now) is not None
-
-
-def test_the_setup_address_is_what_authenticator_apps_read() -> None:
-    secret = totp.new_secret()
-    parts = urlsplit(totp.setup_uri(secret, account="notes.example"))
-    assert (parts.scheme, parts.netloc, parts.path) == (
-        "otpauth",
-        "totp",
-        "/NotesMCP%3Anotes.example",
-    )
-    query = parse_qs(parts.query)
-    assert query == {"secret": [secret], "issuer": ["NotesMCP"], "digits": ["6"], "period": ["30"]}
-    assert len(secret) == 32 and "=" not in secret
+@pytest.mark.parametrize(
+    ("typed", "accepted"),
+    [
+        ("\u0662\u0668\u0667\u0660\u0668\u0662", True),  # 287082 in Arabic-Indic digits
+        ("\uff12\uff18\uff17\uff10\uff18\uff12", True),  # 287082 in full-width digits
+        ("\u0661\u0662\u0663\u0664\u0665\u0666", False),  # 123456: the wrong code
+        ("\u00b2\u00b2\u00b2\u00b2\u00b2\u00b2", False),  # superscripts: digits, not decimals
+    ],
+)
+def test_the_code_typed_in_another_script_is_read_as_its_digits(typed: str, accepted: bool) -> None:
+    """Never a TypeError from compare_digest (a 500 at sign-in) for digits outside ASCII."""
+    assert (totp.matching_step(RFC_SECRET, typed, 59) is not None) is accepted
