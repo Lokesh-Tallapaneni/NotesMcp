@@ -36,11 +36,15 @@ from tests.mcp_server._helpers import make_server, make_service
 # list_projects(ids=...) (99,085 measured), and to 96,700 when get_item_relationships left
 # (get_item answers the same relationships; 96,607 measured), and to 96,600 when get_source
 # became list_sources(source=, live=), each row gaining its rate-limit fields (96,511), and
-# to 95,800 when create_comment and update_comment became write_comment (95,720 measured).
-LISTING_MAX_CHARS = 95_800
+# to 95,800 when create_comment and update_comment became write_comment (95,720 measured),
+# and to 99,400 when record types became MCP tools so an agent can design its own schemas:
+# create_record_type and update_record_type, no new route (99,311 measured).
+LISTING_MAX_CHARS = 99_400
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
+    "create_record_type",
+    "update_record_type",
     "find_records",
     "write_record",
     "bulk_records",

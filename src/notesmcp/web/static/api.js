@@ -200,7 +200,7 @@
       type: function (projectId, typeName) { return get("/projects/" + enc(projectId) + "/record-types/" + enc(typeName)); },
       defineType: function (projectId, definition) { return post("/record-types", { project_id: projectId, definition: definition }); },
       archiveType: function (typeId, archived) { return send("PATCH", "/record-types/" + enc(typeId), { archived: !!archived }); },
-      editType: function (typeId, definition, confirmBreaking) { return send("PUT", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
+      editType: function (typeId, definition, confirmBreaking) { return send("PATCH", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
       // A board's first page of every column, read together; a column's next page is find.
       board: function (body) { return uiPost("/records/board", body); },

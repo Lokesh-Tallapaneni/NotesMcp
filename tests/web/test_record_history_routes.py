@@ -47,7 +47,7 @@ def test_versions_list_every_save_newest_first(client: TestClient) -> None:  # n
     project, type_id = _setup(client)
     edited = _loose("report")
     edited["fields"].append({"name": "note", "kind": "text"})
-    client.put(f"/api/v1/record-types/{type_id}", json={"definition": edited}, headers=H)
+    client.patch(f"/api/v1/record-types/{type_id}", json={"definition": edited}, headers=H)
     versions = _get(client, "versions", project_id=project, type_name="Loose").json()["items"]
     assert [v["version"] for v in versions] == [2, 1]
     assert versions[0]["summary"] == "Added field note"

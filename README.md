@@ -444,8 +444,11 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add four tools to the `full` set:
-`record_types` (what types exist, then one type's fields), `find_records` (small pages of
+fields, references between records and a unique key) add these tools to the `full` set:
+`create_record_type` and `update_record_type` (an agent designs the types itself: fields,
+references to other types in the project, the unique key, report or enforce; an edit that would
+break existing records needs `confirm_breaking`), `list_record_types` and `get_record_type` (what
+types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key)
 and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
