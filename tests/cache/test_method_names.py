@@ -17,7 +17,8 @@ from notesmcp.cache.unified import UnifiedCache
 # The cache and the repositories split from it, each with its own public surface.
 CLASSES: tuple[type, ...] = (UnifiedCache, AgentStore)
 
-READS = {"get", "list", "count", "find", "search", "has", "is", "read"}
+# "wait" blocks until something happens (wait_until_abandoned) and writes nothing.
+READS = {"get", "list", "count", "find", "search", "has", "is", "read", "wait"}
 WRITES = {
     "accept", "add", "backup", "batch", "claim", "clear", "close", "connect", "create", "defer",
     "delete",
