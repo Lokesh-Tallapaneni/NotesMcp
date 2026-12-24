@@ -19,8 +19,8 @@ router = APIRouter(prefix="/changes", tags=["changes"])
     expose_as_mcp_tool=True,
     summary="List activity",
     mcp_description=(
-        "The change log, newest first, with diffs and review state. Filters: item_id, "
-        "review=pending, days, who=agents|people, op, kind=created|edited|moved|completed|"
+        "The change log, newest first, with diffs. Filters: "
+        "review=pending, who=agents|people, kind=created|edited|moved|completed|"
         "linked|deleted|refused; cursor=next_cursor."
     ),
 )

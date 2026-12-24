@@ -93,7 +93,7 @@ def test_dialogs_share_one_box_style_instead_of_repeating_it_inline() -> None:
 def test_the_connect_kind_card_is_styled_in_the_stylesheet() -> None:
     css = (STATIC / "ds.css").read_text(encoding="utf-8")
     js = (STATIC / "settings.js").read_text(encoding="utf-8")
-    assert ".kind-card {" in css
+    assert ".choice {" in css
     assert "display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer" not in js
 
 

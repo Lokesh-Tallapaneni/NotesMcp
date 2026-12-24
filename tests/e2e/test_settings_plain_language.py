@@ -31,10 +31,9 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "signin")
         form = page.locator("#access-form")
-        expect(form).to_contain_text("Who can open NotesMCP?")
+        expect(form).to_contain_text("Who has to sign in?")
         out["lead_is_plain"] = (
-            "Only people who are signed in" in form.inner_text()
-            and "Anyone on this computer" in form.inner_text()
+            "Everyone" in form.inner_text() and "Only other computers" in form.inner_text()
         )
         # The gate covers pages; keyless API and MCP calls from this computer stay open (D-B15).
         signed_in = form.locator("label", has=page.locator("input[value=signed-in]")).inner_text()
@@ -42,10 +41,10 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
             "Every page asks" in signed_in and "without a key" in signed_in
         ) and "Everything asks" not in signed_in
         out["jargon_collapsed"] = page.locator("#access-form details").get_attribute("open") is None
-        form.get_by_label("Only people who are signed in").check()
+        form.get_by_label("Everyone").check()
         form.get_by_role("button", name="Save").click()
         # The choice is stored when the toast says so; a reload before that can beat the save.
-        expect(page.get_by_text("Saved: who can open NotesMCP")).to_be_visible()
+        expect(page.get_by_text("Saved: who has to sign in")).to_be_visible()
         page.reload()
         out["choice_kept"] = page.locator("input[name=gate][value=signed-in]").is_checked()
         page.get_by_role("tab", name="API keys").click()
@@ -54,7 +53,7 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
         out["expiry_options"] = page.locator(
             "#mint-form select[name=days] option"
         ).all_inner_texts()
-        out["cards"] = page.locator("#mint-kind .kind-card").count()
+        out["cards"] = page.locator("#mint-kind .choice").count()
         page.fill("#mint-form input[name=label]", "readable key")
         page.select_option("#mint-form select[name=days]", "30")
         page.get_by_role("button", name="Create key").click()

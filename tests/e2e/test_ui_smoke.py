@@ -2611,6 +2611,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
+        dialog.wait_for(state="hidden")
         found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]

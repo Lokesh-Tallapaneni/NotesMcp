@@ -53,7 +53,7 @@ def _flow(base: str) -> dict[str, Any]:
     return out
 
 
-def _master_tab(base: str) -> dict[str, bool]:
+def _master_tab(base: str) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
@@ -64,17 +64,24 @@ def _master_tab(base: str) -> dict[str, bool]:
         line = page.locator(".auto-key-banner")
         expect(line).to_be_visible()
         page.locator("#tab-master").click()
-        expect(page.locator("#master-form")).to_be_visible()
-        hidden_on_master = line.is_hidden()
+        expect(page.locator("[data-master-open]")).to_be_visible()
+        out = {
+            "top": page.locator("#tabs").bounding_box(),
+            "shown": line.is_visible(),
+            "own_hide_button": page.locator("[data-auto-key-hide]:visible").count(),
+        }
         page.locator("#tab-profile").click()
-        expect(line).to_be_visible()
+        expect(page.locator("#me-form")).to_be_visible()
+        out["top_after"] = page.locator("#tabs").bounding_box()
         browser.close()
-    return {"hidden_on_master": hidden_on_master}
+    return out
 
 
-async def test_the_master_key_tab_does_not_repeat_the_line(auto_key: str) -> None:
+async def test_the_line_stays_put_on_the_master_key_tab(auto_key: str) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _master_tab(auto_key))
-    assert out["hidden_on_master"] is True, "the Master key card already carries the warning"
+    # Hiding it there moved every tab under the pointer; it stays, and is the one place to hide it.
+    assert out["shown"] is True and out["top"] == out["top_after"], out
+    assert out["own_hide_button"] == 1, out
 
 
 async def test_an_automatic_key_is_one_quiet_line_that_can_be_hidden(auto_key: str) -> None:

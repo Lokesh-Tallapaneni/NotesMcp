@@ -374,8 +374,9 @@ def test_first_paint_motion_plays_once_and_skips_reduced_motion() -> None:
 def test_only_strips_that_opt_in_get_a_sliding_ink() -> None:
     tasks = (WEB / "templates" / "tasks.html").read_text(encoding="utf-8")
     assert 'class="tabs ink' in tasks
-    # Settings slides its ink in both strips: an underline on a phone, the row tint when wide.
-    assert 'body[data-page="settings"] .settings-layout .tab-ink {\n    display: none;' not in CSS
+    # Settings slides the row tint beside the page; on a phone its sections are a list, with no ink.
+    narrow = CSS[CSS.index("/* Without room for two panes the tabs are the page") :]
+    assert ".settings-layout .tab-ink {\n    display: none;" in narrow
 
 
 def test_a_vertical_strip_slides_a_highlight_instead_of_marking_the_tab() -> None:

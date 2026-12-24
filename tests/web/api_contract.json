@@ -670,6 +670,7 @@
     "query:cursor",
     "query:days",
     "query:item_id",
+    "query:kind",
     "query:limit",
     "query:op",
     "query:review",

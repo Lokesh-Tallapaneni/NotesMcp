@@ -86,7 +86,7 @@ NOTESMCP_SOURCES=local,github,notion,...      # which sources to wire up
 uv run notesmcp --web
 ```
 
-Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Profile** and choose a sign-in password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
+Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Sign-in** and choose a password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
 
 **Env still wins.** If a source's env var is set (e.g. `NOTESMCP_GITHUB_TOKEN`), it overrides the UI-stored value — handy for deployments or one-off rotations. The field shows `✅ env` in that case.
 

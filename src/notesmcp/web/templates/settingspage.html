@@ -5,29 +5,21 @@
 {{ page_head("Settings", sub=none) }}
 <div class="settings-layout">
 <div class="tabs ink" role="tablist" id="tabs" aria-label="Settings sections">
-  {# Headings only group the list on a wide screen; the tab names stand alone for a screen reader and in the phone strip. #}
-  <div class="tab-group"><div class="tab-group-h" aria-hidden="true">Account</div>
-    <button type="button" class="tab" role="tab" id="tab-profile" data-tab="profile" aria-selected="true" aria-controls="pane" tabindex="0">Profile</button>
-    <button type="button" class="tab" role="tab" id="tab-appearance" data-tab="appearance" aria-selected="false" aria-controls="pane" tabindex="-1">Appearance</button>
-    <button type="button" class="tab" role="tab" id="tab-reminders" data-tab="reminders" aria-selected="false" aria-controls="pane" tabindex="-1">Reminders</button>
+  {# Beside the page on a wide screen; on a phone a list of its own, where each row also says what it is set to. #}
+  {% for group, tabs in [
+    ("Account", [("profile", "Profile"), ("appearance", "Appearance"), ("reminders", "Reminders")]),
+    ("Connections", [("sources", "Sources"), ("mcp", "MCP server"), ("webhooks", "Webhooks")]),
+    ("Security", [("signin", "Sign-in"), ("network", "Network"), ("keys", "API keys"), ("master", "Master key")]),
+    ("System", [("agents", "Agents"), ("data", "Data")]),
+  ] %}
+  <div class="tab-group"><div class="tab-group-h" aria-hidden="true">{{ group }}</div>
+    {% for key, label in tabs %}<button type="button" class="tab" role="tab" id="tab-{{ key }}" data-tab="{{ key }}" aria-selected="false" aria-controls="pane" tabindex="-1">{{ label }}<span class="tab-value"></span></button>
+    {% endfor %}
   </div>
-  <div class="tab-group"><div class="tab-group-h" aria-hidden="true">Connections</div>
-    <button type="button" class="tab" role="tab" id="tab-sources" data-tab="sources" aria-selected="false" aria-controls="pane" tabindex="-1">Sources</button>
-    <button type="button" class="tab" role="tab" id="tab-mcp" data-tab="mcp" aria-selected="false" aria-controls="pane" tabindex="-1">MCP server</button>
-    <button type="button" class="tab" role="tab" id="tab-webhooks" data-tab="webhooks" aria-selected="false" aria-controls="pane" tabindex="-1">Webhooks</button>
-  </div>
-  <div class="tab-group"><div class="tab-group-h" aria-hidden="true">Security</div>
-    <button type="button" class="tab" role="tab" id="tab-network" data-tab="network" aria-selected="false" aria-controls="pane" tabindex="-1">Network</button>
-    <button type="button" class="tab" role="tab" id="tab-signin" data-tab="signin" aria-selected="false" aria-controls="pane" tabindex="-1">Sign-in</button>
-    <button type="button" class="tab" role="tab" id="tab-keys" data-tab="keys" aria-selected="false" aria-controls="pane" tabindex="-1">API keys</button>
-    <button type="button" class="tab" role="tab" id="tab-master" data-tab="master" aria-selected="false" aria-controls="pane" tabindex="-1">Master key</button>
-  </div>
-  <div class="tab-group"><div class="tab-group-h" aria-hidden="true">System</div>
-    <button type="button" class="tab" role="tab" id="tab-data" data-tab="data" aria-selected="false" aria-controls="pane" tabindex="-1">Data</button>
-    <button type="button" class="tab" role="tab" id="tab-agents" data-tab="agents" aria-selected="false" aria-controls="pane" tabindex="-1">Agents</button>
-  </div>
+  {% endfor %}
 </div>
 <div class="settings-main">
+<a class="link settings-back" id="settings-back" href="/settings">‹ Settings</a>
 <dialog id="revoke-dialog" class="panel dialog-box" aria-labelledby="revoke-dialog-h" style="--dialog-w:460px"></dialog>
 <dialog id="mint-dialog" class="panel dialog-box" aria-labelledby="mint-h" style="--dialog-w:520px"></dialog>
 <dialog id="limits-dialog" class="panel dialog-box" aria-labelledby="limits-dialog-h" style="--dialog-w:520px"></dialog>

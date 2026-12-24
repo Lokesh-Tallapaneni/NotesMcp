@@ -82,7 +82,7 @@ async def test_the_sources_page_reads_one_state_per_source(seeded: Seeded) -> No
     assert "Not synced yet" in rows[4] and "0 items" not in rows[4] and "Sync now" in rows[4]
     assert "They sync every" in out["rules"]
     assert "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS" in out["rules"]
-    assert "4 sources need you" in out["banner"], out["banner"]
+    assert "3 sources need you" in out["banner"], out["banner"]
     assert "has not synced yet" in out["banner"], out["banner"]
 
 

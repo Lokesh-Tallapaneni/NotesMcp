@@ -57,7 +57,8 @@ def _dialogs(seeded: Seeded) -> dict[str, Any]:
         toast = page.locator(".toast.show", has_text="Archived: First")
         expect(toast).to_be_visible()
         expect(_row(page, "First")).to_have_count(0)
-        out["after_archive"] = _focused(page)
+        # The dialog leaves with a short exit; the row that took the place then has the focus.
+        expect(page.get_by_role("button", name="Actions for Second")).to_be_focused()
         toast.get_by_role("button", name="Undo").click()
         expect(_row(page, "First")).to_have_count(1)
         browser.close()
@@ -72,7 +73,6 @@ async def test_escape_leaves_and_archive_can_be_undone_keeping_the_place(seeded:
     assert out["asks"] == [], out  # opening and leaving a dialog asks the server nothing
     assert out["after_escape"] == "Actions for First"
     assert out["question"] == "Archive First with 1 open task?"
-    assert out["after_archive"] == "Actions for Second"
 
 
 def _double(seeded: Seeded) -> dict[str, Any]:
@@ -88,6 +88,8 @@ def _double(seeded: Seeded) -> dict[str, Any]:
         expect(page.locator(".toast.show", has_text="Created project: Twice")).to_be_visible()
         expect(_row(page, "Twice")).to_have_count(1)
         toasts = page.locator(".toast.show").count()
+        # The dialog gives its focus back when its short exit ends.
+        expect(page.locator("#manage-dialog")).to_be_hidden()
         _row(page, "Twice").get_by_role("button", name="Star Twice").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("button", name="Unstar Twice")).to_be_visible()

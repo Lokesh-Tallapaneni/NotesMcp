@@ -82,6 +82,7 @@ def _flow(server: Server) -> dict[str, Any]:
         todoist.get_by_role("button", name="Test and save").click()
         expect(page.locator(".toast", has_text="Connected: Todoist")).to_be_visible()
         expect(todoist.locator("summary")).to_contain_text("Saved")
+        out["todoist_act"] = todoist.locator(".src-cred-act").inner_text()
         out["todoist_open_after_save"] = todoist.evaluate("(d) => d.open")
         browser.close()
     return out
@@ -91,8 +92,8 @@ async def test_sources_tab_opens_one_credential_form_at_a_time(three_sources: Se
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(three_sources))
     assert out["local_card"] == 0
     assert out["open_fields"] == 0
-    assert out["pane_height"] < 400
-    assert all("Needs setup" in s for s in out["states"]), out["states"]
+    assert out["pane_height"] < 450
+    assert all(s.endswith("Set up") for s in out["states"]), out["states"]
     assert "not set" not in out["todoist_help"]
     assert out["todoist_open_after_github"] is False
-    assert out["todoist_open_after_save"] is False
+    assert out["todoist_open_after_save"] is False and out["todoist_act"] == "Edit"

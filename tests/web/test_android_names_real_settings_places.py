@@ -13,7 +13,7 @@ SEP = " \u203a "  # the one separator for a path in Settings, on both surfaces
 
 def _tabs() -> list[str]:
     page = (WEB / "templates" / "settingspage.html").read_text(encoding="utf-8")
-    return re.findall(r'data-tab="[a-z-]+"[^>]*>([^<]+)<', page)
+    return re.findall(r'\("[a-z]+", "([^"]+)"\)', page)
 
 
 def _after_settings() -> list[str]:
@@ -33,7 +33,7 @@ def test_the_one_section_android_names_is_the_phone_section_of_the_mcp_server_ta
     sections = {t.split(" on ")[0] for t in _after_settings() if SEP in t}
     assert sections == {"MCP server" + SEP + "Connect a phone"}, sections
     settings_js = (WEB / "static" / "settings.js").read_text(encoding="utf-8")
-    assert 'id="h-phone">Connect a phone</h2>' in settings_js
+    assert 'id="h-phone">Connect a phone</h3>' in settings_js
 
 
 def test_android_writes_a_settings_place_one_way() -> None:

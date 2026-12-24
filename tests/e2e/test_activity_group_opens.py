@@ -24,17 +24,17 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/activity")
         group = page.locator(".row", has_text="6 items")
         expect(group).to_be_visible()
-        out["link_before"] = page.get_by_role("link", name="Item 6").count()
+        out["link_before"] = page.get_by_role("link", name="Item 1").count()
         show = group.get_by_role("button", name="Show all 6")
         out["expanded_before"] = show.get_attribute("aria-expanded")
         show.click()
-        expect(page.get_by_role("link", name="Item 6")).to_be_visible()
+        expect(page.get_by_role("link", name="Item 1")).to_be_visible()
         out["links"] = sorted(page.locator("[data-repeat-list] a").all_inner_texts())
         fewer = page.get_by_role("button", name="Show fewer")
         out["expanded_after"] = fewer.get_attribute("aria-expanded")
-        out["href"] = page.get_by_role("link", name="Item 6").get_attribute("href")
+        out["href"] = page.get_by_role("link", name="Item 1").get_attribute("href")
         fewer.click()
-        expect(page.get_by_role("link", name="Item 6")).to_have_count(0)
+        expect(page.get_by_role("link", name="Item 1")).to_have_count(0)
         out["back"] = group.get_by_role("button", name="Show all 6").count()
         browser.close()
     return out
@@ -46,5 +46,5 @@ async def test_a_grouped_change_opens_to_its_items_and_folds_again(seeded: Seede
     assert out["link_before"] == 0 and out["expanded_before"] == "false"
     assert out["links"] == [f"Item {n}" for n in range(1, 7)]
     assert out["expanded_after"] == "true"
-    assert out["href"] == f"/item/{made[5].id}"
+    assert out["href"] == f"/item/{made[0].id}"
     assert out["back"] == 1

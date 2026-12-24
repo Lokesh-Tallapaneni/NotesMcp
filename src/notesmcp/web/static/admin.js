@@ -129,7 +129,7 @@
   /* What the shared dialog needs from this page; closing it goes back to the row it was opened from, or to the
      one in its place when a live update already took that row away. */
   function managing(id) {
-    var rows = function () { return Array.prototype.slice.call(host.querySelectorAll("tr[data-key]")); };
+    var rows = function () { return Array.prototype.slice.call(host.querySelectorAll("tr[data-key]:not(.row-out)")); };
     var is = function (r) { return r.getAttribute("data-key") === id; }, at = rows().findIndex(is);
     return { load: load, closed: function () {
       var now = rows(), row = at < 0 ? null : now.filter(is)[0] || now[Math.min(at, now.length - 1)];

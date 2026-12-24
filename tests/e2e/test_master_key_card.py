@@ -29,7 +29,11 @@ def _card(page: Any, server: Server, source: str) -> dict[str, Any]:
     )
     page.goto(f"{server.base_url}/settings?tab=master")
     card = page.locator("#pane .panel").first
-    expect(card.locator("h2", has_text="Master key")).to_be_visible()
+    expect(card).to_be_visible()
+    # The form opens on request, and Cancel puts it away with nothing left typed.
+    change = page.get_by_role("button", name="Change key…")
+    if change.count():
+        change.click()
     rotate = page.locator("#pane button[type=submit]")
     return {
         "text": card.inner_text(),
@@ -63,4 +67,4 @@ async def test_the_master_key_card_speaks_plainly(unlocked: Server) -> None:  # 
     for source in ("file", "auto"):
         card = out[source]
         assert "/data/master.key" in card["mono"], card
-        assert card["rotate"] == "Rotate and sign everyone out" and card["danger"] is True
+        assert card["rotate"] == "Change key and sign everyone out" and card["danger"] is True

@@ -49,10 +49,12 @@ def _flow(server: Server) -> dict[str, Any]:
         page.request.post(
             f"{server.base_url}/api/v1/items", data={"title": "Date only", "is_task": True}
         )
-        expect(page.locator("#rem-state")).to_have_text("Off.")
-        page.locator("#rem-lead").select_option("60")
+        expect(page.locator("#rem-state-line")).to_contain_text("Off.")
+        # When to remind is asked once reminders are on.
+        expect(page.locator("#rem-lead")).to_have_count(0)
         page.get_by_role("button", name="Turn on reminders").click()
-        expect(page.locator("#rem-state")).to_contain_text("On.")
+        expect(page.locator("#rem-state-line")).to_have_text("On")
+        page.locator("#rem-lead").select_option("60")
         expect(page.get_by_role("button", name="Send a test")).to_be_visible()
         out["lead_kept"] = page.locator("#rem-lead").input_value()
         # turning it on announces the task due in 20 minutes, once
@@ -71,7 +73,7 @@ def _flow(server: Server) -> dict[str, Any]:
         out["shown_reload"] = len(page.evaluate("window.__shown"))
         page.goto(f"{server.base_url}/settings?tab=reminders")
         page.get_by_role("button", name="Turn off").click()
-        expect(page.locator("#rem-state")).to_have_text("Off.")
+        expect(page.locator("#rem-state-line")).to_contain_text("Off.")
         browser.close()
     return out
 
@@ -91,18 +93,17 @@ def _blocked(server: Server) -> str:
         page = context.new_page()
         _sign_in(page, server)
         page.get_by_role("button", name="Turn on reminders").click()
-        expect(page.locator("#rem-state")).to_contain_text("blocked")
+        expect(page.locator("#rem-state")).to_contain_text("blocks")
         text = page.locator("#rem-state").inner_text()
-        # The browser will not ask again, so the button cannot succeed: it is off and points at why.
-        on = page.get_by_role("button", name="Turn on reminders")
-        expect(on).to_be_disabled()
-        assert on.get_attribute("aria-describedby") == "rem-state"
+        # The browser will not ask again, so the button that cannot succeed is gone; Reload is next.
+        expect(page.get_by_role("button", name="Turn on reminders")).to_have_count(0)
+        expect(page.get_by_role("button", name="Reload")).to_be_visible()
         browser.close()
     return text
 
 
 async def test_s02_a_refused_permission_stays_off_and_says_why(unlocked: Server) -> None:
-    assert "browser's site settings" in await asyncio.to_thread(
+    assert "Allow them in the site settings, then reload" in await asyncio.to_thread(
         _in_browser_thread, lambda: _blocked(unlocked)
     )
 
@@ -114,8 +115,8 @@ def _blocked_before(server: Server) -> dict[str, Any]:
         context.add_init_script("localStorage.setItem('__perm', 'denied');" + FAKE_NOTIFICATION)
         page = context.new_page()
         _sign_in(page, server)
-        expect(page.locator("#rem-state")).to_contain_text("blocked")
-        out = {"on_disabled": page.get_by_role("button", name="Turn on reminders").is_disabled()}
+        expect(page.locator("#rem-state")).to_contain_text("blocks")
+        out = {"on_offered": page.get_by_role("button", name="Turn on reminders").count()}
         # Reminders left on from before the block: Turn off stays, a test that cannot show does not.
         page.evaluate(
             "localStorage.setItem('nm_reminders', JSON.stringify({ on: true, lead: 10 }))"
@@ -127,9 +128,9 @@ def _blocked_before(server: Server) -> dict[str, Any]:
     return out
 
 
-async def test_s02_blocked_before_the_page_opened_the_button_is_off(unlocked: Server) -> None:
+async def test_s02_blocked_before_the_page_opened_offers_no_turn_on(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _blocked_before(unlocked))
-    assert out == {"on_disabled": True, "test_buttons": 0}
+    assert out == {"on_offered": 0, "test_buttons": 0}
 
 
 def _capture(seeded: Seeded) -> dict[str, Any]:

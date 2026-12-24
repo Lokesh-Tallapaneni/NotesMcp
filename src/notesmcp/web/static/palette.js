@@ -20,7 +20,7 @@
     var res = results || {};
     if (name) {
       var r = res[name] || {}, n = r.items_upserted || 0;
-      return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
+      return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Not connected: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
     }
     // A source nobody connected had nothing to sync, so it is not an outcome to report.
     var names = Object.keys(res).filter(function (k) { return res[k] && res[k].outcome !== "not_configured"; });
