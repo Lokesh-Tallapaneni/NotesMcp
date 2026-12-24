@@ -440,6 +440,7 @@
     "date",
     "done",
     "slipped",
+    "slipped_total",
     "tomorrow"
    ]
   },

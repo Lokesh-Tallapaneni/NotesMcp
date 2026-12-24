@@ -45,6 +45,8 @@ class DayClose(TypedDict):
     date: str
     done: list[DayEntry]
     slipped: list[dict[str, Any]]
+    # How many slipped in all: the list holds at most ACT_NOW_OVERDUE_SHOWN overdue tasks.
+    slipped_total: int
     tomorrow: list[DayEntry]
 
 
@@ -199,10 +201,29 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
     )
     # Only plans up to tomorrow matter here: rolled-over ones, today's and tomorrow's.
     plans = await agg.cache.get_plans(up_to=(today + timedelta(days=1)).isoformat())
-    # Read only what can be listed: open tasks due before the day after tomorrow, and planned ones.
-    due_soon = await agg.cache.find_item_rows(
-        is_task=True, done=False, due_before=after_tomorrow, limit=NO_LIMIT, projection="summary"
+    # Read only what can be listed: the latest overdue tasks, as many as Today shows (every one
+    # ever would have no bound), what is due tomorrow, and planned ones.
+    overdue = await agg.cache.find_item_rows(
+        is_task=True,
+        done=False,
+        due_before=tomorrow_start,
+        limit=ACT_NOW_OVERDUE_SHOWN,
+        projection="summary",
+        order_by="due",
+        order="desc",
     )
+    overdue_total = await agg.cache.count_item_rows(
+        is_task=True, done=False, due_before=tomorrow_start
+    )
+    due_tomorrow = await agg.cache.find_item_rows(
+        is_task=True,
+        done=False,
+        due_after=tomorrow_start,
+        due_before=after_tomorrow,
+        limit=NO_LIMIT,
+        projection="summary",
+    )
+    due_soon = [*overdue, *due_tomorrow]
     seen = {str(r["id"]) for r in due_soon}
     planned_rows = [
         r
@@ -246,6 +267,8 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
         "date": today_iso,
         "done": [brief(r) for r in finished],
         "slipped": slipped,
+        # The overdue tasks past the shown slice are counted, never listed.
+        "slipped_total": len(slipped) + max(0, overdue_total - len(overdue)),
         "tomorrow": coming,
     }
 

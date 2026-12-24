@@ -79,7 +79,7 @@ def test_today_view_names_its_fields(spec: dict[str, Any]) -> None:
 
 def test_close_the_day_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/ui/today/close", "get")
-    assert set(fields(spec, schema)) == {"date", "done", "slipped", "tomorrow"}
+    assert set(fields(spec, schema)) == {"date", "done", "slipped", "slipped_total", "tomorrow"}
     slipped = fields(spec, list_item(spec, fields(spec, schema)["slipped"]))
     assert set(slipped) == {"id", "title", "due_at", "deadline", "plan"}
 
@@ -108,6 +108,6 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert [n["title"] for n in today["pinned_notes"]] == ["Note"]
     assert set(client.get("/api/ui/nav/counts", headers=H).json()) == NAV_FIELDS
     close = client.get("/api/ui/today/close", headers=H).json()
-    assert set(close) == {"date", "done", "slipped", "tomorrow"}
+    assert set(close) == {"date", "done", "slipped", "slipped_total", "tomorrow"}
     assert [s["title"] for s in close["slipped"]] == ["Late"]
     assert set(client.get("/api/ui/nav/about", headers=H).json()) == {"release", "notes"}

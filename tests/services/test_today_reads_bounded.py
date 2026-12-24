@@ -148,6 +148,10 @@ async def test_no_unbounded_read_of_every_open_task(
             for k in filters
             if k not in {"is_task", "done", "limit", "projection", "order_by", "order"}
         }
+        # "Due before" alone still reaches every overdue task ever (S2-01); with a lower bound
+        # it is one window of days.
+        if "due_before" in narrowed and "due_after" not in narrowed:
+            narrowed.discard("due_before")
         rows_read = filters.get("projection") not in {"count", "count_by_project"}
         if rows_read and filters.get("limit") == NO_LIMIT and not narrowed:
             unbounded.append(filters)
@@ -156,3 +160,16 @@ async def test_no_unbounded_read_of_every_open_task(
     monkeypatch.setattr(agg.cache, "find_item_rows", spy)
     await view(agg)
     assert unbounded == []
+
+
+async def test_close_the_day_lists_a_bounded_slice_of_old_overdue_tasks(
+    agg: AggregatorService,
+) -> None:
+    """Close the day read and returned every overdue task ever; it shows as many as Today does
+    and says how many there are."""
+    long_ago = agg.local_day.start_of(agg.local_day.today() - timedelta(days=30))
+    for n in range(today.ACT_NOW_OVERDUE_SHOWN + 20):
+        await agg.add_item(title=f"Old {n}", is_task=True, due_at=long_ago)
+    closed = await today.close_the_day(agg)
+    assert len(closed["slipped"]) == today.ACT_NOW_OVERDUE_SHOWN
+    assert closed["slipped_total"] >= today.ACT_NOW_OVERDUE_SHOWN + 20
