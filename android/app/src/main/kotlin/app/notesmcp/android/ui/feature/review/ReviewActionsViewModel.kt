@@ -19,8 +19,9 @@ private const val STOP_TIMEOUT_MS = 5_000L
 sealed interface ReviewNotice {
     val id: Long
 
-    /** [title] names the item in the toast: "Kept: Pay rent". */
-    data class Accepted(override val id: Long, val title: String = "") : ReviewNotice
+    /** [title] names the item in the toast: "Kept: Pay rent". [changeIds] are what its Undo puts back to wait. */
+    data class Accepted(override val id: Long, val title: String = "", val changeIds: List<Long> = emptyList()) :
+        ReviewNotice
 
     /** [changeIds] are what the toast's Undo puts back. */
     data class Reverted(override val id: Long, val title: String = "", val changeIds: List<Long> = emptyList()) :
@@ -50,7 +51,7 @@ sealed interface ReviewActionsEvent {
     /** Keep all, up to [upToId]: the newest change the list showed, so one that arrives later is not kept unseen. */
     data class AcceptAll(val upToId: Long) : ReviewActionsEvent
 
-    /** The Undo in an "Undone" toast: the changes are applied again and wait in Review. */
+    /** The Undo in a "Kept" or "Reverted" toast: the changes wait in Review again. */
     data class Restore(val changeIds: List<Long>) : ReviewActionsEvent
 
     data object TappedUnavailable : ReviewActionsEvent
@@ -79,8 +80,9 @@ class ReviewActionsViewModel(
 
     fun onEvent(event: ReviewActionsEvent) {
         when (event) {
-            is ReviewActionsEvent.Accept ->
-                run({ ReviewNotice.Accepted(it, event.title) }) { reviewer.accept(event.changeId) }
+            is ReviewActionsEvent.Accept -> run({ ReviewNotice.Accepted(it, event.title, listOf(event.changeId)) }) {
+                reviewer.accept(event.changeId)
+            }
             is ReviewActionsEvent.Revert -> run({ ReviewNotice.Reverted(it, event.title, listOf(event.changeId)) }) {
                 reviewer.revert(event.changeId)
             }

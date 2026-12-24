@@ -61,6 +61,17 @@ class ReviewActionsViewModelTest {
     }
 
     @Test
+    fun `keeping one change can be undone and it waits again`() = runTest {
+        val model = model()
+        model.onEvent(ReviewActionsEvent.Accept(1, "Pay rent"))
+        val kept = model.state.value.notice as ReviewNotice.Accepted
+        assertEquals(listOf(1L), kept.changeIds)
+        model.onEvent(ReviewActionsEvent.Restore(kept.changeIds))
+        assertEquals(listOf("accept 1", "restore 1"), reviewer.calls)
+        assertEquals(null, model.state.value.notice)
+    }
+
+    @Test
     fun `an undo can be undone by putting the change back`() = runTest {
         val model = model()
         model.onEvent(ReviewActionsEvent.Revert(2, "Buy milk"))

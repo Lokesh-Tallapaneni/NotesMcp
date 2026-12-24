@@ -41,7 +41,7 @@ import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Review: what waits for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
+/** Review: what waits for you, in one list, with Keep and Revert on each agent change (spec 9.2). */
 @Composable
 fun ReviewRoute(
     viewModel: ResourceViewModel<ReviewContent>,
@@ -134,7 +134,7 @@ private fun LazyListScope.changeSection(
     if (review.canWrite) {
         item(key = "changes-keep") {
             Guarded(available, explain) {
-                // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
+                // The primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
                     pluralStringResource(R.plurals.review_accept_all, waiting, waiting),
                     { onReview(ReviewActionsEvent.AcceptAll(changes.maxOf { it.id })) },
@@ -147,20 +147,18 @@ private fun LazyListScope.changeSection(
             }
         }
     }
-    // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
+    // A change you can still keep or revert stays on its own line; the ones you cannot review group when they repeat.
     val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
-    changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
-        // Review by exception: a change stays unless you undo it, with the row's Undo or a swipe to the left; offline
-        // either explains why nothing happened. The "Undone" toast's Undo puts it back.
-        { if (available) onReview(ReviewActionsEvent.Revert(change.id, change.itemTitle)) else explain() }
-    }
+    // Offline either choice explains why nothing happened.
+    val send = { event: ReviewActionsEvent -> if (available) onReview(event) else explain() }
+    changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable, send)
 }
 
 private fun LazyListScope.changeLines(
     lines: List<ChangeLine>,
     onOpen: (String) -> Unit,
     reviewable: (ChangeEntry) -> Boolean,
-    undo: (ChangeEntry) -> () -> Unit
+    send: (ReviewActionsEvent) -> Unit
 ) {
     items(
         lines.size,
@@ -176,29 +174,49 @@ private fun LazyListScope.changeLines(
             is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen, rowMotion())
             is ChangeLine.Single -> {
                 val change = line.first
-                val undoWord = stringResource(R.string.review_revert)
-                val swipe = if (reviewable(change)) SwipeChoice(undoWord, undo(change)) else null
-                // Undo shows on the row as on the web; the swipe stays a shortcut.
-                val undoNamed = stringResource(R.string.review_revert_item, Markdown.plainTitle(change.itemTitle))
-                SwipeRow(start = null, end = swipe, modifier = rowMotion()) {
-                    ChangeRow(
-                        change,
-                        onClick = { onOpen(change.itemId) },
-                        trailing = swipe?.let { choice ->
-                            {
-                                AppButton(
-                                    undoWord,
-                                    choice.run,
-                                    Modifier.semantics { contentDescription = undoNamed },
-                                    style = ButtonStyle.QUIET
-                                )
-                            }
-                        }
-                    )
+                val open = { onOpen(change.itemId) }
+                if (reviewable(change)) {
+                    ReviewRow(change, open, send, rowMotion())
+                } else {
+                    ChangeRow(change, open, rowMotion())
                 }
             }
         }
     }
+}
+
+/** One change with Keep and Revert, as on the web; a swipe right keeps it and a swipe left reverts it. */
+@Composable
+private fun ReviewRow(
+    change: ChangeEntry,
+    onOpen: () -> Unit,
+    send: (ReviewActionsEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val title = Markdown.plainTitle(change.itemTitle)
+    val keep = SwipeChoice(stringResource(R.string.review_keep)) {
+        send(ReviewActionsEvent.Accept(change.id, change.itemTitle))
+    }
+    val revert = SwipeChoice(stringResource(R.string.review_revert)) {
+        send(ReviewActionsEvent.Revert(change.id, change.itemTitle))
+    }
+    SwipeRow(start = keep, end = revert, modifier = modifier) {
+        ChangeRow(change, onClick = onOpen, trailing = {
+            RowChoice(keep, stringResource(R.string.review_keep_item, title))
+            RowChoice(revert, stringResource(R.string.review_revert_item, title))
+        })
+    }
+}
+
+/** A choice as a quiet button on the row; [named] says which item it is for. */
+@Composable
+private fun RowChoice(choice: SwipeChoice, named: String) {
+    AppButton(
+        choice.label,
+        choice.run,
+        Modifier.semantics { contentDescription = named },
+        style = ButtonStyle.QUIET
+    )
 }
 
 @Composable
@@ -214,8 +232,9 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
         is ReviewNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }
-    // An Undo can itself be undone: the toast's Undo puts the changes back.
+    // Undo puts the changes back: a kept one waits here again, a reverted one is applied again.
     val putBack = when (notice) {
+        is ReviewNotice.Accepted -> notice.changeIds
         is ReviewNotice.Reverted -> notice.changeIds
         else -> emptyList()
     }

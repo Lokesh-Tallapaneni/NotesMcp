@@ -89,14 +89,17 @@ internal fun LazyListScope.sourceRows(
     onOpen: (String) -> Unit = {}
 ) {
     val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
-    item(key = "sync-all", contentType = "actions") {
-        Guarded(catalogState.adminAvailable, explain) {
-            AppButton(
-                stringResource(R.string.sources_sync_all),
-                { onCatalog(CatalogEvent.Run(CatalogAction.SyncAll)) },
-                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                enabled = catalogState.adminAvailable
-            )
+    // Only a connected source of its own has something to sync.
+    if (sources.any { it.isRemote && !it.unconfigured }) {
+        item(key = "sync-all", contentType = "actions") {
+            Guarded(catalogState.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.sources_sync_all),
+                    { onCatalog(CatalogEvent.Run(CatalogAction.SyncAll)) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    enabled = catalogState.adminAvailable
+                )
+            }
         }
     }
     val (notSetUp, inUse) = sources.partition { it.unconfigured }

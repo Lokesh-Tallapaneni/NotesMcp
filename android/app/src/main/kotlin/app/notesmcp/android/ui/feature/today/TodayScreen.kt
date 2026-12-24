@@ -26,6 +26,7 @@ import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.ui.common.ErrorState
@@ -219,7 +220,7 @@ internal fun LazyListScope.contentItems(
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
-/** Each group is drawn only when it has rows; "See upcoming" shows, with a count, only when something is due. */
+/** What is due today, then what is late. A group shows only with rows, "See upcoming" only with something due. */
 private fun LazyListScope.sections(
     state: TodayUiState.Content,
     onOpenItem: (String) -> Unit,
@@ -227,7 +228,9 @@ private fun LazyListScope.sections(
     onOpenUpcoming: () -> Unit,
     onOpenTasks: () -> Unit
 ) {
-    section("act", R.string.today_act_now, state.actNow, onOpenItem, true, selection, state.actNowHidden)
+    val (late, due) = state.actNow.partition { it.status == TaskStatus.OVERDUE }
+    section("act", R.string.today_due, due, onOpenItem, true, selection)
+    section("late", R.string.today_overdue, late, onOpenItem, true, selection, state.actNowHidden)
     if (state.actNowHidden > 0) {
         item(key = "act-more", contentType = "link") {
             LinkRow(pluralStringResource(R.plurals.today_see_more, state.actNowHidden, state.actNowHidden), onOpenTasks)
@@ -253,7 +256,7 @@ private fun LazyListScope.section(
     hidden: Int = 0
 ) {
     if (tasks.isEmpty()) return
-    // The count includes rows the server left out, so "Act now" never reads smaller than the work there is.
+    // The count includes rows the server left out, so "Overdue" never reads smaller than the work there is.
     item(key = "$key-title", contentType = "section") {
         SectionHeader(stringResource(title), count = if (showCount) (tasks.size + hidden).toString() else null)
     }
