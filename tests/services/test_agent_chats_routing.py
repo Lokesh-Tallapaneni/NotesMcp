@@ -11,7 +11,8 @@ from notesmcp.agents import chat_routing, messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
-from notesmcp.services import agent_chats
+from notesmcp.services import _agent_reads, agent_chats
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 NOW = "2026-12-13T10:00:00+00:00"
@@ -59,7 +60,7 @@ async def test_untagged_owner_post_in_group_goes_to_every_agent(
 ) -> None:
     chat_id = await _group(cache)
     post = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="hello all", reply_to=None
+        agg_for(cache), wake, owner_prefix=LOCAL, chat_id=chat_id, body="hello all", reply_to=None
     )
     assert await _recipients(cache, post.post_id) == ["amy", "bob", "zed"]
 
@@ -67,7 +68,12 @@ async def test_untagged_owner_post_in_group_goes_to_every_agent(
 async def test_mention_addresses_only_that_agent(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _group(cache)
     post = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Planner plan it", reply_to=None
+        agg_for(cache),
+        wake,
+        owner_prefix=LOCAL,
+        chat_id=chat_id,
+        body="@Planner plan it",
+        reply_to=None,
     )
     assert await _recipients(cache, post.post_id) == ["bob"]
     assert post.mentions == ["bob"]
@@ -91,7 +97,12 @@ async def test_reply_without_tag_addresses_the_author(
         )
     ).messages
     post = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="thanks", reply_to=from_zed.id
+        agg_for(cache),
+        wake,
+        owner_prefix=LOCAL,
+        chat_id=chat_id,
+        body="thanks",
+        reply_to=from_zed.id,
     )
     assert await _recipients(cache, post.post_id) == ["zed"]
 
@@ -101,7 +112,7 @@ async def test_owner_posts_are_never_held_even_in_approve_chat(
 ) -> None:
     chat_id = await _group(cache, mode="approve")
     post = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Planner go", reply_to=None
+        agg_for(cache), wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Planner go", reply_to=None
     )
     assert post.held is None
     assert await cache.agents.count_held() == 0
@@ -111,7 +122,7 @@ async def test_owner_post_clears_the_chat_pause(cache: UnifiedCache, wake: WakeR
     chat_id = await _group(cache, mode="auto")
     await cache.agents.update_chat(chat_id, reply_count=20, paused_at=NOW)
     await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="carry on", reply_to=None
+        agg_for(cache), wake, owner_prefix=LOCAL, chat_id=chat_id, body="carry on", reply_to=None
     )
     chat = await cache.agents.get_chat(chat_id)
     assert chat is not None
@@ -141,7 +152,12 @@ async def test_agent_send_uses_the_chat_its_turn_came_from(
 ) -> None:
     chat_id = await _group(cache, mode="auto")
     asked = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body="@Builder ask Build", reply_to=None
+        agg_for(cache),
+        wake,
+        owner_prefix=LOCAL,
+        chat_id=chat_id,
+        body="@Builder ask Build",
+        reply_to=None,
     )
     agent = await cache.agents.add_managed_agent(
         agent_id="ag1", name="Builder", runtime="claude", workdir=".",
@@ -197,10 +213,10 @@ async def test_send_status_says_the_agent_waits_out_a_usage_limit(
 async def test_broadcast_is_held_per_pair_chat_in_approve(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
-    from notesmcp.services import agents as agents_service
+    from notesmcp.services import agent_messaging as agents_service
 
     sent = await agents_service.broadcast(
-        cache, wake, from_prefix="zed", body="anyone?", publish_event=None
+        agg_for(cache), wake, from_prefix="zed", body="anyone?", publish_event=None
     )
     assert (sent.sent_to, sorted(sent.held)) == ([], ["amy", "bob"])
     assert await cache.agents.count_held() == 2
@@ -243,7 +259,7 @@ async def _reads_for_member_names(cache: UnifiedCache, members: list[str]) -> in
 
     cache._db.query = counted  # type: ignore[method-assign]
     try:
-        names = await agent_chats.member_names(cache, chat.id)
+        names = await _agent_reads.member_names(cache, chat.id)
     finally:
         cache._db.query = query  # type: ignore[method-assign]
     assert set(names) == set(members)
@@ -262,7 +278,7 @@ async def _post_picked(
     cache: UnifiedCache, wake: WakeRegistry, chat_id: str, body: str, picked: list[str]
 ) -> list[str]:
     post = await agent_chats.post_from_owner(
-        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body=body, reply_to=None,
+        agg_for(cache), wake, owner_prefix=LOCAL, chat_id=chat_id, body=body, reply_to=None,
         mentions=picked,
     )  # fmt: skip
     return await _recipients(cache, post.post_id)

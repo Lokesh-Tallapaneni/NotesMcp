@@ -11,6 +11,7 @@ from notesmcp.agents import chat_routing, messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.services import agent_chat_views
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 LOCAL = messaging.LOOPBACK_PREFIX
@@ -104,8 +105,8 @@ async def test_a_message_that_answers_nothing_starts_at_zero(cache: UnifiedCache
 
 async def test_the_queue_says_a_message_waits_because_of_the_hop_limit(cache: UnifiedCache) -> None:
     sent = await _bounce(cache, messaging.MAX_HOPS + 1)
-    [held] = (await agent_chat_views.list_chats(cache)).held
-    post = await agent_chat_views.read_post(cache, sent[-1].post_id)
+    [held] = (await agent_chat_views.list_chats(agg_for(cache))).held
+    post = await agent_chat_views.read_post(agg_for(cache), sent[-1].post_id)
     assert (held.message_id, held.hop_limit, post.hop_limit) == (sent[-1].post_id, True, True)
 
 
@@ -114,6 +115,6 @@ async def test_a_message_held_by_approve_each_is_not_a_hop_limit(cache: UnifiedC
         "amy", "zed", mode="approve", now="2026-12-15T10:00:00+00:00"
     )
     sent = await _say(cache, "amy", "zed", None, chat_id=chat.id)
-    [held] = (await agent_chat_views.list_chats(cache)).held
-    post = await agent_chat_views.read_post(cache, sent.post_id)
+    [held] = (await agent_chat_views.list_chats(agg_for(cache))).held
+    post = await agent_chat_views.read_post(agg_for(cache), sent.post_id)
     assert (sent.held, held.hop_limit, post.hop_limit) == ("approval", False, False)

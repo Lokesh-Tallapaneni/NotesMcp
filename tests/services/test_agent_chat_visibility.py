@@ -93,9 +93,9 @@ async def test_the_chat_reads_refuse_a_caller_who_reads_no_chats(
 
     with acting_as(_person("write")), pytest.raises(NotFoundError, match="not available"):
         if read == "summary":
-            await get_chat_summary(agg.cache, "direct:nmcp_a")
+            await get_chat_summary(agg, "direct:nmcp_a")
         else:
-            await read_post(agg.cache, "p1")
+            await read_post(agg, "p1")
 
 
 async def test_a_fenced_key_cannot_delete_a_saved_view(agg: AggregatorService) -> None:

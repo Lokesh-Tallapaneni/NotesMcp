@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor, has_scope, is_agent
-from notesmcp.services.agent_sessions import STATE_TEXT, waiting_texts
+from notesmcp.services._agent_reads import STATE_TEXT, waiting_texts
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence

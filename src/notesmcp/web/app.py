@@ -508,7 +508,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
         gauges["webhooks"].labels(webhook_id).set(count)
     _set_agent_gauges(
         gauges,
-        await agent_service.agent_metrics(service.cache, now=datetime.now(UTC)),
+        await agent_service.agent_metrics(service, now=datetime.now(UTC)),
         app_state.agent_send_refusals(app),
     )
     for card in await service.list_sources():

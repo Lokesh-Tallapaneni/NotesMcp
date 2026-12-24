@@ -9,6 +9,12 @@ from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
+from notesmcp.services._agent_reads import (
+    DIRECT_PREFIX,
+    member_names,
+    member_names_of_chats,
+    unstarted_direct_agent,
+)
 from notesmcp.services.agent_chat_access import (
     NOTICE_AUTHOR,
     Agents,
@@ -18,14 +24,7 @@ from notesmcp.services.agent_chat_access import (
     require_sees_chats,
     sees_agent_chats,
 )
-from notesmcp.services.agent_chats import (
-    DIRECT_PREFIX,
-    StatusView,
-    member_names,
-    member_names_of_chats,
-    message_status,
-    unstarted_direct_agent,
-)
+from notesmcp.services.agent_chats import StatusView, message_status
 from notesmcp.services.markdown import render_markdown_off_loop
 from notesmcp.services.pagination import item_cursor, read_item_cursor
 
@@ -33,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import (
         ReplyTurn,
         StoredChat,
@@ -320,7 +320,7 @@ async def _open_and_archived(
 
 
 async def member_conversations(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None,
     prefix: str,
     name: str,
@@ -329,6 +329,7 @@ async def member_conversations(
 ) -> tuple[list[ChatSummary], list[ChatSummary]]:
     """Every direct and pair chat of one agent, (open, archived), the latest activity first;
     its direct chat is shown before anything was said in it, as in the list."""
+    cache = agg.cache
     require_sees_chats()
     agents = agents or await Agents.load(cache)
     open_ = await cache.agents.list_member_conversations(prefix)
@@ -340,13 +341,14 @@ async def member_conversations(
 
 
 async def group_conversations(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None,
     group_id: str,
     *,
     agents: Agents | None = None,
 ) -> tuple[list[ChatSummary], list[ChatSummary]]:
     """Every chat of one group, (open, archived), the latest activity first."""
+    cache = agg.cache
     require_sees_chats()
     agents = agents or await Agents.load(cache)
     open_ = await cache.agents.list_group_conversations(group_id)
@@ -355,7 +357,7 @@ async def group_conversations(
 
 
 async def page_chats(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None,
     *,
     archived: bool,
@@ -364,6 +366,7 @@ async def page_chats(
 ) -> tuple[list[ChatSummary], str | None]:
     """One page of chats, the latest activity first, and the cursor of the next page (the
     archived ones alone with ``archived``)."""
+    cache = agg.cache
     require_sees_chats()
     query = f"agent_chats:archived={archived}"
     after = read_item_cursor(cursor, query)
@@ -377,7 +380,7 @@ async def page_chats(
 
 
 async def list_chats(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None = None,
     *,
     agents: Agents | None = None,
@@ -387,6 +390,7 @@ async def list_chats(
 
     Without ``with_archived`` the archived list is left empty: only archived chats holding a
     waiting message are summarized, for their titles in the queue."""
+    cache = agg.cache
     require_sees_chats()
     agents = agents or await Agents.load(cache)
     active: dict[str, str] = {m.key_prefix: m.name for m in agents.managed.values()}
@@ -466,8 +470,9 @@ async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     return _unstarted_direct(prefix, name, await Agents.load(cache))
 
 
-async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
+async def get_chat_summary(agg: AggregatorService, chat_id: str) -> ChatSummary:
     """A chat's list row, including an agent's direct chat before its first message."""
+    cache = agg.cache
     require_sees_chats()
     chat = await cache.agents.get_chat(chat_id)
     if chat is None:
@@ -592,7 +597,7 @@ async def _wikilinks(cache: UnifiedCache, posts: Sequence[StoredPost]) -> dict[s
 
 
 async def chat_view(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None,
     chat_id: str,
     *,
@@ -605,6 +610,7 @@ async def chat_view(
     ``through`` (a search hit) instead shows every post from that one to the newest, with a few
     before it for context, so the hit can be shown however far back it is.
     """
+    cache = agg.cache
     require_sees_chats()
     chat = await cache.agents.get_chat(chat_id)
     if chat is None:
@@ -679,8 +685,9 @@ def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, objec
     return found
 
 
-async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
+async def read_post(agg: AggregatorService, post_id: str) -> PostView:
     """The bubble of one post, such as the one just written."""
+    cache = agg.cache
     require_sees_chats()
     post = await cache.agents.get_post(post_id)
     if post is None:
@@ -692,17 +699,19 @@ async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
     return (await reader.read(cache, [post]))[0]
 
 
-async def post_steps(cache: UnifiedCache, post_id: str) -> list[dict[str, str]]:
+async def post_steps(agg: AggregatorService, post_id: str) -> list[dict[str, str]]:
     """The steps an agent took to write one answer, as its turn stored them."""
+    cache = agg.cache
     require_sees_chats()
     if await cache.agents.get_post(post_id) is None:
         raise NotFoundError(f"post not found: {post_id}")
     return await cache.agents.get_reply_steps(post_id)
 
 
-async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> int:
+async def count_waiting(agg: AggregatorService, sup: Supervisor | None = None) -> int:
     """The Agents badge: agents' messages waiting for the person's approval, and tool calls
     waiting for their Allow or Deny."""
+    cache = agg.cache
     if not sees_agent_chats():
         return 0
     return await cache.agents.count_held() + (sup.count_asks() if sup is not None else 0)

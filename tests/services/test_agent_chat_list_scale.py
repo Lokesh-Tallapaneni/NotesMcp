@@ -11,6 +11,7 @@ from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.services import agent_chat_views
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 AGENTS = (("aa", "Ann"), ("bb", "Bo"), ("cc", "Cy"))
@@ -35,7 +36,7 @@ async def test_a_direct_chat_past_the_cap_is_not_shown_as_a_new_empty_one(
     for n, (prefix, _) in enumerate(AGENTS):
         await cache.agents.ensure_direct_chat(prefix, now=f"2026-12-1{n}T10:00:00+00:00")
     monkeypatch.setattr(agent_chat_views, "MAX_CHATS", 2)
-    listed = await agent_chat_views.list_chats(cache)
+    listed = await agent_chat_views.list_chats(agg_for(cache))
     empty = [c.id for c in [*listed.recent, *listed.older] if c.last_activity_at is None]
     assert empty == []
 
@@ -56,7 +57,7 @@ async def test_a_chat_summary_counts_waiting_messages_without_reading_them(
         raise AssertionError("a summary read the held messages to count them")
 
     monkeypatch.setattr(cache.agents, "list_held", no_bodies)
-    assert (await agent_chat_views.get_chat_summary(cache, chat.id)).waiting == 3
+    assert (await agent_chat_views.get_chat_summary(agg_for(cache), chat.id)).waiting == 3
     page = await agent_chat_views._summaries(
         cache, await agent_chat_views.Agents.load(cache), [chat], None
     )

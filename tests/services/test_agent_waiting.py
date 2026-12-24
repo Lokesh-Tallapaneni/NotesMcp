@@ -13,7 +13,8 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.clock import utc_now
 from notesmcp.services import agent_chat_views, agent_chats
-from notesmcp.services.agent_sessions import waiting_text
+from notesmcp.services._agent_reads import waiting_text
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 NOW = "2026-12-13T10:00:00+00:00"
@@ -91,9 +92,9 @@ async def test_only_an_answer_the_asker_gets_ends_the_wait(
     )
     assert answer.held == "approval"
     if outcome == "declined":
-        await agent_chats.decline(cache, answer.messages[0].id)
+        await agent_chats.decline(agg_for(cache), answer.messages[0].id)
     elif outcome == "approved":
-        await agent_chats.approve(cache, wake, [answer.messages[0].id])
+        await agent_chats.approve(agg_for(cache), wake, [answer.messages[0].id])
     assert await waiting_text(cache, "plan", now=utc_now()) == waiting
 
 
@@ -105,7 +106,7 @@ async def test_a_declined_answer_leaves_the_question_open_for_the_next_one(
     declined = await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py", chat_id=group
     )
-    await agent_chats.decline(cache, declined.messages[0].id)
+    await agent_chats.decline(agg_for(cache), declined.messages[0].id)
     await cache.agents.update_chat(group, mode="auto")
     again = await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py, tests/", chat_id=group
@@ -156,7 +157,7 @@ async def test_an_idle_managed_member_shows_what_it_waits_for(
     )  # fmt: skip
     await cache.agents.update_managed_agent(agent.id, state="idle")
     await _ask(cache, wake, group, "code")
-    summary = await agent_chat_views.get_chat_summary(cache, group)
+    summary = await agent_chat_views.get_chat_summary(agg_for(cache), group)
     [planner] = [m for m in summary.members if m.prefix == "plan"]
     assert (planner.state, planner.state_text) == ("idle", "Waiting for Coder")
     assert planner.waiting_for == "Waiting for Coder"

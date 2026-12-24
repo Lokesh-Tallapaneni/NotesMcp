@@ -9,16 +9,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotesMCPError
 from notesmcp.security import api_keys as ak
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.pagination import PageFields, clip_limit, paged_window, query_fingerprint
 
 if TYPE_CHECKING:
-    from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache.unified import UnifiedCache
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -89,51 +86,6 @@ async def connected_keys(
     }
 
 
-@dataclass(frozen=True, slots=True)
-class Broadcast:
-    """Who a broadcast reached now, whose copy waits for the owner, and why any were skipped."""
-
-    sent_to: list[str]
-    held: list[str]
-    skipped: dict[str, str]
-
-
-async def broadcast(
-    cache: UnifiedCache,
-    wake: WakeRegistry,
-    *,
-    from_prefix: str,
-    body: str,
-    publish_event: messaging.EventPublisher | None,
-) -> Broadcast:
-    """Send ``body`` to every other live agent; one peer's failure never stops the rest."""
-    sent: list[str] = []
-    held: list[str] = []
-    skipped: dict[str, str] = {}
-    for peer in await messaging.list_agents(cache):
-        if peer.prefix == from_prefix:
-            continue
-        try:
-            post = await messaging.send_post(
-                cache,
-                wake,
-                from_prefix=from_prefix,
-                to_prefixes=[peer.prefix],
-                body=body,
-                publish_event=publish_event,
-            )
-        except NotesMCPError as exc:
-            # A full queue, or a key revoked since the list was read: report it, keep going.
-            logger.info(
-                "agent_broadcast_skipped",
-                extra={"from_prefix": from_prefix, "to_prefix": peer.prefix, "code": exc.code},
-            )
-            skipped[peer.prefix] = str(exc)
-        else:
-            (held if post.held is not None else sent).append(peer.prefix)
-    return Broadcast(sent_to=sent, held=held, skipped=skipped)
-
-
 TURN_OUTCOMES = ("done", "failed", "timed_out")
 _METRICS_WINDOW = timedelta(hours=1)
 
@@ -159,8 +111,9 @@ class SendRefusals:
         self.counts[code] += 1
 
 
-async def agent_metrics(cache: UnifiedCache, *, now: datetime) -> AgentMetrics:
+async def agent_metrics(agg: AggregatorService, *, now: datetime) -> AgentMetrics:
     """Inbox depth per agent, held messages, and the last hour's turn outcomes and times."""
+    cache = agg.cache
     ended = await cache.agents.list_agent_turns_ended_since((now - _METRICS_WINDOW).isoformat())
     turns = dict.fromkeys(TURN_OUTCOMES, 0)
     seconds: list[float] = []

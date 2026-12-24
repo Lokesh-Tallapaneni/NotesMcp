@@ -13,6 +13,7 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.services import agent_chat_search, agent_chat_views
 from notesmcp.services.agent_chat_access import Agents
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 LOCAL = messaging.LOOPBACK_PREFIX
@@ -65,7 +66,7 @@ async def _counted(cache: UnifiedCache, read: Callable[[], Awaitable[T]]) -> tup
 
 
 async def _queries(cache: UnifiedCache) -> tuple[int, agent_chat_views.ChatList]:
-    return await _counted(cache, lambda: agent_chat_views.list_chats(cache))
+    return await _counted(cache, lambda: agent_chat_views.list_chats(agg_for(cache)))
 
 
 async def test_the_query_count_does_not_grow_with_the_chats(cache: UnifiedCache) -> None:
@@ -125,9 +126,13 @@ async def test_loading_the_agents_reads_the_same_for_more_idle_agents(
 
 async def test_search_reads_the_same_for_more_chats(cache: UnifiedCache) -> None:
     await _chats(cache, 2)
-    few, before = await _counted(cache, lambda: agent_chat_search.search_posts(cache, "hello"))
+    few, before = await _counted(
+        cache, lambda: agent_chat_search.search_posts(agg_for(cache), "hello")
+    )
     await _chats(cache, 6, start=2)
-    many, after = await _counted(cache, lambda: agent_chat_search.search_posts(cache, "hello"))
+    many, after = await _counted(
+        cache, lambda: agent_chat_search.search_posts(agg_for(cache), "hello")
+    )
     assert len(after) == len(before) + 6
     assert {h.chat_title for h in after} >= {"Agent 7 · First conversation"}
     assert many == few

@@ -10,13 +10,20 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from notesmcp.agent_sessions import runtime_registry
+from notesmcp.agent_sessions.conversation_limits import (
+    ConversationLimits,
+    read_limits,
+    save_limits,
+)
 from notesmcp.agent_sessions.runtime import RuntimeCapability
 from notesmcp.agents import messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.services._agent_reads import require_group, require_managed_agent
 from notesmcp.services.agent_chats import CHAT_MODES, check_members, check_name
-from notesmcp.services.agent_sessions import require_managed_agent
 
 if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredChat, StoredGroup, StoredManagedAgent
     from notesmcp.cache.unified import UnifiedCache
 
@@ -45,16 +52,18 @@ def _view(group: StoredGroup) -> GroupView:
     )
 
 
-async def get_chat_group(cache: UnifiedCache, chat_id: str) -> GroupView:
+async def get_chat_group(agg: AggregatorService, chat_id: str) -> GroupView:
     """The group a conversation belongs to."""
+    cache = agg.cache
     group_id = await cache.agents.get_chat_group(chat_id)
     if group_id is None:
         raise NotFoundError(f"conversation {chat_id} is not in a group")
     return _view(await require_group(cache, group_id))
 
 
-async def list_groups(cache: UnifiedCache, *, archived: bool = False) -> list[GroupView]:
+async def list_groups(agg: AggregatorService, *, archived: bool = False) -> list[GroupView]:
     """Every group of agents (or the archived ones), by name."""
+    cache = agg.cache
     groups = await cache.agents.list_agent_groups(archived=archived)
     return [_view(g) for g in sorted(groups, key=lambda g: g.name.casefold())]
 
@@ -90,14 +99,6 @@ def _start(start: str) -> Start:
     raise ValidationError(field="start", reason="start is fresh or remember")
 
 
-async def require_group(cache: UnifiedCache, group_id: str) -> StoredGroup:
-    """The agent group with this id; ``NotFoundError`` when there is none."""
-    group = await cache.agents.get_agent_group(group_id)
-    if group is None:
-        raise NotFoundError(f"agent group not found: {group_id}")
-    return group
-
-
 async def _remember(cache: UnifiedCache, row: StoredManagedAgent, chat_id: str, now: str) -> bool:
     """Copy the agent's latest session into the chat on its first start; False when it cannot."""
     if not can_remember(row):
@@ -110,7 +111,7 @@ async def _remember(cache: UnifiedCache, row: StoredManagedAgent, chat_id: str, 
 
 
 async def start_agent_conversation(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     agent_id: str,
     *,
     title: str | None,
@@ -118,6 +119,7 @@ async def start_agent_conversation(
     publish_event: messaging.EventPublisher | None = None,
 ) -> NewConversation:
     """A new conversation between the person and one agent."""
+    cache = agg.cache
     row = await require_managed_agent(cache, agent_id)
     how = _start(start)
     cleaned = _title(title)
@@ -141,7 +143,7 @@ async def start_agent_conversation(
 
 
 async def start_group_conversation(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     group_id: str,
     *,
     title: str | None,
@@ -149,6 +151,7 @@ async def start_group_conversation(
     publish_event: messaging.EventPublisher | None = None,
 ) -> NewConversation:
     """A new conversation of the group; remembering copies each member's latest session."""
+    cache = agg.cache
     group = await require_group(cache, group_id)
     if group.archived_at is not None:
         raise ValidationError(field="group", reason="restore the group to start a conversation")
@@ -171,7 +174,7 @@ async def start_group_conversation(
 
 
 async def change_group(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     group_id: str,
     *,
     name: str | None = None,
@@ -181,11 +184,12 @@ async def change_group(
     publish_event: messaging.EventPublisher | None = None,
 ) -> GroupView:
     """Rename, change members or mode (every conversation of the group follows), archive."""
+    cache = agg.cache
     if mode is not None and mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
     async with cache.transaction():
         await require_group(cache, group_id)
-        checked = await check_members(cache, members) if members is not None else None
+        checked = await check_members(agg, members) if members is not None else None
         now = cache.agents.clock().isoformat()
         group = await cache.agents.update_agent_group(
             group_id,
@@ -200,3 +204,22 @@ async def change_group(
         for chat_id in await cache.agents.list_group_chat_ids(group_id):
             await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
     return _view(group)
+
+
+async def get_limits(agg: AggregatorService) -> ConversationLimits:
+    """How many conversations an agent runs at once and how long an idle one keeps running."""
+    return await read_limits(agg.cache)
+
+
+async def change_limits(
+    agg: AggregatorService,
+    sup: Supervisor | None,
+    *,
+    idle_minutes: int | None,
+    at_once: int | None,
+) -> ConversationLimits:
+    """Change either limit; running agents apply it at once."""
+    limits = await save_limits(agg.cache, idle_minutes=idle_minutes, at_once=at_once)
+    if sup is not None:
+        sup.wake_all()
+    return limits

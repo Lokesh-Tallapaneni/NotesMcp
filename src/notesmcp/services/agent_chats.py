@@ -12,18 +12,25 @@ from typing import TYPE_CHECKING, Final, Protocol
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
-from notesmcp.services.agent_sessions import STATE_TEXT, resume_chat
+from notesmcp.services._agent_reads import (
+    DIRECT_PREFIX,
+    STATE_TEXT,
+    is_agent,
+    member_names,
+    member_names_of_chats,
+    unstarted_direct_agent,
+)
 
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredChat, StoredChatMessage, StoredManagedAgent, StoredTurn
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
 CHAT_MODES: Final = frozenset({"approve", "auto"})
-DIRECT_PREFIX: Final = "direct:"
 MAX_GROUP_NAME: Final = 80
 # A conversation named from its first message keeps a title short enough for one row.
 NAME_FROM_MESSAGE: Final = 60
@@ -46,23 +53,8 @@ class StatusView:
     reason: str | None
 
 
-async def member_names(cache: UnifiedCache, chat_id: str) -> dict[str, str]:
-    """Each agent in the chat, prefix to display name (the prefix when it never registered)."""
-    return (await member_names_of_chats(cache, [chat_id]))[chat_id]
-
-
-async def member_names_of_chats(
-    cache: UnifiedCache, chat_ids: Sequence[str]
-) -> dict[str, dict[str, str]]:
-    """:func:`member_names` for many chats, in two reads."""
-    members = await cache.agents.list_members_of_chats(chat_ids)
-    prefixes = sorted({p for listed in members.values() for p in listed})
-    registered = await cache.agents.list_agent_names(prefixes)
-    return {c: {p: registered.get(p, p) for p in listed} for c, listed in members.items()}
-
-
 async def post_from_owner(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     wake: WakeRegistry,
     *,
     owner_prefix: str,
@@ -78,6 +70,7 @@ async def post_from_owner(
     names them (a rename since would otherwise send the message to everyone), together with
     tags typed by hand. The owner's posts are never held, and posting lifts the chat's loop pause.
     """
+    cache = agg.cache
     chat = await _chat_to_post_in(cache, chat_id)
     names = await member_names(cache, chat_id)
     tagged = await _tagged(cache, body, names, picked=mentions or ())
@@ -117,13 +110,14 @@ async def post_from_owner(
 
 
 async def start_recipients(
-    cache: UnifiedCache, sup: Supervisor | None, sent: messaging.SentPost
+    agg: AggregatorService, sup: Supervisor | None, sent: messaging.SentPost
 ) -> list[str]:
     """Start the stopped agents the person's ``sent`` message went to; their names.
 
     Writing to an agent you stopped is asking it to answer, so it starts as Start would. Only
     the person's posts do this: an agent's message to a stopped agent waits until you start it.
     """
+    cache = agg.cache
     if sup is None:
         return []
     to = {m.to_prefix for m in sent.messages}
@@ -166,26 +160,13 @@ async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:
     raise NotFoundError(f"conversation not found: {chat_id}")
 
 
-async def unstarted_direct_agent(cache: UnifiedCache, chat_id: str) -> str | None:
-    """The agent of a direct chat nothing was said in yet, or None."""
-    prefix = chat_id.removeprefix(DIRECT_PREFIX)
-    if not chat_id.startswith(DIRECT_PREFIX) or not await _is_agent(cache, prefix):
-        return None
-    return prefix
-
-
-async def _is_agent(cache: UnifiedCache, prefix: str) -> bool:
-    if await cache.agents.get_agent(prefix) is None:
-        return False
-    return not await chat_routing.is_owner(cache, prefix)
-
-
-async def check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
+async def check_members(agg: AggregatorService, members: list[str]) -> list[str]:
+    cache = agg.cache
     unique = list(dict.fromkeys(members))
     if not unique:
         raise ValidationError(field="members", reason="a group needs at least one agent")
     for prefix in unique:
-        if not await _is_agent(cache, prefix):
+        if not await is_agent(cache, prefix):
             raise ValidationError(field="members", reason=f"no agent {prefix!r}")
         if await messaging.is_key_dead(cache, prefix):
             agent = await cache.agents.get_agent(prefix)
@@ -206,7 +187,7 @@ def check_name(name: str) -> str:
 
 
 async def create_group(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     *,
     name: str,
     members: list[str],
@@ -215,13 +196,14 @@ async def create_group(
 ) -> StoredChat:
     """A group the person makes of some agents, and its first conversation (which it answers);
     it starts in Approve each unless told."""
+    cache = agg.cache
     if mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
     cleaned = check_name(name)
     now = cache.agents.clock().isoformat()
     async with cache.transaction():
         group = await cache.agents.create_agent_group(
-            cleaned, await check_members(cache, members), mode=mode, now=now
+            cleaned, await check_members(agg, members), mode=mode, now=now
         )
         chat = await cache.agents.create_group_conversation(group.id, title=cleaned, now=now)
         if chat is None:
@@ -260,7 +242,7 @@ def name_from_message(body: str) -> str:
 
 
 async def change_chat(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     chat_id: str,
     *,
     name: str | None = None,
@@ -270,6 +252,7 @@ async def change_chat(
 ) -> None:
     """Archive or restore any chat; rename a conversation; change who is in a group (every
     conversation of the group follows)."""
+    cache = agg.cache
     async with cache.transaction():
         chat = await cache.agents.get_chat(chat_id)
         if chat is None:
@@ -289,13 +272,13 @@ async def change_chat(
         if fields:
             await cache.agents.update_chat(chat_id, **fields)
         if members is not None and group_id is not None:
-            checked = await check_members(cache, members)
+            checked = await check_members(agg, members)
             await cache.agents.update_agent_group(group_id, members=checked)
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
 
 
 async def update_chat(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     wake: WakeRegistry,
     sup: Supervisor | None,
     chat_id: str,
@@ -313,10 +296,11 @@ async def update_chat(
     A resume through the running supervisor wakes agents at once, so it runs after the rest
     has committed.
     """
+    cache = agg.cache
     async with cache.transaction():
         if name is not None or members is not None or archived is not None:
             await change_chat(
-                cache,
+                agg,
                 chat_id,
                 name=name,
                 members=members,
@@ -325,20 +309,21 @@ async def update_chat(
             )
         if mode is not None:
             await set_mode(
-                cache, wake, chat_id, mode, send_waiting=send_waiting, publish_event=publish_event
+                agg, wake, chat_id, mode, send_waiting=send_waiting, publish_event=publish_event
             )
         if paused is True:
-            await pause(cache, chat_id, publish_event=publish_event)
+            await pause(agg, chat_id, publish_event=publish_event)
         if paused is False and sup is None:
-            await set_paused(cache, None, chat_id, publish_event=publish_event)
+            await set_paused(agg, None, chat_id, publish_event=publish_event)
     if paused is False and sup is not None:
-        await set_paused(cache, sup, chat_id, publish_event=publish_event)
+        await set_paused(agg, sup, chat_id, publish_event=publish_event)
 
 
 async def mark_read(
-    cache: UnifiedCache, chat_id: str, *, publish_event: messaging.EventPublisher | None = None
+    agg: AggregatorService, chat_id: str, *, publish_event: messaging.EventPublisher | None = None
 ) -> None:
     """The person has seen everything in ``chat_id`` so far; their other devices drop the mark."""
+    cache = agg.cache
     async with cache.transaction():
         if await cache.agents.get_chat(chat_id) is None:
             raise NotFoundError(f"conversation not found: {chat_id}")
@@ -356,13 +341,14 @@ async def _reply_author(cache: UnifiedCache, chat_id: str, reply_to: str | None)
 
 
 async def approve(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     wake: WakeRegistry,
     message_ids: list[str],
     *,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Send messages that wait for the person's approval, waking their recipients."""
+    cache = agg.cache
     async with cache.transaction():
         rows = [await _held_row(cache, message_id) for message_id in message_ids]
         await cache.agents.set_held(message_ids, None)
@@ -373,7 +359,7 @@ async def approve(
 
 
 async def edit_and_send(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     wake: WakeRegistry,
     message_id: str,
     body: str,
@@ -381,6 +367,7 @@ async def edit_and_send(
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Send a waiting message with the person's wording instead of the agent's."""
+    cache = agg.cache
     messaging.check_body(body)
     async with cache.transaction():
         row = await _held_row(cache, message_id)
@@ -390,13 +377,14 @@ async def edit_and_send(
 
 
 async def decline(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     message_id: str,
     *,
     reason: str | None = None,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Keep a waiting message from its recipient and tell the sending agent why, without waking."""
+    cache = agg.cache
     why = (reason or "").strip()
     if len(why) > DECLINE_REASON_MAX:
         raise ValidationError(field="reason", reason=f"at most {DECLINE_REASON_MAX} characters")
@@ -419,7 +407,7 @@ async def decline(
 
 
 async def pause(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     chat_id: str,
     *,
     publish_event: messaging.EventPublisher | None = None,
@@ -428,6 +416,7 @@ async def pause(
 
     An answer already being written finishes; Stop this answer ends it.
     """
+    cache = agg.cache
     chat = await cache.agents.get_chat(chat_id)
     if chat is None:
         raise NotFoundError(f"conversation not found: {chat_id}")
@@ -441,17 +430,35 @@ async def pause(
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
 
 
+async def resume_chat(
+    agg: AggregatorService,
+    sup: Supervisor | None,
+    chat_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Let a paused chat run again, whatever paused it; the one place the rule lives."""
+    cache = agg.cache
+    if sup is not None:
+        await sup.resume_chat(chat_id)
+        return
+    async with cache.transaction():
+        await cache.agents.update_chat(chat_id, reply_count=0, paused_at=None)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+
+
 async def set_paused(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     sup: Supervisor | None,
     chat_id: str,
     *,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Let a paused chat run again (Resume in its header), whatever paused it."""
+    cache = agg.cache
     if await cache.agents.get_chat(chat_id) is None:
         raise NotFoundError(f"conversation not found: {chat_id}")
-    await resume_chat(cache, sup, chat_id, publish_event=publish_event)
+    await resume_chat(agg, sup, chat_id, publish_event=publish_event)
 
 
 async def _answering_here(
@@ -473,20 +480,22 @@ async def _answering_here(
 
 
 async def answer_ask(
-    cache: UnifiedCache, sup: Supervisor | None, chat_id: str, ask_id: str, *, allow: bool
+    agg: AggregatorService, sup: Supervisor | None, chat_id: str, ask_id: str, *, allow: bool
 ) -> None:
     """Allow or deny the tool call an agent waits on in this chat (permissions "Ask me")."""
+    cache = agg.cache
     if await cache.agents.get_chat(chat_id) is None:
         raise NotFoundError(f"conversation not found: {chat_id}")
     if sup is None or not sup.answer_ask(chat_id, ask_id, allow=allow):
         raise ConflictError("It is no longer waiting: it was answered, stopped or timed out.")
 
 
-async def stop_answers(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
+async def stop_answers(agg: AggregatorService, sup: Supervisor | None, chat_id: str) -> list[str]:
     """Stop all: stop every answer being written in this chat, keeping what each wrote.
 
     Returns the names of the agents stopped; an agent answering in another chat goes on.
     """
+    cache = agg.cache
     running, stopping = await _answering_here(cache, sup, chat_id)
     if not stopping:
         raise ConflictError("Nothing to stop: no agent is answering in this conversation")
@@ -496,12 +505,15 @@ async def stop_answers(cache: UnifiedCache, sup: Supervisor | None, chat_id: str
     return [a.name for a, _turn in stopping]
 
 
-async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
+async def send_queued_now(
+    agg: AggregatorService, sup: Supervisor | None, chat_id: str
+) -> list[str]:
     """Stop and send now: stop each answer being written in this chat that has your messages
     queued behind it, so they are the agent's next turn. Returns the names of the agents stopped.
 
     An agent answering in another chat is left alone; your message waits for it there.
     """
+    cache = agg.cache
     running, answering = await _answering_here(cache, sup, chat_id)
     stopping = []
     for agent, turn in answering:
@@ -516,7 +528,7 @@ async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: 
 
 
 async def set_mode(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     wake: WakeRegistry,
     chat_id: str,
     mode: str,
@@ -525,6 +537,7 @@ async def set_mode(
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Switch a chat between Approve each and Auto; Auto can also send what is waiting."""
+    cache = agg.cache
     if mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
     if chat_id.startswith(DIRECT_PREFIX):
@@ -542,7 +555,7 @@ async def set_mode(
 
 
 async def edit_queued(
-    cache: UnifiedCache,
+    agg: AggregatorService,
     message_id: str,
     body: str,
     *,
@@ -552,6 +565,7 @@ async def edit_queued(
 
     A message to several agents changes for all of them or for none.
     """
+    cache = agg.cache
     messaging.check_body(body)
     async with cache.transaction():
         row = await _own_queued_row(cache, message_id)
@@ -562,12 +576,16 @@ async def edit_queued(
 
 
 async def remove_queued(
-    cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
+    agg: AggregatorService,
+    message_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
 ) -> None:
     """Take back the person's message before its agents start on it (409 once any has).
 
     A message to several agents is taken back from all of them or from none.
     """
+    cache = agg.cache
     async with cache.transaction():
         row = await _own_queued_row(cache, message_id)
         for copy in await _copies(cache, row):
@@ -687,6 +705,7 @@ __all__ = [
     "message_status",
     "post_from_owner",
     "remove_queued",
+    "resume_chat",
     "set_mode",
     "set_paused",
     "unstarted_direct_agent",

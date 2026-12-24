@@ -12,7 +12,8 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import RateLimitedError
 from notesmcp.security.agent_rate_limit import BROADCAST_BURST, BroadcastLimiter
-from notesmcp.services import agents as agents_service
+from notesmcp.services import agent_messaging as agents_service
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 NOW = "2026-12-14T10:00:00+00:00"
@@ -37,7 +38,7 @@ async def test_peers_whose_copy_waits_for_approval_are_listed_as_held(
     cache: UnifiedCache,
 ) -> None:
     sent = await agents_service.broadcast(
-        cache, WakeRegistry(), from_prefix="zed", body="anyone?", publish_event=None
+        agg_for(cache), WakeRegistry(), from_prefix="zed", body="anyone?", publish_event=None
     )
     assert (sent.sent_to, sorted(sent.held), sent.skipped) == ([], ["amy", "bob"], {})
 
@@ -56,7 +57,7 @@ async def test_a_peer_revoked_during_the_fan_out_is_skipped_and_the_rest_still_g
 
     monkeypatch.setattr(messaging, "list_agents", list_then_revoke)
     sent = await agents_service.broadcast(
-        cache, WakeRegistry(), from_prefix="zed", body="anyone?", publish_event=None
+        agg_for(cache), WakeRegistry(), from_prefix="zed", body="anyone?", publish_event=None
     )
     assert sent.sent_to == ["bob"]
     assert "gone" in sent.skipped["amy"]
