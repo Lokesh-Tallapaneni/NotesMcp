@@ -313,3 +313,62 @@ def test_a_pending_change_never_folds_across_a_newer_auto_accepted_one(
     rows = client.get(f"/api/v1/changes?item_id={item}&limit=10", headers=H).json()["items"]
     diffs = sorted((r["id"], r["diff"]["title"]) for r in rows if r["op"] == "update_item")
     assert [d for _, d in diffs] == [["A", "B"], ["B", "C"], ["C", "D"]]
+
+
+def _edit(client: TestClient, item: str, agent: dict[str, str], title: str) -> int:  # noqa: F811
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=agent).status_code
+        == 200
+    )
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=1", headers=H).json()["items"]
+    return int(rows[0]["id"])
+
+
+def test_undo_never_overwrites_work_the_owner_keeps_automatically(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """A->B pending, then B->C and C->B kept by the rule: Undo of A->B saw B and put back A,
+    losing the kept work (CodeRabbit on #243). It is refused while later kept work exists."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "B")
+    r = client.post(f"/api/v1/changes/{pending}/revert", headers=H)
+    assert r.status_code == 409 and "kept" in r.text
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["title"] == "B"
+
+
+def test_restore_never_reapplies_over_work_the_owner_keeps_automatically(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    assert client.post(f"/api/v1/changes/{pending}/revert", headers=H).status_code == 200
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "A")
+    r = client.post(f"/api/v1/changes/{pending}/restore", headers=H)
+    assert r.status_code == 409 and "kept" in r.text
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["title"] == "A"
+
+
+def test_pruning_keeps_kept_work_that_guards_an_older_pending_change(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """After 90 days pruning dropped the kept B->C row but kept the pending A->B one, so Undo
+    lost its guard and could put back A over kept work (CodeRabbit on #243)."""
+    from datetime import UTC, datetime, timedelta
+
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "B")
+    later = datetime.now(UTC) + timedelta(days=120)
+    asyncio.run(client.app.state.service.cache.prune_change_log(now=later))
+    r = client.post(f"/api/v1/changes/{pending}/revert", headers=H)
+    assert r.status_code == 409 and "kept" in r.text

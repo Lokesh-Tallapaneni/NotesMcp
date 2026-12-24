@@ -125,10 +125,8 @@ class ChangesMixin(CacheHost):
         request_id: str | None = None,
         by_agent: bool = False,
     ) -> None:
-        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement.
-
-        No live event per row: the caller tells open pages once, when it has finished.
-        """
+        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement; no live
+        event per row (the caller tells open pages once, when it has finished)."""
         if not changes:
             return
         at = datetime.now(UTC).isoformat()
@@ -153,16 +151,16 @@ class ChangesMixin(CacheHost):
 
     @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
-        """Drop change entries older than 90 days: at startup and as a scheduled job.
-
-        Kept regardless of age: a change still waiting in Review (same test as the review queue),
-        each item's ``add_item`` entry, which is where "created by" comes from, and every entry a
-        webhook has not read yet, so one turned back on resumes with nothing lost.
-        """
+        """Drop change entries older than 90 days (at startup and as a scheduled job), but keep a
+        change waiting in Review, a kept agent change newer than one (Undo's guard), each item's
+        ``add_item`` (its "created by") and every entry a webhook has not read yet."""
         cutoff = (now or datetime.now(UTC)) - timedelta(days=90)
         await self._db.execute(
             "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
             f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
+            "AND NOT (review_state = 'accepted' AND by_agent = 1 AND EXISTS (SELECT 1 FROM "
+            "item_changes p WHERE p.item_id = item_changes.item_id AND p.id < item_changes.id "
+            "AND p.reviewed_at IS NULL AND p.diff IS NOT NULL AND p.by_agent = 1)) "
             # A webhook, on or off, has not read past its cursor yet: keep what it will send.
             "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
             (utc_iso(cutoff),),
@@ -236,10 +234,8 @@ class ChangesMixin(CacheHost):
     async def has_agent_changes(self) -> bool:
         """Whether an agent ever changed an item, reviewed or not."""
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with self._db.query(
-            f"SELECT 1 FROM item_changes WHERE by_agent = 1 AND diff IS NOT NULL{fence} LIMIT 1",
-            fence_params,
-        ) as cur:
+        sql = f"SELECT 1 FROM item_changes WHERE by_agent = 1 AND diff IS NOT NULL{fence} LIMIT 1"
+        async with self._db.query(sql, fence_params) as cur:
             return await cur.fetchone() is not None
 
     async def count_unreviewed_changes(self) -> int:
@@ -267,10 +263,13 @@ class ChangesMixin(CacheHost):
         return int(row[0]) if row else 0
 
     async def get_change(self, change_id: int) -> dict[str, Any] | None:
-        db = self._db
+        """One change; ``superseded`` when a later agent change on its item was kept."""
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with db.query(
-            f"SELECT * FROM item_changes WHERE id = ?{fence}", (change_id, *fence_params)
+        async with self._db.query(
+            "SELECT *, EXISTS (SELECT 1 FROM item_changes l WHERE l.item_id = c.item_id AND "
+            "l.id > c.id AND l.by_agent = 1 AND l.review_state = 'accepted') AS superseded "
+            f"FROM item_changes c WHERE id = ?{fence}",
+            (change_id, *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return dict(row) if row else None
