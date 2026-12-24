@@ -209,7 +209,8 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             require_scope(route.scope)
         checked, from_json = True, True
         if request.is_mcp or (
-            route.has_body and "json" in (request.headers.get("content-type") or "")
+            # Case-insensitive, as Veloce parses the body: application/JSON is JSON too.
+            route.has_body and "json" in (request.headers.get("content-type") or "").lower()
         ):
             body = await request.json()
             supplied = body if isinstance(body, dict) else {}

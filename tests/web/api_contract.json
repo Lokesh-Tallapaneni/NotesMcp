@@ -1796,6 +1796,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -1861,6 +1862,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -2383,8 +2385,9 @@
   "POST /api/v1/comments": {
    "params": [],
    "body": [
-    "body*",
+    "body",
     "comment_id",
+    "deleted",
     "expected_updated_at",
     "idempotency_key",
     "item_id",
@@ -2395,6 +2398,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -2595,6 +2599,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -2870,6 +2875,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -3179,6 +3185,7 @@
   "create_project",
   "create_record_type",
   "create_tag",
+  "delete_attachment",
   "delete_link",
   "delete_tag",
   "duplicate_item",
@@ -3193,13 +3200,17 @@
   "list_activity",
   "list_agents",
   "list_comments",
+  "list_item_attachments",
   "list_links",
   "list_messages",
   "list_project_people",
+  "list_project_updates",
   "list_projects",
+  "list_record_comments",
   "list_record_types",
   "list_sources",
   "list_tags",
+  "post_project_update",
   "receive_messages",
   "register_agent",
   "search_items",

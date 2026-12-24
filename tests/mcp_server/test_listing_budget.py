@@ -38,8 +38,11 @@ from tests.mcp_server._helpers import make_server, make_service
 # became list_sources(source=, live=), each row gaining its rate-limit fields (96,511), and
 # to 95,800 when create_comment and update_comment became write_comment (95,720 measured),
 # and to 99,400 when record types became MCP tools so an agent can design its own schemas:
-# create_record_type and update_record_type, no new route (99,311 measured).
-LISTING_MAX_CHARS = 99_400
+# create_record_type and update_record_type, no new route (99,311 measured), and to 106,000
+# for record comments, project updates and item attachments as tools (list_record_comments,
+# list_project_updates, post_project_update, list_item_attachments, delete_attachment) and
+# write_comment deleting and restoring (105,874 measured).
+LISTING_MAX_CHARS = 106_000
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -120,7 +123,9 @@ TOOL_MAX_CHARS = {
     "summarize_items": 1_750,  # group_by is an enum
     "sync_sources": 1_450,
     "update_tag": 1_000,  # rename_tag and merge_tags in one (938 measured)
-    "write_comment": 1_700,  # create_comment, and update_comment as comment_id (1,606)
+    # create_comment, update_comment as comment_id (1,606), and deleting and restoring as
+    # deleted, on items and records (1,826)
+    "write_comment": 1_950,
     "update_item": 5_200,
     "update_project": 2_050,
     "write_record": 2_000,

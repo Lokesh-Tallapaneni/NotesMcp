@@ -31,6 +31,16 @@ _BEFORE, _AFTER = 0, 1
 _TAG_OPS = frozenset({"rename_tag", "merge_tag", "delete_tag"})
 
 
+def _refuse_if_superseded(change: dict[str, Any], doing: str) -> None:
+    """A later agent change on the item was kept (by hand or by the owner's rule): comparing
+    values alone could let this review overwrite that kept work, so it is refused."""
+    if change.get("superseded"):
+        raise ConflictError(
+            f"a later change to this item was kept, so this one cannot {doing}; "
+            "change the item by hand instead"
+        )
+
+
 class ReviewWrites(CallerCache):
     """Change review, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
 
@@ -144,6 +154,7 @@ class ReviewWrites(CallerCache):
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be reverted")
         item_id = ItemId(str(change["item_id"]))
+        _refuse_if_superseded(change, "undo")
         if str(change["op"]) in _TAG_OPS:
             # Local only, so the undo and its mark land together: a crash between them would
             # leave the change offered for an undo that already happened.
@@ -172,6 +183,7 @@ class ReviewWrites(CallerCache):
             raise ValidationError(field="change", reason="this change cannot be put back")
         if str(change["op"]) in _TAG_OPS:
             raise ConflictError("an undone tag change is not put back; make it again on Tags")
+        _refuse_if_superseded(change, "put back")
         item_id = ItemId(str(change["item_id"]))
         if "__created__" in diff:
             await self.restore_item(item_id)
