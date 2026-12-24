@@ -204,6 +204,10 @@ class Database(Protocol):
         """
         ...
 
+    def is_writable(self) -> bool:
+        """Whether this server may change the database (False once it handed it over)."""
+        ...
+
     def ensure_accepts_writes(self) -> None:
         """Raise ``DatabaseBusyError`` while this server must change nothing, here or remotely.
 

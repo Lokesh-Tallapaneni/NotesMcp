@@ -270,6 +270,10 @@ class DriverBase(ABC, Generic[C]):
     @abstractmethod
     def _conn_in_transaction(self, conn: C) -> bool: ...
 
+    def is_writable(self) -> bool:
+        """Every driver accepts writes unless it says otherwise (a Postgres handoff)."""
+        return True
+
     def ensure_accepts_writes(self) -> None:
         """Every driver accepts writes unless it says otherwise (a Postgres handoff)."""
 

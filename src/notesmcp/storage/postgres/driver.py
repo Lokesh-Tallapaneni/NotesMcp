@@ -249,8 +249,11 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         """
         return not self._handed_over
 
+    def is_writable(self) -> bool:
+        return not self._handed_over
+
     def ensure_accepts_writes(self) -> None:
-        if self._handed_over:
+        if not self.is_writable():
             raise DatabaseBusyError(backend=self.label, message=_HANDING_OVER)
 
     @asynccontextmanager

@@ -125,6 +125,10 @@ class CacheBase(CacheRepository):
         """Whether this process runs the timed syncs and jobs for the database (one does)."""
         return self._db.claim_background_work()
 
+    def is_writable(self) -> bool:
+        """Whether this server may change the database (False once it handed it over)."""
+        return self._db.is_writable()
+
     def ensure_accepts_writes(self) -> None:
         """Raise ``DatabaseBusyError`` while this server must change nothing (a handoff)."""
         self._db.ensure_accepts_writes()

@@ -264,7 +264,10 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     verify_cache = _verify_cache(cache)
     generation = verify_cache.generation
     epoch = cache.get_ownership_epoch()
-    cached = verify_cache.entries.get(secret_hash)
+    # A server that handed its database over trusts no cached check, old or new: the replacement
+    # may revoke or narrow a key at any moment, and only the database says so.
+    fresh_only = not cache.is_writable()
+    cached = None if fresh_only else verify_cache.entries.get(secret_hash)
     if cached is not None and cached[1] > now_mono and cached[2] == epoch:
         if cached[0].is_expired:
             return None
@@ -293,9 +296,10 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         # Every project it was fenced to is gone: refuse rather than fall back to no fence.
         return None
     key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
-    verify_cache.store(
-        secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
-    )
+    if not fresh_only:
+        verify_cache.store(
+            secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
+        )
     note_key_checked(epoch)
     return key
 
