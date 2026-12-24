@@ -61,22 +61,18 @@ class RelationshipsMixin(CacheHost):
         return changed > 0
 
     async def has_dep_cycle(self, *, blocker_id: str, blocked_id: str) -> bool:
-        """True if adding `blocker_id -> blocked_id` would close a cycle."""
-        db = self._db
-        stack: list[str] = [blocked_id]
-        seen: set[str] = set()
-        while stack:
-            current = stack.pop()
-            if current == blocker_id:
-                return True
-            if current in seen:
-                continue
-            seen.add(current)
-            async with db.query(
-                "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (current,)
-            ) as cur:
-                stack.extend([row["blocked_id"] async for row in cur])
-        return False
+        """True if adding `blocker_id -> blocked_id` would close a cycle: ``blocker_id`` is
+        ``blocked_id`` or something it already blocks, found in one query (the primary key
+        ``(blocker_id, blocked_id)`` serves each step), as ``is_self_or_ancestor`` walks parents."""
+        # UNION (not UNION ALL) ends the walk on a cycle already in the data.
+        async with self._db.query(
+            "WITH RECURSIVE down(id) AS ("
+            " SELECT ? UNION"
+            " SELECT d.blocked_id FROM dependencies d JOIN down ON d.blocker_id = down.id"
+            ") SELECT 1 FROM down WHERE id = ? LIMIT 1",
+            (blocked_id, blocker_id),
+        ) as cur:
+            return await cur.fetchone() is not None
 
     @writes
     async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> bool:
