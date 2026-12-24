@@ -89,3 +89,36 @@ async def test_a_double_click_on_delete_deletes_a_tag_once_and_undo_restores_it(
     seeded: Seeded,
 ) -> None:
     assert await asyncio.to_thread(_in_browser_thread, lambda: _tag(seeded)) == ["lonely"]
+
+
+def _tag_delete_fails(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(f"{seeded.base_url}/api/v1/tags", data={"name": "stuck"}, headers=HDR)
+        page.route(
+            "**/api/v1/tags/**",
+            lambda route: route.fulfill(
+                status=503,
+                content_type="application/json",
+                body='{"code":"database_busy","message":"busy","details":{}}',
+            )
+            if route.request.method == "DELETE"
+            else route.fallback(),
+        )
+        page.goto(f"{seeded.base_url}/tags")
+        button = page.locator("aside .row", has_text="#stuck is not used").get_by_role(
+            "button", name="Delete #stuck"
+        )
+        button.click()
+        expect(page.locator(".toast.show", has_text="busy")).to_be_visible()
+        enabled = button.is_enabled()
+        browser.close()
+    return {"enabled": enabled}
+
+
+async def test_a_failed_tag_delete_leaves_the_button_usable(seeded: Seeded) -> None:
+    """The button was disabled for the request and stayed disabled when it failed, so the delete
+    could not be tried again without reloading (architecture review item 39)."""
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tag_delete_fails(seeded))
+    assert out["enabled"] is True

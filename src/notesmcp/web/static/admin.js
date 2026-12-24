@@ -162,7 +162,7 @@
   function itemsLine(n) { return n === 1 ? "1 item" : n + " items"; }
   function deleteTag(name) {
     var n = (tagPager.items.filter(function (x) { return x.name === name; })[0] || {}).item_count || 0;
-    runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
+    return runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
   }
   function mergeTag(from, into) {
     runTagChange(NM.server.tags.merge(tagId(from), into.name), function () { return "Merged #" + from + " into #" + into.name; });
@@ -476,7 +476,13 @@
     }
     // The second click of a double click must not delete the row that moved under it.
     if ((a = t.closest("[data-tagdel]")) && e.detail > 1) return;
-    if ((a = t.closest("[data-tagdel]"))) { a.disabled = true; deleteTag(a.getAttribute("data-tagdel")); return; }
+    if ((a = t.closest("[data-tagdel]"))) {
+      // Off while the request runs; a failed delete leaves the button there to try again.
+      var del = a;
+      del.disabled = true;
+      deleteTag(del.getAttribute("data-tagdel")).then(function () { del.disabled = false; });
+      return;
+    }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
