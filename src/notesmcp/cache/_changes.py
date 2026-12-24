@@ -8,9 +8,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._change_list import LIST_CHANGES_SQL, kind_condition
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, fenced_items_sql, utc_iso
-from notesmcp.core.change_log import ops_of_kind
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
@@ -23,17 +23,6 @@ logger = logging.getLogger(__name__)
 # Tag renames, merges and deletes are logged (as item_id "tag:<id>") but are not item edits that
 # can be reverted, so the review queue and its count leave them out.
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
-
-# The Activity log. Tags are joined on t.id itself, so each row looks its tag up by key; pages
-# continue below an id (keyset), so changes logged between pages never repeat a row.
-LIST_CHANGES_SQL = (
-    "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
-    "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
-    "FROM item_changes c "
-    "LEFT JOIN items i ON i.id = c.item_id "
-    "LEFT JOIN tags t ON c.item_id LIKE 'tag:%' AND t.id = substr(c.item_id, 5) "
-    "{where} ORDER BY c.id DESC LIMIT ?"
-)
 
 
 def _notify(listener: Callable[[dict[str, Any]], None], event: dict[str, Any]) -> None:
@@ -343,14 +332,10 @@ class ChangesMixin(CacheHost):
         if op is not None:
             conditions.append("c.op = ?")
             params.append(op)
-        if kind == "refused":
-            conditions.append("c.op LIKE 'refused:%'")
-        elif kind is not None:
-            ops, held = ops_of_kind(kind)
-            conditions.append(f"c.op {'' if held else 'NOT '}IN ({','.join('?' * len(ops))})")
+        if kind is not None:
+            where, ops = kind_condition(kind)
+            conditions.append(where)
             params.extend(ops)
-            if not held:
-                conditions.append("c.op NOT LIKE 'refused:%'")
         if since is not None:
             conditions.append("c.at >= ?")
             params.append(utc_iso(since))
