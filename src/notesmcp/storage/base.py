@@ -280,6 +280,9 @@ class DriverBase(ABC, Generic[C]):
     def get_ownership_epoch(self) -> int:
         return 0
 
+    async def wait_until_abandoned(self) -> None:
+        await asyncio.Event().wait()  # no handoff here: never
+
     async def _writer_ready(self) -> C:
         """The connection a new block runs on, called under the write lock."""
         return self._writer if self._writer is not None else self.connection()

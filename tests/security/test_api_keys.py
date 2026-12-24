@@ -186,12 +186,14 @@ def test_parse_token_handles_edge_cases() -> None:
     assert ak.parse_token("nmcp_abc12345.x_y_z") == ("abc12345", "x_y_z")
 
 
-async def test_a_key_revoked_while_the_database_was_handed_over_is_not_trusted_after(
+async def test_a_key_revoked_at_the_replacement_never_writes_through_the_old_server(
     postgres_container: object,
 ) -> None:
-    """After a failback the old server's cached verification may be stale: read the key again."""
+    """The old server's cached verification may be stale after a handover; it never takes the
+    database back, so that key gets no write there (it asks to be restarted instead)."""
     import asyncio
 
+    from notesmcp.core.errors import DatabaseBusyError
     from notesmcp.storage.url import parse_database_url
     from tests.databases import fresh_postgres_dsn
 
@@ -207,13 +209,9 @@ async def test_a_key_revoked_while_the_database_was_handed_over_is_not_trusted_a
         try:
             assert await ak.revoke(new, prefix=minted.prefix)
         finally:
-            await new.close()  # the new version failed; the old one takes the database back
-
-        async def taken_back() -> None:
-            while not old.claim_background_work():
-                await asyncio.sleep(0.05)
-
-        await asyncio.wait_for(taken_back(), 15)
-        assert await ak.verify(old, token=minted.token) is None
+            await new.close()  # the new version failed
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await old.set_app_setting("probe", "1")
     finally:
         await old.close()

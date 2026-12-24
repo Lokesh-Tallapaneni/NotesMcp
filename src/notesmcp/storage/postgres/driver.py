@@ -8,7 +8,10 @@ for the host to have ended it (a scale-to-zero host) is checked and replaced, no
 A host that starts the new instance before it stops the old one (Render) would be refused for
 ever, so with ``handoff_wait_s`` both servers hand the database over instead: the newcomer holds
 a second advisory lock while it waits, the holder sees it, stops writing and timed work and
-releases the server lock, and takes it back if the newcomer goes away before taking it.
+releases the server lock. It never takes the database back: its sources, webhook batches and
+settings in memory may be older than what the replacement saved meanwhile. When the replacement
+goes away without the database, it says so (``wait_until_abandoned``) and the server exits, so
+the host starts it again with the current state.
 """
 
 from __future__ import annotations
@@ -177,8 +180,10 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._drained = asyncio.Event()
         self._drained.set()
         self._stepping_down = False
-        # Moves on every handover and take-back; see ``get_ownership_epoch``.
+        # Moves on the handover; see ``get_ownership_epoch``.
         self._epoch = 0
+        # Set when this server handed the database over and its replacement left without it.
+        self._abandoned = asyncio.Event()
         # Polls the watcher finished, for tests that must know one ran.
         self.handoff_checks = 0
 
@@ -281,6 +286,9 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     def get_ownership_epoch(self) -> int:
         return self._epoch
 
+    async def wait_until_abandoned(self) -> None:
+        await self._abandoned.wait()
+
     def _write_ended(self) -> None:
         self._in_flight -= 1
         if not self._in_flight:
@@ -358,7 +366,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         )
 
     async def _watch_for_replacement(self) -> None:
-        """Hand the database over when a server asks for it; take it back if that one leaves."""
+        """Hand the database over when a server asks for it; say so if that one leaves."""
         while True:
             await asyncio.sleep(_HANDOFF_POLL_S)
             try:
@@ -371,7 +379,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     async def _handoff_step(self) -> None:
         try:
             if self._handed_over:
-                await self._take_back_if_free()
+                await self._notice_if_abandoned()
             elif await self._replacement_waiting():
                 await self._hand_over()
         finally:
@@ -385,14 +393,18 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         if writer.closed or writer.broken:
             if not self._handed_over:
                 return None  # the next block reconnects and takes the lock back
-            # A standby whose connection dropped: reconnect so it can still take the database
-            # back; it holds no lock until it does.
+            # A standby whose connection dropped: reconnect so it can still notice its
+            # replacement leaving; it holds no lock.
             await self._disconnect(writer)
             self._writer = writer = await self._connect()
         return writer
 
     async def _waiter_present(self, conn: psycopg.AsyncConnection[Any]) -> bool:
-        high, low = (_HANDOFF_LOCK >> 32) & 0xFFFFFFFF, _HANDOFF_LOCK & 0xFFFFFFFF
+        return await self._lock_held(conn, _HANDOFF_LOCK)
+
+    async def _lock_held(self, conn: psycopg.AsyncConnection[Any], key: int) -> bool:
+        """Whether any session holds the advisory lock ``key`` on this database."""
+        high, low = (key >> 32) & 0xFFFFFFFF, key & 0xFFFFFFFF
         rows = await self._fetch(conn, _WAITER_SQL, (high, low), one=True)
         return bool(rows and rows[0][0])
 
@@ -431,18 +443,20 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         finally:
             self._stepping_down = False
 
-    async def _take_back_if_free(self) -> None:
+    async def _notice_if_abandoned(self) -> None:
+        """After the handover: when nobody holds the server lock or waits for it, the replacement
+        left without the database. This server does not take it back (what it holds in memory may
+        be stale); it asks to be restarted. The lock is only looked at, never taken."""
+        if self._abandoned.is_set():
+            return
         async with self._tx_lock:
             writer = await self._standby_writer()
             if writer is None:
                 return
-            if not await self._waiter_present(writer) and await self._try_lock(
-                writer, _SERVER_LOCK
-            ):
-                # The replacement went away before or after taking the lock: serve again.
-                self._handed_over = False
-                self._epoch += 1
-                logger.warning("postgres_took_database_back")
+            if await self._waiter_present(writer) or await self._lock_held(writer, _SERVER_LOCK):
+                return
+            logger.error("postgres_replacement_left_without_the_database")
+            self._abandoned.set()
 
     async def _create_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
         try:

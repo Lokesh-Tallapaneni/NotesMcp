@@ -127,8 +127,12 @@ class CacheBase(CacheRepository):
         return self._db.claim_write()
 
     def get_ownership_epoch(self) -> int:
-        """Changes when this server hands its database over or takes it back (stale caches)."""
+        """Changes when this server hands its database over (stale caches)."""
         return self._db.get_ownership_epoch()
+
+    async def wait_until_abandoned(self) -> None:
+        """Return once the replacement this server handed its database to left without it."""
+        await self._db.wait_until_abandoned()
 
     def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
         """A follow-up a write starts, counted as a write until it ends (a handoff waits)."""

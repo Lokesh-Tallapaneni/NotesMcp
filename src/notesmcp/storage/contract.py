@@ -213,11 +213,16 @@ class Database(Protocol):
         ...
 
     def get_ownership_epoch(self) -> int:
-        """A number that changes each time this server hands its database over or takes it back.
+        """A number that changes when this server hands its database over.
 
-        What was cached from the database before it changed (a verified API key) may be stale:
-        the server that held the database meanwhile may have changed it.
+        What was cached from the database before (a verified API key) is not trusted after it.
         """
+        ...
+
+    async def wait_until_abandoned(self) -> None:
+        """Return once this server handed its database over and the replacement went away
+        without it. The server never takes it back (what it holds in memory may be stale); it
+        exits so the host starts it again. Never returns where there is no handoff."""
         ...
 
     def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:

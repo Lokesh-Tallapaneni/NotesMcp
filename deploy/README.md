@@ -65,8 +65,10 @@ Render starts the new instance while the old one still runs and holds the databa
 refused, so every deploy failed while the old one was awake. Set `NOTESMCP_DATABASE_HANDOFF_WAIT_S=90` on the
 service. The old server then hands the database over: it lets writes already on their way to GitHub, Todoist or
 another source finish and record (up to 30 s), then for the 10 to 30 s the new one takes to start, saves answer
-"try again in a moment" (503 with Retry-After) while reads keep working, and if the new one fails to come up the
-old one takes the database back. Keep at least one API key: a database whose last key was revoked while the server
+"try again in a moment" (503 with Retry-After) while reads keep working. The old one never takes the database
+back: what it holds in memory may be older than what the new one saved meanwhile. If the new one goes away without
+the database, the old one exits with an error and Render starts the service again with the current state (a short
+restart, only when a deploy fails during the switch). Keep at least one API key: a database whose last key was revoked while the server
 ran makes the next start mint a placeholder first, which the running server refuses, so create a key in Settings
 on the running server before deploying. The first deploy after adding the setting still meets an old server without it:
 deploy that one while the instance sleeps (about 15 minutes without requests), or it fails as before.

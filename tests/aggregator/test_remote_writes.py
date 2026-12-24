@@ -565,10 +565,11 @@ async def test_while_handing_over_reads_answer_and_new_writes_are_refused(
         await old.close()
 
 
-async def test_a_write_authenticated_before_a_failback_waits_for_a_fresh_key_check(
+async def test_a_write_after_the_replacement_left_is_refused_never_taken_back(
     postgres_container: object,
 ) -> None:
-    """The key may have been revoked or narrowed at the other server meanwhile."""
+    """The key may have been revoked or narrowed at the replacement meanwhile, and the old
+    server's sources may be stale: it never takes the database back to write."""
     from notesmcp.core.errors import DatabaseBusyError
     from notesmcp.security import api_keys as ak
     from notesmcp.storage.url import parse_database_url
@@ -581,20 +582,12 @@ async def test_a_write_authenticated_before_a_failback_waits_for_a_fresh_key_che
         await old.migrate()
         svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False)})
         minted = await ak.mint(old, label="x", scope="write")
-        # This task is one slow request: its key is checked now, its write comes later.
         assert await ak.verify(old, token=minted.token) is not None
         new = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
         await asyncio.wait_for(new.open(), 20)
         await new.close()
-
-        async def taken_back() -> None:
-            while not old.claim_background_work():
-                await asyncio.sleep(0.05)
-
-        await asyncio.wait_for(taken_back(), 15)
-        with pytest.raises(DatabaseBusyError, match="changed hands"):
-            await svc.add_item(title="authenticated before the failback")
-        assert await ak.verify(old, token=minted.token) is not None  # the retry checks again
-        await svc.add_item(title="checked again")
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        with pytest.raises(DatabaseBusyError):
+            await svc.add_item(title="after the replacement left")
     finally:
         await old.close()

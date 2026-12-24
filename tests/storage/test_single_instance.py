@@ -100,9 +100,11 @@ async def test_a_holder_without_handoff_still_refuses_a_replacement(
         await holder.close()
 
 
-async def test_the_holder_takes_the_database_back_when_its_replacement_goes_away(
+async def test_the_holder_never_takes_the_database_back_and_asks_to_be_restarted(
     postgres_container: Any,
 ) -> None:
+    """What it holds in memory may be older than what the replacement saved: it stays off the
+    database and says so, and a fresh start takes it."""
     from notesmcp.storage.postgres.driver import PostgresDatabase
 
     dsn = await fresh_postgres_dsn(postgres_container)
@@ -113,8 +115,16 @@ async def test_the_holder_takes_the_database_back_when_its_replacement_goes_away
         new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
         await asyncio.wait_for(new.open(), _WAIT_S)
         await new.close()  # the new version crashed after starting
-        await _wait_until(old.claim_background_work)
-        await _write(old, "back")
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        assert not old.claim_background_work()
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await _write(old, "back")
+        fresh = PostgresDatabase(dsn)  # the host starts the server again
+        await fresh.open()
+        try:
+            await _write(fresh, "restarted")
+        finally:
+            await fresh.close()
     finally:
         await old.close()
 
@@ -177,7 +187,7 @@ async def test_a_waiter_for_another_database_does_not_move_this_one(
         await holder.close()
 
 
-async def test_a_standby_whose_connection_dropped_still_takes_the_database_back(
+async def test_a_standby_whose_connection_dropped_still_notices_its_replacement_left(
     postgres_container: Any,
 ) -> None:
     from notesmcp.storage.postgres.driver import PostgresDatabase
@@ -194,8 +204,8 @@ async def test_a_standby_whose_connection_dropped_still_takes_the_database_back(
         async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as admin:
             await admin.execute("SELECT pg_terminate_backend(%s)", (standby_pid,))
         await new.close()  # the replacement went away while the standby had no connection
-        await _wait_until(old.claim_background_work, timeout=15)
-        await _write(old, "back")
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        assert not old.claim_background_work()
     finally:
         await old.close()
 
