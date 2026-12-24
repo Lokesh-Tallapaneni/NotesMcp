@@ -292,13 +292,20 @@ class DriverBase(ABC, Generic[C]):
 
     async def _run_to_completion(self, conn: C, statement: str) -> None:
         # The statement finishes even if we are cancelled, so the long-lived writer is never
-        # left inside a transaction nobody will end.
+        # left inside a transaction nobody will end. However many cancels arrive: at shutdown a
+        # task is cancelled and then its parent (gather, wait_for) cancels it again, and an
+        # unshielded wait would give up on a BEGIN the driver still runs, leaving it open.
         step = asyncio.ensure_future(self._run(conn, statement, ()))
-        try:
-            await asyncio.shield(step)
-        except asyncio.CancelledError:
-            await step
-            raise
+        interrupted: asyncio.CancelledError | None = None
+        while not step.done():
+            try:
+                await asyncio.shield(step)
+            except asyncio.CancelledError as e:
+                interrupted = e
+        if interrupted is not None:
+            step.result()  # the statement's own error comes first
+            raise interrupted
+        step.result()
 
     async def defer_until_commit(self, callback: Callable[[], Awaitable[object] | object]) -> None:
         block = self.current_block()
