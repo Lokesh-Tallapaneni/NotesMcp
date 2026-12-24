@@ -294,10 +294,11 @@ async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
             "next_due": next_due,
             "source": str(row["source"]),
         }
-    # Waiting needs the dependency graph: only tasks with an open blocker are read.
-    graph = await agg.relationship_graph()
-    blocked = sorted({b for _, b in graph.blocks if open_blockers(graph, b)})
-    for row in await agg.cache.get_item_rows_by_ids(blocked):
+    # Waiting needs the dependency graph; its rows already hold what a status needs, so the
+    # blocked tasks are not read again (bodies and all).
+    rows, _, graph = await agg.relationship_snapshot()
+    blocked = {b for _, b in graph.blocks if open_blockers(graph, b)}
+    for row in (r for r in rows if str(r["id"]) in blocked):
         entry = figures.get(str(row["project_id"]))
         hidden = row["done"] or row["archived"] or row["is_placeholder"]
         if (
