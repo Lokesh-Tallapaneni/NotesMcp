@@ -141,9 +141,7 @@
       return;
     }
     if (stage === "signin") {
-      host.innerHTML = head + '<h2 class="h2 s-3cb92d2">Sign in to ' + NM.esc(s.title) + '</h2><form class="s-71e1793" id="connect-form">' + s.fields.map(function (f) {
-        return '<label class="s-66bf959"><span class="u-weight-500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"' + (f.required && f.state === "unset" ? " required" : "") + '><span class="meta">' + NM.esc(f.help || "") + (f.kind === "secret" ? " Stored encrypted on the server, never shown again." : "") + "</span></label>";
-      }).join("") + '<div class="s-7b0ebb9"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>';
+      host.innerHTML = head + '<h2 class="h2 s-3cb92d2">Sign in to ' + NM.esc(s.title) + '</h2><form class="s-71e1793" id="connect-form">' + NM.sourceForm.fieldsHtml(s) + '<div class="s-7b0ebb9"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>';
       return;
     }
     if (stage === "check") {
@@ -179,12 +177,11 @@
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "connect-form") return;
     e.preventDefault();
-    var values = {};
-    Array.prototype.forEach.call(e.target.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
+    var sent = NM.sourceForm.read(e.target);
     $("err").textContent = "";
     var goBtn = $("connect-go");
     goBtn.disabled = true; goBtn.textContent = "Testing…";
-    NM.server.settings.connectSource(chosen, values).then(function (r) {
+    NM.server.settings.connectSource(chosen, sent.values, sent.clear).then(function (r) {
       checked = r; stage = "check"; NM.refreshNav(); return loadConnect();
     }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });

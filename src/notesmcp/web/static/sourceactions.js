@@ -1,7 +1,50 @@
-/* Disconnecting a source, shared by Sources and Settings › Sources: one dialog that asks first, says the
-   items already pulled in stay, and deletes them only when asked, naming how many. */
+/* A source's sign-in, shared by Settings › Sources, Sources and Connect a source: the credential form
+   (drawn and read here only), and disconnecting, one dialog that asks first, says the items already
+   pulled in stay, and deletes them only when asked, naming how many. */
 (function () {
   "use strict";
+  var STATE = { env: "set by environment", saved: "saved" };
+  NM.sourceForm = {
+    /* The inputs of one source's credential form, from the server's field list. A value set in the
+       environment is shown but not editable; a saved one is kept when its box stays blank, and an
+       optional saved one can be marked for removal (sent with the next save). */
+    fieldsHtml: function (source) {
+      return source.fields.map(function (f) {
+        var type = f.kind === "secret" ? "password" : "text";
+        var keep = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
+        var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
+        // An empty box already says "not set", so only a saved or environment value is named.
+        var help = [
+          f.help ? NM.esc(f.help) : "",
+          type === "password" && f.state !== "env" ? "Stored encrypted on the server, never shown again." : "",
+          STATE[f.state] || "",
+        ].filter(Boolean).join(" · ");
+        return '<label class="s-110d163"><span class="u-weight-500">' + NM.esc(f.label) + (f.required ? " *" : "") + "</span>" +
+          '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(keep) + '" autocomplete="off"' +
+          (f.state === "env" ? " disabled" : "") + (f.required && f.state === "unset" ? " required" : "") + ">" + remove +
+          (help ? '<span class="meta">' + help + "</span>" : "") + "</label>";
+      }).join("");
+    },
+    /* What the form sends: the boxes filled in, and the optional saved values marked for removal. */
+    read: function (form) {
+      var values = {};
+      Array.prototype.forEach.call(form.elements, function (el) { if (el.name && el.value && !el.disabled) values[el.name] = el.value; });
+      var clear = Array.prototype.map.call(form.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
+      return { values: values, clear: clear };
+    },
+  };
+  // Remove marks a saved value for removal (or keeps it again); the form's save sends it.
+  document.addEventListener("click", function (e) {
+    var clear = e.target.closest && e.target.closest("[data-clear]");
+    if (!clear || !clear.form) return;
+    e.preventDefault();
+    var on = clear.getAttribute("aria-pressed") !== "true", input = clear.form.elements[clear.getAttribute("data-clear")];
+    clear.setAttribute("aria-pressed", on ? "true" : "false");
+    clear.textContent = on ? "Keep" : "Remove";
+    input.disabled = on;
+    if (on) input.value = "";
+    input.placeholder = on ? "removed when you save" : "leave blank to keep (saved)";
+  });
   function dialog() {
     var d = document.getElementById("disconnect-dialog");
     if (d) return d;

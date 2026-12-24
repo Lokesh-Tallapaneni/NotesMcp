@@ -43,7 +43,6 @@
   }
 
   /* ---------------- sources ---------------- */
-  var STATE = { env: "set by environment", saved: "saved" };
   // One source's form is open at a time; the name survives the 30-second refresh. A link may name it
   // (?source=, from Edit sign-in or Reconnect), and its first field then takes focus once.
   var openSource = new URLSearchParams(location.search).get("source"), focusSource = openSource;
@@ -77,15 +76,7 @@
     pane.innerHTML += cards.map(function (s) {
       var st = sourceState(s), open = openSource === s.name;
       return '<details class="panel src-cred" name="src-cred" data-source-card="' + NM.esc(s.name) + '"' + (open ? " open" : "") + '><summary><h2 class="h2">' + NM.esc(s.title) + '</h2><span class="meta src-cred-state">' + NM.status(st.shape) + NM.esc(st.label) + '</span><span class="btn src-cred-act" aria-hidden="true">' + (open ? "Close" : "Edit") + "</span></summary>" +
-        '<form data-source="' + NM.esc(s.name) + '">' + s.fields.map(function (f) {
-          var type = f.kind === "secret" ? "password" : "text";
-          var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
-          // An optional value saved here can be removed; it goes on the next save.
-          var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
-          // An empty box already says "not set", so only a saved or environment value is named.
-          var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
-          return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, help);
-        }).join("") + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
+        '<form data-source="' + NM.esc(s.name) + '">' + NM.sourceForm.fieldsHtml(s) + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
           // A saved sign-in can be forgotten here too; one set in the environment can only be removed there.
           (st.label === "Saved" && !d.locked ? '<button type="button" class="btn danger" data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + ((d.held || {})[s.name] || 0) + '">Disconnect…</button>' : "") +
           "</div></form></details>";
@@ -442,17 +433,6 @@
   document.addEventListener("click", function (e) {
     var copyKey = e.target.closest("[data-key-copy]");
     if (copyKey) { NM.copyText(pane.querySelector(".key-token").value, "Copied: key for " + copyKey.getAttribute("data-label")); return; }
-    var clear = e.target.closest("[data-clear]");
-    if (clear) {
-      // Marks the saved value for removal (or keeps it again); the form's save sends it.
-      var on = clear.getAttribute("aria-pressed") !== "true", input = clear.form.elements[clear.getAttribute("data-clear")];
-      clear.setAttribute("aria-pressed", on ? "true" : "false");
-      clear.textContent = on ? "Keep" : "Remove";
-      input.disabled = on;
-      if (on) input.value = "";
-      input.placeholder = on ? "removed when you save" : "leave blank to keep (saved)";
-      return;
-    }
     var rem = e.target.closest("#rem-on, #rem-off, #rem-test");
     if (rem) {
       if (rem.id === "rem-off") { NM.reminders.disable(); remindersTab(); return; }
@@ -560,11 +540,8 @@
     clearFieldErrors(f);
     var fail = failIn(f);
     if (f.hasAttribute("data-source")) {
-      var values = {};
-      Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
-      var name = f.getAttribute("data-source");
-      var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
-      NM.server.settings.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }).catch(fail);
+      var name = f.getAttribute("data-source"), sent = NM.sourceForm.read(f);
+      NM.server.settings.connectSource(name, sent.values, sent.clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
       NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { NM.toast("Saved: who can open NotesMCP"); }).catch(fail);
