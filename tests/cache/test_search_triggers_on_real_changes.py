@@ -56,3 +56,27 @@ async def test_a_status_only_change_leaves_the_search_index_alone(cache: Unified
     assert status_only < retitled
     assert [r["id"] for r in await cache.search_item_rows("the rent", limit=5)] == ["i1"]
     assert [r["id"] for r in await cache.search_item_rows("Friday", limit=5)] == ["i1"]
+
+
+async def test_each_search_trigger_skips_an_unchanged_title_and_body(cache: UnifiedCache) -> None:
+    """The comparison above would pass with one of the two triggers (the main index or the title
+    index) still firing on unchanged text. A status upsert that names title and body unchanged
+    changes exactly as many rows as an UPDATE that names neither (CodeRabbit on #241)."""
+    await cache.upsert_item(
+        id="i1", source="local", external_id=None, title="Pay rent", body="by Friday", is_task=True
+    )
+
+    async def changed_by(statement: str) -> int:
+        async with cache.transaction():
+            before = await cache._db.fetch_one("SELECT total_changes()")
+            await cache._db.execute(statement, ("i1",))
+            after = await cache._db.fetch_one("SELECT total_changes()")
+        assert before is not None and after is not None
+        return int(after[0]) - int(before[0])
+
+    bare = await changed_by("UPDATE items SET done = 1 WHERE id = ?")
+    named = await changed_by(
+        "UPDATE items SET done = 0, title = title, body = body, raw_payload = raw_payload "
+        "WHERE id = ?"
+    )
+    assert named == bare
