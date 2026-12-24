@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -390,9 +391,11 @@ class AggregatesMixin(CacheHost):
         params: dict[str, Any] = {"today": today, "zone": zone}
         # What the lists show: no archived items, nothing in an archived project, nothing snoozed.
         visible, shown_params = visible_items_sql("i.", fence=self._fence)
-        for n, value in enumerate(shown_params):
-            visible = [clause.replace("?", f":visible{n}", 1) for clause in visible]
-            params[f"visible{n}"] = value
+        # Its ``?`` values come in order across the clauses (the fence's ids, then now), so they
+        # are numbered once over the whole list.
+        numbered = iter(range(len(shown_params)))
+        visible = [re.sub(r"\?", lambda _: f":visible{next(numbered)}", c) for c in visible]
+        params.update({f"visible{n}": value for n, value in enumerate(shown_params)})
         wheres = ["i.is_placeholder = 0", *visible]
         if source is not None:
             wheres.append("i.source = :source")

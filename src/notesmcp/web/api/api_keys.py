@@ -65,7 +65,7 @@ async def settings_keys_list(
     limits = await key_service.describe_limits(svc, page.window)
     return ApiKeysResponse.paged(
         page,
-        fence_notice=key_service.fence_notice(keys),
+        fence_notice=key_service.fence_notice(keys, require_auth=svc.settings.require_auth),
         group_choices=_group_choices(),
         items=[_key_row(k, limits[k.prefix]) for k in page.window],
     )

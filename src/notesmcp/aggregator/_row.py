@@ -49,8 +49,9 @@ def row_to_item(row: dict[str, Any]) -> Item:
         is_placeholder=bool(row.get("is_placeholder", 0)),
         assignee=row_assignee(row),
         assignee_id=row_assignee_id(row),
-        archived_at=iso_to_dt(row.get("archived_at")),
-        number=int(row["number"]) if row.get("number") is not None else None,
+        # Every item read selects ROW_EXTRAS; a query that forgets them fails here, loudly.
+        archived_at=iso_to_dt(row["archived_at"]),
+        number=int(row["number"]) if row["number"] is not None else None,
         ref=row_ref(row),
     )
 
@@ -67,12 +68,12 @@ def item_ref(source: str, external_id: object, number: object) -> str | None:
 
 def row_ref(row: Mapping[str, Any]) -> str | None:
     """``item_ref`` of a raw cache row."""
-    return item_ref(str(row["source"]), row.get("external_id"), row.get("number"))
+    return item_ref(str(row["source"]), row["external_id"], row["number"])
 
 
 def row_assignee(row: dict[str, Any]) -> str | None:
     """The local assignee, else the one the item's source gave it (the synced_assignee column)."""
-    return row.get("local_assignee") or row.get("synced_assignee") or None
+    return row["local_assignee"] or row["synced_assignee"] or None
 
 
 def row_assignee_id(row: dict[str, Any]) -> str | None:

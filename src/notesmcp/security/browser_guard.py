@@ -14,7 +14,6 @@ Command-line clients send none of these headers, so they are unaffected.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from typing import Final
 from urllib.parse import urlparse
@@ -34,15 +33,10 @@ def _hostname(host_header: str) -> str:
     return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
 
 
-def _declared_hosts() -> frozenset[str]:
-    raw = os.environ.get(ALLOWED_HOSTS_ENV, "")
-    return frozenset(part.strip().lower() for part in raw.split(",") if part.strip())
-
-
-def host_refusal(headers: Mapping[str, str]) -> str | None:
-    """A reason when the ``Host`` header does not name this machine, else None."""
+def host_refusal(headers: Mapping[str, str], *, allowed: frozenset[str]) -> str | None:
+    """A reason when the ``Host`` header names neither this machine nor an ``allowed`` host."""
     host = _hostname(headers.get("host", ""))
-    if host in _OWN_NAMES or host in _declared_hosts():
+    if host in _OWN_NAMES or host in allowed:
         return None
     return f"Host {host or '(missing)'!r} is not this server; set {ALLOWED_HOSTS_ENV} to allow it."
 

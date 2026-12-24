@@ -203,9 +203,11 @@ async def test_a_local_client_with_no_browser_headers_still_connects(
 
 
 async def test_requiring_auth_closes_the_keyless_socket_even_on_loopback(
-    live: tuple[LiveServer, AggregatorService], monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    server, svc = live
-    await ak.mint(svc.cache, label="exists")
+    # A setting the server starts with, so it is set before the app is built.
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
-    assert await _server_close_frame(server) == (4001, "missing_api_key")
+    svc = await _build_aggregator()
+    await ak.mint(svc.cache, label="exists")
+    async with LiveServer(create_app(service=svc)) as server:
+        assert await _server_close_frame(server) == (4001, "missing_api_key")

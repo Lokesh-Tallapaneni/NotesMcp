@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import secrets
 import struct
+import unicodedata
 from urllib.parse import quote, urlencode
 
 STEP_SECONDS = 30
@@ -40,8 +41,11 @@ def matching_step(secret: str, code: str, unix_time: float, *, after: int = -1) 
     ``after`` is the last step already used, so a code seen once is refused if seen again.
     """
     typed = "".join(code.split())
-    if len(typed) != DIGITS or not typed.isdigit():
+    if len(typed) != DIGITS or not typed.isdecimal():
         return None
+    # A keyboard may type the digits in another script (Arabic-Indic, full width); they are the
+    # same code, and compare_digest takes only ASCII text.
+    typed = "".join(str(unicodedata.decimal(c)) for c in typed)
     now = step_at(unix_time)
     for step in range(now - DRIFT_STEPS, now + DRIFT_STEPS + 1):
         if step > after and hmac.compare_digest(code_for(secret, step), typed):

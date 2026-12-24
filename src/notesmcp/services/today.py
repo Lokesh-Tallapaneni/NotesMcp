@@ -8,8 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, TypedDict
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import row_ref
+from notesmcp.aggregator import AggregatorService, row_ref
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain

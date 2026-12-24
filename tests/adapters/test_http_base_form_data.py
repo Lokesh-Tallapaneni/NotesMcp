@@ -77,3 +77,18 @@ async def test_request_data_path_still_translates_429(client: _StubClient) -> No
         mock.post("/echo").mock(return_value=Response(429))
         with pytest.raises(AdapterError, match="rate limit"):
             await client._request("POST", "/echo", data={"k": "v"})
+
+
+@pytest.mark.asyncio
+async def test_a_query_in_the_path_beside_params_is_refused_not_dropped(
+    client: _StubClient,
+) -> None:
+    """httpx replaces a path's query when params are given; Azure lost ?fields= that way."""
+    with respx.mock(base_url="https://stub.example.com", assert_all_called=False) as mock:
+        route = mock.get("/items/5").mock(return_value=Response(200, json={}))
+        with pytest.raises(ValueError, match="in params"):
+            await client._request("GET", "/items/5?fields=tags", params={"v": "1"})
+        assert not route.called
+        # A path with its own query and no params is sent as written (a pager's next link).
+        await client._request("GET", "/items/5?fields=tags")
+    assert route.calls.last.request.url.params.get("fields") == "tags"

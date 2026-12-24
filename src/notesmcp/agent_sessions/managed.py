@@ -703,8 +703,12 @@ class ManagedAgent:
         runtime = factory(config)
         try:
             await asyncio.to_thread(runtime.start)
-        except TurnError as e:
+        except Exception as e:
+            # Whatever ended the start, the child and its MCP servers go with it: the runtime is
+            # not in _convs yet, so nothing else would stop it before the next server start.
             await asyncio.to_thread(runtime.stop)
+            if not isinstance(e, TurnError):
+                raise
             await self._fail(e.message)
             return None
         # A copy's own id comes with its first turn; the parent's id is not this one's session.

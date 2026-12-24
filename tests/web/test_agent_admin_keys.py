@@ -21,21 +21,27 @@ from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1/settings"
+# Keys, source sign-ins and outbound webhooks moved to their own domains (deeb1e8bb).
+V = "/api/v1"
 
 OWNER_ONLY = [
-    ("POST", f"{P}/api-keys", {"label": "escape", "scope": "admin", "kind": "person"}),
-    ("POST", f"{P}/api-keys", {"label": "escape", "scope": "read", "kind": "person"}),
-    ("POST", f"{P}/connect-phone", None),
+    ("POST", f"{V}/api-keys", {"label": "escape", "scope": "admin", "kind": "person"}),
+    ("POST", f"{V}/api-keys", {"label": "escape", "scope": "read", "kind": "person"}),
+    ("POST", f"{V}/api-keys/phone", None),
     # "Apply directly" in Connect AI makes a person key too.
-    ("POST", f"{P}/connect-ai", {"client": "cursor", "kind": "person", "existing": "another"}),
+    ("POST", f"{V}/api-keys/ai", {"client": "cursor", "kind": "person", "existing": "another"}),
     ("DELETE", f"{P}/sessions", None),
-    ("DELETE", f"{P}/sources/local", None),
+    ("DELETE", f"{V}/sources/local/credentials", None),
     # Another account's token would send what agents write somewhere else.
-    ("POST", f"{P}/sources/github", {"values": {}}),
+    ("PUT", f"{V}/sources/github/credentials", {"values": {}}),
     ("POST", f"{P}/master-key", {"current": "x", "new_key": "y", "confirm": "y"}),
     # A webhook sends this server's changes to another site, so an agent could copy data out.
-    ("GET", f"{P}/webhooks", None),
-    ("POST", f"{P}/webhooks", {"url": "https://hooks.example.com/in", "events": ["item.created"]}),
+    ("GET", f"{V}/webhooks/outbound", None),
+    (
+        "POST",
+        f"{V}/webhooks/outbound",
+        {"url": "https://hooks.example.com/in", "events": ["item.created"]},
+    ),
     # With no password set yet, setting one asks for no secret; the agent could then sign in to
     # Settings as the owner, a person, and its changes would skip Review.
     (
@@ -85,7 +91,7 @@ def test_an_agent_admin_key_mints_no_person_key_at_all(
 
 def test_an_agent_admin_key_may_still_mint_an_agent_key(client: TestClient) -> None:
     body = {"label": "helper", "scope": "write", "kind": "agent"}
-    status, answer = _send(client, "POST", f"{P}/api-keys", body, kind="agent")
+    status, answer = _send(client, "POST", f"{V}/api-keys", body, kind="agent")
     assert status == 201 and answer["kind"] == "agent", answer
 
 
@@ -101,9 +107,9 @@ def test_an_agent_admin_key_may_revoke_agent_keys_but_not_a_persons(client: Test
     cache = client.app.state.service.cache
     phone = asyncio.run(ak.mint(cache, label="phone", scope="write", kind="person"))
     helper = asyncio.run(ak.mint(cache, label="helper", scope="write", kind="agent"))
-    status, answer = _send(client, "DELETE", f"{P}/api-keys/{phone.prefix}", None, kind="agent")
+    status, answer = _send(client, "DELETE", f"{V}/api-keys/{phone.prefix}", None, kind="agent")
     assert (status, answer.get("code")) == (403, "person_key_required"), answer
-    status, _ = _send(client, "DELETE", f"{P}/api-keys/{helper.prefix}", None, kind="agent")
+    status, _ = _send(client, "DELETE", f"{V}/api-keys/{helper.prefix}", None, kind="agent")
     assert status == 204
     alive = {k.label for k in asyncio.run(ak.list_keys(cache)) if k.revoked_at is None}
     assert "phone" in alive and "helper" not in alive

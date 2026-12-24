@@ -110,6 +110,7 @@ async def _idle_askers(cache: UnifiedCache, count: int, start: int = 0) -> None:
         )
 
 
+@pytest.mark.usefixtures("agents_talk_without_approval")  # about query counts, not approval
 async def test_loading_the_agents_reads_the_same_for_more_idle_agents(
     cache: UnifiedCache,
 ) -> None:

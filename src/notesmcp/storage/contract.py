@@ -179,6 +179,14 @@ class Database(Protocol):
         """
         ...
 
+    def expect_schema_at_most(self, version: int) -> None:
+        """Refuse at open a database whose schema is newer than ``version`` (set before open).
+
+        Postgres checks it before reinstalling its SQL functions, so a refused open changes
+        nothing; SQLite registers its functions per connection and changes no file at open.
+        """
+        ...
+
     async def backup_before_migrate(self, target_version: int) -> str | None:
         """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
         ...

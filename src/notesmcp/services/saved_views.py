@@ -49,6 +49,15 @@ def _refuse_unknown(raw: dict[str, Any], known: set[str] | tuple[str, ...]) -> N
             )
 
 
+def _choice(value: Any, allowed: set[str], field: str, reason: str | None = None) -> str:
+    """One of ``allowed``; any other value, a list or an object included, is refused."""
+    if not isinstance(value, str) or value not in allowed:
+        raise ValidationError(
+            field=field, reason=reason or f"must be one of {', '.join(sorted(allowed))}"
+        )
+    return value
+
+
 def _text(value: Any, field: str) -> str:
     if not isinstance(value, str) or len(value) > MAX_TEXT:
         raise ValidationError(field=field, reason=f"must be text of at most {MAX_TEXT} characters")
@@ -66,11 +75,7 @@ def _clean_task_state(raw: dict[str, Any]) -> dict[str, Any]:
         ("layout", TASK_LAYOUTS),
     ):
         if key in raw:
-            if raw[key] not in allowed:
-                raise ValidationError(
-                    field=key, reason=f"must be one of {', '.join(sorted(allowed))}"
-                )
-            state[key] = raw[key]
+            state[key] = _choice(raw[key], allowed, key)
     for key in ("mine", "showDone"):
         if key in raw:
             if not isinstance(raw[key], bool):
@@ -144,6 +149,7 @@ def _clean_record_state(definition: RecordTypeDef, raw: dict[str, Any]) -> dict[
         known = _column_names(definition)
         if (
             not isinstance(cols, list)
+            or not all(isinstance(c, str) for c in cols)
             or not 0 < len(cols) <= MAX_COLS
             or len(set(cols)) != len(cols)
             or any(c not in known for c in cols)
@@ -156,9 +162,9 @@ def _clean_record_state(definition: RecordTypeDef, raw: dict[str, Any]) -> dict[
     if raw.get("q"):
         state["q"] = _text(raw["q"], "state.q")
     if "layout" in raw:
-        if raw["layout"] not in RECORD_LAYOUTS:
-            raise ValidationError(field="state.layout", reason="must be table or board")
-        state["layout"] = raw["layout"]
+        state["layout"] = _choice(
+            raw["layout"], RECORD_LAYOUTS, "state.layout", "must be table or board"
+        )
     if "group" in raw:
         problem = _group_problem(definition, raw["group"])
         if problem:

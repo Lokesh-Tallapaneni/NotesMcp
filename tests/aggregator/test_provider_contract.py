@@ -9,7 +9,7 @@ def test_dataclasses_have_required_fields() -> None:
     assert sr.outcome == "ok"
     sc = SourceCard(
         name="github",
-        identity="Lokesh-Tallapaneni",
+        identity="octo-owner",
         is_remote=True,
         items_total=12,
         assigned_to_me=5,

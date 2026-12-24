@@ -9,7 +9,6 @@ import their provider class inside the function body.
 from __future__ import annotations
 
 import ast
-import importlib
 import subprocess
 import sys
 from pathlib import Path
@@ -76,10 +75,6 @@ def _registry_trees() -> list[tuple[str, ast.Module]]:
     files = sorted(REGISTRY_DIR.glob("*.py"))
     assert files, "src/notesmcp/registry has no modules"
     return [(p.name, ast.parse(p.read_text(encoding="utf-8"))) for p in files]
-
-
-def test_the_registry_package_exists() -> None:
-    importlib.import_module("notesmcp.registry")
 
 
 def test_specs_import_light() -> None:

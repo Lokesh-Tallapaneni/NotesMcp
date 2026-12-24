@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import platformdirs
@@ -40,7 +40,7 @@ _KEY_BYTES = 32
 class MasterKey:
     """Resolved master key plus where it came from."""
 
-    value: str
+    value: str = field(repr=False)  # never in a repr, a log line or a traceback
     source: str  # "env" | "file" | "auto"
     path: Path | None  # None when source is "env"
 

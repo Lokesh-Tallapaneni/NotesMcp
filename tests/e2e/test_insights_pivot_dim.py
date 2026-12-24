@@ -12,6 +12,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_held  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -27,8 +28,7 @@ def _more_while_regrouping(seeded: Seeded) -> list[str]:
         held: list[Any] = []
         page.route("**/summarize**", lambda route: held.append(route))
         page.locator("#g1").select_option("due_week")
-        while not held:
-            page.wait_for_timeout(50)
+        wait_for_held(page, held)
         page.locator("#pivot-more").click()
         hrefs = [str(a.get_attribute("href")) for a in page.locator("#pivot a.pivot-n").all()]
         held[0].abort()

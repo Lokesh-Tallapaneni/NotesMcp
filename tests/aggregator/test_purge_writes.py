@@ -9,6 +9,7 @@ import pytest
 
 from notesmcp.aggregator.archive_purge import purge_items
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import AdapterError
 from tests.web.conftest import _build_aggregator
 
 
@@ -63,3 +64,19 @@ async def test_purging_more_items_takes_no_more_change_log_writes(agg: Aggregato
     assert {c["item_id"] for c in logged if c["op"] == "purge_item"} >= set(five_ids)
     # One live event says how many went, as before.
     assert {"type": "item_changed", "op": "bulk", "count": 5}.items() <= published[-1].items()
+
+
+async def test_a_purge_whose_log_entry_fails_deletes_nothing(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deletions, the dismissed review rows and the history rows land together, so a purge
+    never removes items without leaving their history."""
+    ids = await _archived(agg, 2)
+
+    async def _log_fails(**_: Any) -> None:
+        raise AdapterError(backend="sqlite", message="disk I/O error")
+
+    monkeypatch.setattr(agg.cache, "record_changes", _log_fails)
+    with pytest.raises(AdapterError):
+        await purge_items(agg, ids)
+    assert sorted(await agg.cache.list_archived_local_ids()) == sorted(ids)

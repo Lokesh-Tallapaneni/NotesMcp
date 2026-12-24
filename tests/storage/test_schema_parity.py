@@ -186,12 +186,10 @@ async def _sqlite_catalog(cache: UnifiedCache) -> Catalog:
         }
         fks = {(r[0], r[1], r[2], r[3].upper()) for r in await _rows(cache, _LITE_FKS, (table,))}
         unique_names = {i["name"] for i in await _rows(cache, _LITE_UNIQUES, (table,))}
-        # A lower(x) key is the nocase collation on Postgres: both compare without case.
+        # Compared as written: an index serves only the expression a query repeats, so lower(x)
+        # on one side and x COLLATE nocase on the other are not the same index (S17-03).
         indexes = {
-            str(r[0]): tuple(
-                re.sub(r"^lower\((\w+)\)$", r"\1collatenocase", key)
-                for key in _index_keys(str(r[1]))
-            )
+            str(r[0]): _index_keys(str(r[1]))
             for r in await _rows(cache, _LITE_INDEXES, (table,))
             if r[0] not in unique_names
         }

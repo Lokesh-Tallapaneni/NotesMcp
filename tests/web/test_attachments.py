@@ -89,7 +89,7 @@ def test_the_client_cannot_choose_the_content_type(client: TestClient) -> None: 
     ("raw", "expected"),
     [
         ("../../etc/passwd", "passwd"),
-        ("..\..\windows\win.ini", "win.ini"),
+        (r"..\..\windows\win.ini", "win.ini"),
         ("a/b/c.png", "c.png"),
         ("we\x00ird\x1fname.png", "weirdname.png"),
     ],

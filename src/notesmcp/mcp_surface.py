@@ -44,7 +44,6 @@ from notesmcp.security.scope import (
     require_scope,
     require_unfenced,
 )
-from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -308,7 +307,7 @@ async def stdio_identity(
     cannot step around a fenced key by leaving it out.
     """
     token = reveal(settings.api_key) or None
-    if not token and TrustPolicy.from_env().require_auth:
+    if not token and settings.require_auth:
         raise ConfigError(
             "NOTESMCP_REQUIRE_AUTH is on: set NOTESMCP_API_KEY to the agent's key for this session"
         )

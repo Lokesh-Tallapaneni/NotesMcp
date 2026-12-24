@@ -738,6 +738,60 @@ async def test_an_agent_cannot_take_another_live_agents_name(cache: UnifiedCache
         await register(cache, prefix="b", display_name="reviewer")
 
 
+@pytest.mark.parametrize(
+    "lookalike",
+    [
+        "R\u0435viewer",  # a Cyrillic e
+        "\uff32eviewer",  # a full-width R
+        "Re\u0301viewer",  # an accent added
+        "Reviewer.",
+        "  reviewer ",
+    ],
+)
+async def test_a_name_that_reads_like_another_live_agents_is_taken(
+    cache: UnifiedCache, lookalike: str
+) -> None:
+    """Names are compared as a reader sees them, as the reserved names are."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    with pytest.raises(ValidationError, match="already called 'Reviewer'"):
+        await register(cache, prefix="b", display_name=lookalike)
+
+
+async def test_names_of_symbols_only_are_told_apart(cache: UnifiedCache) -> None:
+    """They have no words to compare, so each is compared as written (folded)."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="\U0001f40d")
+    assert (await register(cache, prefix="b", display_name="\U0001f680")).display_name
+    with pytest.raises(ValidationError, match="already called"):
+        await register(cache, prefix="c", display_name="\U0001f40d")
+
+
+async def test_names_a_mention_cannot_tell_apart_are_one_name(cache: UnifiedCache) -> None:
+    """Two names with different words but the same casefolded text (a combining iota and a
+    capital iota) would let @mentions pick the wrong agent."""
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="\u0345x")
+    with pytest.raises(ValidationError, match="already called"):
+        await register(cache, prefix="b", display_name="\u0399x")
+
+
+async def test_an_agent_keeps_its_unchanged_name_beside_a_lookalike(cache: UnifiedCache) -> None:
+    """Two agents named before names were compared as words may now look alike; each still
+    registers again under its own name."""
+    await _agent_key(cache, "a")
+    await _agent_key(cache, "b")
+    await register(cache, prefix="a", display_name="Reviewer")
+    await cache.agents.upsert_agent("b", "Reviewer.", "2026-12-01T00:00:00+00:00")  # older rule
+    assert (await register(cache, prefix="b", display_name="Reviewer.")).display_name
+
+
+async def test_a_name_with_different_words_is_free(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    assert (await register(cache, prefix="b", display_name="Reviewer two")).display_name
+
+
 async def test_two_agents_registering_one_name_at_once_get_it_once(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:

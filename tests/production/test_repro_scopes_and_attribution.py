@@ -113,7 +113,9 @@ async def test_p4_write_scope_cannot_run_admin_operations(svc: AggregatorService
 
 
 async def test_p4_internal_calls_without_an_actor_are_trusted(svc: AggregatorService) -> None:
-    await svc.add_item(title="background job")
+    item = await svc.add_item(title="background job")
+    (change,) = await svc.cache.list_changes(item_id=str(item.id))
+    assert (change["actor_label"], change["by_agent"]) == ("system", 0)
 
 
 def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestClient) -> None:

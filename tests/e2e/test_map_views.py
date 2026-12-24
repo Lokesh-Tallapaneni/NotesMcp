@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_held  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -54,8 +55,7 @@ def _switch_while_loading(seeded: Seeded, project_id: str) -> dict[str, Any]:
         page.route("**/api/ui/map?**", lambda route: held.append(route))
         page.locator("#graph-project").select_option(project_id)
         page.locator("[data-view='list']").click()
-        while not held:
-            page.wait_for_timeout(50)
+        wait_for_held(page, held)
         held[0].continue_()
         expect(page.locator(".stack-grid")).to_be_visible()
         out = {"errors": errors, "rows": page.locator(".stack-grid tbody tr").count()}

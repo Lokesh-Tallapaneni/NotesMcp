@@ -98,7 +98,7 @@ def test_web_shutdown_closes_both_cache_connections(
         connections.extend(_connections(service.cache))
         return service, None
 
-    async def check_bind_safety(*_: Any) -> None:
+    async def check_bind_safety(*_: Any, **__: Any) -> None:
         if refuse_bind:
             raise entrypoint.ConfigError("refused")
 

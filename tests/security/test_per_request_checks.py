@@ -43,16 +43,15 @@ async def test_a_new_request_checks_its_cookie_again() -> None:
     assert store.reads == 2
 
 
-def test_the_trust_policy_is_read_once_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    reads = 0
-    real = trust.TrustPolicy.from_env
+def test_the_trust_policy_is_the_apps_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every request reads the policy create_app built from Settings; none reads Settings."""
+    built = trust.TrustPolicy(require_auth=True)
+    app = SimpleNamespace(state=SimpleNamespace(trust_policy=built))
 
-    def counting() -> trust.TrustPolicy:
-        nonlocal reads
-        reads += 1
-        return real()
+    def no_settings(_settings: object) -> trust.TrustPolicy:
+        raise AssertionError("a request rebuilt the policy")
 
-    monkeypatch.setattr(trust.TrustPolicy, "from_env", staticmethod(counting))
-    request = SimpleNamespace(state=SimpleNamespace())
-    assert trust.request_policy(request) is trust.request_policy(request)
-    assert reads == 1
+    monkeypatch.setattr(trust.TrustPolicy, "from_settings", staticmethod(no_settings))
+    request = SimpleNamespace(state=SimpleNamespace(), app=app)
+    assert trust.request_policy(request) is built
+    assert trust.request_policy(request) is built

@@ -145,8 +145,13 @@ class ReviewWrites(CallerCache):
             raise ValidationError(field="change", reason="this change cannot be reverted")
         item_id = ItemId(str(change["item_id"]))
         if str(change["op"]) in _TAG_OPS:
-            await self._revert_tag_change(change, diff)
-        elif "__created__" in diff:
+            # Local only, so the undo and its mark land together: a crash between them would
+            # leave the change offered for an undo that already happened.
+            async with self._cache.transaction():
+                await self._revert_tag_change(change, diff)
+                await self._cache.mark_change_reviewed(change_id, "reverted")
+            return
+        if "__created__" in diff:
             await self.archive_item(item_id)
         else:
             await self._require_side(item_id, diff, _AFTER, "revert it by hand")

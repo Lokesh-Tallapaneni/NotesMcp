@@ -311,6 +311,12 @@ class HttpClientBase:
         """
         if json is not None and data is not None:
             raise ValueError("HttpClientBase._request: pass either `json` or `data`, not both")
+        if params is not None and "?" in path:
+            # httpx replaces a query written into the path when params are given: it would be
+            # dropped without a word (Azure's api-version did exactly that to ?fields=).
+            raise ValueError(
+                f"HttpClientBase._request: put the query of {path!r} in params, not in the path"
+            )
         await self.ensure_open()
         http = self._require_http()
         send_headers = dict(headers) if headers else {}

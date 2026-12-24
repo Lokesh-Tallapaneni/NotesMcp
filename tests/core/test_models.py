@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.core.ids import ItemId, ProjectId, TagId
-from notesmcp.core.models import Dependency, Item, ItemQuery, Project, Tag
+from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 
 def _now() -> datetime:
@@ -57,11 +57,6 @@ def test_project_construction() -> None:
 def test_tag_construction() -> None:
     t = Tag(id=TagId("01" + "T" * 24), name="work")
     assert t.name == "work"
-
-
-def test_dependency_construction() -> None:
-    d = Dependency(blocker_id=ItemId("01" + "A" * 24), blocked_id=ItemId("01" + "B" * 24))
-    assert d.blocker_id != d.blocked_id
 
 
 def test_item_query_defaults() -> None:

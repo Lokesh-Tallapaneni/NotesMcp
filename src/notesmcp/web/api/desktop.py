@@ -15,6 +15,7 @@ from veloce import APIRouter, Header, Request
 
 from notesmcp.core.errors import LocalCallerRequiredError, NotFoundError
 from notesmcp.security.api_key_middleware import is_loopback_peer
+from notesmcp.security.trust import request_policy
 
 router = APIRouter(prefix="/desktop", tags=["desktop"])
 root_routers = (router,)
@@ -27,9 +28,8 @@ def _desktop_action(request: Request, token: str, name: str) -> Callable[[], Non
     action = request.app.state.get(name)
     if not expected or action is None:
         raise NotFoundError("the NotesMCP desktop app is not running")
-    if not is_loopback_peer(request.client, request.headers) or not hmac.compare_digest(
-        token.encode(), str(expected).encode()
-    ):
+    loopback = is_loopback_peer(request.client, request.headers, policy=request_policy(request))
+    if not loopback or not hmac.compare_digest(token.encode(), str(expected).encode()):
         raise LocalCallerRequiredError("control the desktop app")
     callback: Callable[[], None] = action
     return callback

@@ -9,7 +9,7 @@ import aiosqlite
 import pytest
 
 from notesmcp.cache._host import CacheBase
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.storage.sqlite.driver import SqliteDatabase
 
 pytestmark = pytest.mark.asyncio
@@ -264,6 +264,80 @@ async def test_a_failed_upgrade_names_the_backup_made_before_it(tmp_path: Path) 
         assert await cache.list_schema_versions() == [1]
     finally:
         await cache.close()
+
+
+async def test_a_second_process_skips_the_upgrade_the_first_one_applied(tmp_path: Path) -> None:
+    """Two processes on one SQLite file (stdio beside --web) both see version 2 pending; the
+    second waits for the write lock while the first applies it, and must not run it again."""
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    cls = _make_subclass(migrations)
+    path = tmp_path / "db.sqlite"
+    first, second_db = (
+        _open(cls, path),
+        SqliteDatabase(path, label=cls._BACKEND, not_open_message="cache not opened"),
+    )
+    second = cls(database=second_db)
+    await first.open()
+    await second.open()
+    try:
+        await first.migrate()
+        _write_migration(migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;")
+        backup = second_db.backup_before_migrate
+
+        async def first_upgrades_meanwhile(version: int) -> str | None:
+            # The second has read its pending list; the first finishes the upgrade now.
+            await first.migrate()
+            return await backup(version)
+
+        second_db.backup_before_migrate = first_upgrades_meanwhile  # type: ignore[method-assign]
+        await second.migrate()
+        assert await second.list_schema_versions() == [1, 2]
+    finally:
+        await first.close()
+        await second.close()
+
+
+async def test_an_older_process_refuses_a_database_a_newer_one_upgraded_meanwhile(
+    tmp_path: Path,
+) -> None:
+    """It read version 2 pending; while it waited, a newer NotesMCP applied 2 and 3. Skipping 2
+    as done would leave it running on a schema it does not know."""
+    older_dir, newer_dir = tmp_path / "older", tmp_path / "newer"
+    for folder in (older_dir, newer_dir):
+        _write_migration(folder, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+        _write_migration(folder, 2, "ALTER TABLE t ADD COLUMN a TEXT;")
+    _write_migration(newer_dir, 3, "ALTER TABLE t ADD COLUMN b TEXT;")
+    path = tmp_path / "db.sqlite"
+    older_cls, newer_cls = _make_subclass(older_dir), _make_subclass(newer_dir)
+    older_db = SqliteDatabase(path, label=older_cls._BACKEND, not_open_message="cache not opened")
+    older, newer = older_cls(database=older_db), _open(newer_cls, path)
+    await older.open()
+    await newer.open()
+    try:
+        await _apply_first(older)
+        backup = older_db.backup_before_migrate
+
+        async def newer_upgrades_meanwhile(version: int) -> str | None:
+            await newer.migrate()
+            return await backup(version)
+
+        older_db.backup_before_migrate = newer_upgrades_meanwhile  # type: ignore[method-assign]
+        with pytest.raises(ConfigError, match="schema version 3, newer than this NotesMCP"):
+            await older.migrate()
+    finally:
+        await older.close()
+        await newer.close()
+
+
+async def _apply_first(cache: CacheBase) -> None:
+    """Bring the database to version 1 only, as an install from before version 2 left it."""
+    await cache._db.execute(
+        "CREATE TABLE IF NOT EXISTS _schema_version "
+        "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    await cache._db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+    await cache._db.execute("INSERT INTO _schema_version VALUES (1, '2026-12-01T00:00:00+00:00')")
 
 
 _PARENT_AND_CHILD = (

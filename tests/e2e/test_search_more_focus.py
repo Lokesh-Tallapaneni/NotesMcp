@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_held  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -21,11 +22,6 @@ FOCUSED = "() => document.activeElement && document.activeElement.getAttribute('
 def _is_status_read(url: str) -> bool:
     """The statuses read of the rows shown, by ids."""
     return "/queries/find-items" in url and "with_status=true" in url and "ids=" in url
-
-
-def _wait_for(page: Any, held: list[Any], n: int) -> None:
-    while len(held) < n:
-        page.wait_for_timeout(50)
 
 
 def _focus_through_statuses(seeded: Seeded) -> dict[str, Any]:
@@ -41,7 +37,7 @@ def _focus_through_statuses(seeded: Seeded) -> dict[str, Any]:
         page.keyboard.press("Enter")
         expect(page.locator(HITS)).to_have_count(60)
         landed = page.evaluate(FOCUSED)
-        _wait_for(page, held, 1)
+        wait_for_held(page, held, 1)
         with page.expect_response(lambda r: _is_status_read(r.url)):
             held[0].continue_()
         page.wait_for_timeout(200)
@@ -67,10 +63,10 @@ def _stale_page(seeded: Seeded) -> dict[str, Any]:
         held: list[Any] = []
         page.route("**/queries/search**", lambda route: held.append(route))
         page.get_by_role("button", name="Show more", exact=True).click()
-        _wait_for(page, held, 1)
+        wait_for_held(page, held, 1)
         page.fill("#q", "giraffe")
         page.keyboard.press("Enter")
-        _wait_for(page, held, 2)
+        wait_for_held(page, held, 2)
         held[0].continue_()
         page.wait_for_timeout(300)
         out = {"during_b": page.locator(HITS).count()}

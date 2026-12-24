@@ -123,9 +123,15 @@ class CodexRuntime:
             on_notification=self._on_notification,
             on_request=self._on_request,
         )
-        self._rpc.request("initialize", _CLIENT, _SETUP)
-        self._rpc.notify("initialized")
-        self._open_thread()
+        try:
+            self._rpc.request("initialize", _CLIENT, _SETUP)
+            self._rpc.notify("initialized")
+            self._open_thread()
+        except RpcError as e:
+            # Codex's own sentence (not signed in, say), as a refused turn gives it.
+            raise TurnError("refused", f"{SPEC.label}: {e.message}") from e
+        except (KeyError, TypeError) as e:
+            raise TurnError("crashed", f"{SPEC.label} answered setup without {e}") from e
 
     def _thread_params(self) -> dict[str, Any]:
         cfg = self._config

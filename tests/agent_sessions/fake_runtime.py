@@ -30,7 +30,8 @@ class Script:
     """
 
     behaviour: Behaviour = field(default=lambda text, n: f"re:{text}")
-    start_error: TurnError | None = None
+    # Raised by start(): a TurnError as a runtime reports one, or anything a runtime could leak.
+    start_error: Exception | None = None
     configs: list[RuntimeConfig] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
     progress: list[Progress] = field(default_factory=list)

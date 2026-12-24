@@ -10,7 +10,7 @@ from veloce import TestClient
 
 from notesmcp.security import api_key_middleware as akmw
 from notesmcp.security import api_keys as ak
-from notesmcp.security.session import COOKIE_NAME, csrf_token
+from notesmcp.security.session import COOKIE_NAME, csrf_token, verify_csrf
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -106,3 +106,34 @@ def test_the_palette_follows_the_same_rules_as_the_name(remote: tuple[TestClient
     bearer = {"Authorization": f"Bearer {token}"}
     assert client.put(PALETTE, json={"palette": "console"}, headers=bearer).status_code == 200
     assert client.put(PALETTE, json={"palette": "paper"}).status_code == 401
+
+
+@pytest.mark.parametrize("token", ["\u00e9", "t\u00f6ken"])
+def test_a_csrf_token_with_letters_outside_ascii_is_refused_not_a_crash(
+    remote: tuple[TestClient, str], token: str
+) -> None:
+    client, _ = remote
+    cookie = _session_cookie(client)
+    r = client.put(
+        ME,
+        json={"name": "Mallory"},
+        headers={"Cookie": f"{COOKIE_NAME}={cookie}", "x-csrf-token": token},
+    )
+    assert r.status_code == 403 and r.json()["code"] == "csrf_failed"
+
+
+def test_a_session_cookie_outside_ascii_is_refused_not_a_crash(
+    remote: tuple[TestClient, str],
+) -> None:
+    client, _ = remote
+    r = client.put(
+        ME,
+        json={"name": "Mallory"},
+        headers={"Cookie": f"{COOKIE_NAME}=\u00e9", "x-csrf-token": "x"},
+    )
+    assert r.status_code in (401, 403)
+
+
+def test_no_csrf_token_is_derived_from_a_cookie_outside_ascii() -> None:
+    assert csrf_token("\u00e9", master_key=PASSPHRASE) == ""
+    assert verify_csrf("\u00e9", "cookie", master_key=PASSPHRASE) is False

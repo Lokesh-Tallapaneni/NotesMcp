@@ -283,7 +283,7 @@ def check_money(
         currency = currency.upper() if isinstance(currency, str) else currency
         if fixed_currency is not None and currency != fixed_currency:
             raise RuleError("currency", fixed_currency)
-        if currency not in CURRENCIES:
+        if not isinstance(currency, str) or currency not in CURRENCIES:
             raise RuleError("currency", CURRENCY_EXAMPLE)
         number = Decimal(amount)
         if minimum is not None and number < Decimal(str(minimum)):
