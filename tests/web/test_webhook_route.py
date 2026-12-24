@@ -113,7 +113,7 @@ def test_webhook_unknown_source_404() -> None:
     assert r.json()["code"] == "unknown_source"
 
 
-def test_webhook_unconfigured_source_503() -> None:
+def test_webhook_unconfigured_source_409() -> None:
     # local is registered as a real LocalSource, but notion isn't in the
     # name list. Build a service with a stub instead.
     async def _build_stub() -> AggregatorService:
@@ -133,8 +133,10 @@ def test_webhook_unconfigured_source_503() -> None:
     svc = asyncio.run(_build_stub())
     c = TestClient(create_app(service=svc))
     r = c.post("/webhooks/github", content=b"{}")
-    assert r.status_code == 503
-    assert r.json()["code"] == "source_unconfigured"
+    # One code for a source with no credentials, on every route (S2-02).
+    assert r.status_code == 409
+    assert r.json()["code"] == "source_not_configured"
+    assert r.json()["details"] == {"source": "github"}
 
 
 def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -69,6 +69,7 @@ async def test_sse_payload_is_json_for_each_event() -> None:
 
 def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
     """An over-cap client must see a clean 503 instead of a broken stream."""
+    from notesmcp.aggregator.events import SUBSCRIBER_RETRY_AFTER_SECS
     from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
 
     svc = asyncio.run(_build_service())
@@ -81,5 +82,11 @@ def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
     assert r.status_code == 503
     body = r.json()
     assert body["code"] == "too_many_subscribers"
-    assert body["details"] == {"max": MAX_SSE_SUBSCRIBERS}
+    # The domain error's own words and details, through the global handler (S3-04).
+    assert body["message"].endswith("try again shortly")
+    assert body["details"]["retry_after"] == int(r.headers["retry-after"])
+    assert body["details"] == {
+        "max": MAX_SSE_SUBSCRIBERS,
+        "retry_after": SUBSCRIBER_RETRY_AFTER_SECS,
+    }
     assert int(r.headers["retry-after"]) > 0

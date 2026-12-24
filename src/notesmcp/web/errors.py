@@ -7,7 +7,7 @@ from typing import Any
 from veloce import HTTPException, JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
-from notesmcp.core.errors import DatabaseBusyError, NotesMCPError, RateLimitedError
+from notesmcp.core.errors import NotesMCPError, error_body
 from notesmcp.core.limits import MAX_REQUEST_BYTES
 from notesmcp.core.paths import API_PREFIX, DESKTOP_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
@@ -20,8 +20,7 @@ from notesmcp.web.pages._render import render_page
 logger = logging.getLogger(__name__)
 
 
-def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
-    return {"code": code, "message": message, "details": details or {}}
+_payload = error_body
 
 
 _REFUSED_VERBS = {
@@ -134,7 +133,13 @@ def register_error_handlers(app: Veloce) -> None:
         cls = type(exc)
         if cls.status >= 500:
             logger.error("domain_error", extra={"code": cls.code, "details": exc.details()})
-        return JSONResponse(_payload(cls.code, str(exc), exc.details()), status_code=cls.status)
+        # An error that says when to come back (a busy database, a rate limit, a full live
+        # stream) says it in Retry-After too.
+        retry_after = getattr(exc, "retry_after", None)
+        headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
+        return JSONResponse(
+            _payload(cls.code, str(exc), exc.details()), status_code=cls.status, headers=headers
+        )
 
     @app.exception_handler(HTTPException)
     async def _framework_error(request: Request, exc: HTTPException) -> Response:
@@ -169,22 +174,6 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
-
-    @app.exception_handler(DatabaseBusyError)
-    async def _database_busy(request: Request, exc: DatabaseBusyError) -> JSONResponse:
-        return JSONResponse(
-            _payload(exc.code, str(exc), exc.details()),
-            status_code=exc.status,
-            headers={"Retry-After": str(exc.retry_after)},
-        )
-
-    @app.exception_handler(RateLimitedError)
-    async def _domain_rate_limited(request: Request, exc: RateLimitedError) -> JSONResponse:
-        return JSONResponse(
-            _payload(exc.code, str(exc), exc.details()),
-            status_code=exc.status,
-            headers={"Retry-After": str(exc.retry_after)},
-        )
 
     @app.exception_handler(TooManyRequests)
     async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:

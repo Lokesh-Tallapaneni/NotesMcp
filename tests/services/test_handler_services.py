@@ -7,10 +7,15 @@ from collections.abc import AsyncIterator
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ConflictError, ValidationError
+from notesmcp.core.errors import (
+    ConflictError,
+    RotationRefused,
+    UnknownSourceError,
+    ValidationError,
+    WebhookRefused,
+)
 from notesmcp.services import inbound_webhooks as webhooks
 from notesmcp.services import item_queries, item_updates, settings
-from notesmcp.services.guards import UnknownSourceError
 from tests.web.conftest import _build_aggregator
 
 
@@ -166,7 +171,7 @@ def test_expected_timestamps_default_to_utc_and_blank_means_none() -> None:
 
 
 async def test_an_oversized_delivery_is_refused_before_any_lookup(agg: AggregatorService) -> None:
-    with pytest.raises(webhooks.WebhookRefused) as err:
+    with pytest.raises(WebhookRefused) as err:
         await webhooks.process_webhook(
             agg, "no-such-source", headers={}, body=b"x" * (webhooks.WEBHOOK_MAX_BODY_BYTES + 1)
         )
@@ -180,7 +185,7 @@ async def test_an_unknown_source_is_refused(agg: AggregatorService) -> None:
 
 
 async def test_a_local_source_cannot_receive_webhooks(agg: AggregatorService) -> None:
-    with pytest.raises(webhooks.WebhookRefused) as err:
+    with pytest.raises(WebhookRefused) as err:
         await webhooks.process_webhook(agg, "local", headers={}, body=b"{}")
     assert err.value.status in {400, 503}
 
@@ -200,7 +205,7 @@ async def test_a_local_source_cannot_receive_webhooks(agg: AggregatorService) ->
 def test_a_rotation_request_is_checked_in_order(
     current: str, new_key: str, confirm: str, kind: str
 ) -> None:
-    with pytest.raises(settings.RotationRefused) as err:
+    with pytest.raises(RotationRefused) as err:
         settings.check_rotation("old", current=current, new_key=new_key, confirm=confirm)
     assert err.value.kind == kind
 
@@ -210,7 +215,7 @@ def test_a_valid_rotation_request_returns_the_trimmed_new_key() -> None:
 
 
 def test_rotation_needs_a_current_key_at_all() -> None:
-    with pytest.raises(settings.RotationRefused):
+    with pytest.raises(RotationRefused):
         settings.check_rotation(None, current="x", new_key="y", confirm="y")
 
 
@@ -307,7 +312,7 @@ async def test_require_item_and_project_return_the_row_or_say_not_found(
     ],
 )
 def test_a_rotation_refusal_knows_which_field_it_is_about(kind: str, field: str) -> None:
-    assert settings.RotationRefused(kind).field == field
+    assert RotationRefused(kind, "why").field == field
 
 
 async def test_a_paged_listing_knows_whether_another_page_exists(agg: AggregatorService) -> None:
@@ -319,7 +324,7 @@ async def test_a_paged_listing_knows_whether_another_page_exists(agg: Aggregator
 
 
 def test_a_master_key_from_the_environment_cannot_be_rotated_and_the_reason_helps() -> None:
-    with pytest.raises(settings.RotationRefused) as err:
+    with pytest.raises(RotationRefused) as err:
         settings.check_rotation("old", current="old", new_key="new", confirm="new", source="env")
     assert err.value.kind == "from_environment"
     assert err.value.field == "current"

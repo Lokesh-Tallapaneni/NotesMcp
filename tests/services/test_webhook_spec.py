@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core import errors
 from notesmcp.core.clock import utc_now
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, WebhookSpec, lookup
@@ -90,7 +91,7 @@ async def test_another_providers_header_is_not_a_delivery_id(cache: UnifiedCache
 
 
 async def test_a_missing_secret_names_the_spec_env_var(cache: UnifiedCache) -> None:
-    with pytest.raises(webhooks.WebhookSecretRequired, match="NOTESMCP_FAKEHOOK_SIGNING_SECRET"):
+    with pytest.raises(errors.WebhookSecretRequired, match="NOTESMCP_FAKEHOOK_SIGNING_SECRET"):
         await webhooks.process_webhook(_agg(cache, None), "fakehook", headers={}, body=b"{}")
 
 
@@ -100,5 +101,5 @@ async def test_github_keeps_its_header_and_env_var(cache: UnifiedCache) -> None:
     await webhooks.process_webhook(agg, "github", headers=headers, body=b"{}")
     again = await webhooks.process_webhook(agg, "github", headers=headers, body=b"{}")
     assert again.replay is True
-    with pytest.raises(webhooks.WebhookSecretRequired, match="NOTESMCP_GITHUB_WEBHOOK_SECRET"):
+    with pytest.raises(errors.WebhookSecretRequired, match="NOTESMCP_GITHUB_WEBHOOK_SECRET"):
         await webhooks.process_webhook(_agg(cache, None), "github", headers={}, body=b"{}")

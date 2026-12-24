@@ -14,12 +14,12 @@ from notesmcp.core.errors import NotesMCPError
 
 SERVICE_EXCEPTIONS = frozenset(
     {
-        "notesmcp.services.guards.UnknownSourceError",
-        "notesmcp.services.settings.PasswordRefused",
-        "notesmcp.services.settings.RotationRefused",
-        "notesmcp.services.sources.InvalidAttachmentId",
-        "notesmcp.services.sources.AttachmentFetchFailed",
-        "notesmcp.services.inbound_webhooks.WebhookRefused",
+        "notesmcp.core.errors.UnknownSourceError",
+        "notesmcp.core.errors.PasswordRefused",
+        "notesmcp.core.errors.RotationRefused",
+        "notesmcp.core.errors.InvalidAttachmentId",
+        "notesmcp.core.errors.AttachmentFetchFailed",
+        "notesmcp.core.errors.WebhookRefused",
     }
 )
 # Outside the hierarchy on purpose: a private rule-check signal.

@@ -153,7 +153,9 @@ class EventBus:
         starts with the events published since, or one resync when those are no longer kept.
         """
         if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
-            raise TooManySubscribersError(limit=MAX_SSE_SUBSCRIBERS)
+            raise TooManySubscribersError(
+                limit=MAX_SSE_SUBSCRIBERS, retry_after=SUBSCRIBER_RETRY_AFTER_SECS
+            )
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
         for event in self._missed_since(last_event_id) if last_event_id is not None else ():
             q.put_nowait(event)

@@ -397,12 +397,13 @@ class TooManySubscribersError(NotesMCPError):
     code: ClassVar[str] = "too_many_subscribers"
     status: ClassVar[int] = 503
 
-    def __init__(self, *, limit: int) -> None:
+    def __init__(self, *, limit: int, retry_after: int = 30) -> None:
         super().__init__(f"sse subscriber cap reached ({limit}); try again shortly")
         self.limit = limit
+        self.retry_after = retry_after
 
     def details(self) -> dict[str, Any]:
-        return {"max": self.limit}
+        return {"max": self.limit, "retry_after": self.retry_after}
 
 
 # ---------------------------------------------------------------------------
@@ -460,9 +461,89 @@ def describe_failure(exc: BaseException, *, what: str) -> str:
     return f"{what} failed: {type(exc).__name__}"
 
 
+def error_body(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The one error body every surface answers with: ``{code, message, details}``."""
+    return {"code": code, "message": message, "details": details or {}}
+
+
+class UnknownSourceError(NotesMCPError):
+    """A route names a source no provider has."""
+
+    code: ClassVar[str] = "unknown_source"
+    status: ClassVar[int] = 404
+
+
+class InvalidAttachmentId(NotesMCPError):
+    """The attachment id is not one the provider issues."""
+
+    code: ClassVar[str] = "invalid_attachment_id"
+    status: ClassVar[int] = 400
+
+
+class AttachmentsUnsupported(NotesMCPError):
+    """The provider has no attachments to fetch."""
+
+    code: ClassVar[str] = "attachments_unsupported"
+    status: ClassVar[int] = 501
+
+
+class AttachmentFetchFailed(NotesMCPError):
+    """The provider refused or failed the attachment download."""
+
+    code: ClassVar[str] = "attachment_fetch_failed"
+    status: ClassVar[int] = 502
+
+
+class WebhookRefused(NotesMCPError):
+    """The source did not accept the delivery; ``extra`` is the body's ``details``."""
+
+    code: ClassVar[str] = "webhook_rejected"
+    status: ClassVar[int] = 400
+
+    def __init__(self, message: str, extra: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.extra = extra or {}
+
+    def details(self) -> dict[str, Any]:
+        return dict(self.extra)
+
+
+class WebhookTooLarge(WebhookRefused):
+    """The delivery body is over the size limit."""
+
+    code: ClassVar[str] = "webhook_too_large"
+    status: ClassVar[int] = 413
+
+
+class WebhookSecretRequired(WebhookRefused):
+    """The source declares a webhook secret and none is set."""
+
+    code: ClassVar[str] = "webhook_secret_required"
+    status: ClassVar[int] = 503
+
+
+class PasswordRefused(ValidationError):
+    """A sign-in password change that must not proceed; ``field`` names the form field."""
+
+    def __init__(self, field: str, reason: str) -> None:
+        super().__init__(field=field, reason=reason)
+
+
+class RotationRefused(ValidationError):
+    """A master-key rotation request that must not proceed; ``kind`` says why (current_mismatch,
+    empty_or_unconfirmed, identical, from_environment) and ``reason`` how the form says it."""
+
+    def __init__(self, kind: str, reason: str) -> None:
+        self.kind = kind
+        field = "current" if kind in {"current_mismatch", "from_environment"} else "new_key"
+        super().__init__(field=field, reason=reason)
+
+
 __all__ = [
     "AdapterError",
     "AlreadyReviewedError",
+    "AttachmentFetchFailed",
+    "AttachmentsUnsupported",
     "BlockedByDependenciesError",
     "ConfigError",
     "ConfirmRequiredError",
@@ -474,6 +555,7 @@ __all__ = [
     "DatabaseBusyError",
     "DuplicateAskError",
     "HeldByRuleError",
+    "InvalidAttachmentId",
     "LocalCallerRequiredError",
     "LocalOnlyError",
     "NotCommentAuthorError",
@@ -481,6 +563,7 @@ __all__ = [
     "NotFoundError",
     "NotesMCPError",
     "PageTooLargeError",
+    "PasswordRefused",
     "PreconditionFailedError",
     "RateLimitFloorReached",
     "RateLimitedError",
@@ -488,9 +571,15 @@ __all__ = [
     "RecordValidationError",
     "ReleaseVerificationError",
     "ReviewNotAllowedError",
+    "RotationRefused",
     "SignInRequiredError",
     "StaleWriteError",
     "TooManySubscribersError",
+    "UnknownSourceError",
     "ValidationError",
+    "WebhookRefused",
+    "WebhookSecretRequired",
+    "WebhookTooLarge",
     "describe_failure",
+    "error_body",
 ]
