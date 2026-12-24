@@ -7,7 +7,7 @@ from typing import Annotated
 from veloce import APIRouter, Body
 
 from notesmcp.services import agent_rules as service
-from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
+from notesmcp.web.deps import Agg, RequiredFlag, needs_scope
 from notesmcp.web.schemas import AgentRulesResponse
 
 router = APIRouter(prefix="/agent-rules", tags=["agents"])
@@ -23,12 +23,10 @@ async def list_rules(agg: Agg) -> AgentRulesResponse:
 async def set_rule(
     agg: Agg,
     rule: str,
-    enabled: Annotated[Flag, Body(embed=True)],
+    enabled: Annotated[RequiredFlag, Body(embed=True)],
 ) -> AgentRulesResponse:
     """Switch one rule on or off (admin only)."""
-    return AgentRulesResponse.model_validate(
-        await service.set_rule(agg, rule, read_flag(enabled, "enabled"))
-    )
+    return AgentRulesResponse.model_validate(await service.set_rule(agg, rule, enabled))
 
 
 __all__ = ["router"]
