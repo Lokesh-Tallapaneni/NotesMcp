@@ -20,8 +20,8 @@ router = APIRouter(prefix="/changes", tags=["changes"])
     summary="List activity",
     mcp_description=(
         "The change log, newest first, with diffs and review state. Filters: item_id, "
-        "review=pending, days, who=agents|people, op (refused: every refused write); "
-        "cursor=next_cursor."
+        "review=pending, days, who=agents|people, op, kind=created|edited|moved|completed|"
+        "linked|deleted|refused; cursor=next_cursor."
     ),
 )
 async def list_activity(
@@ -33,6 +33,7 @@ async def list_activity(
     days: int | None = None,
     who: str | None = None,
     op: str | None = None,
+    kind: str | None = None,
 ) -> ChangesResponse:
     """The change log newest first; changes made or reviewed between pages never repeat."""
     return ChangesResponse.model_validate(
@@ -45,6 +46,7 @@ async def list_activity(
             days=days,
             who=who,
             op=op,
+            kind=kind,
         )
     )
 

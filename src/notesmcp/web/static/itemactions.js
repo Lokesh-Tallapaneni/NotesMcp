@@ -112,6 +112,19 @@
     });
   };
 
+  /* A new day for one task ({id, title, due_at}); it keeps its time of day (NM.dueOnDay). The toast's Undo puts the
+     old date back. ``reload`` runs after each; ``retry`` is offered when the server could not be reached. */
+  actions.moveDue = function (task, key, reload, retry) {
+    return NM.server.items.edit(task.id, { due: NM.dueOnDay(key, task.due_at) }).then(function () {
+      var when = key === NM.addDays(NM.todayKey(), 1) ? "tomorrow" : NM.day(NM.atInZone(key, 12, 0).toISOString());
+      NM.toast("Due " + when + ": " + NM.plainTitle(task.title), function () {
+        NM.server.items.edit(task.id, { due: task.due_at }).then(function () { NM.refreshNav(); return reload(); }, NM.showError);
+      });
+      NM.refreshNav();
+      return reload();
+    }).catch(function (err) { NM.reportError(err, retry); throw err; });
+  };
+
   /* Complete, Reopen, Archive and Restore: one bulk call for all the ids, and the action that reverses it. */
   var KINDS = {
     done: { action: "complete", back: "undone", past: "Completed", verb: "complete", can: "done" },

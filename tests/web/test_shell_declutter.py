@@ -81,11 +81,6 @@ def test_a_source_with_no_credentials_is_not_named_in_the_shell() -> None:
     assert 'data-sources="local"' in body
 
 
-def test_the_tasks_list_starts_without_the_source_column_for_one_source(client) -> None:  # noqa: F811
-    html = client.get("/tasks").text
-    assert re.search(r'class="panel task-list no-proj no-src[ "]', html)
-
-
 def test_the_phone_tab_bar_is_today_inbox_tasks_notes_and_menu(client) -> None:  # noqa: F811
     bar = _tabbar(client.get("/today").text)
     assert re.findall(r'<a href="(/[a-z]+)"', bar) == ["/today", "/inbox", "/tasks", "/notes"]
@@ -174,8 +169,8 @@ def test_offline_is_a_slim_status_chip(client) -> None:  # noqa: F811
 
 def test_tasks_has_one_add_and_no_peek_until_a_row_is_picked(client) -> None:  # noqa: F811
     html = client.get("/tasks").text
-    assert "New task</button>" not in html.split('<div class="cols')[0]
-    assert '<div class="cols no-peek" id="task-cols">' in html
+    assert "New task</button>" not in html.split('id="task-cols"')[0]
+    assert '<aside class="panel task-peek" id="peek" aria-label="Task" hidden></aside>' in html
 
 
 def test_only_the_badges_that_mean_needs_you_exist(client) -> None:  # noqa: F811

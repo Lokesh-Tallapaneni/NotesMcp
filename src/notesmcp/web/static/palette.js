@@ -22,14 +22,14 @@
       var r = res[name] || {}, n = r.items_upserted || 0;
       return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
     }
-    var names = Object.keys(res);
-    if (!names.length) return "Nothing to sync";
+    // A source nobody connected had nothing to sync, so it is not an outcome to report.
+    var names = Object.keys(res).filter(function (k) { return res[k] && res[k].outcome !== "not_configured"; });
+    if (!names.length) return "Nothing to sync: no source is connected";
     var count = function (o) { return names.filter(function (k) { return res[k] && res[k].outcome === o; }).length; };
     if (count("running")) return "Sync running in the background";
     var parts = [count("ok") + " synced"];
     if (count("partial")) parts.push(count("partial") + " partly synced");
     if (count("failed")) parts.push(count("failed") + " failed");
-    if (count("not_configured")) parts.push(count("not_configured") + " need setup");
     return parts.join(", ");
   };
 

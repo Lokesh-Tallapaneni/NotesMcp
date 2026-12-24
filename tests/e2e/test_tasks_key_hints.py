@@ -16,23 +16,24 @@ from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded 
 pytestmark = pytest.mark.e2e
 
 
-def _hints(seeded: Seeded) -> dict[str, Any]:
+def _hints(seeded: Seeded, width: int) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/tasks")
         page.locator("#list .task").first.wait_for()
         hints = page.locator("#task-keys")
-        button = page.get_by_role("button", name="Keyboard shortcuts")
-        out["first_visit"] = (hints.is_visible(), button.is_visible())
+        out["shown"] = hints.is_visible()
+        out["below"] = page.evaluate(
+            "document.querySelector('#list').getBoundingClientRect().bottom <="
+            " document.querySelector('#task-keys').getBoundingClientRect().top"
+        )
         page.keyboard.press("j")
-        expect(page.locator('.task[aria-current="true"]')).to_have_count(1)
-        out["same_visit"] = (hints.is_visible(), button.is_visible())
         page.reload()
         page.locator("#list .task").first.wait_for()
-        out["next_visit"] = (hints.is_visible(), button.is_visible())
-        button.click()
+        out["still_shown"] = hints.is_visible()
+        hints.get_by_role("button", name="All shortcuts").click()
         out["opens"] = page.locator("#keymap").is_visible()
         page.keyboard.press("Escape")
         expect(page.locator("#keymap")).to_be_hidden()
@@ -42,29 +43,21 @@ def _hints(seeded: Seeded) -> dict[str, Any]:
     return out
 
 
-async def test_key_hints_give_way_to_a_button_once_a_key_is_used(seeded: Seeded) -> None:
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _hints(seeded))
-    assert out["first_visit"] == (True, False)
-    assert out["same_visit"] == (True, False)
-    assert out["next_visit"] == (False, True)
-    assert out["opens"] is True
-    assert out["question_mark"] is True
+async def test_the_keys_are_named_under_the_list_on_every_visit(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _hints(seeded, 1280))
+    assert out == dict.fromkeys(("shown", "below", "still_shown", "opens", "question_mark"), True)
 
 
-def _narrow(seeded: Seeded) -> tuple[bool, bool]:
+def _phone(seeded: Seeded) -> bool:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 760, "height": 900}).new_page()
+        page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         page.goto(f"{seeded.base_url}/tasks")
         page.locator("#list .task").first.wait_for()
-        out = (
-            page.locator("#task-keys").is_visible(),
-            page.get_by_role("button", name="Keyboard shortcuts").is_visible(),
-        )
+        shown = page.locator("#task-keys").is_visible()
         browser.close()
-    return out
+    return bool(shown)
 
 
-async def test_a_narrow_window_gets_the_button_not_the_hint_row(seeded: Seeded) -> None:
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _narrow(seeded))
-    assert out == (False, True)
+async def test_a_phone_has_no_key_hints(seeded: Seeded) -> None:
+    assert await asyncio.to_thread(_in_browser_thread, lambda: _phone(seeded)) is False

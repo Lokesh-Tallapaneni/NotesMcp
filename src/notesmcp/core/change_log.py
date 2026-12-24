@@ -46,6 +46,34 @@ _EVENT_OF_OP: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+# The kinds of change Activity filters by, each with its ops; "edited" is every op no other kind
+# names, so a new op is found there, and "refused" is every refused write.
+_OPS_OF_KIND: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
+    {
+        "created": ("add_item", "import_remote", SYNC_CREATE),
+        "completed": ("mark_done", "mark_undone", SYNC_COMPLETE, SYNC_REOPEN),
+        "moved": ("set_project", "set_parent"),
+        "linked": ("add_dependency", "remove_dependency"),
+        "deleted": ("archive_item", "restore_item", "purge_item", "delete_tag", SYNC_DELETE),
+    }
+)
+CHANGE_KINDS: Final[tuple[str, ...]] = (
+    "created",
+    "edited",
+    "moved",
+    "completed",
+    "linked",
+    "deleted",
+    "refused",
+)
+
+
+def ops_of_kind(kind: str) -> tuple[tuple[str, ...], bool]:
+    """The ops a change kind holds, and whether it holds them or everything but them."""
+    if kind == "edited":
+        return tuple(op for ops in _OPS_OF_KIND.values() for op in ops), False
+    return _OPS_OF_KIND[kind], True
+
 
 def actor_kind(r: Mapping[str, Any]) -> str:
     """Who made a logged change: "agent", "system" (housekeeping), "source" (a sync) or "person"."""
@@ -67,4 +95,11 @@ def webhook_event(item_id: str, op: str, diff: Mapping[str, Any] | None) -> str 
     return _EVENT_OF_OP.get(op, "item.updated")
 
 
-__all__ = ["HOUSEKEEPING_OPS", "WEBHOOK_EVENTS", "actor_kind", "webhook_event"]
+__all__ = [
+    "CHANGE_KINDS",
+    "HOUSEKEEPING_OPS",
+    "WEBHOOK_EVENTS",
+    "actor_kind",
+    "ops_of_kind",
+    "webhook_event",
+]

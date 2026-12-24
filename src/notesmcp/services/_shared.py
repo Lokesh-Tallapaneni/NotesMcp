@@ -89,6 +89,7 @@ class TaskRow(TypedDict):
     assigned_to_me: bool
     project_id: str | None
     project_name: str | None
+    project_path: str | None
     source: str
     ref: str | None
     external_url: str | None
@@ -104,12 +105,13 @@ def task_row(
     row: dict[str, Any],
     *,
     graph: Graph,
-    projects: dict[str, str],
+    projects: Mapping[str, Mapping[str, Any]],
     tags: dict[str, list[str]],
     now: datetime,
     priorities: dict[str, str],
 ) -> TaskRow:
     item_id = str(row["id"])
+    project_id = str(row["project_id"] or "")
     waiting = len(open_blockers(graph, item_id))
     holds_up = len(graph.blocked_by(item_id))
     return {
@@ -121,7 +123,8 @@ def task_row(
         "done": bool(row["done"]),
         "assigned_to_me": bool(row["assigned_to_me"]),
         "project_id": row["project_id"],
-        "project_name": projects.get(str(row["project_id"])) if row["project_id"] else None,
+        "project_name": str(projects[project_id]["name"]) if project_id in projects else None,
+        "project_path": project_path(project_id, projects) if project_id in projects else None,
         "source": row["source"],
         "ref": row_ref(row),
         "external_url": row["external_url"] or None,

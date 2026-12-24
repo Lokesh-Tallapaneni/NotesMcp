@@ -20,15 +20,6 @@
     <div id="updates"></div>
   </section>
 </div>
-{#- Rename, Move and Archive from the ⋯ menu share one dialog, filled by project.js. #}
-<dialog id="manage-dialog" class="panel dialog-box" aria-labelledby="pm-h" style="--dialog-w:440px">
-  <form id="manage-form" method="dialog">
-    <h2 class="h2 u-dialog-title" id="pm-h"></h2>
-    <div id="pm-body"></div>
-    <p id="pm-err" class="due-over" role="alert"></p>
-    <div class="dialog-actions"><button type="button" class="btn" id="pm-cancel">Cancel</button><button type="submit" class="btn primary" id="pm-go"></button></div>
-  </form>
-</dialog>
 <dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
     <h2 class="h2 u-dialog-title" id="ud-h">Post an update</h2>
@@ -77,4 +68,4 @@
   </aside>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/project.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/projectactions.js?v={{ asset_v }}"></script><script src="/static/project.js?v={{ asset_v }}"></script>{% endblock %}

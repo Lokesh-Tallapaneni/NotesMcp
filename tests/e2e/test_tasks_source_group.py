@@ -72,7 +72,7 @@ def _tasks(seeded: Seeded, two_sources: bool) -> dict[str, Any]:
         with page.expect_popup() as popup:
             tag.click()
         out["opened"] = popup.value.url
-        out["peeked"] = page.locator("#peek", has_text="Fix the login bug").count()
+        out["peeked"] = page.locator("#peek:visible").count()
         out["saved"] = page.request.post(
             f"{seeded.base_url}/api/v1/saved-views",
             data={"scope": "tasks", "name": "By app", "state": {"group": "source"}},

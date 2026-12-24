@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 from notesmcp.security import api_keys as ak  # noqa: E402
 from notesmcp.security.scope import Actor, acting_as  # noqa: E402
@@ -71,20 +72,18 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         out["tab_names"] = (
             page.get_by_role("tablist", name="Who").get_by_role("tab").all_inner_texts()
         )
-        agent_row = page.locator("#list .row", has_text="claude-laptop").filter(
-            has_text="Edited by an agent"
-        )
-        out["agent_review"] = agent_row.get_by_role(
-            "link", name="Waiting for review"
-        ).get_attribute("href")
+        out["waiting"] = page.locator("#act-wait").inner_text()
+        out["agent_review"] = page.get_by_role("link", name="Open Review").get_attribute("href")
         # The subtitle no longer points at Review: the Menu and its badge do that.
         out["sub"] = page.locator("#sub").inner_text()
-        page.get_by_label("Action").select_option("mark_done")
-        page.wait_for_timeout(150)
+        page.get_by_label("Kind of change").select_option("completed")
+        expect(page.locator("#list .row")).to_have_count(1)
+        out["address"] = page.url.split("?")[1]
+        page.reload()
+        expect(page.locator("#list .row")).to_have_count(1)
+        out["kept_kind"] = page.get_by_label("Kind of change").input_value()
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
-        # Export ends the filter row, after both filters, not between them.
-        export = page.locator("#act-filters > :last-child")
-        assert export.inner_text() == "Export shown as CSV"
+        export = page.get_by_role("button", name="Export CSV")
         with page.expect_download() as download:
             export.click()
         out["csv"] = Path(str(download.value.path())).read_text(encoding="utf-8").splitlines()
@@ -100,9 +99,20 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity(seeded, ids))
     assert out["refused_status"] == 403
     refused = " ".join(out["refused_rows"])  # type: ignore[arg-type]
-    # Activity is a read-only log: Keep and Undo live on Review, linked from the row and subtitle.
+    # Activity is a read-only log: Keep and Undo live on Review, linked once above the list.
     assert "ci-agent" in refused and out["undo_buttons"] == 0
-    assert out["kinds"] == ["All changes", "Refused writes"]
+    assert out["kinds"] == [
+        "All changes",
+        "Created",
+        "Edited",
+        "Moved",
+        "Completed or reopened",
+        "Linked",
+        "Archived or deleted",
+        "Refused",
+    ]
+    assert "for you to keep or revert" in str(out["waiting"])
+    assert out["address"] == "kind=completed" and out["kept_kind"] == "completed"
     assert out["tab_names"] == ["Everyone", "People", "Agents"], out
     assert out["agent_review"] == "/review" and out["sub"] == "Every change, newest first"
     done = " ".join(out["done_rows"])  # type: ignore[arg-type]
@@ -111,7 +121,7 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     assert csv_lines[0] == "time,actor,action,item,review"  # type: ignore[index]
     assert len(csv_lines) == 2 and "Finished by you" in csv_lines[1]  # type: ignore[arg-type,index]
     # An empty filter says what was searched, not a range that cannot be picked.
-    assert "No changes by agents with the action" in str(out["empty"]), out
+    assert "No changes by agents of the kind “completed or reopened”" in str(out["empty"]), out
     assert "in this range" not in str(out["empty"])
 
 
@@ -548,14 +558,9 @@ def _dark_pass_layouts(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
         page.goto(f"{seeded.base_url}/sources")
-        page.get_by_role("heading", name="Sync rules").wait_for()
-        out["rules_outside_table_panel"] = page.evaluate(
-            """() => {
-              const card = document.getElementById('h-rules').closest('section');
-              const table = document.querySelector('#list table');
-              return !table.closest('.panel').contains(card);
-            }"""
-        )
+        page.get_by_role("list", name="Your sources").wait_for()
+        # Only this server's own notes: nothing syncs, so nothing says how or when.
+        out["sync_words"] = page.locator("#sync-all:visible, .source-rules").count()
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         phone.goto(f"{seeded.base_url}/insights")
         phone.locator("table.grid-tight").first.wait_for()
@@ -578,7 +583,7 @@ async def test_sources_rules_card_stands_alone_and_the_phone_insights_table_fits
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dark_pass_layouts(seeded))
     assert out == {
-        "rules_outside_table_panel": True,
+        "sync_words": 0,
         "insights_table_fits": True,
         "desktop_padding_kept": "12px",
     }

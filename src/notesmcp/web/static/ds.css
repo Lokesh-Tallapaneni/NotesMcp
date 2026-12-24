@@ -14,19 +14,8 @@
   align-items: center !important;
   flex-wrap: wrap !important;
 }
-.s-010f5b3 {
-  cursor: default !important;
-  min-height: 34px !important;
-  color: var(--ink-2) !important;
-  font: var(--type-caption-strong) !important;
-}
 .s-01b9273 {
   padding: 16px 20px !important;
-}
-.s-022dbad {
-  display: flex !important;
-  gap: 12px !important;
-  align-items: center !important;
 }
 .s-02dd147 {
   display: flex !important;
@@ -89,10 +78,6 @@
   height: auto !important;
   padding: 8px 10px !important;
 }
-.s-1c92652 {
-  flex: 1 !important;
-  max-width: 460px !important;
-}
 .s-1cf25a1 {
   display: flex !important;
   gap: 12px !important;
@@ -117,10 +102,6 @@
   padding: 0 !important;
   margin-bottom: 6px !important;
 }
-.s-25228a5 {
-  min-height: 220px !important;
-  display: flow-root !important;
-}
 .s-25b151f {
   color: var(--signal) !important;
   font: var(--type-h2) !important;
@@ -129,9 +110,6 @@
 .s-261ea5c {
   min-width: 130px !important;
   text-align: center !important;
-}
-.s-27af898 {
-  max-width: 220px !important;
 }
 .s-28c0f6e {
   width: 160px !important;
@@ -147,13 +125,6 @@
 }
 .s-2da9f59 {
   margin: 8px 0 16px !important;
-}
-.s-2e5c366 {
-  list-style: none !important;
-  margin: 6px 0 0 !important;
-  padding: 0 !important;
-  display: grid !important;
-  gap: 2px !important;
 }
 .s-30e741d {
   width: auto !important;
@@ -180,16 +151,10 @@
 .s-3872989 {
   width: 36px !important;
 }
-.s-3877ff1 {
-  padding: 8px 14px !important;
-}
 .s-3881e97 {
   justify-content: space-between !important;
   padding: 10px 0 !important;
   cursor: pointer !important;
-}
-.s-3922d32 {
-  min-width: 0 !important;
 }
 .s-3a40951 {
   height: 40px !important;
@@ -250,10 +215,6 @@
 .s-51c2cdc {
   margin: 6px 0 0 !important;
   padding-left: 20px !important;
-}
-.s-540e226 {
-  padding: 8px 12px !important;
-  margin-top: 6px !important;
 }
 .s-54c2afb {
   text-align: right !important;
@@ -457,12 +418,6 @@
   padding: 16px !important;
   margin: 0 0 16px !important;
 }
-.s-92494c8 {
-  margin: 0 0 16px !important;
-  background: var(--signal-soft) !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-}
 .s-95eb79a {
   display: block !important;
   margin-bottom: 4px !important;
@@ -522,11 +477,6 @@
 .s-aa550ac {
   width: 55% !important;
 }
-.s-ab6fd1c {
-  display: flex !important;
-  gap: 8px !important;
-  margin-top: 12px !important;
-}
 .s-ac9949e {
   padding: 8px 12px !important;
   margin: 8px 0 !important;
@@ -568,12 +518,6 @@
   gap: 8px !important;
   padding: 12px 14px 16px !important;
 }
-.s-b6b1bab {
-  display: flex !important;
-  gap: 8px !important;
-  align-items: center !important;
-  padding: 4px 0 !important;
-}
 .s-b74debe {
   background: var(--ink-3) !important;
 }
@@ -591,12 +535,6 @@
 .s-bd37e1a {
   padding: 4px 16px !important;
 }
-.s-bd99cae {
-  display: flex !important;
-  gap: 8px !important;
-  align-items: center !important;
-  margin-top: 10px !important;
-}
 .s-beb77d9 {
   padding: 16px !important;
   margin-bottom: 20px !important;
@@ -611,10 +549,6 @@
 .s-c515acc {
   background: var(--selected) !important;
   font: var(--type-caption) !important;
-}
-.s-c572271 {
-  padding: 16px !important;
-  align-self: start !important;
 }
 .s-c5e0e08 {
   overflow: auto !important;
@@ -636,13 +570,6 @@
   grid-template-columns: auto 1fr !important;
   gap: 6px 12px !important;
   margin: 10px 0 0 !important;
-}
-.s-c6cca58 {
-  min-width: 150px !important;
-}
-.s-c7c8679 {
-  margin-top: 4px !important;
-  white-space: normal !important;
 }
 .s-c81ce4b {
   margin-bottom: 4px !important;
@@ -686,10 +613,6 @@
 .s-d6f2af6 {
   margin-top: 14px !important;
 }
-.s-d764135 {
-  width: 100% !important;
-  height: 40px !important;
-}
 .s-d870e82 {
   margin: 12px 0 0 !important;
 }
@@ -707,9 +630,6 @@
 }
 .s-dace990 {
   min-height: 32px !important;
-}
-.s-db2f629 {
-  margin-right: 6px !important;
 }
 .s-db4cf10 {
   width: 100px !important;
@@ -843,9 +763,6 @@
 .s-fdd09d8 {
   min-height: 48px !important;
 }
-.s-fe7b497 {
-  margin-top: 6px !important;
-}
 .s-ff86846 {
   margin: 0 !important;
   text-align: right !important;
@@ -853,11 +770,6 @@
 .s-49cd092 {
   display: flex !important;
   gap: 6px !important;
-}
-.s-6157e89 {
-  display: flex !important;
-  gap: 6px !important;
-  flex-wrap: wrap !important;
 }
 .s-7bdef09 {
   opacity: 0.55 !important;
@@ -875,32 +787,13 @@
 .s-120fda6 {
   background: var(--selected) !important;
 }
-.s-3521b3d {
-  max-width: 320px !important;
-}
 .s-45dc8a5 {
   margin: 0 6px 6px 0 !important;
-}
-.s-4ec2269 {
-  color: var(--ink) !important;
-  text-decoration: none !important;
 }
 .s-54fd089 {
   min-height: 0 !important;
   height: 24px !important;
   padding: 0 6px !important;
-}
-.s-5718c38 {
-  display: flex !important;
-  justify-content: space-between !important;
-  align-items: center !important;
-  gap: 8px !important;
-  flex-wrap: wrap !important;
-  padding: 8px 14px !important;
-  /* A Review run header wraps its Keep n / Undo n under the name on a phone: it grows to hold them,
-     where .group-head's fixed 36px let them spill over the first change. */
-  height: auto !important;
-  min-height: 36px;
 }
 .s-64bfbdc {
   gap: 6px !important;
@@ -917,13 +810,6 @@
 .s-ca0e247 {
   min-width: 28px !important;
   padding: 0 6px !important;
-}
-.s-fef0188 {
-  display: inline-flex !important;
-  gap: 6px !important;
-  align-items: center !important;
-  font-weight: var(--fw-medium) !important;
-  white-space: nowrap !important;
 }
 
 /* NotesMCP design system v3 ("the operator's ledger"): tokens, app shell, shared components.
@@ -2009,7 +1895,8 @@ body.v3 .nums {
   margin: 2px 0 0;
   color: var(--ink-2);
 }
-h2.h2 {
+/* One class is enough to change either, so a spacing or title class on a heading always counts. */
+h2:where(.h2) {
   margin: 0;
   font: var(--type-h2);
 }
@@ -2059,16 +1946,14 @@ a.link.solo {
   align-items: center;
   min-height: var(--hit);
 }
-/* A link that stands alone (a breadcrumb, a relation, a chain step, "All") is a 24 px target. An
+/* A link that stands alone (a breadcrumb, a relation, "All") is a 24 px target. An
    invisible layer grows the tap area around the words, so the row keeps its drawn height; a link inside
    a sentence or rendered markdown keeps its line, as WCAG 2.5.8 allows. */
 a.link:not(:is(p, .md, .meta-line) a),
-a.chain-link,
 details.fold > summary {
   position: relative;
 }
 a.link:not(:is(p, .md, .meta-line) a)::before,
-a.chain-link::before,
 details.fold > summary::before {
   content: "";
   position: absolute;
@@ -2577,9 +2462,6 @@ body.v3 #palette-input:focus-visible {
   color: var(--ink-3);
   white-space: nowrap;
 }
-.t-src .item-ref {
-  margin-right: 6px;
-}
 a.src-tag {
   text-decoration: none;
   transition:
@@ -2760,40 +2642,6 @@ a.title {
 .stat-grid .n {
   font: var(--type-figure);
   font-variant-numeric: tabular-nums;
-}
-.chain {
-  list-style: none;
-  margin: 0;
-  padding: 12px 0 4px;
-  display: grid;
-  gap: 4px;
-}
-.chain li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 32px;
-}
-/* One line whatever the face: a wider palette font grows the label instead of wrapping it. */
-.chain-rel {
-  flex: none;
-  min-width: 52px;
-  white-space: nowrap;
-  color: var(--ink-3);
-  font: var(--type-caption-prose);
-}
-.chain-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  text-decoration: none;
-}
-.chain-link span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .chip {
   display: inline-flex;
@@ -3254,36 +3102,65 @@ table.grid th.num {
 }
 .task {
   display: grid;
-  grid-template-columns: 28px 24px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 6px 12px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 2px 8px 2px 12px;
   border-bottom: 1px solid var(--line);
   cursor: pointer;
   transition: background var(--t-fast) var(--ease);
+}
+.task-list .task:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+}
+.t-main {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+/* The facts give way before the title does. */
+.t-main .meta {
+  flex: 0 1000 auto;
+  min-width: 20%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-due {
+  color: var(--ink-2);
+  font: var(--type-small);
+  white-space: nowrap;
+}
+/* The box to pick a row is drawn while rows are being picked (Select in the menu, Shift X, a long press). */
+.task-list:not(.selecting) .task > input[type="checkbox"] {
+  display: none !important;
+}
+.task-list.selecting .task {
+  grid-template-columns: auto 28px minmax(0, 1fr) auto auto;
+}
+.task-list.selecting .task > input[type="checkbox"] {
+  display: inline-grid;
+}
+.task-list .group-head {
+  height: auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 14px 16px 6px;
+  background: none;
+  border-top: 0;
+  font: var(--type-small-strong);
+}
+.task-list .group-head:not(:first-child) {
+  margin-top: -1px;
+  border-top: 1px solid var(--line);
 }
 @media (hover: hover) {
   .task:hover {
     background: var(--hover);
   }
-}
-/* A column that would be blank on every row is dropped: Project when grouped by project or when no
-   row has one, Due when no row has a date, Source when only one source is enabled. Each cell has its
-   own width, so the remaining columns line up across rows. */
-.task .t-proj {
-  width: 150px;
-}
-.task .t-due {
-  width: 110px;
-}
-.task .t-src {
-  width: 90px;
-}
-.task-list.no-proj .t-proj,
-.task-list.no-due .t-due,
-.task-list.no-src .t-src {
-  display: none;
 }
 /* The J/K cursor row: tinted, plus a bar on its leading edge so it is visible without colour. */
 .task[aria-current="true"],
@@ -3352,26 +3229,9 @@ body.has-bulkbar .toast-stack {
     display: none;
   }
 }
-/* A row's selection box shows on hover, on focus, once anything is selected, or where there is no hover. */
-@media (hover: hover) {
-  .task-list:not(.selecting) .task input[type="checkbox"]:not(:checked) {
-    opacity: 0;
-  }
-  .task-list .task:hover input[type="checkbox"],
-  .task-list .task:focus-within input[type="checkbox"] {
-    opacity: 1;
-  }
-}
 /* A note row's title is a title (medium), not prose bold. */
 body.v3 .note-row b {
   font-weight: var(--fw-medium);
-}
-/* Without a selected row the peek panel is not drawn and the list takes the width. */
-.cols.no-peek {
-  grid-template-columns: minmax(0, 1fr);
-}
-.cols.no-peek > .peek {
-  display: none;
 }
 /* A status that lasts (offline) is a slim one-line chip, not a block that pushes the page down. */
 .status-chip {
@@ -3779,39 +3639,61 @@ svg.chart text {
   border-color: color-mix(in srgb, var(--on-ink) 50%, transparent);
   height: 28px;
 }
+/* The side column of an item and a project. */
 .peek {
   position: sticky;
   top: 16px;
   padding: 16px;
 }
-.peek dl,
+/* The peek floats over the list's right side and stays in view while the list scrolls under it. */
+.task-cols {
+  position: relative;
+}
+.peek-dock {
+  position: sticky;
+  top: 16px;
+  z-index: var(--z-popover);
+  height: 0;
+}
+.task-peek {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 360px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 16px 20px 20px;
+  box-shadow: var(--shadow);
+  animation: fade-in var(--t-fast) var(--ease);
+}
+.task-peek h2,
+.peek-sheet h2 {
+  margin: 8px 0 16px;
+  overflow-wrap: anywhere;
+}
+.task-peek dl,
 .peek-sheet dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 16px;
-  margin: 12px 0;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0 0 8px;
+  font: var(--type-small);
 }
-.peek dt,
+.task-peek dt,
 .peek-sheet dt {
   color: var(--ink-2);
 }
-.peek dd,
+.task-peek dd,
 .peek-sheet dd {
   margin: 0;
-  text-align: right;
+  overflow-wrap: anywhere;
 }
-.hints {
+.peek-acts {
   display: flex;
-  gap: 16px;
   flex-wrap: wrap;
-  margin-top: 16px;
-  color: var(--ink-2);
-  font: var(--type-caption);
-}
-.keys-btn {
-  margin-top: 12px;
-  gap: 6px;
-  color: var(--ink-2);
+  gap: 8px;
+  margin-top: 20px;
 }
 
 /* --- responsive --------------------------------------------------------------------------- */
@@ -4011,9 +3893,6 @@ svg.chart text {
   .tabs .tab-wrap {
     flex: none;
   }
-  .task-head {
-    display: none;
-  }
   #capture {
     display: none;
   }
@@ -4096,14 +3975,15 @@ svg.chart text {
     max-width: none;
   }
   .task {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    min-height: 60px;
+    padding-block: 8px;
   }
-  .task .t-due {
-    width: auto;
+  .t-main {
+    display: block;
   }
-  .task .t-proj,
-  .task .t-src {
-    display: none;
+  .t-main .meta {
+    white-space: normal;
   }
   .btn,
   .nav-link,
@@ -4254,8 +4134,6 @@ dialog[open] {
 }
 /* Keyboard shortcuts mean nothing on a touch-only screen. */
 @media (hover: none) and (pointer: coarse) {
-  .hints,
-  .keys-btn,
   #side kbd {
     display: none;
   }
@@ -4689,42 +4567,215 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-.proj-figures {
-  display: none;
+/* A page's tabs on the left, what narrows the list on the right; on a phone the second goes below. */
+.tab-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
 }
-/* Next due: the date first, the title at most two lines. */
-#list[data-kind="projects"] .next-due {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  min-width: 140px;
+.tab-bar > .tabs {
+  margin: 0;
+  border-bottom: 0;
 }
-#list[data-kind="projects"] .row-more {
-  display: none;
-  min-width: 44px;
-  justify-content: center;
+.tab-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
 }
-/* On a laptop the table fits without scrolling sideways: the open, overdue and waiting columns move into
-   the meta line under the name, as on a phone. */
+.tab-bar-end > input.field {
+  width: 220px;
+}
+@media (max-width: 599.98px) {
+  .tab-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    border-bottom: 0;
+  }
+  .tab-bar > .tabs {
+    border-bottom: 1px solid var(--line);
+  }
+  .tab-bar-end {
+    padding: 12px 0 0;
+  }
+  .tab-bar-end > input.field {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+/* The Projects list. */
 #list[data-kind="projects"] {
   container: projects / inline-size;
 }
-/* The table's own width decides, not the window's: about 990 px is what its eight columns need. */
+table.proj-grid {
+  table-layout: fixed;
+}
+table.proj-grid th:nth-child(1) {
+  width: 28%;
+}
+table.proj-grid th:nth-child(2) {
+  width: 12%;
+}
+table.proj-grid th:nth-child(3) {
+  width: 17%;
+}
+table.proj-grid th:nth-child(4) {
+  width: 64px;
+}
+table.proj-grid th:last-child {
+  width: 68px;
+}
+table.proj-grid.is-archived th:nth-child(1) {
+  width: auto;
+}
+table.proj-grid.is-archived th:last-child {
+  width: 120px;
+}
+table.proj-grid td {
+  padding-block: 8px;
+  font: var(--type-small);
+}
+table.proj-grid td:first-child {
+  padding-left: calc(16px + var(--indent, 0) * 20px);
+}
+table.proj-grid th:first-child {
+  padding-left: 16px;
+}
+table.proj-grid td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+table.proj-grid .row-more {
+  min-width: 44px;
+  justify-content: center;
+}
+table.proj-grid tbody tr:last-child td {
+  border-bottom: 0;
+}
+.proj-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.proj-next {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proj-next .next-due {
+  margin-left: 6px;
+}
+.proj-note {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.proj-figures {
+  display: none;
+}
+.proj-figure + .proj-figure::before {
+  content: " · ";
+}
+/* The table's own width decides, not the window's: below this the reason and the open count move into the
+   line under the name, as on a phone. */
 @media (min-width: 600px) {
-  @container projects (max-width: 990px) {
+  @container projects (max-width: 760px) {
     .proj-figures {
-      display: inline;
+      display: block;
     }
-    #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
-    #list[data-kind="projects"] .row-actions {
+    table.proj-grid:not(.is-archived) :is(th, td):is(:nth-child(3), :nth-child(4)) {
       display: none;
     }
-    #list[data-kind="projects"] .row-more {
-      display: inline-flex;
+    table.proj-grid:not(.is-archived) th:nth-child(2) {
+      width: 18%;
     }
   }
 }
+/* Activity: what waits for you, once above the list. */
+.act-wait {
+  margin-bottom: 16px;
+  background: var(--picked);
+}
+.act-wait .grow {
+  display: block;
+}
+
+/* Sources: the ones you have, then the ones you can connect. */
+.source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  gap: 4px 16px;
+  align-items: center;
+  min-height: 64px;
+  padding: 12px 12px 12px 16px;
+}
+.source-row + .source-row {
+  border-top: 1px solid var(--line);
+}
+.source-name,
+.source-offer > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.source-row b,
+.source-offer b {
+  font: var(--type-body-strong);
+}
+.source-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.source-acts {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.source-rules {
+  margin: 8px 0 0;
+}
+.source-more {
+  margin: 24px 0 8px;
+}
+.source-offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.source-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+}
+@media (max-width: 599.98px) {
+  .source-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .source-line {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .source-acts {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
 /* A table on a phone (stack-grid): no header row; the first column is the row's line, the rest follow it
    named by NM.cellLabel. */
 .cell-label {
@@ -4806,45 +4857,40 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 /* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
 @media (max-width: 599.98px) {
   .proj-figures {
-    display: inline;
+    display: block;
   }
-  #list[data-kind="projects"] table.grid thead,
-  #list[data-kind="projects"] table.grid td:nth-child(n + 3):not(:last-child) {
+  table.proj-grid thead,
+  table.proj-grid td:nth-child(n + 2):not(:last-child) {
     display: none;
   }
-  #list[data-kind="projects"] table.grid tbody tr {
+  table.proj-grid tbody tr {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    min-height: 56px;
     border-bottom: 1px solid var(--line);
   }
-  #list[data-kind="projects"] table.grid td {
+  table.proj-grid tbody tr:last-child {
     border-bottom: 0;
-    padding-block: 8px;
   }
-  #list[data-kind="projects"] table.grid td:first-child {
+  table.proj-grid td {
+    border-bottom: 0;
+  }
+  table.proj-grid td:first-child {
     flex: 1 1 0;
     min-width: 0;
   }
-  /* The row's actions fold into its ⋯ button at the right, star included, so no band of buttons sits under each row. */
-  #list[data-kind="projects"] table.grid td:last-child {
+  table.proj-grid td:last-child {
     flex: none;
   }
-  #list[data-kind="projects"] table.grid td:last-child:has([data-archive], [data-restore-project]) {
-    flex: 1 1 100%;
-    text-align: left !important;
-    padding-top: 0;
-  }
-  #list[data-kind="projects"] .row-actions,
-  #list[data-kind="projects"] .star-btn {
+  /* Starring sits in the row's ⋯ menu; a starred project still shows its star. */
+  table.proj-grid .star-btn[aria-pressed="false"] {
     display: none;
   }
-  #list[data-kind="projects"] .row-more {
-    display: inline-flex;
-    min-height: 48px;
+  table.proj-grid .row-more {
     min-width: 48px;
+    min-height: 48px;
   }
-  #list[data-kind="projects"] table.grid tr.group-row td {
+  table.proj-grid tr.group-row td {
     flex: 1 1 100%;
   }
 }
@@ -4870,14 +4916,6 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (max-width: 599.98px) {
   #list[data-kind="agents"] table.stack-grid td:nth-child(n) {
     display: block;
-  }
-}
-
-/* The Sources table keeps its fifth column: it holds the Sync, Reconnect and Finish setup buttons. */
-@media (max-width: 599.98px) {
-  #list[data-kind="sources"] table.grid th:nth-child(5),
-  #list[data-kind="sources"] table.grid td:nth-child(5) {
-    display: table-cell;
   }
 }
 
@@ -5894,12 +5932,6 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
   min-width: 24px;
   font: var(--type-caption);
   color: var(--ink-3);
-}
-/* Sources table: the badge beside the name, and the state word beside its shape. */
-.src-cell {
-  display: flex;
-  gap: 12px;
-  align-items: center;
 }
 .src-state {
   display: inline-flex;
@@ -7082,10 +7114,6 @@ body[data-page="tasks"] .sheet-opts {
   body[data-page="tasks"] .pop-anchor {
     flex: none;
   }
-  /* The filter button sits beside the search field, so the header needs no row of actions. */
-  body[data-page="tasks"] .desk-actions {
-    display: none !important;
-  }
   body[data-page="tasks"] .filter-bar {
     flex-wrap: nowrap !important;
   }
@@ -7094,20 +7122,17 @@ body[data-page="tasks"] .sheet-opts {
     min-width: 0;
     width: auto !important;
   }
-  body[data-page="tasks"] .t-chk {
-    display: none;
-  }
   body[data-page="tasks"] #save-view {
     display: none;
   }
-  body[data-page="tasks"].v3 .task input[type="checkbox"] {
-    display: none;
+  body[data-page="tasks"] .task-list.selecting .task {
+    grid-template-columns: auto 28px minmax(0, 1fr) auto;
   }
-  body[data-page="tasks"].v3 .task-list.selecting .task input[type="checkbox"] {
-    display: inline-grid;
-  }
-  body[data-page="tasks"].v3 .task-list.selecting .task {
-    grid-template-columns: auto 22px minmax(0, 1fr) auto;
+  body[data-page="tasks"] .task .t-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
   body[data-page="tasks"] .task {
     -webkit-touch-callout: none;
@@ -7133,7 +7158,7 @@ body[data-page="tasks"] .sheet-opts {
     display: none !important;
   }
 }
-/* Below 1200 px the peek is a sheet over the list (no column beside it); from 1200 px it is the side panel. */
+/* Below 1200 px the peek is a sheet over the list ; from 1200 px it is a card over the list's right side. */
 @media (max-width: 1199.98px) {
   body[data-page="tasks"] dialog.peek-sheet[open] {
     display: block;
@@ -7153,12 +7178,17 @@ body[data-page="tasks"] .sheet-opts {
     animation: sheet-out var(--t-fast) var(--ease) forwards;
   }
 }
+/* Search on the left, what the list shows on the right. */
+body[data-page="tasks"] .filter-bar #filter {
+  margin-right: auto;
+}
 .peek-head {
   display: flex;
-  justify-content: space-between;
-}
-body[data-page="tasks"] .peek-sheet .peek-head {
   align-items: center;
+  gap: 4px;
+}
+.peek-head .meta {
+  margin-right: auto;
 }
 @media (min-width: 1200px) {
   body[data-page="tasks"] dialog.peek-sheet {
@@ -7719,7 +7749,7 @@ body[data-page="item"] .v-thumb[aria-current="true"] {
 /* The list gives way on a narrow desktop so the reader keeps a readable measure. */
 body[data-page="notes"] .notes-wrap {
   display: grid;
-  grid-template-columns: minmax(240px, 28%) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 35%) minmax(0, 1fr);
   height: calc(100vh - 170px);
   height: calc(100dvh - 170px);
   min-height: 420px;
@@ -7738,10 +7768,12 @@ body[data-page="notes"] #note-list {
   overflow: auto;
   flex: 1;
 }
+/* The title and when it was edited share a line; the first words follow on one more. */
 body[data-page="notes"] .note-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
   width: 100%;
   text-align: left;
   padding: 10px 14px;
@@ -7758,14 +7790,25 @@ body[data-page="notes"] .note-row {
   }
 }
 body[data-page="notes"] .note-row[aria-current="true"] {
-  background: var(--selected);
-  border-left-color: var(--ink);
+  background: var(--picked);
+  border-left-color: var(--accent);
 }
-body[data-page="notes"] .note-row .clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+body[data-page="notes"] .note-row :is(b, .clamp) {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page="notes"] .note-row :is(.clamp, .author-chip) {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+}
+body[data-page="notes"] #note-list .group-head {
+  height: auto;
+  padding: 14px 16px 6px;
+  border: 0;
+  background: none;
+  font: var(--type-small-strong);
 }
 body[data-page="notes"] #note-pane {
   overflow: auto;
@@ -7900,7 +7943,6 @@ body[data-page="notes"] .note-tools {
   place-items: center;
   width: 28px;
   height: 28px;
-  margin-left: -6px;
   padding: 0;
   border: 0;
   border-radius: var(--r-sm);
@@ -8179,14 +8221,35 @@ body[data-agents-tab="manage"] #agent-chats {
 }
 
 /* --- Upcoming (upcomingpage.html): its rules apply only where body[data-page="upcoming"] -------- */
-body[data-page="upcoming"] .cal-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 20px;
-  align-items: start;
+.od-line {
+  margin-bottom: 16px;
 }
-body[data-page="upcoming"] .cal-layout.solo {
-  grid-template-columns: minmax(0, 1fr);
+.od-text {
+  flex: 1;
+}
+/* The day stands beside its tasks. */
+.ag-day {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+.ag-day + .ag-day {
+  border-top: 1px solid var(--line);
+}
+.ag-date {
+  margin: 0;
+  padding: 14px 0 12px 16px;
+  font: var(--type-small-strong);
+}
+.ag-date small {
+  display: block;
+  color: var(--ink-2);
+  font: var(--type-small);
+}
+.ag-rows .row {
+  min-height: 48px;
+}
+.ag-rows .row:last-child {
+  border-bottom: 0;
 }
 body[data-page="upcoming"] .cal-grid {
   display: grid;
@@ -8215,6 +8278,21 @@ body[data-page="upcoming"] .cal-cell {
 body[data-page="upcoming"] .cal-cell:nth-child(7n) {
   border-right: 0;
 }
+body[data-page="upcoming"] .cal-cell.past {
+  background: var(--bg);
+}
+/* A week has the page to itself, so its days are tall and its titles are read whole. */
+body[data-page="upcoming"] .is-week .cal-cell {
+  min-height: 340px;
+}
+body[data-page="upcoming"] .is-week .cal-chip {
+  padding: 6px 8px;
+  font: var(--type-small);
+}
+body[data-page="upcoming"] .is-week .cal-chip > span {
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
 body[data-page="upcoming"] .cal-cell.out {
   color: var(--ink-3);
 }
@@ -8237,7 +8315,8 @@ body[data-page="upcoming"] .cal-chip {
   align-items: flex-start;
   gap: 4px;
   font: var(--type-caption);
-  padding: 2px 6px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--ink-3);
   border-radius: var(--r-sm);
   background: var(--selected);
   color: var(--ink);
@@ -8253,19 +8332,11 @@ body[data-page="upcoming"] .cal-chip > span {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-body[data-page="upcoming"] .cal-chip .st {
-  margin-top: 2px;
-}
-body[data-page="upcoming"] .cal-chip .st {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
 body[data-page="upcoming"] .cal-chip.wait {
-  background: var(--wait-soft);
+  border-left-color: var(--wait);
 }
 body[data-page="upcoming"] .cal-chip.over {
-  background: color-mix(in srgb, var(--signal) 14%, var(--surface));
+  border-left-color: var(--signal);
 }
 /* An edge, not a fill: no fill token stands 1.3:1 off the chip's own fill in every palette (Console dark was
    1.05:1); --line-ctl against --selected and --wait-soft is 2.27:1 or more everywhere. */
@@ -8292,39 +8363,22 @@ body[data-page="upcoming"] .cal-cell.over {
   outline-offset: -2px;
   background: var(--selected);
 }
-body[data-page="upcoming"] .cal-side .title {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-/* Below this the grid and the 300px panel cannot share the row without cutting chips to a letter or two. */
-@media (max-width: 1199.98px) {
-  body[data-page="upcoming"] .cal-layout {
+@media (max-width: 599.98px) {
+  /* Beside its tasks the day would leave the titles too little room, so it stands above them. */
+  .ag-day {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-/* No dragging on a phone, and the overdue banner becomes the slim chip beside the view switch. */
-.od-chip {
-  display: none;
-}
-@media (max-width: 599.98px) {
-  body[data-page="upcoming"] .drag-hint,
-  body[data-page="upcoming"] .od-banner {
-    display: none;
+  .ag-date {
+    padding: 12px 16px 0;
   }
-  .od-chip:not([hidden]) {
-    display: inline-flex;
-    margin: 0;
-    padding-right: 12px;
-    border-color: var(--signal);
-    background: var(--signal-soft);
-    text-decoration: none;
+  .ag-date small {
+    display: inline;
+    margin-left: 6px;
   }
-}
-@media (max-width: 599.98px) {
+  /* This line is at the top of the page, where the + button never reaches. */
+  body.has-fab .main .od-line {
+    padding-right: 16px;
+  }
   body[data-page="upcoming"] .cal-cell {
     min-height: 64px;
     padding: 3px;

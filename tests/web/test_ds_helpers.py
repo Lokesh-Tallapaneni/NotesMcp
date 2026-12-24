@@ -740,7 +740,7 @@ def test_a_project_picker_labels_each_option_by_path_and_escapes_names() -> None
     )
 
 
-@pytest.mark.parametrize("name", ["admin.js", "graph.js"])
+@pytest.mark.parametrize("name", ["projectactions.js", "graph.js"])
 def test_every_project_picker_names_projects_by_path(name: str) -> None:
     source = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.projectOptions(" in source
@@ -753,17 +753,14 @@ def test_the_inbox_has_no_inline_project_select_and_moves_through_the_palette() 
     assert "data-move=" not in source
 
 
-def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
-    page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
-    admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
-    assert re.search(r'<select class="field[^"]*" name="parent" aria-label="Inside project"', page)
-    # Wide screens keep the header form (it wraps); a phone opens the same fields in a sheet from +.
-    assert '<form id="create" class="hstack wrap phone-hide">' in page
-    assert '<form id="create-sheet" class="sheet-form">' in page
-    assert "NM.server.projects.create(name, parent || null)" in admin
-    assert "NM.server.projects.update(" in admin and "parent_id: to.value || null" in admin
-    assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
-    assert "NM.esc(dated[0].title)" not in admin
+def test_the_projects_list_and_the_project_page_share_one_dialog() -> None:
+    actions = (DS.parent / "projectactions.js").read_text(encoding="utf-8")
+    assert "NM.server.projects.create(" in actions and "NM.server.projects.update(" in actions
+    for page in ("admin.js", "project.js"):
+        source = (DS.parent / page).read_text(encoding="utf-8")
+        for call in ("rename", "move", "archive"):
+            assert f"NM.projectActions.{call}(" in source
+        assert "NM.server.projects.update(" not in source
 
 
 def test_the_map_draws_a_bounded_number_of_cards_that_screen_readers_can_reach() -> None:
@@ -785,7 +782,7 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     # Only the Move picker, opened on demand, reads every project.
     move = script.index("function moveProject(")
     assert script.count("projects.all(") == 1
-    assert move < script.index("projects.all(") < script.index("function archiveProject(")
+    assert move < script.index("projects.all(") < script.index("NM.projectActions.move(")
 
 
 def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
@@ -1003,11 +1000,11 @@ def test_the_local_source_in_good_order_reads_as_local() -> None:
     [
         (
             [("github", "not_configured")],
-            "GitHub was added but never set up.",
+            "",
         ),
         (
-            [("github", "not_configured"), ("notion", "not_configured")],
-            "GitHub and Notion were added but never set up.",
+            [("github", "stale"), ("notion", "stale")],
+            "GitHub and Notion data is old.",
         ),
         (
             [
@@ -1016,7 +1013,7 @@ def test_the_local_source_in_good_order_reads_as_local() -> None:
                 ("notion", "not_configured"),
                 ("azure", "not_configured"),
             ],
-            "GitHub, Notion and Azure DevOps were added but never set up. Todoist stopped syncing.",
+            "Todoist stopped syncing.",
         ),
         (
             [("github", "never_synced"), ("notion", "never_synced")],
@@ -1693,9 +1690,14 @@ def test_both_credential_forms_show_what_the_save_reported() -> None:
                 "c": {"outcome": "not_configured"},
             },
             None,
-            "1 synced, 1 failed, 1 need setup",
+            "1 synced, 1 failed",
         ),
-        ({}, None, "Nothing to sync"),
+        ({}, None, "Nothing to sync: no source is connected"),
+        (
+            {"github": {"outcome": "not_configured"}},
+            None,
+            "Nothing to sync: no source is connected",
+        ),
         (
             {"github": {"outcome": "running"}, "todoist": {"outcome": "running"}},
             None,
@@ -2171,9 +2173,17 @@ def test_a_chat_refresh_keeps_opened_step_lists() -> None:
 
 def test_changed_lines_show_only_the_lines_one_side_holds() -> None:
     out = run_ds(
-        'NM.changedLines("# Plan\\n\\nOld words\\n- Redis", "# Plan\\n\\nNew words\\n- Redis\\na\\nb\\nc")'
+        'NM.changedLines("# Plan\\n\\nOld words\\n- Redis", "# Plan\\n\\nNew words\\n- Redis\\na\\nb\\nc")',
+        extra=("liststeps.js",),
     )
     assert out == {
         "removed": {"lines": ["Old words"], "more": 0},
         "added": {"lines": ["New words", "a", "b"], "more": 1},
     }
+
+
+def test_a_preview_names_the_site_not_the_whole_address() -> None:
+    text = "See https://www.tracker.example.com/T-1?x=2 and <http://a.test/b>. [Plan](https://c.test/d)"
+    assert (
+        run_ds(f"NM.plainPreview({json.dumps(text)})") == "See tracker.example.com and a.test. Plan"
+    )

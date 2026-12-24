@@ -36,7 +36,7 @@ def _drag_then_undo(seeded: Seeded) -> dict[str, Any]:
         out["original"] = page.request.get(
             f"{seeded.base_url}/api/v1/items/{made}", headers=HDR
         ).json()["item"]["due_at"]
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         chip = page.locator(f'.cal-chip[data-id="{made}"]')
         chip.wait_for()
         tomorrow = today + timedelta(days=1)

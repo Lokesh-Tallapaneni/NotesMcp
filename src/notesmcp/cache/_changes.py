@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, fenced_items_sql, utc_iso
+from notesmcp.core.change_log import ops_of_kind
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
@@ -318,11 +319,11 @@ class ChangesMixin(CacheHost):
         pending_review: bool = False,
         by_agent: bool | None = None,
         op: str | None = None,
-        refused: bool = False,
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
         """The change log newest first, joined with item titles: below ``before_id``, at or after
         ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet; narrowed to
-        agents or people (``by_agent``), one ``op``, or refused writes."""
+        agents or people (``by_agent``), one ``op``, or one ``kind`` (``CHANGE_KINDS``)."""
         db = self._db
         conditions: list[str] = []
         params: list[Any] = []
@@ -339,8 +340,14 @@ class ChangesMixin(CacheHost):
         if op is not None:
             conditions.append("c.op = ?")
             params.append(op)
-        if refused:
+        if kind == "refused":
             conditions.append("c.op LIKE 'refused:%'")
+        elif kind is not None:
+            ops, held = ops_of_kind(kind)
+            conditions.append(f"c.op {'' if held else 'NOT '}IN ({','.join('?' * len(ops))})")
+            params.extend(ops)
+            if not held:
+                conditions.append("c.op NOT LIKE 'refused:%'")
         if since is not None:
             conditions.append("c.at >= ?")
             params.append(utc_iso(since))

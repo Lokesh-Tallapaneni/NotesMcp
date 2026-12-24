@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import pick  # noqa: E402
 from tests.e2e.test_records_ui import world  # noqa: E402, F401
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
@@ -35,8 +36,8 @@ def _tasks(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
         page.goto(f"{seeded.base_url}/tasks")
         rows = page.locator(".task[data-id]", has_text="Bulk plain")
         expect(rows.first).to_be_visible()
-        rows.nth(0).locator("input[type=checkbox]").check()
-        rows.nth(1).locator("input[type=checkbox]").check()
+        pick(rows.nth(0))
+        pick(rows.nth(1))
         expect(page.locator("#bulk")).to_be_visible()
         out["covers"] = page.evaluate(COVERS_HEAD, "#bulk")
         page.get_by_role("tab", name="Overdue").click()

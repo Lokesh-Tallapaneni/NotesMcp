@@ -603,7 +603,7 @@
     stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", attentionMany: " data is old.", shape: "waiting" },
     failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", attentionMany: " stopped syncing.", shape: "overdue" },
     never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", attentionMany: " have not synced yet.", shape: "waiting" },
-    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", attentionMany: " were added but never set up.", shape: "placeholder" }
+    not_configured: { label: "Not connected", note: "not connected", why: "is not connected", attention: "", attentionMany: "", shape: "placeholder" }
   };
   NM.sourceState = function (s) {
     var state = String((s && s.state) || ""), listed = NM.catalog().states;
@@ -614,7 +614,7 @@
     return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
   };
   /* The banner over the Sources table: one sentence per reason, naming every source it holds
-     ("A and B were added but never set up."), in the order the reasons first appear. */
+     ("A and B have not synced yet."), in the order the reasons first appear. */
   NM.sourcesAttention = function (sources) {
     var groups = [], by = {};
     sources.forEach(function (s) { var w = NM.sourceState(s), one = w.attention; if (!one) return; if (!by[one]) groups.push(by[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] }); by[one].names.push(NM.srcName(s.name)); });
@@ -776,6 +776,8 @@
       .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?)/gm, "")
       .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, function (_, a, b) { return b || a; })
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      // An address says where it leads, not every part of its path.
+      .replace(/<?https?:\/\/(?:www\.)?([^\s\/<>?#)]+)[^\s<>)]*>?/g, "$1")
       .replace(/[`*]+|~~/g, "")
       .replace(/\s+/g, " ")
       .replace(/\s+([.,;:!?])/g, "$1")
@@ -926,20 +928,6 @@
     return out;
   };
 
-  /* The lines a text edit took out and put in, for a person deciding whether to keep it: lines both
-     versions hold and blank lines are left off, and each side is cut to ``max`` lines with a count of the rest. */
-  NM.changedLines = function (before, after, max) {
-    var cap = max || 3;
-    var linesOf = function (text) { return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean); };
-    var b = linesOf(before), a = linesOf(after);
-    var side = function (lines, other) {
-      var held = new Map();
-      other.forEach(function (l) { held.set(l, (held.get(l) || 0) + 1); });
-      var said = lines.filter(function (l) { var n = held.get(l) || 0; if (n) held.set(l, n - 1); return !n; });
-      return { lines: said.slice(0, cap).map(function (l) { return NM.clip(l, 200); }), more: Math.max(0, said.length - cap) };
-    };
-    return { removed: side(b, a), added: side(a, b) };
-  };
 
   /* A change's sentences as one escaped line; "" where the verb already says it ("completed", "created"). */
   var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
@@ -1196,11 +1184,11 @@
   NM.navCounts = function (opts) {
     if (countsInFlight) return countsInFlight;
     if (lastCounts && !(opts && opts.fresh)) return lastCounts;
-    var asked = NM.server.nav.counts();
-    countsInFlight = asked;
-    asked.then(function () { countsInFlight = null; lastCounts = asked; }, function () { countsInFlight = null; });
+    var asked = countsInFlight = NM.server.nav.counts();
+    asked.then(function () { if (countsInFlight === asked) { countsInFlight = null; lastCounts = asked; } }, function () { if (countsInFlight === asked) countsInFlight = null; });
     return asked;
   };
+  NM.forgetCounts = function () { countsInFlight = lastCounts = null; }; // after a write the counts must show
   /* --- one shortcut label per platform: Cmd on a Mac, Ctrl elsewhere ------------------------- */
   NM.isMac = function (nav) {
     nav = nav || (typeof navigator !== "undefined" ? navigator : {});

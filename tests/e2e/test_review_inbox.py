@@ -175,6 +175,8 @@ def _keep_all_while_an_agent_works(seeded: Seeded, late: Any) -> dict[str, Any]:
         page.locator("#mark-all-read").click()
         expect(page.locator(".toast.show", has_text="2 changes")).to_be_visible()
         expect(page.locator("#list .row", has_text="Arrived later")).to_be_visible()
+        # The kept rows leave with their exit motion.
+        expect(page.locator("#list .row")).to_have_count(1)
         posts = [u.split("/api/v1")[-1] for u in requests]
         out = {"posts": posts, "rows": page.locator("#list .row").count()}
         browser.close()

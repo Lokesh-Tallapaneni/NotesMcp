@@ -31,14 +31,14 @@ def _tap(seeded: Seeded, width: int) -> dict[str, Any]:
         out["title_href"] = row.locator("a.t-title").get_attribute("href")
         box = row.bounding_box()
         assert box
-        row.click(position={"x": box["width"] - 12, "y": box["height"] / 2})
+        row.click(position={"x": box["width"] * 0.7, "y": box["height"] / 2})
         sheet = page.locator("#peek-sheet")
         out["sheet_open"] = sheet.is_visible()
         if out["sheet_open"]:
             box = sheet.bounding_box()
             assert box
             out["sheet_at_bottom"] = abs(box["y"] + box["height"] - 800) < 2
-            out["sheet_has_open"] = sheet.get_by_role("link", name="Open full page").is_visible()
+            out["sheet_has_open"] = sheet.get_by_role("link", name="Open", exact=True).is_visible()
             sheet.get_by_role("button", name="Snooze").click()
             snooze = page.locator("#snooze-menu")
             out["snooze_shown"] = snooze.is_visible()

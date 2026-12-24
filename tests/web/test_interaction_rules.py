@@ -267,13 +267,14 @@ def test_the_selection_bar_overlays_the_page_instead_of_pushing_the_list() -> No
     assert "position: fixed" in bar and "position: sticky" not in bar
 
 
-def test_row_checkboxes_only_hide_where_hover_exists() -> None:
-    hover = CSS[CSS.index(".task-list:not(.selecting)") :]
-    assert "opacity: 0" in hover[: hover.index("}")]
+def test_a_task_rows_box_is_drawn_only_while_picking() -> None:
+    block = _block(CSS, '.task-list:not(.selecting) .task > input[type="checkbox"] {')
+    assert "display: none" in block
 
 
-def test_the_peek_panel_is_not_drawn_without_a_selected_row() -> None:
-    assert "display: none" in _block(CSS, ".cols.no-peek > .peek {")
+def test_the_peek_lies_over_the_list_and_never_narrows_it() -> None:
+    assert "height: 0" in _block(CSS, ".peek-dock {")
+    assert "position: absolute" in _block(CSS, ".task-peek {")
 
 
 def test_a_lasting_status_is_a_slim_chip() -> None:

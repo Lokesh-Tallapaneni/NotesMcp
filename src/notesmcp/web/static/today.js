@@ -216,17 +216,10 @@
   }
   function titleOf(id) { var t = taskOf(id); return t ? t.title : ""; }
 
-  /* A new day for one task keeps its time of day (NM.dueOnDay); Undo puts the old due date back. */
   function moveDue(id, key, b) {
-    var t = taskOf(id), was = t ? t.due_at : null;
+    var t = taskOf(id);
     b.disabled = true;
-    NM.server.items.edit(id, { due: NM.dueOnDay(key, was) }).then(function () {
-      var when = key === NM.addDays(NM.todayKey(), 1) ? "tomorrow" : NM.day(NM.atInZone(key, 12, 0).toISOString());
-      NM.toast("Due " + when + (t ? ": " + NM.plainTitle(t.title) : ""), function () {
-        NM.server.items.edit(id, { due: was }).then(function () { load(); NM.refreshNav(); }, NM.showError);
-      });
-      load(); NM.refreshNav();
-    }).catch(function (err) { b.disabled = false; NM.reportError(err, function () { moveDue(id, key, b); }); });
+    if (t) NM.itemActions.moveDue(t, key, load, function () { moveDue(id, key, b); }).catch(function () { b.disabled = false; });
   }
 
   function snoozeTask(id, until) {

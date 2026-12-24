@@ -123,7 +123,7 @@
       restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },
       // Every waiting change up to the newest one shown, loaded or not; one that arrives later stays for review.
       acceptAll: function (upToId) { return post("/changes/accept-all", { up_to_id: upToId }); },
-      // filters: who ("agents" | "people"), op ("refused" is every refused write); the server narrows the whole log.
+      // filters: who ("agents" | "people"), kind (one kind of change, "refused" is every refused write); the server narrows the whole log.
       activity: function (limit, cursor, filters) { return withQuery("/changes", Object.assign({ days: 30, limit: limit, cursor: cursor }, filters || {})); }
     },
     items: {

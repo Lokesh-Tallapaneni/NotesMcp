@@ -48,7 +48,7 @@ def _pages(base: str) -> dict[str, Any]:
         out["today_close_day"] = _visible(page, "#close-day")
         page.goto(f"{base}/upcoming")
         expect(page.locator("#cal .cal-grid, #cal .empty").first).to_be_visible()
-        out["upcoming_next"] = page.locator("#cal h2", has_text="Next 14 days").count()
+        out["upcoming_overdue"] = page.locator(".od-line").count()
         out["upcoming_sub"] = page.locator("#sub").inner_text()
         page.goto(f"{base}/review")
         expect(page.locator(".empty", has_text="All caught up")).to_be_visible()
@@ -64,7 +64,7 @@ async def test_pages_with_no_tasks_draw_no_empty_sections(notes_only: str) -> No
     assert "fresh workspace" not in out["today_empty"].lower(), out
     # The note counts as created in the 14-day chart, so that disclosure has something to show.
     assert out["today_close_day"] == 1, out
-    assert out["upcoming_next"] == 0 and "0 more have none" not in out["upcoming_sub"], out
+    assert out["upcoming_overdue"] == 0 and out["upcoming_sub"] == "", out
     assert out["review_sentences"] == 1 and out["review_sub"] == "", out
 
 

@@ -120,6 +120,21 @@
     });
   };
 
+  /* The lines a text edit took out and put in, for a person deciding whether to keep it: lines both
+     versions hold and blank lines are left off, and each side is cut to ``max`` lines with a count of the rest. */
+  NM.changedLines = function (before, after, max) {
+    var cap = max || 3;
+    var linesOf = function (text) { return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean); };
+    var b = linesOf(before), a = linesOf(after);
+    var side = function (lines, other) {
+      var held = new Map();
+      other.forEach(function (l) { held.set(l, (held.get(l) || 0) + 1); });
+      var said = lines.filter(function (l) { var n = held.get(l) || 0; if (n) held.set(l, n - 1); return !n; });
+      return { lines: said.slice(0, cap).map(function (l) { return NM.clip(l, 200); }), more: Math.max(0, said.length - cap) };
+    };
+    return { removed: side(b, a), added: side(a, b) };
+  };
+
   /* Keeps a person's place in a list whose rows leave as they are dealt with. ``mark(row)`` when an action on a row
      starts; ``settle()`` after each paint: once that row has gone and focus went with it, the row that took its
      place (else the last one) gets it. A click elsewhere on the page gives the place up. */
@@ -129,12 +144,12 @@
       if (row && !row.contains(e.target) && !(e.target.closest && e.target.closest(".menu, dialog, .toast-stack"))) row = null;
     }, true);
     return {
-      mark: function (el) { row = el; key = el.getAttribute("data-key"); at = rows().indexOf(el); },
+      mark: function (el) { row = el; key = rowKey(el); at = rows().indexOf(el); },
       settle: function () {
         var list = rows(), active = document.activeElement;
         if (!row || list.indexOf(row) !== -1) return;
         // The same row drawn again (its text changed) is still here: take that one, not its neighbour.
-        var same = key && list.filter(function (r) { return r.getAttribute("data-key") === key; })[0];
+        var same = key && list.filter(function (r) { return rowKey(r) === key; })[0];
         row = null;
         if (active && active !== document.body && !host.contains(active)) return;
         if (active && host.contains(active) && list.some(function (r) { return r.contains(active); })) return;

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.change_log import CHANGE_KINDS
 from notesmcp.core.errors import ValidationError
 from notesmcp.services.inbox import list_changes
 from tests.web.conftest import _build_aggregator
@@ -73,8 +74,20 @@ async def test_one_action_and_refused_writes_are_filtered_on_the_server(
 ) -> None:
     due = await list_changes(agg, limit=50, days=30, op="set_due")
     assert [e["op"] for e in due["items"]] == ["set_due"]
-    refused = await list_changes(agg, limit=50, days=30, op="refused")
+    refused = await list_changes(agg, limit=50, days=30, kind="refused")
     assert [e["refused"] for e in refused["items"]] == [True]
+
+
+async def test_every_change_has_exactly_one_kind(agg: AggregatorService) -> None:
+    item = await agg.add_item(title="Second", is_task=True)
+    await agg.mark_done(item.id)
+    await agg.archive_item(item.id)
+    by_kind = {kind: await _all(agg, kind=kind) for kind in CHANGE_KINDS}
+    listed = sorted(e["id"] for rows in by_kind.values() for e in rows)
+    assert listed == sorted(e["id"] for e in await _all(agg))
+    assert [e["op"] for e in by_kind["completed"]] == ["mark_done"]
+    assert [e["op"] for e in by_kind["deleted"]] == ["archive_item"]
+    assert {e["op"] for e in by_kind["edited"]} == {"update_item", "set_due"}
 
 
 async def test_a_cursor_belongs_to_its_filters(agg: AggregatorService) -> None:
@@ -84,7 +97,7 @@ async def test_a_cursor_belongs_to_its_filters(agg: AggregatorService) -> None:
         await list_changes(agg, limit=50, days=30, who="people", cursor=first["next_cursor"])
 
 
-@pytest.mark.parametrize(("field", "value"), [("who", "robots"), ("op", " ")])
+@pytest.mark.parametrize(("field", "value"), [("who", "robots"), ("op", " "), ("kind", "odd")])
 async def test_an_unknown_filter_is_refused(agg: AggregatorService, field: str, value: str) -> None:
     with pytest.raises(ValidationError) as err:
         await list_changes(agg, limit=50, **{field: value})

@@ -137,7 +137,9 @@ def _move(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         row = page.locator("#act .row", has_text="Late report").first
         expect(row).to_be_visible()
-        out["heads"] = page.locator("#act .group-head").all_inner_texts()
+        out["heads"] = [
+            " ".join(h.split()) for h in page.locator("#act .group-head").all_inner_texts()
+        ]
         out["order"] = page.locator("#act a.title").all_inner_texts()
         row.get_by_role("button", name="Actions for Late report").click()
         page.get_by_role("menuitem", name="Tomorrow").click()

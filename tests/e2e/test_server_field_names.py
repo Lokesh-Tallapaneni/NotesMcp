@@ -61,9 +61,11 @@ def _sources_page(seeded: Seeded) -> dict[str, Any]:
             {"items": cards, "next_cursor": None, "limit": len(cards), "total": len(cards)},
         )
         page.goto(f"{seeded.base_url}/sources")
-        page.wait_for_selector("table.grid tbody tr")
+        page.wait_for_selector(".source-row")
         out = {
-            "rows": [r.inner_text() for r in page.locator("table.grid tbody tr").all()],
+            "rows": [r.inner_text() for r in page.locator(".source-row").all()],
+            "offers": page.locator(".source-offers").inner_text(),
+            "rules": page.locator(".source-rules").inner_text(),
             "banner": page.locator(".agent-note").inner_text(),
         }
         browser.close()
@@ -73,11 +75,13 @@ def _sources_page(seeded: Seeded) -> dict[str, Any]:
 async def test_the_sources_page_reads_one_state_per_source(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _sources_page(seeded))
     rows = out["rows"]
-    assert "Needs setup" in rows[0] and "Finish setup" in rows[0]
-    assert "Sync failing" in rows[1] and "Reconnect" in rows[1]
-    assert "Stale" in rows[2] and "Sync now" in rows[2]
-    assert "Healthy" in rows[3] and "Local" in rows[4]
-    assert "Not synced yet" in rows[5] and "Sync now" in rows[5]
+    assert "Connect" in out["offers"]
+    assert "Sync failing" in rows[0] and "Reconnect" in rows[0]
+    assert "Stale" in rows[1] and "Sync now" in rows[1]
+    assert "Synced 1 min ago" in rows[2] and "Local" in rows[3]
+    assert "Not synced yet" in rows[4] and "0 items" not in rows[4] and "Sync now" in rows[4]
+    assert "They sync every" in out["rules"]
+    assert "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS" in out["rules"]
     assert "4 sources need you" in out["banner"], out["banner"]
     assert "has not synced yet" in out["banner"], out["banner"]
 
@@ -160,7 +164,7 @@ def _task_rows(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
-        proj = page.locator(".task", has_text="Named row").locator(".t-proj").inner_text()
+        proj = page.locator(".group-head > span").first.inner_text()
         meta = page.locator(".task", has_text="Named row").locator(".meta").inner_text()
         browser.close()
     return {"proj": proj, "meta": meta}
