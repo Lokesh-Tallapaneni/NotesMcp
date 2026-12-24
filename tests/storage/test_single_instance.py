@@ -352,3 +352,37 @@ async def test_a_follow_up_a_write_started_holds_the_handover_until_it_ends(
     finally:
         await new.close()
         await old.close()
+
+
+async def test_an_interrupted_unlock_still_steps_down_and_never_serves_as_owner(
+    postgres_container: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The unlock went through but its answer was lost (the call raised): the server kept
+    serving as owner, and a reconnect could take the lock back (CodeRabbit on #238). Whether
+    the lock went or not, it steps down."""
+    from notesmcp.core.errors import AdapterError
+    from notesmcp.storage.postgres.driver import _SERVER_LOCK, PostgresDatabase
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    await old.open()
+    real_unlock = old._unlock
+
+    async def lost_answer(conn: Any, key: int) -> None:
+        await real_unlock(conn, key)
+        if key == _SERVER_LOCK:
+            raise AdapterError(backend="postgres", message="connection lost")
+
+    monkeypatch.setattr(old, "_unlock", lost_answer)
+    new = PostgresDatabase(dsn, handoff_wait_s=_WAIT_S)
+    try:
+        await old.execute("CREATE TABLE t (id TEXT PRIMARY KEY)")
+        await asyncio.wait_for(new.open(), _WAIT_S)
+        await _wait_until(lambda: not old.is_writable())
+        assert not old.claim_background_work()
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await _write(old, "still mine?")
+        await _write(new, "new")
+    finally:
+        await new.close()
+        await old.close()

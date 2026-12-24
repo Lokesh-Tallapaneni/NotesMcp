@@ -443,9 +443,19 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                     return
                 if not await self._waiter_present(writer):
                     return  # the replacement stopped waiting: keep serving
-                await self._unlock(writer, _SERVER_LOCK)
-                self._handed_over = True
-                self._epoch += 1
+                try:
+                    await self._unlock(writer, _SERVER_LOCK)
+                except BaseException:
+                    # Whether the lock went is unknown. Closing the connection ends its session
+                    # and any lock it still held; this server steps down all the same, so it
+                    # never serves as owner again (the standby reconnects without the lock).
+                    logger.warning("postgres_handoff_unlock_interrupted", exc_info=True)
+                    with contextlib.suppress(Exception):
+                        await self._disconnect(writer)
+                    raise
+                finally:
+                    self._handed_over = True
+                    self._epoch += 1
                 logger.warning("postgres_handed_over")
         finally:
             self._stepping_down = False
