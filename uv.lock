@@ -1229,7 +1229,7 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "tzlocal", specifier = ">=5.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27" },
-    { name = "veloceframework", extras = ["metrics"], specifier = "==0.24.2" },
+    { name = "veloceframework", extras = ["metrics"], specifier = "==0.25.0" },
     { name = "velopack", marker = "extra == 'desktop'", specifier = ">=0.0.1" },
     { name = "websockets", specifier = ">=13" },
 ]
@@ -2552,7 +2552,7 @@ wheels = [
 
 [[package]]
 name = "veloceframework"
-version = "0.24.2"
+version = "0.25.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httptools" },
@@ -2563,9 +2563,9 @@ dependencies = [
     { name = "python-multipart" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/73/72/6eca9b3c10aedfff9bf7267fe78c9f1da87425ee5ad8a46f0d82e291bdfc/veloceframework-0.24.2.tar.gz", hash = "sha256:e0540f9ce84590788b16a25a196a95f2c129c10a7fb4a744e2dff2fc1f526a45", size = 2093453, upload-time = "2026-12-09T16:17:20.297Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c0/28/1e945e51810f20b8f92dea0cc68b851a5e8b2bf652af09246b01bac33e56/veloceframework-0.25.0.tar.gz", hash = "sha256:4789638bf20c3846b18f8b0fdcba1002fe80b38f33874c0405d34e0a3cdc5499", size = 2099150, upload-time = "2026-12-24T15:22:51.501Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/aa/385a6b613999f9da81af1c24d3b6574df95bd6b2dbf0f593aa111c33ef71/veloceframework-0.24.2-py3-none-any.whl", hash = "sha256:5aa67d7d8ad9be44e535d5c3b6c54dbb56bee1733c995ce7402c84a6975ecd88", size = 767290, upload-time = "2026-12-09T16:17:18.471Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/53/22a7a1d25f5aad7f3685836151a5745b81d42d437e4051c0bfb570ef8ce6/veloceframework-0.25.0-py3-none-any.whl", hash = "sha256:2f847670ab3e256950cb23bca93ec69f3104b1f9f215baa19de33f01d8518de2", size = 769494, upload-time = "2026-12-24T15:22:49.866Z" },
 ]
 
 [package.optional-dependencies]
