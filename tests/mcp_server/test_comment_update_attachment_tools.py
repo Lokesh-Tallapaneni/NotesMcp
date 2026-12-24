@@ -150,3 +150,25 @@ async def test_a_key_granted_write_comment_alone_cannot_delete_a_comment() -> No
             server, "write_comment", item_id=item["id"], comment_id=posted["id"], deleted=True
         )
     assert err.value.code == "action_not_allowed"
+
+
+async def test_an_agent_admin_key_cannot_change_someone_elses_comment() -> None:
+    """Any admin scope passed the author check, so an agent's admin key could edit, delete or
+    restore your comments; that exception is the owner's (CodeRabbit on #243)."""
+    from notesmcp.security.scope import Actor, acting_as
+
+    svc = await make_service()
+    server = await make_server(svc)
+    item = await add_item_via_service(svc, title="kept here")
+    yours = await mcp_call(server, "write_comment", item_id=item["id"], body="mine")
+    agent = Actor(prefix="nmk_agentadmin", label="bot", scope="admin", kind="agent")
+    with acting_as(agent), pytest.raises(McpToolError) as err:
+        await mcp_call(
+            server, "write_comment", item_id=item["id"], comment_id=yours["id"], deleted=True
+        )
+    assert err.value.code == "not_comment_author"
+    person = Actor(prefix="nmk_phone", label="phone", scope="admin", kind="person")
+    with acting_as(person):
+        await mcp_call(
+            server, "write_comment", item_id=item["id"], comment_id=yours["id"], deleted=True
+        )
