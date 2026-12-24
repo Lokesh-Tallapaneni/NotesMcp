@@ -1,7 +1,7 @@
-"""Record types and records are resources, changed over HTTP only.
+"""Record types and records are resources.
 
-A type is defined with ``POST /record-types``, replaced with ``PUT /record-types/{id}``, switched
-between report and enforce with ``PATCH`` and archived with ``POST .../archive``. A record is
+A type is defined with ``POST /record-types`` and changed with ``PATCH /record-types/{id}``: a
+replaced definition (sent alone), or a switch between report and enforce and archiving. A record is
 archived, restored and deleted under ``/records/{id}``. The ``manage`` routes are gone.
 """
 
@@ -57,7 +57,7 @@ def test_a_type_is_defined_replaced_switched_and_archived(client: TestClient) ->
     url = f"/api/v1/record-types/{row['id']}"
     edited = job_types("enforce")["Company"].to_json()
     edited["fields"].append({"name": "tier", "kind": "text", "required": False})
-    r = client.put(url, json={"definition": edited}, headers=H)
+    r = client.patch(url, json={"definition": edited}, headers=H)
     assert r.status_code == 200 and r.json()["version"] == 2
     r = client.patch(url, json={"mode": "report"}, headers=H)
     assert r.status_code == 200 and r.json()["mode"] == "report"
@@ -80,9 +80,9 @@ def test_a_breaking_edit_still_needs_confirmation(client: TestClient) -> None:  
     edited["fields"].append({"name": "tier", "kind": "text", "required": True})
     edited["mode"] = "report"
     url = f"/api/v1/record-types/{row['id']}"
-    refused = client.put(url, json={"definition": edited}, headers=H)
+    refused = client.patch(url, json={"definition": edited}, headers=H)
     assert refused.status_code == 409 and "1 record" in refused.json()["message"]
-    ok = client.put(url, json={"definition": edited, "confirm_breaking": True}, headers=H)
+    ok = client.patch(url, json={"definition": edited, "confirm_breaking": True}, headers=H)
     assert ok.status_code == 200 and ok.json()["version"] == 2
 
 
@@ -91,7 +91,7 @@ def test_a_breaking_edit_still_needs_confirmation(client: TestClient) -> None:  
     [
         ("post", "/api/v1/record-types", {"definition": {}}, "project_id"),
         ("post", "/api/v1/record-types", {"project_id": "p"}, "definition"),
-        ("put", "/api/v1/record-types/t", {}, "definition"),
+        ("patch", "/api/v1/record-types/t", {"definition": {}, "mode": "report"}, "definition"),
         ("patch", "/api/v1/record-types/t", {}, "mode"),
     ],
     ids=lambda v: str(v),
@@ -105,6 +105,11 @@ def test_a_missing_field_is_a_422_naming_it(
 ) -> None:
     r = getattr(client, method)(path, json=body, headers=H)
     assert r.status_code == 422 and field in r.text, (r.status_code, r.text[:200])
+
+
+def test_a_type_is_no_longer_replaced_with_put(client: TestClient) -> None:  # noqa: F811
+    r = client.put("/api/v1/record-types/t", json={"definition": {}}, headers=H)
+    assert r.status_code == 405
 
 
 def test_an_unknown_type_is_a_404(client: TestClient) -> None:  # noqa: F811

@@ -193,9 +193,9 @@ async def create_record_type(
     expose_as_mcp_tool=True,
     summary="Update a record type",
     mcp_description=(
-        "Change a record type. Send definition alone: it replaces the type whole, its mode "
-        "included (read get_record_type first); an edit that breaks records needs "
-        "confirm_breaking. Or send mode (report or enforce) and/or archived (hide or restore)."
+        "Change a record type. Send definition alone: it replaces the type whole, mode "
+        "included (no mode means report; read get_record_type first); an edit that breaks "
+        "records needs confirm_breaking. Or send mode (report or enforce) and/or archived."
     ),
 )
 async def update_record_type(
