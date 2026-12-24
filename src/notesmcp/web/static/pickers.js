@@ -2,6 +2,16 @@
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
+
+  /* The projects ``id`` may move into: not itself, nor any project inside it (Projects list and project page). */
+  NM.projectMoveTargets = function (projects, id) {
+    var byId = {};
+    projects.forEach(function (q) { byId[q.id] = q; });
+    return projects.filter(function (q) {
+      for (var at = q; at; at = byId[at.parent_id]) { if (at.id === id) return false; }
+      return true;
+    });
+  };
   var MONTHS = NM.MONTHS, DAYS = NM.DAYS;
 
   /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */

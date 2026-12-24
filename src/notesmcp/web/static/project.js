@@ -212,9 +212,7 @@
     var p = view.project;
     NM.server.projects.all().then(function (r) {
       var active = r.items.filter(function (q) { return !q.archived; });
-      // Never into itself or one of its own sub-projects.
-      var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === pid) return true; } return false; };
-      var targets = active.filter(function (q) { return !inside(q); });
+      var targets = NM.projectMoveTargets(active, pid);
       openManage("Move " + p.name, "Move", false, '<label class="meta s-9f45cd8" for="pm-parent">Into</label><select class="field" id="pm-parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + "</select>", "#pm-parent", function () {
         var to = $("pm-parent"), value = to.value || null;
         if (value === (p.parent_id || null)) return Promise.resolve(null);

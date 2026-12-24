@@ -144,8 +144,7 @@
 
   /* Move: any project that is not this one or inside it can be the new parent. */
   function moveForm(p, active) {
-    var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
-    var targets = active.filter(function (q) { return !inside(q); });
+    var targets = NM.projectMoveTargets(active, p.id);
     return '<form data-move-form="' + NM.esc(p.id) + '" class="s-6157e89"><label class="sr-only" for="mv-' + NM.esc(p.id) + '">Move ' + NM.esc(p.name) + ' into</label><select class="field s-3521b3d" id="mv-' + NM.esc(p.id) + '" name="parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
   }
 
@@ -391,8 +390,8 @@
     NM.ink.sync($("tabs"));
   }
 
-  function run(call, ok) {
-    return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(fail);
+  function run(call, ok, undo) {
+    return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok, undo); return load(); }).then(NM.refreshNav).catch(fail);
   }
 
   document.addEventListener("click", function (e) {
@@ -462,7 +461,12 @@
       }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
       return;
     }
-    if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
+    if ((a = t.closest("[data-archive]"))) {
+      // Undo puts it back, as on the project's own page.
+      var aid = a.getAttribute("data-archive");
+      run(NM.server.projects.archive(aid), "Archived: " + projectName(a), function () { NM.server.projects.restore(aid).then(load).then(NM.refreshNav).catch(fail); });
+      return;
+    }
     if ((a = t.closest("[data-tagedit]"))) {
       state.editing = a.getAttribute("data-tagedit"); state.confirm = null;
       paintTags(state.tagData);

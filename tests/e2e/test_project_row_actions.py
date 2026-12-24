@@ -83,3 +83,31 @@ async def test_opening_and_cancelling_a_row_action_asks_the_server_nothing(
         "Keep",
         "archived",
     ), out
+
+
+def _archive_and_undo(seeded: Seeded, name: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/projects")
+        row = page.locator("#list tr", has_text=name)
+        row.wait_for()
+        row.locator("[data-archive-ask]").click()
+        page.locator("#list [data-archive]").click()
+        toast = page.locator(".toast.show", has_text=f"Archived: {name}")
+        toast.wait_for()
+        toast.get_by_role("button", name="Undo").click()
+        page.locator("#list tr", has_text=name).wait_for()
+        browser.close()
+        return {"back": True}
+
+
+async def test_archiving_from_the_list_offers_undo_as_the_project_page_does(
+    seeded: Seeded,
+) -> None:
+    """The project page's Archive offered Undo; the Projects list's did not (S4-04)."""
+    project = await seeded.svc.create_project("Undo me")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_and_undo(seeded, "Undo me"))
+    assert out["back"] is True
+    row = await seeded.svc.cache.get_project_row(str(project.id))
+    assert row is not None and not row["archived"]
