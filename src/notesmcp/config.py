@@ -238,11 +238,19 @@ class _RetiredSettings(PydanticBaseSettingsSource):
 # Switches that open the server to callers without a key: an operator's deliberate act, so they
 # come from the process environment only. A file that set one was ignored before they were
 # settings; honouring it on upgrade would open a server nobody meant to open.
-_ENVIRONMENT_ONLY: Final = ("allow_unauthenticated_api", "disable_gating")
+# The settings that widen who is trusted: they were read from the environment only, so a value
+# an old .env or config.toml held was ignored and must not start applying on upgrade.
+_ENVIRONMENT_ONLY: Final = (
+    "allow_unauthenticated_api",
+    "disable_gating",
+    "trusted_proxies",
+    "trust_proxy_headers",
+    "allowed_hosts",
+)
 
 
 class _EnvironmentOnlySettings(PydanticBaseSettingsSource):
-    """Stops startup on an opening switch found in ``.env`` or ``config.toml``, naming it."""
+    """Stops startup on a trust-widening switch found in ``.env`` or ``config.toml``, naming it."""
 
     def __init__(
         self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
@@ -265,8 +273,8 @@ class _EnvironmentOnlySettings(PydanticBaseSettingsSource):
             ):
                 if value is not None:
                     raise ConfigError(
-                        f"{shown} opens the server to callers without a key, so it is read from "
-                        f"the process environment only: set {variable} there, or remove it"
+                        f"{shown} widens who the server trusts, so it is read from the process "
+                        f"environment only: set {variable} there, or remove it"
                     )
         return {}
 

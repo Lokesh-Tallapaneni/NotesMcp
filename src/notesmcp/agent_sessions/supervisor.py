@@ -320,8 +320,15 @@ class Supervisor:
             try:
                 await before_start()
             except BaseException:
-                # The change was refused and rolled back: the agent runs on as it was.
-                await self._launch(agent_id)
+                # The change was refused and rolled back: the agent runs on as it was, unless a
+                # Stop came in meanwhile, which turned it off for good. The refusal stays the
+                # error even when starting it again fails too.
+                try:
+                    row = await self._host.cache.agents.get_managed_agent(agent_id)
+                    if row is not None and row.enabled:
+                        await self._launch(agent_id)
+                except Exception:
+                    logger.exception("agent_relaunch_failed", extra={"agent_id": agent_id})
                 raise
             # A start that came in meanwhile read the old settings: it gives way to this one.
             await self._halt(agent_id, RESTARTED_MID_TURN)
