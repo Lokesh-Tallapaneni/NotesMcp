@@ -74,3 +74,37 @@ async def test_violation_summaries_prefetch_their_references(
     page = await record_history.list_violations(agg, project, "Contact")
     assert len(page["items"]) == 3
     assert reads <= 2  # the violating records, then every company they show
+
+
+async def test_the_prefetch_reads_only_the_references_a_row_shows(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A compact row previews the first PREVIEW_ITEMS of a reference list (and counts them all);
+    the prefetch read every id of the list (CodeRabbit on #241)."""
+    from notesmcp.services.record_reader import PREVIEW_ITEMS, RecordReader
+
+    team = RecordTypeDef(
+        name="Team",
+        purpose="teams",
+        fields=(
+            FieldDef("name", FieldKind.TEXT, required=True),
+            FieldDef(
+                "members",
+                FieldKind.LIST,
+                item=FieldDef("member", FieldKind.REFERENCE, target_type="Contact"),
+            ),
+        ),
+        summary_fields=("name", "members"),
+        mode="report",
+    )
+    asked: list[int] = []
+
+    async def counting(ids: Any) -> list[Any]:
+        asked.append(len(ids))
+        return []
+
+    monkeypatch.setattr(agg.cache.records, "get_records_by_ids", counting)
+    reader = RecordReader(agg, {"t": team}, {"t": "Team"})
+    stored = [{"id": "r1", "data": {"name": "A", "members": [f"c{n}" for n in range(50)]}}]
+    await reader.prefetch_references(team, stored, ["name", "members"])
+    assert asked == [PREVIEW_ITEMS]

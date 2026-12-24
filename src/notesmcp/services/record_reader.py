@@ -57,16 +57,16 @@ class RecordReader:
         stored: Sequence[Mapping[str, Any]],
         names: Sequence[str],
     ) -> None:
-        """Every record that ``names`` of these records point at, read in one query."""
+        """Every record that ``names`` of these records show, read in one query: a reference list
+        previews its first PREVIEW_ITEMS (see :meth:`reference`), so only those are read."""
         ids: list[str] = []
         for name in names:
             if not is_reference(definition.field(name)):
                 continue
             for record in stored:
                 value = record["data"].get(name)
-                ids.extend(
-                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
-                )
+                shown = value[:PREVIEW_ITEMS] if isinstance(value, list) else [value]
+                ids.extend(i for i in shown if isinstance(i, str))
         await self.prefetch(ids)
 
     async def definition(self, type_id: str) -> RecordTypeDef | None:
