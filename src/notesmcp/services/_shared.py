@@ -72,9 +72,10 @@ def days_overdue(row: dict[str, Any], now: datetime) -> int:
 
 
 async def tag_names(agg: AggregatorService, ids: list[str]) -> dict[str, list[str]]:
-    tags = {str(t["id"]): str(t["name"]) for t in await agg.cache.list_tag_rows()}
-    by_item = await agg.cache.get_tag_ids_for_items(ids)
-    return {i: sorted(tags[t] for t in by_item.get(i, ()) if t in tags) for i in ids}
+    """Sorted tag names of each of ``ids`` (none: an empty list), read with one join for those
+    items only, never the whole tags table."""
+    found = await agg.cache.get_tag_names_for_items(list(dict.fromkeys(ids)))
+    return {i: sorted(found.get(i, [])) for i in ids}
 
 
 class TaskRow(TypedDict):
