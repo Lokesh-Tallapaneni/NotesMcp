@@ -23,7 +23,6 @@ from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError, LocalOnlyError, SignInRequiredError, ValidationError
-from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.security.trust import request_policy
 from notesmcp.web import state as app_state
@@ -55,7 +54,7 @@ def needs_person(action: str) -> Any:
 
 def is_local_caller(request: Request) -> bool:
     """Whether the caller is on this computer (the public listener's callers never are)."""
-    return is_loopback_peer(request.client, request.headers, policy=request_policy(request))
+    return request_policy(request).is_local(request.client, request.headers)
 
 
 def require_local(request: Request, action: str) -> None:

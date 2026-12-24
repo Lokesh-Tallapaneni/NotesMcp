@@ -44,7 +44,6 @@ from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.agent_rate_limit import BroadcastLimiter
 from notesmcp.security.api_key_middleware import (
     build_api_key_gate,
-    is_loopback_peer,
     rate_limit_key,
 )
 from notesmcp.security.mcp_sessions import LiveMcpSessions
@@ -171,7 +170,7 @@ _STATIC_PREFIX = "/static/"
 def _may_see_key_details(request: Any) -> bool:
     if request is None:
         return False
-    if is_loopback_peer(request.client, request.headers, policy=request_policy(request)):
+    if request_policy(request).is_local(request.client, request.headers):
         return True
     return bool(getattr(request.state, "signed_in", False))
 

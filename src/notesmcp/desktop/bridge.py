@@ -24,7 +24,7 @@ import httpx
 
 from notesmcp.config import Settings
 from notesmcp.desktop.instance import running_port
-from notesmcp.security.startup import is_loopback_host
+from notesmcp.security.trust import is_loopback_host
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,12 @@ def plain_text_key_refusal(url: str, key: str | None, *, insecure: bool) -> str 
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return f"{url} is not an http:// or https:// address."
-    if key and parts.scheme == "http" and not insecure and not is_loopback_host(parts.hostname):
+    if (
+        key
+        and parts.scheme == "http"
+        and not insecure
+        and not is_loopback_host(parts.hostname)
+    ):
         return (
             f"{url} is plain http, so the API key would cross the network readable. Use its "
             "https:// address, or pass --insecure if this network is yours alone."

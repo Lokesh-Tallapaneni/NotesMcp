@@ -26,6 +26,7 @@ from notesmcp.core.errors import ConflictError, ReleaseVerificationError
 from notesmcp.core.updates import UpdateStatus
 from notesmcp.desktop.release_info import ReleaseInfo, load_release_info
 from notesmcp.security.release_manifest import verify_file, verify_manifest
+from notesmcp.security.trust import is_loopback_host
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,10 @@ def _is_github(source: str) -> bool:
     return source.startswith("https://github.com/")
 
 
-_LOOPBACK_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
-
-
 def _require_https(url: str) -> None:
     """Plain http is only for a test feed on this computer: anyone on the path could change it."""
     parts = urlsplit(url)
-    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+    if parts.scheme == "http" and not is_loopback_host(parts.hostname or ""):
         raise ReleaseVerificationError(f"the update source must use https, not {url}")
 
 

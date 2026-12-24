@@ -147,7 +147,7 @@ async def test_the_cache_closes_even_when_stopping_the_agents_fails(
 
     monkeypatch.setattr(Supervisor, "stop", stop_fails)
     monkeypatch.setattr(UnifiedCache, "close", close)
-    port = next_free_port("127.0.0.1", 18965)
+    port = next_free_port("127.0.0.1", 19165)
     settings = Settings(sqlite_path=tmp_path / "notes.db", web_port=port)
     ready: list[int] = []
     stop = asyncio.Event()

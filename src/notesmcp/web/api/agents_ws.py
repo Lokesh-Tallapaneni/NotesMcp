@@ -36,10 +36,11 @@ from notesmcp.agents.messaging import (
     LOOPBACK_PREFIX,
 )
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.security.api_key_middleware import is_loopback_peer, keyless_mcp_actor
+from notesmcp.security.api_key_middleware import keyless_mcp_actor
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
-from notesmcp.security.middleware import agents_present, network_refusal
+from notesmcp.security.middleware import network_refusal
+from notesmcp.security.request_context import agents_present
 from notesmcp.security.trust import request_policy
 from notesmcp.web import state as app_state
 
@@ -90,7 +91,7 @@ async def agents_ws(ws: WebSocket) -> None:
 
     token = _token_from_ws(ws)
     policy = request_policy(ws)
-    loopback = is_loopback_peer(ws.client, ws.headers, policy=policy)
+    loopback = policy.is_local(ws.client, ws.headers)
     prefix: str | None = None
 
     # Accept before close so the framed 4001 / 4003 reaches the browser.

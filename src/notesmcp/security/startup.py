@@ -2,31 +2,21 @@
 
 from __future__ import annotations
 
-import ipaddress
 import logging
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.security.api_keys import has_any_active_key
+from notesmcp.security.trust import is_loopback_host
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["check_bind_safety", "is_loopback_host"]
+__all__ = ["check_bind_safety"]
 
 _ALLOW_UNAUTH_ENV = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
-
-
-def is_loopback_host(host: str) -> bool:
-    """True for ``localhost`` and loopback IP literals; hostnames and wildcards are not."""
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
-        return False
 
 
 async def check_bind_safety(host: str, cache: UnifiedCache, *, allow_unauthenticated: bool) -> None:

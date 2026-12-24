@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import socket
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -11,6 +10,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import segno
 
 from notesmcp.security import api_keys as ak
+from notesmcp.security.trust import is_loopback_host
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.api_keys import ExistingKey, LabelledKey
 
@@ -96,15 +96,9 @@ def qr_svg(text: str, *, title: str = "QR code to connect the phone") -> str:
     )
 
 
-def is_loopback_host(host: str | None) -> bool:
-    if not host:
-        return True
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
-        return False
+def _stays_local(host: str | None) -> bool:
+    """No host set (the server's own default) or a loopback address."""
+    return not host or is_loopback_host(host)
 
 
 async def local_addresses() -> list[str]:
@@ -130,7 +124,7 @@ def _local_addresses_blocking() -> list[str]:
     for address in found:
         if (
             address not in unique
-            and not is_loopback_host(address)
+            and not _stays_local(address)
             and not address.startswith("169.254.")
         ):
             unique.append(address)
@@ -146,7 +140,7 @@ def reachable_addresses(bind_host: str, candidates: list[str]) -> list[str]:
     host = bind_host.strip().strip("[]")
     if host in ("", "0.0.0.0", "::"):
         return candidates
-    if is_loopback_host(host):
+    if _stays_local(host):
         return []
     return [host]
 
@@ -164,7 +158,7 @@ def phone_base_url(base_url: str, candidates: list[str]) -> tuple[str, bool]:
     A page opened on 127.0.0.1 cannot be reached from a phone, so the first local address stands in.
     """
     host = urlsplit(base_url).hostname
-    if not is_loopback_host(host):
+    if not _stays_local(host):
         return base_url.rstrip("/"), True
     if candidates:
         return with_host(base_url, candidates[0]), True

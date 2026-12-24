@@ -10,7 +10,7 @@ from typing import Any
 from veloce import APIRouter, RedirectResponse, Request
 
 from notesmcp.core.errors import PasswordRefused
-from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.request_context import resolve_master_key
 from notesmcp.security.settings_auth import login_is_loopback
 from notesmcp.services.settings import check_new_password
 from notesmcp.web import state as app_state

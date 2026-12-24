@@ -143,15 +143,14 @@ def test_xff_is_ignored_when_the_socket_peer_is_remote_even_with_the_proxy_flag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Remote host connecting directly (no proxy) sends X-Forwarded-For: 127.0.0.1."""
-    from notesmcp.security.api_key_middleware import is_loopback_peer
 
     policy = TrustPolicy(trust_proxy_headers=True)
     spoof = {"x-forwarded-for": "127.0.0.1"}
-    assert is_loopback_peer(_Peer("203.0.113.9"), spoof, policy=policy) is False
+    assert policy.is_local(_Peer("203.0.113.9"), spoof) is False
     # positive: a same-box proxy (loopback peer) is believed, and sees a remote client
-    assert is_loopback_peer(_Peer("127.0.0.1"), spoof, policy=policy) is True
+    assert policy.is_local(_Peer("127.0.0.1"), spoof) is True
     remote = {"x-forwarded-for": "198.51.100.4"}
-    assert is_loopback_peer(_Peer("127.0.0.1"), remote, policy=policy) is False
+    assert policy.is_local(_Peer("127.0.0.1"), remote) is False
 
 
 @pytest.mark.parametrize("name", ["testclient", "localhost", "LOCALHOST", "testserver"])
@@ -159,11 +158,10 @@ def test_a_forwarded_host_name_is_never_loopback(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     """Only a loopback IP literal in X-Forwarded-For counts; names are text anyone can write."""
-    from notesmcp.security.api_key_middleware import is_loopback_peer
 
     policy = TrustPolicy(trust_proxy_headers=True)
-    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": name}, policy=policy) is False
-    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "::1"}, policy=policy) is True
+    assert policy.is_local(_Peer("127.0.0.1"), {"x-forwarded-for": name}) is False
+    assert policy.is_local(_Peer("127.0.0.1"), {"x-forwarded-for": "::1"}) is True
 
 
 def test_dashboard_allowlist_ignores_forwarded_for_from_a_remote_peer() -> None:

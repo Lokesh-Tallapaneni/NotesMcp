@@ -225,7 +225,7 @@ def _req(path: str = "/dashboard", *, app: object, cookies: dict[str, str] | Non
 
 
 def test_resolve_master_key_prefers_app_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    from notesmcp.security.middleware import resolve_master_key
+    from notesmcp.security.request_context import resolve_master_key
 
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "env-key")
     req = _req(app=_FakeApp(_FakeMasterKey("file-key")))
@@ -233,7 +233,7 @@ def test_resolve_master_key_prefers_app_state(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_resolve_master_key_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    from notesmcp.security.middleware import resolve_master_key
+    from notesmcp.security.request_context import resolve_master_key
 
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "env-key")
     assert resolve_master_key(_req(app=_FakeApp(None))) == "env-key"
