@@ -249,6 +249,7 @@ class DriverBase(ABC, Generic[C]):
             conn = await self._writer_ready()
             block = TransactionBlock(self, conn)
             token = _active_transaction.set(block)
+            interrupted: asyncio.CancelledError | None = None
             try:
                 try:
                     await self._run_to_completion(conn, self._BEGIN)
@@ -257,14 +258,29 @@ class DriverBase(ABC, Generic[C]):
                     if self._conn_in_transaction(conn):
                         await self._run_to_completion(conn, "ROLLBACK")
                     raise
-                await self._run_to_completion(conn, "COMMIT" if commit else "ROLLBACK")
+                try:
+                    await self._run_to_completion(conn, "COMMIT" if commit else "ROLLBACK")
+                except asyncio.CancelledError as e:
+                    # The statement finished (see _run_to_completion): the block is committed,
+                    # so what waits for its commit still runs before the cancel goes on.
+                    interrupted = e
             finally:
                 block.ended = True
                 _active_transaction.reset(token)
             announced = block.run_commit_callbacks() if commit else []
-        # Outside the lock, so a callback may write in its own block.
-        for pending in announced:
-            await pending
+        # Outside the lock, so a callback may write in its own block. A committed write's
+        # callbacks (body hooks, announcements) finish even when the caller is cancelled
+        # meanwhile; the cancel is raised once they have.
+        if announced:
+            running = asyncio.ensure_future(asyncio.gather(*announced))
+            while not running.done():
+                try:
+                    await asyncio.shield(running)
+                except asyncio.CancelledError as e:
+                    interrupted = e
+            running.result()
+        if interrupted is not None:
+            raise interrupted
 
     @abstractmethod
     def _conn_in_transaction(self, conn: C) -> bool: ...
