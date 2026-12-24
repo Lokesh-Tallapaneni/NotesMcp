@@ -79,6 +79,10 @@ class WebhooksMixin(CacheHost):
         async with self._db.query("SELECT * FROM webhooks ORDER BY created_at, id") as cur:
             return [_webhook(r) async for r in cur]
 
+    async def has_enabled_webhook(self) -> bool:
+        async with self._db.query("SELECT 1 FROM webhooks WHERE enabled = 1 LIMIT 1") as cur:
+            return await cur.fetchone() is not None
+
     async def get_webhook(self, webhook_id: str) -> StoredWebhook | None:
         async with self._db.query("SELECT * FROM webhooks WHERE id = ?", (webhook_id,)) as cur:
             row = await cur.fetchone()

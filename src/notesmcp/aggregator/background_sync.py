@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -34,6 +36,8 @@ class BackgroundSync:
         self._woken = asyncio.Event()
         self._requested: set[str] = set()
         self._jobs_requested: set[str] = set()
+        # When the last full pass (due syncs, every job checked) started, on the monotonic clock.
+        self._full_tick_at = -math.inf
         # Whether this process held the database's background work on the last tick.
         self._owner: bool | None = None
         # Syncs and job runs started by ticks; the loop never waits for them, so one slow sync or
@@ -104,13 +108,28 @@ class BackgroundSync:
             # Another process on this database syncs on a timer and runs the jobs; a sync asked
             # for here (a source connected in this session) still runs.
             return [t for name in sorted(requested) if (t := self._start_sync(name))]
+        interval = max(1, int(self._service.settings.background_sync_interval_secs))
+        if jobs and not requested and time.monotonic() - self._full_tick_at < interval:
+            # A wake that only asked for jobs (a write waking webhook delivery) runs those and
+            # nothing else; the full pass still comes once the interval has gone by, however
+            # many wakes arrive meanwhile.
+            return [self._start_jobs(now, jobs, only_wanted=True)]
+        self._full_tick_at = time.monotonic()
         names = set(self._service.due_sources(now)) | requested
         # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
         # beside them, and a failing job is logged without stopping a sync.
-        job_run = asyncio.create_task(self._run_jobs(now, jobs), name="scheduled-jobs")
+        job_run = self._start_jobs(now, jobs)
+        return [job_run, *(t for name in sorted(names) if (t := self._start_sync(name)))]
+
+    def _start_jobs(
+        self, now: datetime, jobs: frozenset[str], *, only_wanted: bool = False
+    ) -> asyncio.Task[None]:
+        job_run = asyncio.create_task(
+            self._run_jobs(now, jobs, only_wanted=only_wanted), name="scheduled-jobs"
+        )
         self._job_runs.add(job_run)
         job_run.add_done_callback(self._job_runs.discard)
-        return [job_run, *(t for name in sorted(names) if (t := self._start_sync(name)))]
+        return job_run
 
     def _start_sync(self, name: str) -> asyncio.Task[None] | None:
         """A task syncing ``name``; None while an earlier tick's sync of it still runs."""
@@ -128,9 +147,11 @@ class BackgroundSync:
             logger.info("background_work_here" if owner else "background_work_in_another_process")
         return owner
 
-    async def _run_jobs(self, now: datetime, wanted: frozenset[str]) -> None:
+    async def _run_jobs(
+        self, now: datetime, wanted: frozenset[str], *, only_wanted: bool = False
+    ) -> None:
         try:
-            await self._service.run_due_jobs(now, wanted=wanted)
+            await self._service.run_due_jobs(now, wanted=wanted, only_wanted=only_wanted)
         except Exception:
             logger.exception("scheduled_jobs_failed")
 
