@@ -178,12 +178,12 @@ def test_dashboard_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_per_source_identity_fields(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)
-    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "Lokesh-Tallapaneni")
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octo-owner")
     monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "abc-123")
     monkeypatch.setenv("NOTESMCP_AZURE_UPN", "user@example.com")
     monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
     s = Settings()
-    assert s.github_login == "Lokesh-Tallapaneni"
+    assert s.github_login == "octo-owner"
     assert s.notion_user_id == "abc-123"
     assert s.azure_upn == "user@example.com"
     assert s.todoist_user_id == "42"

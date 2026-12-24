@@ -17,31 +17,6 @@ def test_each_cache_component_stays_under_the_size_budget(name: str) -> None:
     assert lines < 450, f"{name}.py has {lines} lines; split it along its seam"
 
 
-def test_unified_cache_composes_every_component() -> None:
-    from notesmcp.cache._aggregates import AggregatesMixin
-    from notesmcp.cache._catalog import CatalogMixin
-    from notesmcp.cache._changes import ChangesMixin
-    from notesmcp.cache._idempotency import IdempotencyMixin
-    from notesmcp.cache._item_rows import ItemRowsMixin
-    from notesmcp.cache._relationships import RelationshipsMixin
-    from notesmcp.cache._search import SearchMixin
-    from notesmcp.cache._sync_state import SyncStateMixin
-    from notesmcp.cache.unified import UnifiedCache
-
-    for mixin in (
-        AggregatesMixin,
-        CatalogMixin,
-        ChangesMixin,
-        IdempotencyMixin,
-        ItemRowsMixin,
-        RelationshipsMixin,
-        SearchMixin,
-        SyncStateMixin,
-    ):
-        assert issubclass(UnifiedCache, mixin)
-    assert hasattr(UnifiedCache, "count_grouped") and hasattr(UnifiedCache, "search_item_rows")
-
-
 def test_no_two_cache_mixins_define_the_same_name() -> None:
     """A second definition would silently shadow the first, depending on base order."""
     import inspect

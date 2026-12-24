@@ -7,7 +7,7 @@ import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, get_args
+from typing import Any, Final, Literal, get_args
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
@@ -168,18 +168,12 @@ _RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_b
 OTHER_ENV_VARS = frozenset(
     {
         "NOTESMCP_AGENT_TOKEN",
-        "NOTESMCP_ALLOWED_HOSTS",
-        "NOTESMCP_ALLOW_UNAUTHENTICATED_API",
         "NOTESMCP_BRIDGE_KEY",
         "NOTESMCP_CODEX_TOKEN",
         "NOTESMCP_CONFIG_DIR",
-        "NOTESMCP_DISABLE_GATING",
         "NOTESMCP_MASTER_KEY",
         "NOTESMCP_PLUGINS",
-        "NOTESMCP_REQUIRE_AUTH",
         "NOTESMCP_SERVICE",
-        "NOTESMCP_TRUSTED_PROXIES",
-        "NOTESMCP_TRUST_PROXY_HEADERS",
         "NOTESMCP_UPDATE_SOURCE",
     }
 )
@@ -238,6 +232,50 @@ class _RetiredSettings(PydanticBaseSettingsSource):
             ):
                 if value is not None:
                     raise ConfigError(f"{shown} is no longer read: {_retired_advice(name, value)}")
+        return {}
+
+
+# Switches that open the server to callers without a key: an operator's deliberate act, so they
+# come from the process environment only. A file that set one was ignored before they were
+# settings; honouring it on upgrade would open a server nobody meant to open.
+# The settings that widen who is trusted: they were read from the environment only, so a value
+# an old .env or config.toml held was ignored and must not start applying on upgrade.
+_ENVIRONMENT_ONLY: Final = (
+    "allow_unauthenticated_api",
+    "disable_gating",
+    "trusted_proxies",
+    "trust_proxy_headers",
+    "allowed_hosts",
+)
+
+
+class _EnvironmentOnlySettings(PydanticBaseSettingsSource):
+    """Stops startup on a trust-widening switch found in ``.env`` or ``config.toml``, naming it."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
+        toml = _read_toml(self._path)
+        for name in _ENVIRONMENT_ONLY:
+            variable = f"NOTESMCP_{name.upper()}"
+            for shown, value in (
+                (f".env: {variable}", dotenv_vars.get(variable.lower())),
+                (f"{self._path}: {name}", toml.get(name)),
+            ):
+                if value is not None:
+                    raise ConfigError(
+                        f"{shown} widens who the server trusts, so it is read from the process "
+                        f"environment only: set {variable} there, or remove it"
+                    )
         return {}
 
 
@@ -322,6 +360,7 @@ class Settings(BaseSettings):
         # First wins: arguments, NOTESMCP_* environment, .env, config.toml, then the defaults.
         return (
             _RetiredSettings(settings_cls, dotenv_settings, config_toml_path()),
+            _EnvironmentOnlySettings(settings_cls, dotenv_settings, config_toml_path()),
             init_settings,
             env_settings,
             dotenv_settings,
@@ -402,6 +441,20 @@ class Settings(BaseSettings):
     # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
     # session is a write-scope agent with its own per-process prefix.
     api_key: SecretStr | None = None
+    # Who is trusted (security/trust.py builds its TrustPolicy from these, once per app). They are
+    # settings, so .env and config.toml set them as the environment does.
+    # Demand a key even from this computer; a loopback caller otherwise needs none.
+    require_auth: bool = False
+    # Proxy peers whose X-Forwarded-For is believed: comma-separated addresses.
+    trusted_proxies: str = ""
+    # Believe X-Forwarded-For from a loopback peer (a proxy on this same machine).
+    trust_proxy_headers: bool = False
+    # Listen beyond loopback with no API key minted: the explicit open-API escape hatch.
+    allow_unauthenticated_api: bool = False
+    # Turn the API-key gate off: the escape hatch when every key is lost.
+    disable_gating: bool = False
+    # Host names besides this machine's that browsers may reach the server by: comma-separated.
+    allowed_hosts: str = ""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.
@@ -551,6 +604,21 @@ class Settings(BaseSettings):
     # An upgrade that changes the database schema first copies the database aside; this many of
     # the newest copies are kept and older ones are deleted.
     migration_backups_keep: int = 3
+
+    @field_validator(
+        "require_auth",
+        "trust_proxy_headers",
+        "allow_unauthenticated_api",
+        "disable_gating",
+        mode="before",
+    )
+    @classmethod
+    def _switch_text(cls, value: object) -> object:
+        """A switch's text as an environment or .env gives it: stray spaces are dropped and a
+        blank value is off, as before these were settings; other text still stops startup."""
+        if isinstance(value, str):
+            return value.strip() or False
+        return value
 
     @field_validator("web_port", "public_port")
     @classmethod

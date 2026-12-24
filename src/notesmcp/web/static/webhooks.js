@@ -132,6 +132,11 @@
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
   }
 
+  // The cards show the change before the toast names it, as revoking a key does.
+  function reloadThenToast(message, undo) {
+    return reload().then(function () { NM.toast(message, undo); });
+  }
+
   function submit(form) {
     var err = document.getElementById("webhook-form-err"), save = form.querySelector("[type=submit]");
     var events = Array.prototype.map.call(form.querySelectorAll("[name=events]:checked"), function (i) { return i.value; });
@@ -145,8 +150,8 @@
     call.then(function (r) {
       closeIfOwned(dlg, owner);
       if (!id) secretShown = { id: r.webhook.id, secret: r.secret };
-      NM.toast(id ? "Webhook saved: " + r.host : "Webhook added: " + r.webhook.host);
-      return reload();
+      // Saved already: a failed refresh is reported, not written into the closed dialog.
+      return reloadThenToast(id ? "Webhook saved: " + r.host : "Webhook added: " + r.webhook.host).catch(NM.showError);
     }).catch(function (e) {
       if (dlg.nmOwner !== owner) { NM.showError(e); return; }
       save.disabled = false; err.textContent = e.message;
@@ -181,8 +186,7 @@
     }
     if (btn.matches("[data-wh-toggle]")) {
       NM.server.settings.updateWebhook(id, { enabled: !w.enabled }).then(function (r) {
-        NM.toast((r.enabled ? "Turned on: " : "Turned off: ") + r.host, function () { return NM.server.settings.updateWebhook(id, { enabled: w.enabled }).then(reload); });
-        return reload();
+        return reloadThenToast((r.enabled ? "Turned on: " : "Turned off: ") + r.host, function () { return NM.server.settings.updateWebhook(id, { enabled: w.enabled }).then(reload); });
       }).catch(function (e) { btn.disabled = false; NM.showError(e); });
       return;
     }
@@ -200,8 +204,7 @@
       NM.server.settings.deleteWebhook(w.id).then(function () {
         closeIfOwned(dlg, owner); delete logs[w.id]; delete notes[w.id];
         if (secretShown && secretShown.id === w.id) secretShown = null;
-        NM.toast("Webhook deleted: " + w.host);
-        return reload();
+        return reloadThenToast("Webhook deleted: " + w.host);
       }).catch(function (err) { go.disabled = false; closeIfOwned(dlg, owner); NM.showError(err); });
       return;
     }
@@ -215,8 +218,7 @@
         delete rotating[id];
         closeIfOwned(dlg, owner);
         secretShown = { id: id, secret: r.secret };
-        NM.toast("New secret for: " + r.webhook.host);
-        return reload();
+        return reloadThenToast("New secret for: " + r.webhook.host);
       }).catch(function (err) { delete rotating[id]; rotate.disabled = false; closeIfOwned(dlg, owner); NM.showError(err); });
       return;
     }

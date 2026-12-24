@@ -223,20 +223,26 @@ class AcpRuntime:
             on_notification=self._on_notification,
             on_request=self._on_request,
         )
-        init = self._rpc.request(
-            "initialize",
-            {
-                "protocolVersion": 1,
-                "clientCapabilities": {
-                    "fs": {"readTextFile": False, "writeTextFile": False},
-                    "terminal": False,
+        try:
+            init = self._rpc.request(
+                "initialize",
+                {
+                    "protocolVersion": 1,
+                    "clientCapabilities": {
+                        "fs": {"readTextFile": False, "writeTextFile": False},
+                        "terminal": False,
+                    },
+                    "clientInfo": {"name": "notesmcp", "version": "1"},
                 },
-                "clientInfo": {"name": "notesmcp", "version": "1"},
-            },
-            _SETUP,
-        )
-        self._can_load = bool((init.get("agentCapabilities") or {}).get("loadSession"))
-        self._open_session()
+                _SETUP,
+            )
+            self._can_load = bool((init.get("agentCapabilities") or {}).get("loadSession"))
+            self._open_session()
+        except RpcError as e:
+            # The agent's own sentence ("authentication required"), as a refused turn gives it.
+            raise TurnError("refused", f"{self._spec.label}: {e.message}") from e
+        except (KeyError, TypeError) as e:
+            raise TurnError("crashed", f"{self._spec.label} answered setup without {e}") from e
 
     def _open_session(self) -> None:
         assert self._rpc is not None

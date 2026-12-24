@@ -58,18 +58,20 @@ async def purge_expired(agg: AggregatorService, *, now: datetime | None = None) 
 async def _purge(
     agg: AggregatorService, item_ids: list[str], *, actor_label: str | None
 ) -> PurgeResult:
-    deleted, skipped, files = await agg.cache.delete_archived_items(item_ids)
-    await agg.cache.dismiss_changes_for_items(deleted)
     actor = current_actor()
-    # One change row per item stays (the history), all written at once; the live-update event
-    # is announced once for the whole purge.
-    await agg.cache.record_changes(
-        actor_prefix=actor.prefix if actor else "system",
-        actor_label=actor_label or (actor.label if actor else "system"),
-        request_id=current_request_id(),
-        by_agent=is_agent(actor),
-        changes=[(item_id, "purge_item", None) for item_id in deleted],
-    )
+    # The deletions, their dismissed review rows and one history row per item (all written at
+    # once) land together: a purge never removes items without leaving their history.
+    async with agg.cache.transaction():
+        deleted, skipped, files = await agg.cache.delete_archived_items(item_ids)
+        await agg.cache.dismiss_changes_for_items(deleted)
+        await agg.cache.record_changes(
+            actor_prefix=actor.prefix if actor else "system",
+            actor_label=actor_label or (actor.label if actor else "system"),
+            request_id=current_request_id(),
+            by_agent=is_agent(actor),
+            changes=[(item_id, "purge_item", None) for item_id in deleted],
+        )
+    # Announced once for the whole purge, after it is committed.
     if deleted:
         await agg.publish_event({"type": "item_changed", "op": "bulk", "count": len(deleted)})
     base = agg.settings.attachments_path

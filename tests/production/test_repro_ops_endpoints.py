@@ -9,6 +9,7 @@ from veloce import TestClient
 
 from notesmcp.config import Settings
 from notesmcp.security import api_keys as ak
+from tests._trust import apply_switches
 
 
 @pytest.fixture(autouse=True)
@@ -83,6 +84,7 @@ def test_p8_metrics_require_a_key_in_production_mode(
 ) -> None:
     token = asyncio.run(ak.mint(client.app.state.service.cache, label="prom")).token
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    apply_switches(client.app)
     assert client.get("/metrics").status_code == 401
     ok = client.get("/metrics", headers={"Authorization": f"Bearer {token}"})
     assert ok.status_code == 200

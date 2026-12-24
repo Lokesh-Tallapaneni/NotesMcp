@@ -10,7 +10,7 @@ Hermes' ``delegate_task`` does over ACP (the call completes at once), ``LATE`` f
 turn the agent ran on its own (a helper's result) and then answers, ``STEPS`` answers in two
 messages around a tool call, ``TITLED`` gets a new title part way through its answer, anything
 else is echoed as ``<n>:<text>`` in two chunks. ``FAKE_ARGV_FILE`` records every request the
-client sends.
+client sends; ``FAKE_SESSION_NEW_ERROR`` makes ``session/new`` answer that error (not signed in).
 """
 
 from __future__ import annotations
@@ -133,6 +133,13 @@ def main() -> None:
         if method == "initialize":
             out({"id": mid, "result": {"protocolVersion": 1,
                  "agentCapabilities": {"loadSession": True}, "authMethods": []}})  # fmt: skip
+        elif method == "session/new" and os.environ.get("FAKE_SESSION_NEW_ERROR"):
+            out(
+                {
+                    "id": mid,
+                    "error": {"code": -32000, "message": os.environ["FAKE_SESSION_NEW_ERROR"]},
+                }
+            )
         elif method == "session/new":
             out({"id": mid, "result": {"sessionId": "acp-session-1", "models": {
                 "availableModels": MODELS, "currentModelId": model}}})  # fmt: skip

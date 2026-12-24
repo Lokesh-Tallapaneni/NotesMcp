@@ -71,7 +71,7 @@ def _remote(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
     from notesmcp.web import app as web_app
 
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "x" * 43)
-    monkeypatch.setattr(web_app, "is_loopback_peer", lambda _client, _headers: False)
+    monkeypatch.setattr(web_app, "is_loopback_peer", lambda _client, _headers, **_: False)
     return _client_with_auto_master_key(tmp_path)
 
 

@@ -52,6 +52,7 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.security.trust import TrustPolicy, request_policy
 from notesmcp.security.two_step import PendingSignIns
 from notesmcp.services import agents as agent_service
 from notesmcp.services import outbound_webhooks as webhook_service
@@ -170,7 +171,7 @@ _STATIC_PREFIX = "/static/"
 def _may_see_key_details(request: Any) -> bool:
     if request is None:
         return False
-    if is_loopback_peer(request.client, request.headers):
+    if is_loopback_peer(request.client, request.headers, policy=request_policy(request)):
         return True
     return bool(getattr(request.state, "signed_in", False))
 
@@ -712,6 +713,8 @@ def create_app(
     app.config["MCP_CLOSED_INPUT_SCHEMAS"] = True
     app.state.service = service
     app.state.settings = settings or Settings()
+    # Who is trusted, decided once from Settings; every request and WebSocket reads it from here.
+    app.state.trust_policy = TrustPolicy.from_settings(app.state.settings)
     if app.state.settings.event_loop_watchdog:
         app.config["EVENT_LOOP_WATCHDOG"] = True
     app.state.master_key = master_key

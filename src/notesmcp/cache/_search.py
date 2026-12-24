@@ -9,9 +9,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.cache._item_numbers import NUMBER
+from notesmcp.cache._item_columns import ROW_EXTRAS
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._purge import ARCHIVED_AT
 from notesmcp.cache._types import (
     FtsStatus,
     fold_function,
@@ -284,7 +283,7 @@ class SearchMixin(CacheHost):
         db = self._db
         match = db.search.match(clauses)
         sql = (
-            f"SELECT items.*, {ARCHIVED_AT}, {NUMBER}, {match.snippet} AS _snippet "
+            f"SELECT items.*, {ROW_EXTRAS}, {match.snippet} AS _snippet "
             f"FROM items {match.joins} "
             f"WHERE {match.where} AND items.is_placeholder = 0"
         )
@@ -352,7 +351,7 @@ class SearchMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         db = self._db
-        sql = f"SELECT *, {ARCHIVED_AT}, {NUMBER} FROM items WHERE is_placeholder = 0"
+        sql = f"SELECT *, {ROW_EXTRAS} FROM items WHERE is_placeholder = 0"
         hidden, params = search_visibility_sql(filters, fence=self._fence)
         for clause in hidden:
             sql += f" AND {clause}"

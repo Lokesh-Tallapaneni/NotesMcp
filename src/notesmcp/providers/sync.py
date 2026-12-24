@@ -19,7 +19,7 @@ from typing import TypeVar
 
 import httpx
 
-from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError, describe_failure
 from notesmcp.providers.contract import SyncResult
 from notesmcp.providers.timestamps import ms_since
 
@@ -90,7 +90,9 @@ async def track_sync(
     try:
         yield state
     except retriable as e:
-        formatted = f"{type(e).__name__}: {e}"
+        # What a page may show: our own errors' sentence, any other only its type. httpx and OS
+        # errors carry URLs (signed queries included) and paths; the log below keeps the rest.
+        formatted = describe_failure(e, what="sync")
         state.last_error = formatted
         logger.exception("%s sync failed", source_name)
         state.result = SyncResult(

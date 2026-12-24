@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_held  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -33,8 +34,7 @@ def _late_save(seeded: Seeded, first: str, second: str, fails: bool) -> dict[str
         page.locator("#note-body").type(" more")
         page.locator(f'[data-note="{second}"]').click()
         expect(page.locator("#note-pane .note-title")).to_have_text("Other note")
-        while not held:
-            page.wait_for_timeout(50)
+        wait_for_held(page, held)
         page.locator("#note-pane article.doc").get_by_text("Beta").click()
         expect(page.locator("#note-body")).to_be_focused()
         if fails:

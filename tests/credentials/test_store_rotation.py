@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -138,5 +140,99 @@ async def test_concurrent_rotations_serialize_via_lock(tmp_path: Path) -> None:
         # Final state is reachable with the last-written key.
         assert await store.get("github", "token") == "ghp_xxx"
         assert await store.get("notion", "token") == "secret_yyy"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_credential_saved_during_a_rotation_stays_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that encrypted under the old key must not land after the rotation commits."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="old-secret")
+        await store.set("github", "token", "ghp_aaa")
+        writing, release = asyncio.Event(), asyncio.Event()
+        real = cache.set_credential
+
+        async def held_write(source: str, key: str, ciphertext: str) -> None:
+            writing.set()
+            await release.wait()
+            await real(source, key, ciphertext)
+
+        monkeypatch.setattr(cache, "set_credential", held_write)
+        saving = asyncio.create_task(store.set("notion", "token", "secret_bbb"))
+        await writing.wait()
+        # The save is released the moment the rotation asks for the writer (past its key
+        # derivation): a save not holding the writer then has to wait for the rotation's commit
+        # and writes its old-key row after it; one holding it makes the rotation wait.
+        entering = asyncio.Event()
+        real_transaction = cache.transaction
+
+        def watched_transaction() -> Any:
+            entering.set()
+            return real_transaction()
+
+        monkeypatch.setattr(cache, "transaction", watched_transaction)
+        rotating = asyncio.create_task(store.rotate_master_key(new_key="new-secret"))
+        await asyncio.wait_for(entering.wait(), timeout=30)  # a failure bound only
+        release.set()
+        await asyncio.gather(saving, rotating)
+        # Read as after a restart: a store that never knew the old key.
+        restarted = CredentialStore(cache=cache, master_key="new-secret")
+        assert await restarted.get("notion", "token") == "secret_bbb"
+        assert await restarted.get("github", "token") == "ghp_aaa"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_reader_during_a_rotation_still_reads_the_rows_it_sees(tmp_path: Path) -> None:
+    """The new key is in use before the rotation commits, so another connection may still read
+    a row under the old key then: it must decrypt, not fail a webhook signature as unreadable."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="old-secret")
+        await store.set("github", "token", "ghp_aaa")
+        before = await cache.get_credential("github", "token")
+        await store.rotate_master_key(new_key="new-secret")
+        # A row as a reader saw it in the window: still the old ciphertext.
+        await cache.set_credential("github", "token", before)
+        assert await store.get("github", "token") == "ghp_aaa"
+        assert await store.list_for("github") == {"token": "ghp_aaa"}
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_began_under_a_rotation_that_failed_still_reads(tmp_path: Path) -> None:
+    """A reader took the new key, the rotation then failed at commit and put the old key back:
+    the old row it reads must still decrypt."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="old-secret")
+        await store.set("github", "token", "ghp_aaa")
+        row = await cache.get_credential("github", "token")
+        assert row is not None
+        # As the reader holds it: the proposed key, read before the failed commit restored
+        # "old-secret" and left no earlier key to fall back to.
+        assert await store._decrypt(row, "proposed-new-secret") == "ghp_aaa"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_read_across_two_rotations_still_reads(tmp_path: Path) -> None:
+    """A read that saw the original row while two rotations went by keeps a key for it."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="first-secret")
+        await store.set("github", "token", "ghp_aaa")
+        original = await cache.get_credential("github", "token")
+        await store.rotate_master_key(new_key="second-secret")
+        await store.rotate_master_key(new_key="third-secret")
+        await cache.set_credential("github", "token", original)  # as the slow read saw it
+        assert await store.get("github", "token") == "ghp_aaa"
     finally:
         await cache.close()

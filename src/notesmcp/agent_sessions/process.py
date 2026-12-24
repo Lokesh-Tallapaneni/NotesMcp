@@ -134,11 +134,20 @@ class ChildProcess:
             return None
         if item is _EOF:
             self._lines.put(_EOF)
-            proc = self._proc
-            returncode = proc.wait(timeout=5) if proc is not None else None
-            raise ChildExitedError(returncode, self.stderr_tail())
+            raise ChildExitedError(self._exit_code(), self.stderr_tail())
         assert isinstance(item, str)
         return item
+
+    def _exit_code(self) -> int | None:
+        """The return code of a child that closed its output; None while it is still exiting
+        (shutting its own MCP children down), which is no reason to fail differently."""
+        proc = self._proc
+        if proc is None:
+            return None
+        try:
+            return proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            return None
 
     def close_stdin(self) -> None:
         """Close the child's input; skipped while a write is stuck in it (a child that stopped

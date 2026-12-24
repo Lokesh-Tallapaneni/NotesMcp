@@ -42,12 +42,12 @@ def test_get_api_sources_returns_card_list() -> None:
     assert any(card["name"] == "local" for card in body["items"])
 
 
-# ``/api/v1/sources/{name}/sync`` (web/api/backends.py) answers for registered remote providers
-# and provider families only; any other name is a 404.
+# ``POST /api/v1/sources/sync`` syncs every source or the one named; a name no source has is a
+# 404 that names it (not the 404 of a route that does not exist).
 def test_post_api_sources_sync_unknown_returns_404() -> None:
     c = _build_app_client()
-    r = c.post("/api/v1/sources/nope/sync")
-    assert r.status_code == 404
+    r = c.post("/api/v1/sources/sync", json={"source": "nope"})
+    assert r.status_code == 404 and "nope" in r.json()["message"]
 
 
 def test_dashboard_sync_endpoint_is_gone() -> None:

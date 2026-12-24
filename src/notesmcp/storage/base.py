@@ -111,6 +111,10 @@ class DriverBase(ABC, Generic[C]):
         self._writer: C | None = None
         self._readers: ReaderPool[C] | None = None
         self._tx_lock = asyncio.Lock()
+        self._schema_ceiling: int | None = None
+
+    def expect_schema_at_most(self, version: int) -> None:
+        self._schema_ceiling = version
 
     # --- what a driver supplies -------------------------------------------------------------
 

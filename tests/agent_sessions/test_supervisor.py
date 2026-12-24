@@ -509,6 +509,18 @@ async def test_missing_program_fails_once(env: Env) -> None:
     assert len(script.configs) == 1
 
 
+async def test_a_start_that_fails_unexpectedly_still_stops_the_runtime(env: Env) -> None:
+    """A start that dies of anything but a TurnError (a setup answer without its session id)
+    once left the child and its MCP servers running until the next server start (S8-02)."""
+    script = Script(start_error=KeyError("sessionId"))
+    await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: script.stopped >= 1)
+    assert len(script.configs) == 1
+
+
 async def test_missing_working_folder_fails(env: Env) -> None:
     agent = await env.add_agent("Planner", workdir=str(env.tmp / "gone"))
     sup = env.make_supervisor()
@@ -2315,3 +2327,55 @@ async def test_with_nobody_listening_no_process_tree_is_read(
     await until(lambda: any(list(w.running()) for w, _ in sup._workers.values()))
     await asyncio.sleep(0.2)
     assert reads == [] and not any(e.get("type") == "agent_usage" for e in seen)
+
+
+async def test_a_restart_whose_change_is_refused_starts_the_agent_again(env: Env) -> None:
+    """The change runs while the agent is stopped; when it is refused, the agent comes back on
+    its old settings instead of staying down."""
+    agent = await env.add_agent("Planner", Script())
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+
+    async def refused() -> None:
+        raise ValueError("name taken")
+
+    with pytest.raises(ValueError, match="name taken"):
+        await sup.restart_agent(agent, before_start=refused)
+    await until(lambda: sup.state_of(agent) == "idle")
+
+
+async def test_a_refused_restart_does_not_undo_a_stop_that_came_meanwhile(env: Env) -> None:
+    """Stop turns the agent off while the change waits; the refusal must not start it again."""
+    agent = await env.add_agent("Planner", Script())
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+
+    async def stopped_then_refused() -> None:
+        await sup.stop_agent(agent)
+        raise ValueError("name taken")
+
+    with pytest.raises(ValueError, match="name taken"):
+        await sup.restart_agent(agent, before_start=stopped_then_refused)
+    await asyncio.sleep(0.2)
+    assert agent not in sup._workers
+
+
+async def test_a_failed_relaunch_keeps_the_refusal_as_the_error(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await env.add_agent("Planner", Script())
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+
+    async def refused() -> None:
+        raise ValueError("name taken")
+
+    async def launch_fails(agent_id: str) -> None:
+        raise RuntimeError("runtime missing")
+
+    monkeypatch.setattr(sup, "_launch", launch_fails)
+    with pytest.raises(ValueError, match="name taken"):
+        await sup.restart_agent(agent, before_start=refused)

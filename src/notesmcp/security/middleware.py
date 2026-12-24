@@ -20,7 +20,6 @@ from urllib.parse import quote, urlparse
 from veloce import RedirectResponse, Request, Response, WebSocket
 
 from notesmcp.core.paths import DESKTOP_PREFIX
-from notesmcp.security._flags import env_flag
 from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
 from notesmcp.security.errors import Forbidden, SessionExpired, error_response
 from notesmcp.security.session import COOKIE_NAME, verify
@@ -30,8 +29,6 @@ from notesmcp.security.trust import request_policy
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
 
-
-_DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 
 # Paths exempt from the ENTIRE gate: /health must stay probeable by load
 # balancers, and provider webhooks authenticate via HMAC signatures (they
@@ -122,12 +119,15 @@ def may_read_items(request: Request) -> bool:
         return True
     if getattr(request.state, "agents_present", False):
         return False
-    local = is_loopback_peer(getattr(request, "client", None), request.headers)
+    local = is_loopback_peer(
+        getattr(request, "client", None), request.headers, policy=request_policy(request)
+    )
     return local and not request_policy(request).require_auth
 
 
-def _is_disabled() -> bool:
-    return env_flag(_DISABLE_ENV)
+def _is_disabled(conn: Request | WebSocket) -> bool:
+    """The lockout escape hatch (``disable_gating``) is on."""
+    return request_policy(conn).gating_disabled
 
 
 def client_ip(request: Request | WebSocket, *, trust_proxy: bool) -> str:
@@ -227,9 +227,9 @@ _OPEN_TO_REMOTE_WITHOUT_SESSION = ("/setup", "/settings/logout")
 def network_refusal(conn: Request | WebSocket, cfg: AppSettings) -> str | None:
     """Why the IP or origin allowlist refuses ``conn`` (a request or a WebSocket), else None.
 
-    None too while gating is switched off (``NOTESMCP_DISABLE_GATING``).
+    None too while gating is switched off (``disable_gating``).
     """
-    if _is_disabled():
+    if _is_disabled(conn):
         return None
     if not ip_allowed(client_ip(conn, trust_proxy=cfg.trust_proxy_headers), cfg.allowed_ips):
         return "ip_not_allowed"
@@ -244,7 +244,7 @@ def _check(request: Request, cfg: AppSettings) -> None:
     refusal = network_refusal(request, cfg)
     if refusal is not None:
         raise Forbidden(reason=refusal)
-    remote = not is_loopback_peer(request.client, request.headers)
+    remote = not is_loopback_peer(request.client, request.headers, policy=request_policy(request))
     needs_session = cfg.require_master_key_for_dashboard or (
         (remote or cfg.agents_present) and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
     )
@@ -272,7 +272,7 @@ def build_gate(store: AppSettingsStore) -> Gate:
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if _is_disabled():
+        if _is_disabled(request):
             return await call_next(request)
 
         path = request.url.path

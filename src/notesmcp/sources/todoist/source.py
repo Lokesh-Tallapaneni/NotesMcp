@@ -95,6 +95,11 @@ _FULL_LISTED_AT = "full_listed_at"
 _FULL_LISTING_EVERY = timedelta(hours=6)
 
 
+# A Todoist task id: letters and digits (v1), digits (older ids). Hyphens and underscores are
+# allowed too; none of these can step out of the /tasks/{id} path, as ".", "/" or "?" could.
+_TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
 class TodoistSource(BaseSource):
     name = TODOIST_SPEC.name
     is_remote = True
@@ -605,6 +610,12 @@ class TodoistSource(BaseSource):
 
     async def import_remote(self, external_id: str) -> str:
         """Fetch one task and store it like a synced one; returns its id."""
+        # The id lands in the API path: anything but a Todoist id could reach another endpoint.
+        if not _TASK_ID.fullmatch(external_id):
+            raise ValidationError(
+                field="external_id",
+                reason="Use a Todoist task id, for example 6Xm5HVVgwJ3cpQ3V.",
+            )
         await self._ensure_open()
         task = await self._fetch_task(external_id)
         await self._upsert_task(task, self.identity or None)

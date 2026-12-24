@@ -40,6 +40,8 @@ class ScheduledJobs:
         self._context = context
         self.failures: Counter[str] = Counter()
         self._running: set[str] = set()
+        # Early runs asked for while another tick held the job: honoured by the next tick.
+        self._wanted_later: set[str] = set()
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -47,17 +49,28 @@ class ScheduledJobs:
 
     async def run_due(self, now: datetime, *, wanted: frozenset[str] = frozenset()) -> list[str]:
         """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run."""
+        wanted = wanted | self._wanted_later
+        self._wanted_later.clear()
+        # Claimed before the first await: a tick running meanwhile skips these instead of picking
+        # the same job and running it (and sending its webhooks) a second time.
+        candidates = [spec for spec in self._specs if spec.name not in self._running]
+        # An early run asked for a job another tick holds is kept, not dropped with this tick.
+        self._wanted_later.update(wanted - {spec.name for spec in candidates})
+        self._running.update(spec.name for spec in candidates)
         due: list[JobSpec] = []
-        for spec in self._specs:
-            if spec.name in self._running:
-                continue
-            last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
-            # A last run in the future means the clock went back: run rather than wait it out.
-            early = spec.name in wanted
-            if not early and last is not None and _not_due(datetime.fromisoformat(last), now, spec):
-                continue
-            due.append(spec)
-        self._running.update(spec.name for spec in due)
+        try:
+            for spec in candidates:
+                last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
+                # A last run in the future means the clock went back: run rather than wait it out.
+                early = spec.name in wanted
+                if early or last is None or not _not_due(datetime.fromisoformat(last), now, spec):
+                    due.append(spec)
+        except BaseException:
+            # Nothing reached a worker: every claim is freed, the early runs kept for later.
+            self._running.difference_update(spec.name for spec in candidates)
+            self._wanted_later.update(wanted & {spec.name for spec in candidates})
+            raise
+        self._running.difference_update(spec.name for spec in candidates if spec not in due)
         await asyncio.gather(*(self._run_one(spec, now) for spec in due))
         return [spec.name for spec in due]
 

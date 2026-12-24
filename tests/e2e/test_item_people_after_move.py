@@ -12,6 +12,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_held  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -26,8 +27,7 @@ def _move_while_people_load(seeded: Seeded, item_id: str, old: str, new: str) ->
         page.route(f"**/projects/{old}/people", lambda route: held.append(route))
         page.goto(f"{seeded.base_url}/item/{item_id}")
         expect(page.locator("#assignee-btn")).to_have_text("Asha")
-        while not held:
-            page.wait_for_timeout(50)
+        wait_for_held(page, held)
         with page.expect_request(f"**/projects/{new}/people"):
             page.evaluate(
                 "([id, to]) => NM.itemActions.bulk({ action: 'move', project_id: to }, [id])"

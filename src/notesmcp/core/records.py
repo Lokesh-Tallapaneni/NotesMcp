@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
 
 from notesmcp.core import limits, record_values
 
@@ -332,12 +334,30 @@ def _contains_reference(field: FieldDef) -> bool:
     return any(_contains_reference(child) for child in field.fields)
 
 
-def _no_match(pattern: str, value: str) -> bool:
-    """Whether ``value`` misses ``pattern``; a pattern Python cannot run is not judged here."""
+@functools.lru_cache(maxsize=256)
+def _pattern_adapter(pattern: str) -> TypeAdapter[str] | None:
+    """A validator for ``pattern`` on pydantic-core's linear-time engine, the one records use;
+    None for a pattern it cannot run (compile_record_model reports that one)."""
     try:
-        return re.search(pattern, value) is None
-    except re.error:
+        return TypeAdapter(Annotated[str, Field(pattern=pattern)])
+    except Exception:  # pydantic-core's SchemaError is not exported by pydantic
+        return None
+
+
+def _no_match(pattern: str, value: str) -> bool:
+    """Whether ``value`` misses ``pattern``, judged as a record's value would be.
+
+    Never Python's backtracking ``re``: a pattern like ``(a+)+$`` against a long default would
+    hold the event loop for hours.
+    """
+    adapter = _pattern_adapter(pattern)
+    if adapter is None:
         return False
+    try:
+        adapter.validate_python(value)
+    except PydanticValidationError:
+        return True
+    return False
 
 
 def _default_problem(field: FieldDef) -> str | None:

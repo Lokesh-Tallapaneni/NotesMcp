@@ -148,3 +148,16 @@ def test_s06_login_page_offers_the_choice_and_the_signed_out_notice() -> None:
     page = _client().get("/settings/login?signed_out=1")
     assert 'name="remember"' in page.text and "You are signed out." in page.text
     assert "You are signed out." not in _client().get("/settings/login").text
+
+
+def test_the_backoff_stays_at_its_cap_after_any_number_of_failures() -> None:
+    """2 ** failures overflowed a float after about 1,025 failures, and every sign-in from that
+    address then failed with a 500, the right passphrase included."""
+    from notesmcp.security import settings_auth as sroutes
+
+    sroutes._LOGIN_FAILURES.clear()
+    for n in range(1100):
+        sroutes.record_login_failure("9.9.9.9", float(n))
+    wait = sroutes.login_retry_after("9.9.9.9", 1100.0)
+    assert 0 < wait <= sroutes.LOGIN_BACKOFF_CAP_SECS
+    sroutes._LOGIN_FAILURES.clear()

@@ -46,10 +46,15 @@ def test_settings_sets_my_name() -> None:
         ({"local_assignee": "Sam", "synced_assignee": "Ana B"}, "Sam"),
         ({"local_assignee": None, "synced_assignee": "Ana B"}, "Ana B"),
         ({"local_assignee": None, "synced_assignee": None}, None),
-        ({}, None),
     ],
 )
 def test_an_items_assignee_is_local_text_or_the_sources_name(
     row: dict[str, str], name: str | None
 ) -> None:
     assert row_assignee(row) == name
+
+
+def test_a_row_read_without_the_assignee_columns_fails_loudly() -> None:
+    """A query that forgot ROW_EXTRAS once made every search hit read as unassigned (S5-01)."""
+    with pytest.raises(KeyError):
+        row_assignee({})

@@ -16,6 +16,7 @@ from typing import Final
 import httpx
 
 from notesmcp.core.paths import DESKTOP_PREFIX
+from notesmcp.core.secure_file import write_private
 from notesmcp.storage.file_lock import FileLock
 
 LOCK_FILE: Final[str] = "notesmcp.lock"
@@ -41,12 +42,11 @@ class InstanceLock:
 
     def write_runtime(self, *, port: int, token: str) -> None:
         """Tell a later launch where this app listens; written once the server accepts calls."""
-        target = self._folder / RUNTIME_FILE
-        temp = target.with_suffix(".tmp")
-        temp.write_text(
-            json.dumps({"pid": os.getpid(), "port": port, "token": token}), encoding="utf-8"
+        # It holds the token that controls the app: owner-only, like master.key.
+        write_private(
+            self._folder / RUNTIME_FILE,
+            json.dumps({"pid": os.getpid(), "port": port, "token": token}),
         )
-        os.replace(temp, target)
 
     def release(self) -> None:
         if not self._lock.held:  # released already (uninstall releases it before deleting data)

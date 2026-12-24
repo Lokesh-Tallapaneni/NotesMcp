@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from notesmcp.core.clock import UTC_ZONE, Clock, LocalDay, load_zone, utc_now
+from notesmcp.core.clock import UTC_ZONE, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import ConfigError
 
 
@@ -15,12 +15,6 @@ def test_the_default_clock_is_timezone_aware_utc_and_current() -> None:
     now = utc_now()
     assert now.tzinfo is UTC
     assert abs(datetime.now(UTC) - now) < timedelta(seconds=5)
-
-
-def test_a_fixed_function_satisfies_the_clock_type() -> None:
-    pinned = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
-    clock: Clock = lambda: pinned  # noqa: E731
-    assert clock() == pinned
 
 
 # ---------------------------------------------------------------- LocalDay

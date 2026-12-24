@@ -43,6 +43,7 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
+    follow_cursor,
     is_assigned_to_me,
     sync_tags,
 )
@@ -395,7 +396,9 @@ class AzureSource(BaseSource):
 
     async def _read_tags(self, external_id: str) -> list[str]:
         await self._ensure_open()
-        resp = await self._client.get(f"/wit/workitems/{external_id}?fields=System.Tags")
+        resp = await self._client.get(
+            f"/wit/workitems/{external_id}", params={"fields": "System.Tags"}
+        )
         body = self._client.parse_json(resp, what="azure work item fetch")
         fields = (body.get("fields") if isinstance(body, dict) else None) or {}
         raw = fields.get("System.Tags") or ""
@@ -588,15 +591,28 @@ class AzureSource(BaseSource):
         return [str(t["id"]) for t in await self._paged(url) if t.get("id")]
 
     async def _paged(self, url: str) -> list[dict[str, Any]]:
-        """Every entry of a ``$top``/``$skip`` list."""
-        found: list[dict[str, Any]] = []
-        while True:
-            resp = await self._client.get(url, params={"$top": _PAGE, "$skip": len(found)})
+        """Every entry of a ``$top``/``$skip`` list, within follow_cursor's page cap.
+
+        A full page identical to the one before means the endpoint ignored ``$skip``; reading on
+        would repeat that page forever, so it stops with an error instead.
+        """
+        previous: list[dict[str, Any]] | None = None
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+            nonlocal previous
+            skip = int(cursor or 0)
+            resp = await self._client.get(url, params={"$top": _PAGE, "$skip": skip})
             body = self._client.parse_json(resp, what="teams")
             page = [v for v in body.get("value") or [] if isinstance(v, dict)]
+            if page and page == previous:
+                raise AdapterError(backend=self.name, message=f"{url}: the next page repeats")
+            previous = page
+            return page, str(skip + len(page)) if len(page) == _PAGE else None
+
+        found: list[dict[str, Any]] = []
+        async for page in follow_cursor(fetch, backend=self.name, what=url):
             found.extend(page)
-            if len(page) < _PAGE:
-                return found
+        return found
 
     async def _mention_links(self, text: str) -> str:
         """Stored tokens as Azure mention links, which notify the person."""

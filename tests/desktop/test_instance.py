@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import stat
+import sys
 import threading
 import time
 from pathlib import Path
@@ -56,6 +58,16 @@ def test_the_runtime_file_names_the_port_and_pid(tmp_path: Path) -> None:
     lock.write_runtime(port=8765, token="abc")
     written = json.loads((tmp_path / "runtime.json").read_text(encoding="utf-8"))
     assert written["port"] == 8765 and written["token"] == "abc" and written["pid"] > 0
+    lock.release()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_the_runtime_file_is_readable_by_its_owner_only(tmp_path: Path) -> None:
+    """It holds the desktop token that controls the app (S9-10)."""
+    lock = InstanceLock.acquire(tmp_path)
+    assert lock is not None
+    lock.write_runtime(port=8765, token="abc")
+    assert stat.S_IMODE((tmp_path / "runtime.json").stat().st_mode) == 0o600
     lock.release()
 
 

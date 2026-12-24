@@ -32,3 +32,22 @@ async def test_due_ordered_task_lists_do_not_sort_in_a_temporary_tree() -> None:
             sorted_in_memory.append(" ".join(query.split())[-160:])
     assert sorted_in_memory == []
     await svc.cache.close()
+
+
+async def test_an_impossible_date_in_old_data_is_stored_on_every_backend() -> None:
+    """Old rows may hold text that only looks like a date (31 February), as a SQLite file that
+    `notesmcp db copy` moves to Postgres does. The indexes over julianday() must not make Postgres
+    refuse the row: SQLite keeps it, and julianday() reads it as no date on Postgres."""
+    svc = await make_service()
+    try:
+        item = await svc.add_item(title="old row", is_task=True)
+        for column in ("due_at", "snoozed_until"):
+            async with svc.cache.connect() as conn:
+                await conn.execute(
+                    f"UPDATE items SET {column} = ? WHERE id = ?",
+                    ("2026-02-31T10:00:00+00:00", str(item.id)),
+                )
+            row = await svc.cache.get_item_row(str(item.id))
+            assert row is not None and row[column] == "2026-02-31T10:00:00+00:00"
+    finally:
+        await svc.cache.close()

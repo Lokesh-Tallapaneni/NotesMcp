@@ -29,6 +29,7 @@ from notesmcp.services import (
     search,
     sources,
 )
+from tests.services._export import exported
 from tests.web.conftest import _build_aggregator
 
 SRC = Path(services_pkg.__file__).resolve().parent.parent
@@ -337,10 +338,10 @@ async def test_pins_need_a_real_item_and_unpinning_is_harmless(agg: AggregatorSe
     item = await _item(agg)
     await pins.pin(agg, item)
     await pins.pin(agg, item)
-    assert await pins.pinned_ids(agg) == [item]
+    assert list(await pins.pinned_among(agg, [item])) == [item]
     await pins.unpin(agg, item)
     await pins.unpin(agg, item)
-    assert await pins.pinned_ids(agg) == []
+    assert await pins.pinned_among(agg, [item]) == {}
     with pytest.raises(NotFoundError):
         await pins.pin(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ")
 
@@ -439,7 +440,7 @@ async def test_attachments_need_a_real_item(agg: AggregatorService, tmp_path: Pa
 
 async def test_export_omits_payloads_and_names_the_file(agg: AggregatorService) -> None:
     await _item(agg)
-    payload = await export.build_export(agg)
+    payload = await exported(agg)
     assert all("raw_payload" not in row for row in payload["items"])
     assert export.export_filename(agg.local_day).startswith("notesmcp-export-")
     assert export.export_bytes(payload).startswith(b"{")

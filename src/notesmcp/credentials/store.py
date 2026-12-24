@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 # One random PBKDF2 salt per install: every row is written with it, so the key is derived once.
 _SALT_KEY = "credential_kdf_salt"
 _V2_PREFIX = b"\x02"
+# Earlier keys kept for reads that began before a rotation committed.
+_EARLIER_KEYS_KEPT = 4
 
 
 def _salt_of(ciphertext: bytes) -> bytes | None:
@@ -53,6 +55,10 @@ class CredentialStore:
         self._rotation_lock = asyncio.Lock()
         self._derived_for: str | None = None
         self._salt: bytes | None = None
+        # Keys before the last few rotations, newest first, in memory only: a new key is in use
+        # before its rotation commits, so a slow reader on another connection may still see rows
+        # under an earlier one, across more than one rotation.
+        self._earlier_keys: list[str] = []
 
     @property
     def is_locked(self) -> bool:
@@ -88,14 +94,18 @@ class CredentialStore:
         return mk
 
     async def set(self, source: str, key: str, value: str) -> None:
-        mk = await self._ready_key()
-        ct = encrypt(value, master_key=mk, salt=await self._install_salt())
-        await self._cache.set_credential(source, key, ct)
+        await self._ready_key()  # the slow derivations, before taking the writer
+        # Encrypted and written in one transaction, which a rotation's cannot interleave with:
+        # a value encrypted under the old key never lands after a rotation commits.
+        async with self._cache.transaction():
+            mk = await self._ready_key()
+            ct = encrypt(value, master_key=mk, salt=await self._install_salt())
+            await self._cache.set_credential(source, key, ct)
 
     async def get(self, source: str, key: str) -> str | None:
         mk = await self._ready_key()
         ciphertext = await self._cache.get_credential(source, key)
-        return None if ciphertext is None else decrypt(ciphertext, master_key=mk)
+        return None if ciphertext is None else await self._decrypt(ciphertext, mk)
 
     async def delete(self, source: str, key: str) -> None:
         self._require_key()
@@ -116,7 +126,7 @@ class CredentialStore:
         readable: dict[str, str] = {}
         for _, key, ciphertext in await self._cache.list_credential_rows(source):
             try:
-                readable[key] = decrypt(ciphertext, master_key=mk)
+                readable[key] = await self._decrypt(ciphertext, mk)
             except CredentialsUnreadableError:
                 logger.warning(
                     "saved_credential_unreadable", extra={"source": source, "field": key}
@@ -126,7 +136,25 @@ class CredentialStore:
     async def list_for(self, source: str) -> dict[str, str]:
         mk = await self._ready_key()
         rows = await self._cache.list_credential_rows(source)
-        return {k: decrypt(ct, master_key=mk) for (_, k, ct) in rows}
+        return {k: await self._decrypt(ct, mk) for (_, k, ct) in rows}
+
+    async def _decrypt(self, ciphertext: bytes, captured: str) -> str:
+        """A row under one of the keys this store holds: the one the read started with, the one
+        current now (a rotation that failed at commit put the old one back meanwhile), or one
+        before the last rotations (a row read before they committed). Each key is derived off
+        the event loop first, so a key not derived yet never stalls it."""
+        candidates = (captured, self._master_key, *self._earlier_keys)
+        keys = dict.fromkeys(k for k in candidates if k)
+        unreadable: CredentialsUnreadableError | None = None
+        for key in keys:
+            if key != captured:  # the read's own key was derived by _ready_key already
+                await derive_key_off_loop(key, _salt_of(ciphertext))
+            try:
+                return decrypt(ciphertext, master_key=key)
+            except CredentialsUnreadableError as e:
+                unreadable = unreadable or e
+        assert unreadable is not None  # captured is a key, so one was tried
+        raise unreadable
 
     async def has_credentials(self) -> bool:
         """Whether any credential is stored; works on a locked store."""
@@ -164,22 +192,30 @@ class CredentialStore:
             # Rotation also draws a fresh salt, and rewrites legacy rows in the current format.
             salt = new_salt()
             await derive_key_off_loop(new_key, salt)
-            async with self._cache.transaction():
-                rows = await self._cache.list_credential_rows()
-                # Every row decrypts before anything is written: one bad row rotates nothing.
-                rewritten = [
-                    (
-                        source,
-                        key,
-                        encrypt(decrypt(ct, master_key=old), master_key=new_key, salt=salt),
+            previous = (self._master_key, self._salt, self._derived_for, list(self._earlier_keys))
+            try:
+                async with self._cache.transaction():
+                    rows = await self._cache.list_credential_rows()
+                    # Every row decrypts before anything is written: one bad row rotates nothing.
+                    rewritten = [
+                        (
+                            source,
+                            key,
+                            encrypt(decrypt(ct, master_key=old), master_key=new_key, salt=salt),
+                        )
+                        for source, key, ct in rows
+                    ]
+                    await self._cache.replace_credential_ciphertexts(rewritten)
+                    await self._cache.set_app_setting(
+                        _SALT_KEY, base64.b64encode(salt).decode("ascii")
                     )
-                    for source, key, ct in rows
-                ]
-                await self._cache.replace_credential_ciphertexts(rewritten)
-                await self._cache.set_app_setting(_SALT_KEY, base64.b64encode(salt).decode("ascii"))
-            self._master_key = new_key
-            self._salt = salt
-            self._derived_for = new_key
+                    # Swapped before the commit, so a save waiting for the writer encrypts with
+                    # the new key; put back if the commit fails.
+                    self._earlier_keys = [old, *self._earlier_keys][:_EARLIER_KEYS_KEPT]
+                    self._master_key, self._salt, self._derived_for = new_key, salt, new_key
+            except BaseException:
+                (self._master_key, self._salt, self._derived_for, self._earlier_keys) = previous
+                raise
             return len(rows)
 
 

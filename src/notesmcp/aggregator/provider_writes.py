@@ -174,8 +174,7 @@ class ProviderWrites(WriteBase):
         """
         row = await self._require_item(str(item_id))
         if is_local(str(row["source"])):
-            self._check_expected(row, expected_updated_at)
-            return await self._set_local_assignee(item_id, assignee)
+            return await self._set_local_assignee(item_id, assignee, expected_updated_at)
         self._require_provider_item(row, "set_assignee")
         name = validate_assignee(assignee)
         person = await self._listed_person(row, name)
@@ -241,21 +240,26 @@ class ProviderWrites(WriteBase):
         except ConflictError:
             return  # another write added the same name first
 
-    async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
-        """A local item's assignee is free text kept beside it; empty clears it."""
+    async def _set_local_assignee(
+        self, item_id: ItemId, assignee: str | None, expected_updated_at: datetime | None
+    ) -> Item:
+        """A local item's assignee is free text kept beside it; empty clears it.
+
+        Written inside the write gate, after its checks, so a refused write changes nothing.
+        """
+        iid = str(item_id)
         name = validate_assignee(assignee)
-        if name is not None:
-            await self._join_local_people(str(item_id), name)
-        if (await self._cache.get_assignees([str(item_id)])).get(str(item_id)) == name:
-            # Unchanged: the version stays, so another client's If-Match still holds.
-            return await self._enrich(row_to_item(await self._read_back(str(item_id), "assignee")))
-        await self._cache.set_assignee(str(item_id), name)
-        return await self._apply_mutation(
-            item_id,
-            op="set_assignee",
-            field_updates={"updated_at": self._clock().isoformat()},
-            remote_kwargs={},
-        )
+
+        async def build(_row: dict[str, Any]) -> dict[str, Any] | None:
+            if name is not None:
+                await self._join_local_people(iid, name)
+            if (await self._cache.get_assignees([iid])).get(iid) == name:
+                return None  # unchanged: the version stays, so another If-Match still holds
+            await self._cache.set_assignee(iid, name)
+            return {}
+
+        row = await self._edit_local(iid, expected_updated_at, build, op="set_assignee")
+        return await self._enrich(row_to_item(row))
 
     async def import_remote(self, source: str, external_id: str) -> str:
         """Store one provider item in the cache like a synced one; returns the local item id."""

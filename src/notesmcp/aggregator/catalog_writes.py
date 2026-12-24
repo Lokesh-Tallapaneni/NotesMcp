@@ -288,8 +288,10 @@ class CatalogWrites(CallerCache):
         existing = await self._cache.get_tag_by_name(new_name)
         if existing is not None:
             raise ConflictError(f"tag {new_name!r} already exists; merge into it instead")
-        await self._cache.rename_tag(tag_id, new_name)
-        change = await self._log_tag_change("rename", tag_id, {"name": [old_name, new_name]})
+        # The change and its log entry (its undo) land together or not at all.
+        async with self._cache.transaction():
+            await self._cache.rename_tag(tag_id, new_name)
+            change = await self._log_tag_change("rename", tag_id, {"name": [old_name, new_name]})
         return row_to_tag({**row, "name": new_name}), change
 
     async def update_tag(self, tag_id: str, name: str) -> tuple[Tag, int | None]:
@@ -309,26 +311,28 @@ class CatalogWrites(CallerCache):
         into = await self._cache.get_tag_row(into_id)
         if into is None:
             raise NotFoundError(f"tag not found: {into_id}")
-        carried, gained = await self._cache.merge_tag(tag_id, into_id)
-        change = await self._log_tag_change(
-            "merge",
-            tag_id,
-            {
-                "name": [str(row["name"]), str(into["name"])],
-                "tag_id": [tag_id, into_id],
-                "items": [carried, gained],
-            },
-        )
+        async with self._cache.transaction():
+            carried, gained = await self._cache.merge_tag(tag_id, into_id)
+            change = await self._log_tag_change(
+                "merge",
+                tag_id,
+                {
+                    "name": [str(row["name"]), str(into["name"])],
+                    "tag_id": [tag_id, into_id],
+                    "items": [carried, gained],
+                },
+            )
         return row_to_tag(into), change
 
     async def delete_tag(self, tag_id: str) -> int:
         """Remove a local tag from every item; answers the logged change."""
         row = await self._require_local_tag(tag_id)
         await guard(self._cache, "delete_tag", item_id=f"tag:{tag_id}", synced=False, is_note=False)
-        carried = await self._cache.delete_tag(tag_id)
-        return await self._log_tag_change(
-            "delete", tag_id, {"name": [str(row["name"]), None], "items": [carried, []]}
-        )
+        async with self._cache.transaction():
+            carried = await self._cache.delete_tag(tag_id)
+            return await self._log_tag_change(
+                "delete", tag_id, {"name": [str(row["name"]), None], "items": [carried, []]}
+            )
 
     async def _revert_tag_change(self, change: dict[str, Any], diff: dict[str, Any]) -> None:
         """Undo a logged tag rename, merge or delete, refusing when it would clobber later work.

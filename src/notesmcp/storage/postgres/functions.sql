@@ -9,13 +9,19 @@ CREATE COLLATION IF NOT EXISTS nocase
 
 -- A value without an offset is UTC, as in SQLite, so the answer never depends on the session's
 -- zone; that makes it IMMUTABLE, and julianday(due_at) and julianday(snoozed_until) indexable.
+-- Text that only looks like a date (31 February) is no date, not an error that would refuse
+-- the whole row: pg_input_is_valid (PG 16+) checks before the cast.
+-- It is in indexes (migration 0080): a change to its answers ships a migration that rebuilds
+-- them, as 0084 does; tests/storage/test_indexed_functions.py holds every change to that.
 CREATE OR REPLACE FUNCTION julianday(value text) RETURNS double precision
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT CASE
     WHEN value !~ '^\d{4}-\d{2}-\d{2}' THEN NULL
-    WHEN value ~ '\d{2}:\d{2}(:\d{2}(\.\d*)?)?\s*([Zz]|[+-]\d{2}(:?\d{2})?)$'
-      THEN EXTRACT(EPOCH FROM value::timestamptz)::double precision / 86400.0 + 2440587.5
-    ELSE EXTRACT(EPOCH FROM value::timestamp)::double precision / 86400.0 + 2440587.5
+    WHEN value ~ '\d{2}:\d{2}(:\d{2}(\.\d*)?)?\s*([Zz]|[+-]\d{2}(:?\d{2})?)$' THEN
+      CASE WHEN pg_input_is_valid(value, 'timestamptz')
+        THEN EXTRACT(EPOCH FROM value::timestamptz)::double precision / 86400.0 + 2440587.5 END
+    WHEN pg_input_is_valid(value, 'timestamp')
+      THEN EXTRACT(EPOCH FROM value::timestamp)::double precision / 86400.0 + 2440587.5
   END
 $$;
 
@@ -82,7 +88,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION local_strftime(value text, fmt text, zone text) RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN value ~ '^\d{4}-\d{2}-\d{2}'
+  -- Text that only looks like a date (31 February) is no date, as julianday reads it.
+  SELECT CASE WHEN value ~ '^\d{4}-\d{2}-\d{2}' AND pg_input_is_valid(value, 'timestamptz')
     THEN to_char(value::timestamptz AT TIME ZONE zone, notesmcp_to_char_pattern(fmt)) END
 $$;
 

@@ -183,10 +183,6 @@ _LOOKALIKES: Final = str.maketrans(
 )
 
 
-def _name_key(name: str) -> str:
-    return " ".join(name.casefold().split())
-
-
 def _name_words(name: str) -> tuple[str, ...]:
     """The words a reader sees in ``name``, with width, case, lookalikes and punctuation folded."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
@@ -194,9 +190,22 @@ def _name_words(name: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[^\W_]+", folded))
 
 
+def _name_match(name: str) -> tuple[str, ...]:
+    """What two names are compared by: their words, or for a name of symbols only (🐍), the
+    name itself folded, so two different symbol names never read as the same."""
+    return _name_words(name) or (unicodedata.normalize("NFKC", name).casefold().strip(),)
+
+
 def _is_reserved(name: str) -> bool:
     words = _name_words(name)
     return any(words[: len(reserved)] == reserved for reserved in _RESERVED_NAMES)
+
+
+async def check_name(cache: UnifiedCache, prefix: str, display_name: str) -> None:
+    """Refuse ``display_name`` for ``prefix`` as :func:`register` would, without registering it
+    (a rename checks first, before it stops anything)."""
+    if not await chat_routing.is_owner(cache, prefix):
+        await _check_name_is_free(cache, prefix, display_name.strip())
 
 
 async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> None:
@@ -204,13 +213,20 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
 
     A keyless MCP session holds no name: it cannot prove it is the client that used one before.
     """
-    key = _name_key(name)
+    # Compared as a reader sees them, so a lookalike of another agent's name is taken too; and
+    # as @mentions read them (casefolded), so a mention can never pick the wrong agent.
+    words, folded = _name_match(name), name.casefold()
     if _is_reserved(name):
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
+    current = await cache.agents.get_agent(prefix)
+    if current is not None and current["display_name"] == name:
+        return  # its own name, unchanged: kept even where names now compare closer than before
     for other, other_name in (await cache.agents.list_keyed_agent_names(_now_iso())).items():
-        if other != prefix and _name_key(other_name) == key:
+        if other != prefix and (
+            _name_match(other_name) == words or other_name.casefold() == folded
+        ):
             raise ValidationError(
                 field="display_name", reason=f"another agent is already called {other_name!r}"
             )

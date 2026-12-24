@@ -40,7 +40,7 @@ from notesmcp.security.api_key_middleware import is_loopback_peer, keyless_mcp_a
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.middleware import agents_present, network_refusal
-from notesmcp.security.trust import TrustPolicy
+from notesmcp.security.trust import request_policy
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -89,7 +89,8 @@ async def agents_ws(ws: WebSocket) -> None:
         return
 
     token = _token_from_ws(ws)
-    loopback = is_loopback_peer(ws.client, ws.headers)
+    policy = request_policy(ws)
+    loopback = is_loopback_peer(ws.client, ws.headers, policy=policy)
     prefix: str | None = None
 
     # Accept before close so the framed 4001 / 4003 reaches the browser.
@@ -106,10 +107,12 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
             return
         prefix = key.prefix
-    elif loopback and not TrustPolicy.from_env().require_auth:
+    elif loopback and not policy.require_auth:
         # Same trust model as the HTTP gate — loopback callers without a key fall back to the
         # reserved identity, unless a web page is the one asking (browsers always send Origin).
-        reason = host_refusal(ws.headers) or cross_site_refusal(ws.headers)
+        reason = host_refusal(ws.headers, allowed=policy.allowed_hosts) or cross_site_refusal(
+            ws.headers
+        )
         if reason is not None:
             await ws.accept()
             await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="browser_request_refused")

@@ -108,3 +108,9 @@ def test_generate_produces_distinct_high_entropy_secrets() -> None:
     a, b = mk.generate(), mk.generate()
     assert a != b
     assert 40 <= len(a) <= 48
+
+
+def test_the_key_never_shows_in_its_repr() -> None:
+    """A traceback with locals or an f-string {mk!r} printed it (S7-13)."""
+    key = mk.MasterKey(value="s3cret-value", source="env", path=None)
+    assert "s3cret-value" not in repr(key) and "env" in repr(key)
