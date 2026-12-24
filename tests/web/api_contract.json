@@ -1641,7 +1641,7 @@
     "path:rule*"
    ],
    "body": [
-    "enabled"
+    "enabled*"
    ],
    "response": [
     "rules"
@@ -1979,7 +1979,7 @@
     "path:chat_id*"
    ],
    "body": [
-    "allow"
+    "allow*"
    ],
    "response": [
     "allow"
@@ -2555,7 +2555,7 @@
     "path:item_id*"
    ],
    "body": [
-    "checked",
+    "checked*",
     "expected_updated_at",
     "line*"
    ],
@@ -3061,7 +3061,7 @@
     "path:project_id*"
    ],
    "body": [
-    "starred"
+    "starred*"
    ],
    "response": [
     "id",
@@ -3122,8 +3122,8 @@
    "body": [
     "allowed_ips*",
     "allowed_origins*",
-    "require_master_key_for_dashboard",
-    "trust_proxy_headers"
+    "require_master_key_for_dashboard*",
+    "trust_proxy_headers*"
    ],
    "response": [
     "allowed_ips",
@@ -3156,7 +3156,7 @@
   "PUT /api/v1/settings/start-at-sign-in": {
    "params": [],
    "body": [
-    "enabled"
+    "enabled*"
    ],
    "response": [
     "enabled"

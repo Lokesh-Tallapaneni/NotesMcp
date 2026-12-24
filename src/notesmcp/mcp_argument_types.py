@@ -4,8 +4,8 @@ Since Veloce 0.25 a route tool's binding error goes through the app's
 ``RequestValidationError`` handler, so the shape is already ``{code, message, details}``; but
 binding stops at the first wrong argument and its message repeats the name ("Invalid value for
 limit: ..."). Running Veloce's per-argument coercion here, with the same rules, refuses every
-wrong-typed argument in one answer, so an agent fixes them all in one retry. A body flag that
-is not a JSON boolean is refused earlier and alone (``mcp_surface._require_booleans``).
+wrong-typed argument in one answer, so an agent fixes them all in one retry (a body flag that is
+not a JSON boolean among them: ``web.deps.Flag`` is a ``StrictBool``).
 """
 
 from __future__ import annotations

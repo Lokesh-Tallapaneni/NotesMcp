@@ -30,7 +30,7 @@ from notesmcp.services.settings import (
 )
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import if_match, send_etag
-from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
+from notesmcp.web.deps import Agg, RequiredFlag, needs_person, needs_scope
 from notesmcp.web.schemas import (
     AppearanceResponse,
     DatabaseInfoResponse,
@@ -159,8 +159,8 @@ async def settings_security_put(
     request: Request,
     allowed_origins: Annotated[list[str], Body(embed=True)],
     allowed_ips: Annotated[list[str], Body(embed=True)],
-    require_master_key_for_dashboard: Annotated[Flag, Body(embed=True)],
-    trust_proxy_headers: Annotated[Flag, Body(embed=True)],
+    require_master_key_for_dashboard: Annotated[RequiredFlag, Body(embed=True)],
+    trust_proxy_headers: Annotated[RequiredFlag, Body(embed=True)],
 ) -> SecuritySettingsResponse:
     from notesmcp.security.middleware import client_ip, request_origin
 
@@ -171,13 +171,11 @@ async def settings_security_put(
             raise PreconditionFailedError(
                 resource_id="security", current_updated_at=None, kind="settings"
             )
-    trust_proxy = read_flag(trust_proxy_headers, "trust_proxy_headers")
+    trust_proxy = trust_proxy_headers
     cfg = build_security_settings(
         allowed_origins=allowed_origins,
         allowed_ips=allowed_ips,
-        require_master_key_for_dashboard=read_flag(
-            require_master_key_for_dashboard, "require_master_key_for_dashboard"
-        ),
+        require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy,
         client_ip=client_ip(request, trust_proxy=trust_proxy),
         client_origin=request_origin(request),
