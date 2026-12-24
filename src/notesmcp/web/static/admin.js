@@ -267,7 +267,8 @@
     var list = open ? '<ul class="meta prose s-7a21c6a" data-repeat-list>' + items.map(function (x) { return "<li>" + itemRef(x) + "</li>"; }).join("") + "</ul>" : "";
     return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta prose s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + " " + toggle + "</div>" + list + '</div><span class="meta nums">' + time + "</span></div>";
   }
-  function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  // The server's day, as the group heading (NM.day) names it.
+  function dayKey(iso) { return NM.dayKey(new Date(iso)); }
   function renderFeed() {
     var ev = state.feed;
     // No counts on the tabs: the feed loads 50 at a time, so any number would be of the loaded part only.
@@ -291,7 +292,7 @@
     host.innerHTML = NM.groupRepeats(shown, keyOf).map(function (g) {
       var e = g.items[0], k = dayKey(e.at), head = "";
       if (k !== last) { last = k; head = '<div class="group-head"><span>' + NM.esc(NM.day(e.at)) + "</span></div>"; }
-      var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      var time = NM.clockIn(new Date(e.at));
       if (g.items.length > 1) return head + repeatRow(g.items, time);
       if (e.refused) {
         var did = NM.TRIED[e.op.split(":")[1]] || "change";

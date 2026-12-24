@@ -196,7 +196,7 @@
   function wireOffline() {
     var bar = document.getElementById("offline");
     if (!bar) return;
-    var loaded = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    var loaded = NM.clockIn(new Date());
     function show(offline) {
       bar.hidden = !offline;
       document.getElementById("offline-since").textContent = offline ? "Showing what was loaded at " + loaded + ". " : "";

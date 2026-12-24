@@ -137,7 +137,7 @@
         if (mine !== seq) return;
         var r = found[0], project = found[1];
         if (r) {
-          var at = p.timeWord ? " " + new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+          var at = p.timeWord ? " " + NM.clockIn(new Date(r.iso)) : "";
           chips.unshift(chip(undo, "Due " + NM.esc(NM.day(r.iso)) + NM.esc(at), "date"));
         }
         if (project) chips.push(chip("project:" + p.projectWord.toLowerCase(), "Project " + NM.esc(project.path), "project", project.path));

@@ -945,7 +945,7 @@
     if (!host || !def) return;
     var shown = hist.items.filter(function (c) { return hist.who === "all" || histKind(c) === hist.who; });
     host.innerHTML = shown.length ? shown.map(function (c) {
-      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(new Date(c.at).toLocaleString()) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
+      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(NM.day(c.at) + " " + NM.clockIn(new Date(c.at))) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
     }).join("") : '<p class="muted">' + (hist.items.length ? "Nothing from " + hist.who + "." : "No changes recorded.") + "</p>";
     $("rec-hist-more").hidden = !hist.next;
   }
@@ -956,7 +956,7 @@
   function subLine(page) {
     var last = hist.items[0], who = last && NM.actorName(last);
     return '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "") +
-      (last ? ' · <span title="' + esc(new Date(last.at).toLocaleString()) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
+      (last ? ' · <span title="' + esc(NM.day(last.at) + " " + NM.clockIn(new Date(last.at))) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
   }
   function loadHistory(page, cursor) {
     return NM.server.records.history(recordId, 50, cursor).then(function (h) {
