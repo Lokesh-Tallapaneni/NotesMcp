@@ -53,6 +53,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "delete_attachment": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": null
+  },
   "delete_link": {
     "readOnlyHint": false,
     "destructiveHint": true,
@@ -137,6 +143,12 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
+  "list_item_attachments": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "list_links": {
     "readOnlyHint": true,
     "destructiveHint": false,
@@ -155,7 +167,19 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
+  "list_project_updates": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "list_projects": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "list_record_comments": {
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
@@ -178,6 +202,12 @@
     "destructiveHint": false,
     "idempotentHint": true,
     "openWorldHint": false
+  },
+  "post_project_update": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
   },
   "receive_messages": {
     "readOnlyHint": false,

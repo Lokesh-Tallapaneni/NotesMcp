@@ -59,21 +59,22 @@ class ChangesMixin(CacheHost):
         request_id: str | None,
         by_agent: bool,
         diff: dict[str, Any] | None = None,
+        accepted: bool = False,
     ) -> int:
         """Append one row to the change log and answer its id (the ``prune_change_log`` job drops
         old ones).
 
-        A reviewable change made in the same request, by the same key, to the same item as an
-        earlier one still awaiting review is folded into that row, so one ``update_item`` that
-        sets several fields is one entry to accept or revert.
+        A reviewable change in the same request, by the same key, to the same item as one still
+        awaiting review folds into that row: one ``update_item`` is one entry to review.
+        ``accepted`` logs it as already accepted (and folds into an accepted row instead).
         """
         db = self._db
         now = datetime.now(UTC)
         if diff and request_id and not op.startswith("refused:"):
+            state = "review_state = 'accepted'" if accepted else "reviewed_at IS NULL"
             async with db.query(
-                "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? "
-                "AND actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL "
-                "ORDER BY id DESC LIMIT 1",
+                "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? AND "
+                f"actor_prefix = ? AND {state} AND diff IS NOT NULL ORDER BY id DESC LIMIT 1",
                 (item_id, request_id, actor_prefix),
             ) as cur:
                 earlier = await cur.fetchone()
@@ -90,8 +91,9 @@ class ChangesMixin(CacheHost):
                 return int(earlier["id"])
         await db.execute(
             "INSERT INTO item_changes "
-            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent, "
+            "reviewed_at, review_state) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 item_id,
                 op,
@@ -101,6 +103,8 @@ class ChangesMixin(CacheHost):
                 now.isoformat(),
                 json.dumps(diff) if diff else None,
                 int(by_agent),
+                now.isoformat() if accepted else None,
+                "accepted" if accepted else None,
             ),
         )
         # Under the write lock, so the newest row for this item is the one just written.

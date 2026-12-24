@@ -41,6 +41,7 @@ def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None
         "hold_synced_edits": True,
         "hold_deletes": False,
         "agents_create_notes": True,
+        "accept_agent_changes": False,
     }
     _set(client, "hold_deletes", True)
     assert _rules(client)["hold_deletes"] is True
@@ -213,3 +214,61 @@ def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClien
     project = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     assert _held(client, svc.delete_tag(tag_id(client, "old", H))) is None
     assert _held(client, svc.archive_project(project)) is None
+
+
+def _agent_token(client: TestClient, scope: str = "write") -> str:  # noqa: F811
+    cache = client.app.state.service.cache
+    return asyncio.run(ak.mint(cache, label="claude", scope=scope, kind="agent")).token
+
+
+def _pending(client: TestClient) -> int:  # noqa: F811
+    return asyncio.run(client.app.state.service.cache.count_unreviewed_changes())
+
+
+def test_an_agents_changes_wait_for_review_until_the_owner_lets_them_through(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """Every agent edit waited in Review; there was no way to keep an agent's work as it goes."""
+    item = client.post("/api/v1/items", json={"title": "Draft"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "Draft 2"}, headers=agent).status_code
+        == 200
+    )
+    assert _pending(client) == 1
+    _set(client, "accept_agent_changes", True)
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "Draft 3"}, headers=agent).status_code
+        == 200
+    )
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"body": "more"}, headers=agent).status_code
+        == 200
+    )
+    assert _pending(client) == 1  # only the change made before the rule
+    history = client.get(f"/api/v1/changes?item_id={item}&limit=20", headers=H).json()["items"]
+    kept = [e for e in history if e["actor"] == "claude" and e["op"] == "update_item"]
+    assert len(kept) == 3  # still in History, with who made them
+
+
+def test_a_hold_rule_still_refuses_what_auto_accept_would_keep(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "Keep", "is_task": True}, headers=H).json()
+    _set(client, "accept_agent_changes", True)
+    _set(client, "hold_deletes", True)
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    r = client.patch(f"/api/v1/items/{item['id']}", json={"archived": True}, headers=agent)
+    assert r.status_code == 403 and "held by your rule" in r.text
+
+
+def test_an_agent_key_cannot_switch_the_rules_even_with_admin(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """An agent with an admin key could let its own changes skip review."""
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client, 'admin')}"}
+    r = client.patch(
+        "/api/v1/agent-rules/accept_agent_changes", json={"enabled": True}, headers=agent
+    )
+    assert r.status_code == 403
+    assert _rules(client)["accept_agent_changes"] is False

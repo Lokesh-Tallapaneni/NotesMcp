@@ -8,6 +8,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from notesmcp.aggregator.agent_rules import accepts_agent_changes
 from notesmcp.core.sync_changes import DIFF_FIELDS
 from notesmcp.security.scope import (
     ScopeError,
@@ -244,14 +245,17 @@ async def _record_change(
         if diff is None:
             return  # nothing a person could review changed, so there is nothing to log
     actor = current_actor()
+    by_agent = is_agent(actor)
     await self._cache.record_item_change(
         item_id=item_id,
         op=op,
         actor_prefix=actor.prefix if actor else "system",
         actor_label=actor.label if actor else "system",
         request_id=current_request_id(),
-        by_agent=is_agent(actor),
+        by_agent=by_agent,
         diff=diff,
+        # The owner's rule keeps an agent's change as made: logged as accepted, never queued.
+        accepted=by_agent and diff is not None and await accepts_agent_changes(self._cache),
     )
 
 

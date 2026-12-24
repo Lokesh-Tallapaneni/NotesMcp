@@ -209,10 +209,12 @@ async def edit_comment(
 
 async def delete_comment(
     agg: AggregatorService, target: CommentTarget, target_id: str, comment_id: str
-) -> None:
-    """Delete a kept comment; it can be restored until its target is purged."""
-    await _own_comment(agg, target, target_id, comment_id, deleted=False)
+) -> CommentView:
+    """Delete a kept comment and answer it as it was; it can be restored until its target is
+    purged."""
+    found = await _own_comment(agg, target, target_id, comment_id, deleted=False)
     await agg.cache.set_kept_comment_deleted(comment_id, _now(agg))
+    return comment_view(found)
 
 
 async def restore_comment(
