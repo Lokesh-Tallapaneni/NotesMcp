@@ -188,6 +188,7 @@ def _walk(base: str, token: str, width: int) -> dict[str, Any]:
         steps.get_by_role("button", name="Claude Code").click()
         out["local_text"] = steps.locator("[data-ai-text]").inner_text()
         steps.get_by_role("button", name="Another computer").click()
+        steps.get_by_role("button", name="Make a key for Claude Code").wait_for()
         steps.get_by_label("Apply its changes without review").check()
         steps.get_by_role("button", name="Cursor").click()
         steps.get_by_role("button", name="Make a key for Cursor").click()

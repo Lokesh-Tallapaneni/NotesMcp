@@ -24,6 +24,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         page.wait_for_selector("#capture-input")
         box = page.locator("#capture-input")
+        expect(page.locator("#act .empty")).to_be_visible()  # Today is drawn, not its skeleton
         before = page.locator("#act").bounding_box()
         box.fill("Call Sam fri #payments !high every week")
         chips = page.locator("#capture-chips .chip")

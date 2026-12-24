@@ -125,7 +125,7 @@
         host.querySelector("[data-ai-place]").setAttribute("data-ai-place", place);
         host.querySelector("[data-ai-help]").textContent = AI_HELP[place];
         host.querySelector("[data-ai-remote-only]").hidden = place !== "there";
-        NM.ink.sync(host);
+        if (NM.ink) NM.ink.sync(host); // the first-run steps load without the page shell
       }
       showTool(host, clients);
       return true;

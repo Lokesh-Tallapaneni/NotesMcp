@@ -50,7 +50,8 @@
   function keepDraft() {
     var forms = saveForms();
     if (!forms.some(isChanged)) return;
-    drafts[tab] = forms.map(function (f) { return Array.prototype.map.call(f.elements, function (el) { return [el.value, el.checked]; }); });
+    // Only the fields you changed: the others show what the server has by the time you come back.
+    drafts[tab] = forms.map(function (f) { return Array.prototype.map.call(f.elements, function (el) { return changed(el) ? [el.value, el.checked] : null; }); });
   }
   function restoreDraft() {
     var forms = saveForms(), kept = drafts[tab];
@@ -69,18 +70,20 @@
     f.querySelectorAll("input[type=radio]:checked, select").forEach(function (el) { el.dispatchEvent(new Event("change", { bubbles: true })); });
     showUnsaved(f);
   }
-  /* What the form shows is now what is stored. */
+  /* What was sent is now what is stored; anything typed since the press stays, unsaved. */
   function stored(f) {
-    Array.prototype.forEach.call(f.elements, function (el) {
-      if (el.type === "checkbox" || el.type === "radio") el.defaultChecked = el.checked;
-      else if (el.tagName === "SELECT") Array.prototype.forEach.call(el.options, function (o) { o.defaultSelected = o.selected; });
-      else if ("defaultValue" in el) el.defaultValue = el.value;
+    Array.prototype.forEach.call(f.elements, function (el, i) {
+      var sent = f.nmSent[i], now = el.value;
+      if (el.type === "checkbox" || el.type === "radio") el.defaultChecked = sent[1];
+      else if (el.tagName === "SELECT") { Array.prototype.forEach.call(el.options, function (o) { o.defaultSelected = o.value === sent[0]; }); el.value = now; }
+      else if ("defaultValue" in el) el.defaultValue = sent[0];
     });
   }
   /* One request per press: the button says what it is doing and takes no second press until it is answered. */
   function working(f, word, call) {
     if (f.nmBusy) return Promise.resolve();
     var btn = f.querySelector('[type="submit"]'), label = btn.textContent;
+    f.nmSent = Array.prototype.map.call(f.elements, function (el) { return [el.value, el.checked]; });
     f.nmBusy = true; btn.style.minWidth = btn.offsetWidth + "px"; btn.disabled = true; btn.textContent = word;
     var done = function () { f.nmBusy = false; btn.style.minWidth = ""; btn.disabled = false; btn.textContent = label; if (f.hasAttribute("data-save") && f.isConnected) showUnsaved(f); };
     return call().then(function (r) { done(); return r; }, function (err) { done(); throw err; });
@@ -721,7 +724,7 @@
       var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
       save("Testing…", function () { return S.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }); });
     } else if (f.id === "me-form") {
-      save("Saving…", function () { return S.setMe(el.name.value).then(function (r) { el.name.value = r.name; stored(f); NM.toast(r.name ? "Saved: your name" : "Cleared: your name"); }); });
+      save("Saving…", function () { return S.setMe(el.name.value).then(function (r) { stored(f); if (!changed(el.name)) el.name.value = r.name; el.name.defaultValue = r.name; NM.toast(r.name ? "Saved: your name" : "Cleared: your name"); }); });
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
       save("Saving…", function () { return S.saveSecurity({ allowed_origins: lines(el.origins.value), allowed_ips: lines(el.ips.value), require_master_key_for_dashboard: el.gate.value === "signed-in", trust_proxy_headers: el.proxy.checked }).then(function () { stored(f); NM.toast("Saved: who has to sign in"); }); });

@@ -61,10 +61,12 @@ def _peek(seeded: Seeded) -> dict[str, Any]:
         before = page.evaluate(width)
         page.keyboard.press("j")
         out = {"closed_at_first": page.locator("#peek").is_hidden()}
+        here = page.evaluate(FOCUSED)
+        assert here, "j puts the focus on a row"
         page.keyboard.press("Space")
         expect(page.locator("#peek")).to_be_visible()
         out["same_width"] = page.evaluate(width) == before
-        here = page.evaluate(FOCUSED)
+        out["row_keeps_focus_open"] = page.evaluate(FOCUSED) == here
         page.keyboard.press("Escape")
         out["escape_closes"] = page.locator("#peek").is_hidden()
         out["row_keeps_focus"] = page.evaluate(FOCUSED) == here

@@ -28,7 +28,8 @@ class ReviewActionsViewModelTest {
 
         override suspend fun revert(changeId: Long): AppResult<Unit> = result.also { calls += "revert $changeId" }
 
-        override suspend fun restore(changeId: Long): AppResult<Unit> = result.also { calls += "restore $changeId" }
+        override suspend fun restore(changeId: Long, kept: Boolean): AppResult<Unit> =
+            result.also { calls += "restore $changeId kept=$kept" }
 
         override suspend fun acceptAll(upToId: Long): AppResult<Unit> = result.also { calls += "all up to $upToId" }
     }
@@ -66,9 +67,19 @@ class ReviewActionsViewModelTest {
         model.onEvent(ReviewActionsEvent.Accept(1, "Pay rent"))
         val kept = model.state.value.notice as ReviewNotice.Accepted
         assertEquals(listOf(1L), kept.changeIds)
-        model.onEvent(ReviewActionsEvent.Restore(kept.changeIds))
-        assertEquals(listOf("accept 1", "restore 1"), reviewer.calls)
+        model.onEvent(ReviewActionsEvent.Restore(kept.changeIds, kept = true))
+        assertEquals(listOf("accept 1", "restore 1 kept=true"), reviewer.calls)
         assertEquals(null, model.state.value.notice)
+    }
+
+    @Test
+    fun `a change somebody else reviewed first offers no undo`() = runTest {
+        reviewer.result = AppResult.Failure(AppError.AlreadyReviewed)
+        val model = model()
+        model.onEvent(ReviewActionsEvent.Accept(1, "Pay rent"))
+        assertEquals(emptyList<Long>(), (model.state.value.notice as ReviewNotice.Accepted).changeIds)
+        model.onEvent(ReviewActionsEvent.Revert(2, "Buy milk"))
+        assertEquals(emptyList<Long>(), (model.state.value.notice as ReviewNotice.Reverted).changeIds)
     }
 
     @Test
@@ -76,8 +87,8 @@ class ReviewActionsViewModelTest {
         val model = model()
         model.onEvent(ReviewActionsEvent.Revert(2, "Buy milk"))
         assertEquals(listOf(2L), (model.state.value.notice as ReviewNotice.Reverted).changeIds)
-        model.onEvent(ReviewActionsEvent.Restore(listOf(2)))
-        assertEquals(listOf("revert 2", "restore 2"), reviewer.calls)
+        model.onEvent(ReviewActionsEvent.Restore(listOf(2), kept = false))
+        assertEquals(listOf("revert 2", "restore 2 kept=false"), reviewer.calls)
         assertEquals(null, model.state.value.notice)
     }
 

@@ -284,8 +284,8 @@
     state.layout = layout;
     syncLayout();
     renderSheet();
-    renderList();
     writeAddress();
+    renderList();
   }
 
   function renderList() {
@@ -454,7 +454,8 @@
     });
   }
 
-  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); syncFilterCount(); writeAddress(); }
+  // The address first: the list remembers it as the way back from an item.
+  function paint() { writeAddress(); renderTabs(); renderList(); renderBulk(); syncMineControl(); syncFilterCount(); }
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#show-more")) return;
     state.shown += 100;
@@ -622,7 +623,7 @@
     if (g) {
       state.group = g.getAttribute("data-g");
       document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b === g ? "true" : "false"); });
-      renderList(); writeAddress(); return;
+      writeAddress(); renderList(); return;
     }
     // Move, Due and Tag ask their question in the palette, on the selected rows.
     var pal = e.target.closest("[data-pal]");

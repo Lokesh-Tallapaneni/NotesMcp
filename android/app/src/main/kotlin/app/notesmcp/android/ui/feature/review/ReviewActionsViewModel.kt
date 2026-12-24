@@ -51,8 +51,8 @@ sealed interface ReviewActionsEvent {
     /** Keep all, up to [upToId]: the newest change the list showed, so one that arrives later is not kept unseen. */
     data class AcceptAll(val upToId: Long) : ReviewActionsEvent
 
-    /** The Undo in a "Kept" or "Reverted" toast: the changes wait in Review again. */
-    data class Restore(val changeIds: List<Long>) : ReviewActionsEvent
+    /** The Undo in a "Kept" ([kept]) or "Reverted" toast: the changes wait in Review again. */
+    data class Restore(val changeIds: List<Long>, val kept: Boolean) : ReviewActionsEvent
 
     data object TappedUnavailable : ReviewActionsEvent
 
@@ -80,26 +80,32 @@ class ReviewActionsViewModel(
 
     fun onEvent(event: ReviewActionsEvent) {
         when (event) {
-            is ReviewActionsEvent.Accept -> run({ ReviewNotice.Accepted(it, event.title, listOf(event.changeId)) }) {
+            is ReviewActionsEvent.Accept -> run({ id, done -> ReviewNotice.Accepted(id, event.title, undoable(event.changeId, done)) }) {
                 reviewer.accept(event.changeId)
             }
-            is ReviewActionsEvent.Revert -> run({ ReviewNotice.Reverted(it, event.title, listOf(event.changeId)) }) {
+            is ReviewActionsEvent.Revert -> run({ id, done -> ReviewNotice.Reverted(id, event.title, undoable(event.changeId, done)) }) {
                 reviewer.revert(event.changeId)
             }
-            is ReviewActionsEvent.Restore -> restore(event.changeIds)
-            is ReviewActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll(event.upToId) }
+            is ReviewActionsEvent.Restore -> restore(event.changeIds, event.kept)
+            is ReviewActionsEvent.AcceptAll -> run({ id, _ -> ReviewNotice.AllAccepted(id) }) {
+                reviewer.acceptAll(event.upToId)
+            }
             ReviewActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is ReviewActionsEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
         }
     }
 
+    /** What an Undo may take back: nothing when somebody else reviewed the change first. */
+    private fun undoable(changeId: Long, done: Boolean) = if (done) listOf(changeId) else emptyList()
+
     private fun unavailable(): ReviewNotice {
         val current = state.value
         return ReviewNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
     }
 
-    private fun run(done: (Long) -> ReviewNotice, call: suspend () -> AppResult<Unit>) {
+    /** [notice] gets the toast's id and whether this review is the one that counted. */
+    private fun run(notice: (Long, Boolean) -> ReviewNotice, call: suspend () -> AppResult<Unit>) {
         val current = state.value
         if (!current.canWrite || !current.online) {
             local.update { it.copy(notice = unavailable()) }
@@ -109,7 +115,7 @@ class ReviewActionsViewModel(
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = call()
-            local.update { it.copy(busy = false, notice = noticeFor(result, done)) }
+            local.update { it.copy(busy = false, notice = noticeFor(result, notice)) }
         }
     }
 
@@ -117,7 +123,7 @@ class ReviewActionsViewModel(
      * Puts undone changes back, oldest first, so stacked changes to one item are reapplied in order. Success
      * needs no toast (the rows come back); a refusal, such as an item edited since, is shown.
      */
-    private fun restore(ids: List<Long>) {
+    private fun restore(ids: List<Long>, kept: Boolean) {
         val current = state.value
         if (!current.canWrite || !current.online) {
             local.update { it.copy(notice = unavailable()) }
@@ -125,18 +131,21 @@ class ReviewActionsViewModel(
         }
         viewModelScope.launch {
             val error = ids.reversed().mapNotNull { id ->
-                (reviewer.restore(id) as? AppResult.Failure)?.error?.takeIf { it != AppError.AlreadyReviewed }
+                (reviewer.restore(id, kept) as? AppResult.Failure)?.error?.takeIf { it != AppError.AlreadyReviewed }
             }.firstOrNull()
             local.update { it.copy(notice = error?.let { e -> ReviewNotice.Failed(nextNoticeId++, e) }) }
         }
     }
 
-    private fun noticeFor(result: AppResult<Unit>, done: (Long) -> ReviewNotice): ReviewNotice = when (result) {
-        is AppResult.Success -> done(nextNoticeId++)
+    private fun noticeFor(
+        result: AppResult<Unit>,
+        notice: (Long, Boolean) -> ReviewNotice
+    ): ReviewNotice = when (result) {
+        is AppResult.Success -> notice(nextNoticeId++, true)
         is AppResult.Failure -> when (result.error) {
             AppError.Offline -> ReviewNotice.Unavailable(nextNoticeId++, offline = true)
             // Reviewed from somewhere else in the meantime: the list refreshes and nothing is wrong.
-            AppError.AlreadyReviewed -> done(nextNoticeId++)
+            AppError.AlreadyReviewed -> notice(nextNoticeId++, false)
             else -> ReviewNotice.Failed(nextNoticeId++, result.error)
         }
     }

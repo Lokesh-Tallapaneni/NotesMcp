@@ -66,7 +66,7 @@ async def test_accept_all_clears_more_than_one_batch(
             by_agent=True,
             diff={"title": ["a", "b"]},
         )
-    assert await inbox.accept_all(agg) == 5
+    assert len(await inbox.accept_all(agg)) == 5
     assert await agg.cache.count_unreviewed_changes() == 0
 
 
@@ -87,7 +87,7 @@ async def test_accept_all_up_to_a_change_leaves_newer_ones_for_review(
         for n in range(5)
     ]
     # The person saw the first four; the fifth arrived after the list loaded.
-    assert await inbox.accept_all(agg, up_to_id=ids[3]) == 4
+    assert await inbox.accept_all(agg, up_to_id=ids[3]) == ids[3::-1]
     assert await agg.cache.count_unreviewed_changes() == 1
 
 

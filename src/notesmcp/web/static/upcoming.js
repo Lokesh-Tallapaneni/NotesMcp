@@ -16,9 +16,11 @@
   function setMode(mode) {
     state.mode = mode;
     try { localStorage.setItem(MODE_KEY, mode); } catch (_) { /* kept in the address only */ }
-    history.replaceState(history.state, "", location.pathname + "?" + new URLSearchParams({ view: mode }));
+    showInAddress();
   }
+  function showInAddress() { history.replaceState(history.state, "", location.pathname + "?" + new URLSearchParams({ view: state.mode })); }
   var state = { mode: firstMode(), anchor: null, tasks: [], overdue: 0, oldest: null, undated: 0 }, zone = "UTC";
+  showInAddress(); // a remembered view too, so a copied link opens what you see
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return startOfDay(x); }

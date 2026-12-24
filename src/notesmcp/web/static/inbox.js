@@ -104,20 +104,20 @@
 
   /* Undo of a Keep or a Revert: the changes wait in Review once more (a reverted one is applied again). A change
      whose item was edited since is refused by the server and named in the error, never overwritten. */
-  function putBack(ids) {
+  function putBack(ids, was) {
     // One at a time, oldest first (the list is newest first), so stacked changes to one item reapply in order.
-    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.changes.restore(id); }, 1).then(function (res) {
+    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.changes.restore(id, was); }, 1).then(function (res) {
       if (res.failed.length) fail(res.failed[0].error);
       return loadReview();
     }).then(NM.refreshNav).catch(fail);
   }
   /* Keep or Revert one change; the toast's Undo sends it back to Review. */
-  function reviewOne(button, call, word) {
+  function reviewOne(button, call, word, was) {
     var id = button.closest("[data-change]").getAttribute("data-change"), changed = rowTitle(button);
     markPlace(button);
     button.disabled = true;
     call(id).then(function () {
-      NM.toast(NM.REVIEW.named(word, changed), function () { return putBack([id]); });
+      NM.toast(NM.REVIEW.named(word, changed), function () { return putBack([id], was); });
       return loadReview();
     }).then(NM.refreshNav).catch(function (err) { button.disabled = false; fail(err); });
   }
@@ -197,10 +197,10 @@
     if (e.target.id === "mark-all-read") {
       var markBtn = e.target;
       markBtn.disabled = true;
-      // Undo can name only the changes this page has read, so it is offered when those are all of them.
-      var shown = pendingChanges.slice();
+      // Undo takes back exactly what this request kept; it is offered up to the number the page showed.
+      var shown = pendingChanges.length;
       // One request; the list is newest first, so its first change is the newest one the person saw.
-      NM.server.changes.acceptAll(pendingChanges[0]).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.accepted + (res.accepted === 1 ? " change" : " changes"), res.accepted === shown.length ? function () { return putBack(shown); } : null); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.server.changes.acceptAll(pendingChanges[0]).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.accepted + (res.accepted === 1 ? " change" : " changes"), res.accepted && res.accepted <= shown ? function () { return putBack(res.change_ids, "accepted"); } : null); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");
@@ -212,15 +212,15 @@
       if (lastRow) place.mark(lastRow);
       NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.changes.accept : NM.server.changes.revert)(id); }).then(function (res) {
         var reviewed = res.ok.slice();
-        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), reviewed.length ? function () { return putBack(reviewed); } : null);
+        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), reviewed.length ? function () { return putBack(reviewed, keepIt ? "accepted" : "reverted"); } : null);
         return loadReview();
       }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
       return;
     }
     var rv = e.target.closest("[data-revert]");
-    if (rv) { reviewOne(rv, NM.server.changes.revert, NM.REVIEW.undone); return; }
+    if (rv) { reviewOne(rv, NM.server.changes.revert, NM.REVIEW.undone, "reverted"); return; }
     var kp = e.target.closest("[data-keep]");
-    if (kp) { reviewOne(kp, NM.server.changes.accept, NM.REVIEW.kept); return; }
+    if (kp) { reviewOne(kp, NM.server.changes.accept, NM.REVIEW.kept, "accepted"); return; }
     var more = e.target.closest("[data-row-more]");
     if (more) { rowMore(more); return; }
     var mvOpen = e.target.closest("[data-move-open]");

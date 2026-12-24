@@ -2347,7 +2347,8 @@
     "up_to_id"
    ],
    "response": [
-    "accepted"
+    "accepted",
+    "change_ids"
    ]
   },
   "POST /api/v1/changes/{change_id}/accept": {
@@ -2365,7 +2366,9 @@
    "params": [
     "path:change_id*"
    ],
-   "body": [],
+   "body": [
+    "was"
+   ],
    "response": [
     "id",
     "item_id",

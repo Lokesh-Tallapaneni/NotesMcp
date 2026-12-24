@@ -208,18 +208,26 @@ class ChangesMixin(CacheHost):
         await self.defer_until_commit(lambda: _notify(listener, event))
 
     @writes
-    async def accept_unreviewed_changes(self, *, limit: int, up_to_id: int | None = None) -> int:
+    async def accept_unreviewed_changes(
+        self, *, limit: int, up_to_id: int | None = None
+    ) -> list[int]:
         """Accept the newest ``limit`` unreviewed agent changes at once, none newer than
-        ``up_to_id`` when given; returns how many."""
+        ``up_to_id`` when given; returns their ids, newest first."""
         db = self._db
         upto, upto_params = (" AND id <= ?", [up_to_id]) if up_to_id is not None else ("", [])
-        changed = await db.execute(
-            "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
+        async with db.query(
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?)",
-            (datetime.now(UTC).isoformat(), *upto_params, limit),
-        )
-        return changed
+            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?",
+            (*upto_params, limit),
+        ) as cur:
+            ids = [int(r["id"]) async for r in cur]
+        if ids:
+            await db.execute(
+                "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' "
+                f"WHERE id IN ({','.join('?' * len(ids))})",
+                (datetime.now(UTC).isoformat(), *ids),
+            )
+        return ids
 
     async def has_agent_changes(self) -> bool:
         """Whether an agent ever changed an item, reviewed or not."""

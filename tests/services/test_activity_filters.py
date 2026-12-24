@@ -102,3 +102,8 @@ async def test_an_unknown_filter_is_refused(agg: AggregatorService, field: str, 
     with pytest.raises(ValidationError) as err:
         await list_changes(agg, limit=50, **{field: value})
     assert err.value.field == field
+
+
+async def test_the_old_refused_filter_says_what_to_use(agg: AggregatorService) -> None:
+    with pytest.raises(ValidationError, match="kind=refused"):
+        await list_changes(agg, limit=50, op="refused")

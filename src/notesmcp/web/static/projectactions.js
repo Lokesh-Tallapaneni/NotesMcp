@@ -4,7 +4,8 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var doIt = null, onPage = null;
+  // ``turn`` counts openings: an answer that comes after the dialog was opened again leaves the new one alone.
+  var doIt = null, onPage = null, turn = 0;
   function $(id) { return document.getElementById(id); }
   function dialog() {
     var d = $("manage-dialog");
@@ -22,24 +23,25 @@
     $("manage-form").addEventListener("submit", function (e) {
       e.preventDefault();
       // Off until the answer is in, so a second click or Enter never sends the change twice.
-      var go = $("pm-go"), page = onPage;
+      var go = $("pm-go"), page = onPage, mine = turn;
       if (go.disabled) return;
       go.disabled = true;
       $("pm-err").textContent = "";
       doIt().then(function (said) {
-        d.close();
+        if (mine === turn) d.close();
         if (said) NM.toast(said);
         return page.load();
       }).then(NM.refreshNav).catch(function (err) {
-        if (d.open) $("pm-err").textContent = err.message; else NM.showError(err);
-      }).then(function () { go.disabled = false; });
+        if (d.open && mine === turn) $("pm-err").textContent = err.message; else NM.showError(err);
+      }).then(function () { if (mine === turn) go.disabled = false; });
     });
     return d;
   }
   /* ``act`` answers with the words for the toast, or null when there is nothing more to say. */
   function ask(o) {
     var d = dialog();
-    onPage = o.page; doIt = o.act;
+    onPage = o.page; doIt = o.act; turn += 1;
+    $("pm-go").disabled = false;
     $("pm-h").textContent = o.title;
     $("pm-go").textContent = o.go;
     $("pm-go").className = "btn " + (o.danger ? "danger" : "primary");
@@ -79,9 +81,9 @@
     move: function (p, projects, page) {
       var inside = function (q) { for (var at = q; at; at = projects.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
       ask({ title: "Move " + p.name, go: "Move", focus: "pm-parent", page: page, body: intoField("Into", projects.filter(function (q) { return !inside(q); }), p.parent_id || ""), act: function () {
-        var to = $("pm-parent"), value = to.value || null;
+        var to = $("pm-parent"), value = to.value || null, into = to.selectedOptions[0].textContent;
         if (value === (p.parent_id || null)) return Promise.resolve(null);
-        return NM.server.projects.update(p.id, { parent_id: value }).then(function () { return value ? "Moved into " + to.selectedOptions[0].textContent : "Moved to the top level"; });
+        return NM.server.projects.update(p.id, { parent_id: value }).then(function () { return value ? "Moved into " + into : "Moved to the top level"; });
       } });
     },
     archive: function (p, open, page) {

@@ -238,7 +238,8 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
         is ReviewNotice.Reverted -> notice.changeIds
         else -> emptyList()
     }
-    val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(ReviewActionsEvent.Restore(putBack)) })
+    val restore = ReviewActionsEvent.Restore(putBack, kept = notice is ReviewNotice.Accepted)
+    val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(restore) })
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo = undo) },
         onDismiss = { id -> onEvent(ReviewActionsEvent.DismissNotice(id)) },

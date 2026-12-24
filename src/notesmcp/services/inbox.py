@@ -151,9 +151,14 @@ async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChang
     return await _reviewed(agg, change_id)
 
 
-async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
-    """Take back a review: an undone change is applied again, a kept one waits in Review again."""
-    await agg.restore_change(change_id)
+async def restore_change(
+    agg: AggregatorService, change_id: int, *, was: str | None = None
+) -> ReviewedChange:
+    """Take back a review: an undone change is applied again, a kept one waits in Review again.
+    ``was`` names the review to take back, so an old Undo never touches a newer decision."""
+    if was is not None and was not in REVIEW_STATES:
+        raise ValidationError(field="was", reason=f"must be {' or '.join(REVIEW_STATES)}")
+    await agg.restore_change(change_id, was)
     return await _reviewed(agg, change_id)
 
 
@@ -165,6 +170,7 @@ class ChangePage(PageFields):
 
 REVIEW_FILTERS = ("pending",)
 WHO_FILTERS = ("agents", "people")
+REVIEW_STATES = ("accepted", "reverted")
 
 
 def _refused_scope(op: str) -> str | None:
@@ -214,6 +220,8 @@ async def list_changes(
         raise ValidationError(field="who", reason="must be agents or people")
     if op is not None and not op.strip():
         raise ValidationError(field="op", reason="must not be empty")
+    if op == "refused":  # no write has this op; an empty page would read as "nothing was refused"
+        raise ValidationError(field="op", reason="use kind=refused for every refused write")
     if kind is not None and kind not in CHANGE_KINDS:
         raise ValidationError(field="kind", reason=f"must be one of {', '.join(CHANGE_KINDS)}")
     pending = review == "pending"
@@ -250,19 +258,19 @@ async def list_changes(
     }
 
 
-async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> int:
+async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> list[int]:
     """Accept every unreviewed change, or with ``up_to_id`` every one up to the newest the person
-    saw (so a change that arrived since is not kept unseen); returns how many. Agent keys are
-    refused."""
+    saw (so a change that arrived since is not kept unseen); returns their ids,
+    newest first, so an Undo takes back these and no others. Agent keys are refused."""
     ensure_may_bulk_review()
     if up_to_id is not None and up_to_id < 1:
         raise ValidationError(field="up_to_id", reason="must be a change id (1 or more)")
-    accepted = 0
+    accepted: list[int] = []
     # In batches, so one call clears the whole queue the badge counts without one huge write.
-    while (
-        batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS, up_to_id=up_to_id)
-    ) > 0:
+    while batch := await agg.cache.accept_unreviewed_changes(
+        limit=MAX_REVIEW_ROWS, up_to_id=up_to_id
+    ):
         accepted += batch
-        if batch < MAX_REVIEW_ROWS:
+        if len(batch) < MAX_REVIEW_ROWS:
             break
     return accepted

@@ -29,10 +29,11 @@ def _layout(server: Server) -> dict[str, dict[str, bool]]:
             tabs.first.wait_for()
             first, second = tabs.nth(0).bounding_box(), tabs.nth(1).bounding_box()
             assert first and second
-            pane = page.locator("#pane").bounding_box() if name == "wide" else None
+            pane = page.locator("#pane").bounding_box()
             out[name] = {
                 "stacked": second["y"] > first["y"] + first["height"] - 2
                 and abs(second["x"] - first["x"]) < 2,
+                "pane_shown": page.locator("#pane").is_visible(),
                 "pane_right": bool(pane and pane["x"] > first["x"] + first["width"] - 2),
                 "no_overflow": bool(
                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -46,8 +47,9 @@ async def test_settings_sections_stand_beside_the_page_when_wide_and_alone_when_
     locked: Server,  # noqa: F811
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _layout(locked))
-    assert out["wide"] == {"stacked": True, "pane_right": True, "no_overflow": True}
-    assert out["narrow"] == {"stacked": True, "pane_right": False, "no_overflow": True}
+    beside = {"stacked": True, "pane_shown": True, "pane_right": True, "no_overflow": True}
+    assert out["wide"] == beside
+    assert out["narrow"] == {**beside, "pane_shown": False, "pane_right": False}
 
 
 def _live_keys(server: Server) -> dict[str, object]:

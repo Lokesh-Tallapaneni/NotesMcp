@@ -128,10 +128,11 @@ class ReviewWrites(CallerCache):
         async with self._review_lock:
             await self._revert_change(change_id)
 
-    async def restore_change(self, change_id: int) -> None:
-        """Return a reviewed change to Review; an undone one is applied again first."""
+    async def restore_change(self, change_id: int, was: str | None = None) -> None:
+        """Return a reviewed change to Review; an undone one is applied again first. ``was`` is the
+        review the caller means to take back: refused when the change has another one by now."""
         async with self._review_lock:
-            await self._restore_change(change_id)
+            await self._restore_change(change_id, was)
 
     async def accept_change(self, change_id: int) -> None:
         """Mark an agent's change as seen and kept."""
@@ -169,7 +170,7 @@ class ReviewWrites(CallerCache):
             await self._apply_side(item_id, diff, _BEFORE)
         await self._cache.mark_change_reviewed(change_id, "reverted")
 
-    async def _restore_change(self, change_id: int) -> None:
+    async def _restore_change(self, change_id: int, was: str | None) -> None:
         """Take back a review, so the change waits in Review once more. A kept change is still in
         place, so only its mark goes. An undone one is applied again: refused unless the item still
         holds the values the Undo put back (nobody edited it since)."""
@@ -177,11 +178,17 @@ class ReviewWrites(CallerCache):
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
-        if change["review_state"] == "accepted":
+        state = change["review_state"]
+        if was is not None and state is not None and state != was:
+            raise AlreadyReviewedError("this change was reviewed again meanwhile")
+        if state == "accepted":
+            gone = await self._cache.get_item_row(str(change["item_id"])) is None
+            if gone and str(change["op"]) not in _TAG_OPS:
+                raise NotFoundError(f"item not found: {change['item_id']}")
             if not await self._cache.mark_change_unreviewed(change_id, "accepted"):
                 raise AlreadyReviewedError("this change was reviewed again meanwhile")
             return
-        if change["review_state"] != "reverted":
+        if state != "reverted":
             raise ConflictError("only a kept or undone change can be put back")
         diff = json.loads(change["diff"]) if change["diff"] else None
         if not diff:
