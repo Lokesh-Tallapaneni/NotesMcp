@@ -81,10 +81,20 @@ async def compact_record(
     agg: AggregatorService, handle: TypeHandle, record: Mapping[str, Any]
 ) -> dict[str, Any]:
     """One record as the compact row a list shows: its id and the type's summary fields."""
+    return (await compact_records(agg, handle, [record]))[0]
+
+
+async def compact_records(
+    agg: AggregatorService, handle: TypeHandle, records: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Compact rows of ``records``, in order, with every record their summary fields point at
+    read in one query (a page of rows never reads its references one at a time)."""
     reader = RecordReader(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
-    return await reader.compact(handle.definition, record, handle.definition.shown_fields())
+    names = handle.definition.shown_fields()
+    await reader.prefetch_references(handle.definition, records, names)
+    return [await reader.compact(handle.definition, record, names) for record in records]
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:

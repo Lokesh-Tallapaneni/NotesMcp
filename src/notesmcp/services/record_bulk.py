@@ -99,12 +99,19 @@ def _failed(record_id: str, error: NotesMCPError) -> BulkItemResult:
 
 
 async def _each(
-    agg: AggregatorService, records: list[dict[str, Any]], apply: _Apply
+    agg: AggregatorService,
+    records: list[dict[str, Any]],
+    apply: _Apply,
+    *,
+    begin: Callable[[], Awaitable[None]] | None = None,
 ) -> list[BulkItemResult]:
-    """Apply to every record in batches; a refused record is left whole and the rest go on."""
+    """Apply to every record in batches; a refused record is left whole and the rest go on.
+    ``begin`` runs at the start of each batch's transaction (reading what the batch needs)."""
     results: list[BulkItemResult] = []
     for start in range(0, len(records), BATCH):
         async with agg.cache.transaction():
+            if begin is not None:
+                await begin()
             for record in records[start : start + BATCH]:
                 record_id = str(record["id"])
                 try:
@@ -149,15 +156,29 @@ async def _delete_all(
 
 def _setter(
     agg: AggregatorService, project_id: str, type_name: str, field: str, value: Any, author: str
-) -> _Apply:
+) -> tuple[_Apply, Callable[[], Awaitable[None]]]:
+    """The write for each record, and the read of the type each batch begins with: once per
+    batch, not per record, and never stale across batches (a type edit may land between them)."""
+    handle: list[TypeHandle] = []
+
+    async def begin() -> None:
+        handle[:] = [await require_type(agg, project_id, type_name)]
+
     async def apply(record: dict[str, Any]) -> dict[str, Any]:
         before = record["data"].get(field)
         await write_locked(
-            agg, project_id, type_name, {field: value}, str(record["id"]), False, author
+            agg,
+            project_id,
+            type_name,
+            {field: value},
+            str(record["id"]),
+            False,
+            author,
+            handle=handle[0],
         )
         return {field: before}
 
-    return apply
+    return apply, begin
 
 
 def _archiver(agg: AggregatorService, archived: bool) -> _Apply:
@@ -208,9 +229,8 @@ async def bulk_records(
     elif action == "delete":
         results = await _delete_all(agg, records)
     elif action == "set_field":
-        results = await _each(
-            agg, records, _setter(agg, project_id, type_name, settable, value, author)
-        )
+        apply, begin = _setter(agg, project_id, type_name, settable, value, author)
+        results = await _each(agg, records, apply, begin=begin)
     else:
         results = await _each(agg, records, _archiver(agg, action == "archive"))
     results.extend(

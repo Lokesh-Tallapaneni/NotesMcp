@@ -225,8 +225,11 @@ async def write_locked(
     upsert: bool,
     author: str,
     expected_updated_at: datetime | None = None,
+    *,
+    handle: TypeHandle | None = None,
 ) -> WriteResult:
-    handle = await require_type(agg, project_id, type_name)
+    """``handle``: the type, when the caller has just read it (a bulk batch)."""
+    handle = handle or await require_type(agg, project_id, type_name)
     definition = handle.definition
     _encode(values, "values")
     existing = await _locate(agg, handle, project_id, values, record_id, upsert)

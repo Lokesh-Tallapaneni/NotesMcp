@@ -305,3 +305,26 @@ async def test_a_bulk_delete_holds_the_writer_one_batch_at_a_time(
     gone = await _bulk(agg, project, "Company", "delete", ids=ids)
     assert all(r.ok for r in gone.results)
     assert opened == 3
+
+
+async def test_a_bulk_set_field_reads_the_type_once_per_batch(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each record's write re-read and re-parsed the type, up to 1,000 times inside the write
+    block (S1-04); now once to start and once per batch of 100."""
+    project = await _project(agg, mode="report")
+    ids = await _companies(agg, project, *(f"Co {n}" for n in range(2 * record_bulk.BATCH + 5)))
+    reads = 0
+    real = agg.cache.records.find_record_type
+
+    async def counting(*args: Any, **kwargs: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(agg.cache.records, "find_record_type", counting)
+    done = await _bulk(
+        agg, project, "Company", "set_field", ids=ids, field="website", value="https://x.io"
+    )
+    assert all(r.ok for r in done.results), done.results[:1]
+    assert reads <= 4
