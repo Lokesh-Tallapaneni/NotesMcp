@@ -86,8 +86,11 @@ class BackgroundSync:
                     logger.exception("background_sync_tick_failed")
                 if self._stopping.is_set():
                     break
+                # Wait only until the next full pass is due: a job-only tick in between does not
+                # push it back by a whole interval.
+                due_in = self._full_tick_at + interval - time.monotonic()
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._woken.wait(), timeout=interval)
+                    await asyncio.wait_for(self._woken.wait(), timeout=max(0.0, due_in))
                 self._woken.clear()
         except asyncio.CancelledError:
             raise

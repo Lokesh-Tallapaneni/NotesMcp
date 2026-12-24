@@ -3,6 +3,7 @@ asks for a job runs that job, not a whole tick (S6-01)."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -67,3 +68,37 @@ async def test_a_wake_for_a_job_runs_only_that_job_until_a_full_tick_is_due(
     ticker.run_job_soon(JOB_NAME)
     await ticker._tick()
     assert len(passes) == 1 and len(reads) > 1
+
+
+async def test_a_job_wake_does_not_push_back_the_next_full_pass() -> None:
+    """After a job-only tick the loop waited a whole interval again, so the full pass came up
+    to two intervals after the last one; it waits only for what is left (CodeRabbit on #241)."""
+    import time
+
+    service = await _service(background_sync_interval_secs=1)
+    passes: list[float] = []
+    real = service.due_sources
+
+    def counting(now: Any) -> Any:
+        passes.append(time.monotonic())
+        return real(now)
+
+    service.due_sources = counting  # type: ignore[method-assign]
+    ticker = BackgroundSync(service=service)
+    ticker.start()
+    try:
+        for _ in range(100):
+            if passes:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.6)
+        ticker.run_job_soon(JOB_NAME)  # a job-only tick, 0.6 s into the interval
+        for _ in range(200):
+            if len(passes) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        assert len(passes) >= 2
+        assert passes[1] - passes[0] < 1.4
+    finally:
+        await ticker.stop()
+        await service.cache.close()
