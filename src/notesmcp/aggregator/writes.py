@@ -14,7 +14,7 @@ from notesmcp.aggregator._change_log import (
 )
 from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
-from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
 from notesmcp.aggregator.recurrence_writes import RepeatFollowUps
 from notesmcp.aggregator.review_writes import ReviewWrites
@@ -76,6 +76,7 @@ class WritesCollaborator(
         self._body_hooks = body_hooks
         # Checking a project name and writing it must not interleave with another such pair.
         self._project_names = asyncio.Lock()
+        self._keyed_runs = KeyedLocks()
         self._review_lock = asyncio.Lock()
         self._follow_ups = RepeatFollowUps(
             cache=cache,

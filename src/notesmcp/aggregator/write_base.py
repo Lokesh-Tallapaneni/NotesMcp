@@ -21,7 +21,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.locks import LockRegistry
+from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
@@ -56,10 +56,6 @@ from notesmcp.aggregator.write_gate import WriteGate
 
 logger = logging.getLogger(__name__)
 
-# Lock name for keyed creates: replay check, create and key record run as one step.
-_IDEMPOTENT_CREATES = "__idempotent_creates__"
-# Lock name for keyed actions too long for one transaction (many items, provider calls).
-_IDEMPOTENT_ACTIONS = "__idempotent_actions__"
 
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
 REMOTE_OPS = frozenset(REMOTE_WRITES)
@@ -109,6 +105,9 @@ class WriteBase(WriteGate):
     _people: PeopleCollaborator
     _idempotency_ttl: timedelta
     _project_names: asyncio.Lock
+    # One lock per idempotency key: a repeat of a key waits for the first run; other keys run
+    # side by side (a keyed bulk run may make 50 s of provider calls).
+    _keyed_runs: KeyedLocks
     _review_lock: asyncio.Lock
     # The body-changed hooks (wikilinks among them), run before the write returns.
     _body_hooks: Callable[[BodyChanged], Awaitable[None]]
@@ -236,7 +235,7 @@ class WriteBase(WriteGate):
             return (await create())[1]
         key = validate_idempotency_key(idempotency_key)
         request_hash = _fingerprint(fields)
-        async with self._lock(_IDEMPOTENT_CREATES):
+        async with self._keyed_runs.holding(f"{kind}:{key}"):
             record = await self._replayed_record(kind, key, request_hash)
             if record is not None and record.response is not None:
                 return record.response
@@ -270,7 +269,7 @@ class WriteBase(WriteGate):
             return (await run())[1]
         key = validate_idempotency_key(idempotency_key)
         request_hash = _fingerprint(fields)
-        async with self._lock(_IDEMPOTENT_ACTIONS):
+        async with self._keyed_runs.holding(f"{kind}:{key}"):
             record = await self._replayed_record(kind, key, request_hash)
             if record is not None and record.response is not None:
                 return record.response
