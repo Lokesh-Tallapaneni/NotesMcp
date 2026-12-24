@@ -286,7 +286,10 @@ Settings, or `kind` in `POST /api/v1/api-keys`; default `agent`):
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
   and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
   edits to synced items is on by default; to let agents edit them again turn it off in Settings >
-  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`.
+  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`. To keep agents'
+  changes without reviewing each one, turn on "Keep agent changes without review"
+  (`accept_agent_changes`): they apply and stay in History with who made them, but skip the
+  Review queue (a hold rule still refuses what it holds). Only a person's key changes the rules.
 - **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
   changes apply directly, are not queued for review, show as "You" in Activity and are never held
   by agent rules. Scope still applies (a `read` person key cannot write).
@@ -436,7 +439,7 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 42 tools is about 99 KB,
+Every tool schema is loaded into each agent session (the full set of 47 tools is about 106 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
 `NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
@@ -454,7 +457,7 @@ and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
 replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
-record to a note or task, and `write_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
+record to a note or task, `write_comment` with `record_id` comments on one (with `comment_id` it edits, or with `deleted` deletes or restores, a comment on an item or record) and `list_record_comments` reads a record's thread. `list_project_updates` and `post_project_update` read and post a project's status updates; `list_item_attachments` and `delete_attachment` list and remove an item's files. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -550,7 +553,7 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 ## Data store
 
-All items live in one database: a SQLite file by default (`NOTESMCP_SQLITE_PATH`), or a Postgres 16+ database when `NOTESMCP_DATABASE_URL` names one (`postgresql://<user>:<password>@<host>/<db>`; install the driver with `uv sync --extra postgres`). Every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. On Postgres one server owns the database: a second one is refused while the first holds its lock (with `NOTESMCP_DATABASE_HANDOFF_WAIT_S` set to a number of seconds on both, as for a host that starts the new instance before it stops the old one such as Render, a new web server is handed the database instead: the old one lets its provider writes finish, answers saves with `database_busy` until the switch, and takes the database back if the new one goes away; one-off commands such as `--doctor` are still refused; default 0), and a transaction pooler (a `-pooler` host or port 6543) is refused because it would hand the lock to another session. NotesMCP keeps its tables in its own schema, `notesmcp`, created on first start, so a host's API roles never reach them (Supabase serves `public` over its Data API to the anon key). On Supabase use the direct connection, or the Session pooler (port 5432, user `postgres.<project-ref>`) where the direct host is IPv6-only and your network is not; the user needs to be allowed to create that schema, or create it once yourself (`CREATE SCHEMA notesmcp`). Back up a SQLite file with `notesmcp --backup FILE`; back up Postgres with its host's tools (`pg_dump`, or the provider's snapshots). On Windows the stdio server (`notesmcp`) cannot use Postgres (the driver needs a different event loop than stdin): run `notesmcp --web` and point stdio-only clients at `notesmcp --mcp-bridge`, or use WSL.
+All items live in one database: a SQLite file by default (`NOTESMCP_SQLITE_PATH`), or a Postgres 16+ database when `NOTESMCP_DATABASE_URL` names one (`postgresql://<user>:<password>@<host>/<db>`; install the driver with `uv sync --extra postgres`). Every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. On Postgres one server owns the database: a second one is refused while the first holds its lock (with `NOTESMCP_DATABASE_HANDOFF_WAIT_S` set to a number of seconds on both, as for a host that starts the new instance before it stops the old one such as Render, a new web server is handed the database instead: the old one lets its provider writes finish, answers saves with `database_busy` until the switch, and if the new one goes away without the database it exits with an error so the host starts it again (it never takes the database back, and a release older than the database's schema refuses it, so rolling back across a migration means restoring a copy taken before the upgrade); one-off commands such as `--doctor` are still refused; default 0), and a transaction pooler (a `-pooler` host or port 6543) is refused because it would hand the lock to another session. NotesMCP keeps its tables in its own schema, `notesmcp`, created on first start, so a host's API roles never reach them (Supabase serves `public` over its Data API to the anon key). On Supabase use the direct connection, or the Session pooler (port 5432, user `postgres.<project-ref>`) where the direct host is IPv6-only and your network is not; the user needs to be allowed to create that schema, or create it once yourself (`CREATE SCHEMA notesmcp`). Back up a SQLite file with `notesmcp --backup FILE`; back up Postgres with its host's tools (`pg_dump`, or the provider's snapshots). On Windows the stdio server (`notesmcp`) cannot use Postgres (the driver needs a different event loop than stdin): run `notesmcp --web` and point stdio-only clients at `notesmcp --mcp-bridge`, or use WSL.
 
 ### Moving to another database
 

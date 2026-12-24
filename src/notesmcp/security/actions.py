@@ -162,7 +162,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "list_projects",
             "list_record_types",
             "list_tags",
-            "list_updates",
+            "list_project_updates",
             "record_failures",
             "record_versions",
             "record_violations",
@@ -184,7 +184,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "create_tag",
             "delete_link",
             "duplicate_item",
-            "post_update",
+            "post_project_update",
             "remove_project_person",
             "star_project",
             "toggle_body_task",
@@ -296,6 +296,28 @@ _BULK_RECORD_ACTIONS: Final = {
 }
 
 
+# write_comment on an existing comment needs the action of what it does to it.
+_COMMENT_ACTIONS: Final = {
+    ("item", "edit"): "write_comment",
+    ("record", "edit"): "update_record_comment",
+    ("item", "delete"): "delete_comment",
+    ("record", "delete"): "delete_record_comment",
+    ("item", "restore"): "restore_comment",
+    ("record", "restore"): "restore_record_comment",
+}
+
+
+def _comment_action(arguments: Mapping[str, Any]) -> str:
+    if arguments.get("comment_id") is None:
+        return "write_comment"
+    target = "record" if arguments.get("record_id") is not None else "item"
+    deleted = arguments.get("deleted")
+    if deleted is None:
+        return _COMMENT_ACTIONS[(target, "edit")]
+    gone = str(deleted).strip().lower() in {"true", "1", "yes", "on"}
+    return _COMMENT_ACTIONS[(target, "delete" if gone else "restore")]
+
+
 def expand_groups(groups: Iterable[str]) -> frozenset[str]:
     """Every action in ``groups``, which always include Read; an unknown group is refused."""
     wanted = {"read", *groups}
@@ -321,6 +343,8 @@ def actions_for(name: str, arguments: Mapping[str, Any]) -> frozenset[str]:
         return frozenset({_BULK_ACTIONS.get(str(arguments.get("action")), name)})
     if name == "bulk_records":
         return frozenset({_BULK_RECORD_ACTIONS.get(str(arguments.get("action")), name)})
+    if name == "write_comment":
+        return frozenset({_comment_action(arguments)})
     return frozenset({name})
 
 
@@ -333,6 +357,8 @@ def tool_actions(name: str) -> frozenset[str]:
         own.update(_BULK_ACTIONS.values())
     if name == "bulk_records":
         own.update(_BULK_RECORD_ACTIONS.values())
+    if name == "write_comment":
+        own.update(_COMMENT_ACTIONS.values())
     return frozenset({name, *own})
 
 

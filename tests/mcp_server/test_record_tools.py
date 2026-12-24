@@ -21,6 +21,7 @@ TOOLS = {
     "get_record_type",
     "create_record_type",
     "update_record_type",
+    "list_record_comments",
     "find_records",
     "write_record",
     "bulk_records",
