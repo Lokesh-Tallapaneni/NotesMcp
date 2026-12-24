@@ -219,7 +219,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         {
             ARCHIVE_RECORD_TYPE,
             "create_record_type",
-            "replace_record_type",
             "update_record_type",
         }
     ),

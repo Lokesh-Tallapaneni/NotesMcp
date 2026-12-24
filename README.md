@@ -436,7 +436,7 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 40 tools is about 96 KB,
+Every tool schema is loaded into each agent session (the full set of 42 tools is about 99 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
 `NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
@@ -444,8 +444,11 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add four tools to the `full` set:
-`record_types` (what types exist, then one type's fields), `find_records` (small pages of
+fields, references between records and a unique key) add these tools to the `full` set:
+`create_record_type` and `update_record_type` (an agent designs the types itself: fields,
+references to other types in the project, the unique key, report or enforce; an edit that would
+break existing records needs `confirm_breaking`), `list_record_types` and `get_record_type` (what
+types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key)
 and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record

@@ -1829,6 +1829,8 @@
    ],
    "body": [
     "archived",
+    "confirm_breaking",
+    "definition",
     "mode"
    ],
    "response": [
@@ -3056,29 +3058,6 @@
     "starred"
    ]
   },
-  "PUT /api/v1/record-types/{type_id}": {
-   "params": [
-    "path:type_id*"
-   ],
-   "body": [
-    "confirm_breaking",
-    "definition*"
-   ],
-   "response": [
-    "archived",
-    "created_at",
-    "created_by",
-    "id",
-    "key_fields",
-    "mode",
-    "name",
-    "project_id",
-    "purpose",
-    "summary_fields",
-    "updated_at",
-    "version"
-   ]
-  },
   "PUT /api/v1/settings/appearance": {
    "params": [],
    "body": [
@@ -3198,6 +3177,7 @@
   "create_item",
   "create_link",
   "create_project",
+  "create_record_type",
   "create_tag",
   "delete_link",
   "delete_tag",
@@ -3228,6 +3208,7 @@
   "sync_sources",
   "update_item",
   "update_project",
+  "update_record_type",
   "update_tag",
   "write_comment",
   "write_record"

@@ -103,7 +103,6 @@ def test_record_types_publish_their_list_and_one_type(spec: dict[str, Any]) -> N
     } <= set(fields(spec, one))
     for method, path in (
         ("post", "/record-types"),
-        ("put", "/record-types/{type_id}"),
         ("patch", "/record-types/{type_id}"),
     ):
         written = set(fields(spec, response_schema(spec, f"{API}{path}", method)))
