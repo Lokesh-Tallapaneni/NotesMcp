@@ -23,6 +23,7 @@ from notesmcp.services._shared import (
 )
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.markdown import item_numbers_in, render_markdown_off_loop
+from notesmcp.services.pagination import Page, clip_limit, paged_window, query_fingerprint
 from notesmcp.services.recurrence import remote_repeat
 from notesmcp.sources._remote_attachments import remote_attachments
 
@@ -202,3 +203,15 @@ async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
     clean = validate_assignee(name, "name") or ""
     await agg.cache.set_my_name(clean)
     return {"name": clean}
+
+
+async def page_links(
+    agg: AggregatorService, item_id: str, *, limit: int, cursor: str | None
+) -> Page[dict[str, Any]]:
+    """Links touching an item, outgoing then incoming (each row says which), a page at a time."""
+    size = clip_limit(limit)  # a bad limit is refused before the item is looked up
+    payload = await agg.list_links(item_id)
+    rows = [{**row, "direction": "outgoing"} for row in payload.get("outgoing", [])] + [
+        {**row, "direction": "incoming"} for row in payload.get("incoming", [])
+    ]
+    return paged_window(rows, cursor, size, query_fingerprint("links", item_id))

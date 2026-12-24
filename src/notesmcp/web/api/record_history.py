@@ -31,14 +31,7 @@ async def record_versions(
     page = await record_history.list_versions(
         agg, project_id, type_name, limit=limit, cursor=cursor
     )
-    return RecordVersionsResponse.model_validate(
-        {
-            "items": page.window,
-            "next_cursor": page.next_cursor,
-            "limit": page.limit,
-            "total": page.total,
-        }
-    )
+    return RecordVersionsResponse.paged(page, items=page.window)
 
 
 @router.get("/violations")

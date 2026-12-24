@@ -15,6 +15,7 @@ from notesmcp.security import api_keys as ak
 from notesmcp.security.actions import ACTION_GROUPS, GROUP_LABELS, expand_groups
 from notesmcp.security.scope import KINDS, current_actor, require_person
 from notesmcp.services._shared import project_path
+from notesmcp.services.pagination import Page, clip_limit, paged_window, query_fingerprint
 
 # Settings lists a revoked key this long, then leaves it out unless asked.
 REVOKED_KEYS_SHOWN_DAYS = 30
@@ -297,3 +298,22 @@ def expiry_after(days: int | None, *, now: datetime) -> datetime | None:
     if days < 1:
         raise ValidationError(field="expires_days", reason="must be at least 1")
     return now + timedelta(days=days)
+
+
+@dataclass(frozen=True, slots=True)
+class KeysPage:
+    """One page of keys, and the fence warning, which is about every key."""
+
+    page: Page[ak.APIKey]
+    fence_notice: str | None
+
+
+async def page_keys(
+    agg: AggregatorService, *, include_revoked: bool, limit: int, cursor: str | None
+) -> KeysPage:
+    """Keys minted on this server a page at a time (see :func:`list_keys`)."""
+    size = clip_limit(limit)
+    keys = await list_keys(agg, include_revoked=include_revoked)
+    query = query_fingerprint("api_keys", include_revoked)
+    page = paged_window(keys, cursor, size, query)
+    return KeysPage(page, fence_notice(keys, require_auth=agg.settings.require_auth))

@@ -443,14 +443,7 @@ async def get_record_history(
 ) -> RecordHistoryResponse:
     """Who changed which field of a record from what to what, and when; newest first."""
     page = await record_changes.list_record_changes(agg, record_id, limit=limit, cursor=cursor)
-    return RecordHistoryResponse.model_validate(
-        {
-            "record_id": record_id,
-            "items": page.items,
-            "next_cursor": page.next_cursor,
-            "limit": page.limit,
-        }
-    )
+    return RecordHistoryResponse.paged(page, record_id=record_id, items=page.items)
 
 
 def _answered(record: dict[str, Any]) -> RecordResponse:

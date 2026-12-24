@@ -9,7 +9,6 @@ from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.core.paths import attachment_file_url
 from notesmcp.services import attachments as service
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -29,17 +28,8 @@ async def list_item_attachments(
     agg: Agg, item_id: str, limit: int = 100, cursor: str | None = None
 ) -> AttachmentsListResponse:
     """The files attached to an item, with the URL each is served from."""
-    size = clip_limit(limit)
-    found = await service.list_for_item(agg, item_id)
-    page = paged_window(found, cursor, size, query_fingerprint("attachments", item_id))
-    return AttachmentsListResponse.model_validate(
-        {
-            "items": page.window,
-            "next_cursor": page.next_cursor,
-            "limit": page.limit,
-            "total": page.total,
-        }
-    )
+    page = await service.page_for_item(agg, item_id, limit=limit, cursor=cursor)
+    return AttachmentsListResponse.paged(page, items=page.window)
 
 
 @items_router.post("/{item_id}/attachments", dependencies=[needs_scope("write")])

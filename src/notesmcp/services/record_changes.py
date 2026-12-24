@@ -31,6 +31,8 @@ class RecordChanges:
     items: list[RecordChange]
     next_cursor: str | None
     limit: int
+    # Not counted: a record's history is read newest first, a page at a time.
+    total: int | None = None
 
 
 def field_diff(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, list[Any]]:

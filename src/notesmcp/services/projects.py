@@ -22,6 +22,7 @@ from notesmcp.services._shared import (
     task_row,
 )
 from notesmcp.services.item_queries import MAX_BATCH_IDS
+from notesmcp.services.pagination import Page, clip_limit, paged_window, query_fingerprint
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,3 +264,13 @@ async def _figures(
         for i, end in enumerate(ends)
     ]
     return counts, burnup
+
+
+async def page_projects(
+    agg: AggregatorService, *, include_archived: bool, limit: int, cursor: str | None
+) -> Page[ProjectWithTarget]:
+    """Projects with their targets, a page at a time."""
+    size = clip_limit(limit)
+    projects = await list_projects(agg, include_archived=include_archived)
+    query = query_fingerprint("projects", include_archived)
+    return paged_window(projects, cursor, size, query)

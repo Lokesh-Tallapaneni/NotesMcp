@@ -8,8 +8,8 @@ from veloce import APIRouter, Body
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Tag
+from notesmcp.services import tags as tags_service
 from notesmcp.services.insights import tag_counts
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
@@ -42,15 +42,9 @@ async def list_tags(
     q: str | None = None,
 ) -> TagsListResponse:
     """List tags with item counts, most used first; ``q`` keeps names that contain it."""
-    size = clip_limit(limit)
-    words = (q or "").strip().lower()
-    tags = [t for t in await svc.list_tags() if words in t.name.lower()]
-    counts = await tag_counts(svc, include_archived=True)
-    # Rank every tag before paging, so the busiest tags are on the first page.
-    ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
-    page = paged_window(ranked, cursor, size, query_fingerprint("tags", words))
+    page = await tags_service.page_tags(svc, q=q, limit=limit, cursor=cursor)
     out = [
-        TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
+        TagCountResponse(id=str(t.tag.id), name=t.tag.name, item_count=t.item_count)
         for t in page.window
     ]
     return TagsListResponse.paged(page, items=out)
