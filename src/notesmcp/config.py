@@ -7,7 +7,7 @@ import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, get_args
+from typing import Any, Final, Literal, get_args
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
@@ -235,6 +235,42 @@ class _RetiredSettings(PydanticBaseSettingsSource):
         return {}
 
 
+# Switches that open the server to callers without a key: an operator's deliberate act, so they
+# come from the process environment only. A file that set one was ignored before they were
+# settings; honouring it on upgrade would open a server nobody meant to open.
+_ENVIRONMENT_ONLY: Final = ("allow_unauthenticated_api", "disable_gating")
+
+
+class _EnvironmentOnlySettings(PydanticBaseSettingsSource):
+    """Stops startup on an opening switch found in ``.env`` or ``config.toml``, naming it."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
+        toml = _read_toml(self._path)
+        for name in _ENVIRONMENT_ONLY:
+            variable = f"NOTESMCP_{name.upper()}"
+            for shown, value in (
+                (f".env: {variable}", dotenv_vars.get(variable.lower())),
+                (f"{self._path}: {name}", toml.get(name)),
+            ):
+                if value is not None:
+                    raise ConfigError(
+                        f"{shown} opens the server to callers without a key, so it is read from "
+                        f"the process environment only: set {variable} there, or remove it"
+                    )
+        return {}
+
+
 class _ProviderCredentialSource(PydanticBaseSettingsSource):
     """Credentials a provider declares without a flat field, from ``.env`` then ``config.toml``.
 
@@ -316,6 +352,7 @@ class Settings(BaseSettings):
         # First wins: arguments, NOTESMCP_* environment, .env, config.toml, then the defaults.
         return (
             _RetiredSettings(settings_cls, dotenv_settings, config_toml_path()),
+            _EnvironmentOnlySettings(settings_cls, dotenv_settings, config_toml_path()),
             init_settings,
             env_settings,
             dotenv_settings,

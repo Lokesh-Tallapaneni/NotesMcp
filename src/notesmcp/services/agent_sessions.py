@@ -523,6 +523,9 @@ async def update_agent(
                 # Another provider cannot resume these sessions; each conversation starts anew.
                 await agg.cache.agents.delete_chat_sessions(agent_id)
 
+    if "name" in fields:
+        # Before anything stops: a refused name must not take a running agent down.
+        await messaging.check_name(agg.cache, row.key_prefix, fields["name"])
     if not (_needs_restart(row, fields) and sup is not None and row.enabled):
         await apply()
     elif _switchable(row, fields):

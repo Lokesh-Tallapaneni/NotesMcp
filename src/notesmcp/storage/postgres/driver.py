@@ -236,13 +236,16 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     async def _refuse_newer_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
         if self._schema_ceiling is None:
             return
-        found = await conn.execute(f"SELECT to_regclass('{SCHEMA}._schema_version')")
-        exists = await found.fetchone()
-        if exists is None or exists[0] is None:
+        # Through _fetch, so a failure reads like any other statement's.
+        found = await self._fetch(
+            conn, f"SELECT to_regclass('{SCHEMA}._schema_version') AS t", (), one=True
+        )
+        if not found or found[0]["t"] is None:
             return  # a new database
-        top = await conn.execute(f"SELECT MAX(version) FROM {SCHEMA}._schema_version")
-        row = await top.fetchone()
-        highest = int(row[0]) if row is not None and row[0] is not None else 0
+        top = await self._fetch(
+            conn, f"SELECT MAX(version) AS v FROM {SCHEMA}._schema_version", (), one=True
+        )
+        highest = int(top[0]["v"]) if top and top[0]["v"] is not None else 0
         if highest > self._schema_ceiling:
             raise newer_schema_error(highest, self._schema_ceiling)
 

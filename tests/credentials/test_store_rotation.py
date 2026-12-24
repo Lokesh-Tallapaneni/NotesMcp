@@ -217,6 +217,22 @@ async def test_a_read_that_began_under_a_rotation_that_failed_still_reads(tmp_pa
         assert row is not None
         # As the reader holds it: the proposed key, read before the failed commit restored
         # "old-secret" and left no earlier key to fall back to.
-        assert store._decrypt(row, "proposed-new-secret") == "ghp_aaa"
+        assert await store._decrypt(row, "proposed-new-secret") == "ghp_aaa"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_read_across_two_rotations_still_reads(tmp_path: Path) -> None:
+    """A read that saw the original row while two rotations went by keeps a key for it."""
+    cache = await _open(tmp_path)
+    try:
+        store = CredentialStore(cache=cache, master_key="first-secret")
+        await store.set("github", "token", "ghp_aaa")
+        original = await cache.get_credential("github", "token")
+        await store.rotate_master_key(new_key="second-secret")
+        await store.rotate_master_key(new_key="third-secret")
+        await cache.set_credential("github", "token", original)  # as the slow read saw it
+        assert await store.get("github", "token") == "ghp_aaa"
     finally:
         await cache.close()

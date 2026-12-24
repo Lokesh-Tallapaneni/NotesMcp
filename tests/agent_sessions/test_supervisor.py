@@ -2327,3 +2327,19 @@ async def test_with_nobody_listening_no_process_tree_is_read(
     await until(lambda: any(list(w.running()) for w, _ in sup._workers.values()))
     await asyncio.sleep(0.2)
     assert reads == [] and not any(e.get("type") == "agent_usage" for e in seen)
+
+
+async def test_a_restart_whose_change_is_refused_starts_the_agent_again(env: Env) -> None:
+    """The change runs while the agent is stopped; when it is refused, the agent comes back on
+    its old settings instead of staying down."""
+    agent = await env.add_agent("Planner", Script())
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+
+    async def refused() -> None:
+        raise ValueError("name taken")
+
+    with pytest.raises(ValueError, match="name taken"):
+        await sup.restart_agent(agent, before_start=refused)
+    await until(lambda: sup.state_of(agent) == "idle")

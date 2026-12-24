@@ -201,6 +201,13 @@ def _is_reserved(name: str) -> bool:
     return any(words[: len(reserved)] == reserved for reserved in _RESERVED_NAMES)
 
 
+async def check_name(cache: UnifiedCache, prefix: str, display_name: str) -> None:
+    """Refuse ``display_name`` for ``prefix`` as :func:`register` would, without registering it
+    (a rename checks first, before it stops anything)."""
+    if not await chat_routing.is_owner(cache, prefix):
+        await _check_name_is_free(cache, prefix, display_name.strip())
+
+
 async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> None:
     """Refuse a reserved name, or the name of another agent whose key still works.
 

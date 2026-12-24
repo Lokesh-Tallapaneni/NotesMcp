@@ -220,6 +220,18 @@ async def test_a_rename_messaging_refuses_leaves_the_agent_named_as_it_was(env: 
     assert (await env.agg.cache.agents.get_managed_agent(first.id)).name == "Reviewer"  # type: ignore[union-attr]
 
 
+async def test_a_refused_rename_leaves_a_running_agent_running(env: Env) -> None:
+    """The restart stopped the worker before messaging refused the name, so the agent stayed
+    down and its turn was cut off; the name is checked before anything stops."""
+    await env.create("Reviewer")
+    second = await env.create("Writer")
+    await until(lambda: env.sup.state_of(second.id) == "idle")
+    starts = len(env.script.configs)
+    with pytest.raises(ValidationError, match="already called"):
+        await svc.update_agent(env.agg, env.sup, second.id, name="Reviewer.", idle_s=60)
+    assert env.sup.state_of(second.id) == "idle" and len(env.script.configs) == starts
+
+
 async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
     view = await env.create()
     await until(lambda: env.sup.state_of(view.id) == "idle")

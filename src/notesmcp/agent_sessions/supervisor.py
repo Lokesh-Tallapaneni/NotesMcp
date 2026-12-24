@@ -317,7 +317,12 @@ class Supervisor:
         await self._require(agent_id)
         await self._halt(agent_id, RESTARTED_MID_TURN)
         if before_start is not None:
-            await before_start()
+            try:
+                await before_start()
+            except BaseException:
+                # The change was refused and rolled back: the agent runs on as it was.
+                await self._launch(agent_id)
+                raise
             # A start that came in meanwhile read the old settings: it gives way to this one.
             await self._halt(agent_id, RESTARTED_MID_TURN)
         await self._host.cache.agents.update_managed_agent(agent_id, enabled=True)
