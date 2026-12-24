@@ -46,7 +46,7 @@ def _edit(page: Any) -> None:
     page.keyboard.press("Enter")
 
 
-def _conflict_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+def _conflict_flow(seeded: Seeded, item_id: str, choice: str = "Keep mine") -> dict[str, Any]:
     out: dict[str, Any] = {}
     pw, browser, a, b = _two_tabs(seeded, item_id)
     try:
@@ -63,10 +63,11 @@ def _conflict_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         out["text_kept"] = b.locator("#body-text").input_value()
         b.wait_for_timeout(2500)  # longer than the 1 s autosave
         out["server_after_wait"] = _server_body(b, item_id)
-        b.get_by_role("button", name="Keep mine").click()
+        b.get_by_role("button", name=choice).click()
         expect(b.locator("#body-edit")).to_be_hidden(timeout=10000)
         out["server_after_save"] = _server_body(b, item_id)
         out["panel_hidden_after"] = b.locator("#conflict").is_hidden()
+        out["toast"] = b.locator(".toast.show").last.inner_text(timeout=5000)
     finally:
         browser.close()
         pw.stop()
@@ -84,6 +85,7 @@ async def test_n7_a_conflict_keeps_the_text_shows_theirs_and_keep_mine_then_repl
     assert out["server_after_wait"].strip() == "tab A text", "autosave must not overwrite theirs"
     assert out["server_after_save"].strip() == "TAB B TEXT"
     assert out["panel_hidden_after"] is True
+    assert "Kept yours" in out["toast"]
 
 
 def _reload_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
@@ -118,3 +120,17 @@ async def test_n7_a_draft_restored_after_a_conflict_shows_theirs_and_saves(
     assert out["draft_kept"] == "TAB B DRAFT"
     assert out["theirs_shown"].strip() == "tab A text"
     assert out["server_after_save"].strip() == "TAB B DRAFT"
+
+
+async def test_keep_both_on_the_item_page_joins_theirs_and_mine_as_notes_does(
+    seeded: Seeded,
+) -> None:
+    """The item page offered only Keep mine and Keep theirs for the same note body Notes offers
+    Keep both for (S4-01); one save engine now gives both pages the same three choices."""
+    item = await seeded.svc.add_item(title="Conflict both", is_task=True)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _conflict_flow(seeded, str(item.id), "Keep both")
+    )
+    assert out["server_after_save"].strip() == "tab A text\n\n---\n\nTAB B TEXT"
+    assert out["panel_hidden_after"] is True
+    assert "Kept both versions" in out["toast"]

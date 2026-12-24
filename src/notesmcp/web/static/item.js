@@ -364,14 +364,15 @@
   }
   /* A conflict never costs the typed text. It stays in the box, the saved version is shown to compare or
    * copy from, and nothing is saved on its own until Save is pressed: that Save replaces the saved version. */
-  var conflicted = false;
+  var conflicted = false, theirBody = "";
   function showConflict() {
     conflicted = true;
     bodyBase = v.item.updated_at;
-    $("conflict-theirs").textContent = v.item.body;
+    theirBody = v.item.body || "";
+    $("conflict-theirs").textContent = theirBody;
     $("conflict").hidden = false;
     $("saved").textContent = "";
-    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep mine replaces theirs with your text; Keep theirs drops yours.";
+    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep both adds yours under theirs; Keep mine replaces theirs with your text; Keep theirs drops yours.";
   }
   function conflict() { return load().then(showConflict); }
   var draftChecked = false;
@@ -387,53 +388,44 @@
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
   NM.bodyEditor.attach($("body-text"), { onCreated: function () { NM.refreshNav(); }, people: people });
   NM.bodyEditor.attach($("cm-text"), { people: people });
-  /* Autosave: the body saves itself one second after you stop typing and when the box loses focus. */
-  var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
-  function autosave() {
-    clearTimeout(autoTimer);
-    autoInflight = autoInflight.then(function () {
-      if (!NM.unsaved() || conflicted) return null;
-      var text = $("body-text").value;
-      $("saved").textContent = "Saving…";
-      return NM.server.items.edit(id, { body: text, expected_updated_at: bodyBase }).then(function (r) {
-        var fresh = (r.item && r.item.updated_at) || r.updated_at;
-        v.item.body = text; v.item.updated_at = fresh; bodyBase = fresh;
-        if ($("body-text").value === text) NM.draft.clear(id);
-        $("err").textContent = "";
-        NM.savedNote($("saved"), "Saved");
-      }).catch(function (e) {
-        $("saved").textContent = "";
-        if (e.status === 409) return conflict();
-        $("err").textContent = e.message;
-      });
-    });
-    return autoInflight;
-  }
+  /* Autosave runs on the shared engine (NM.bodyEditor.autosave), as on the Notes page. */
+  var saver = NM.bodyEditor.autosave({
+    read: function () { return NM.unsaved() ? { id: id, body: $("body-text").value } : null; },
+    skip: function (text) { return conflicted || text.body === v.item.body; },
+    fields: function (text) { return { body: text.body }; },
+    base: function () { return bodyBase; },
+    saving: function () { $("saved").textContent = "Saving…"; },
+    saved: function (text, fresh) {
+      v.item.body = text.body; v.item.updated_at = fresh; bodyBase = fresh;
+      if ($("body-text").value === text.body) NM.draft.clear(id);
+      $("err").textContent = "";
+      NM.savedNote($("saved"), "Saved");
+    },
+    conflict: function () { $("saved").textContent = ""; return conflict(); },
+    failed: function (text, e) { $("saved").textContent = ""; $("err").textContent = e.message; },
+  });
   $("body-text").addEventListener("input", function () {
     fitBody();
     if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
     else NM.draft.clear(id);
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(autosave, AUTOSAVE_MS);
+    saver.soon();
   });
-  $("body-text").addEventListener("blur", function () { if (NM.unsaved()) autosave(); });
+  $("body-text").addEventListener("blur", function () { if (NM.unsaved()) saver.save(); });
   /* Finish editing: flush the autosave, then show the reading view fresh from the server. It stays open while a
    * conflict waits for Keep mine or Keep theirs, or while a failed save still holds unsaved text. A session that
    * changed the text ends with a toast whose Undo puts the text from before it back. */
   function finishBody(refocus) {
     if ($("body-edit").hidden) return Promise.resolve();
-    clearTimeout(autoTimer);
-    return autoInflight.then(autosave).then(function () {
+    saver.cancel();
+    return saver.idle().then(function () { return saver.save(); }).then(function () {
       if (conflicted || NM.unsaved() || $("body-edit").hidden) return null;
       var before = sessionStart, after = v.item.body || "", title = v.item.title;
       closeBody();
       if (refocus) $("body-view").focus();
       return load().then(function () {
-        if (before === null || before === after) return;
-        NM.toast("Saved: " + NM.plainTitle(title), function () {
-          NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load).catch(function (e) {
-            NM.reportError(e);
-            return load();
+        NM.bodyEditor.finished(title, before !== null && before !== after, function () {
+          return NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load, function (e) {
+            return load().then(function () { throw e; });
           });
         });
       });
@@ -454,23 +446,29 @@
     root: function () { return $("body-edit"); },
     open: function () { return !$("body-edit").hidden; },
     finish: finishBody,
-    saveNow: function () { clearTimeout(autoTimer); autosave(); },
+    saveNow: function () { saver.save(); },
   });
-  $("keep-mine").addEventListener("click", function () {
-    clearTimeout(autoTimer);
-    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
+  // The same three choices as the Notes page.
+  $("conflict-choices").innerHTML = NM.bodyEditor.conflictChoices();
+  $("conflict-choices").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-keep]");
+    if (!b) return;
+    var kind = b.getAttribute("data-keep");
+    saver.cancel();
+    if (kind === "theirs") {
+      NM.draft.clear(id);
+      $("err").textContent = "";
+      closeBody();
+      load().then(function () { $("body-view").focus(); });
+      return;
+    }
+    save({ body: NM.bodyEditor.kept(theirBody, $("body-text").value, kind) }, null, bodyBase).then(function () {
       if ($("err").textContent) return;
       NM.draft.clear(id);
       closeBody();
+      NM.toast(NM.bodyEditor.keptText(kind, v.item.title));
       $("body-view").focus();
     });
-  });
-  $("keep-theirs").addEventListener("click", function () {
-    clearTimeout(autoTimer);
-    NM.draft.clear(id);
-    $("err").textContent = "";
-    closeBody();
-    load().then(function () { $("body-view").focus(); });
   });
   /* A local item keeps its tags here; a provider item's tags are its labels at the provider. */
   function tagEdit(add, name) {

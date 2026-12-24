@@ -6,6 +6,8 @@
   "use strict";
   var NM = (window.NM = window.NM || {});
   var $ = function (id) { return document.getElementById(id); };
+  // Typing stops this long before what was typed saves itself.
+  var AUTOSAVE_MS = 1000;
 
   function insertAtCursor(area, text) {
     var start = area.selectionStart, end = area.selectionEnd, value = area.value;
@@ -150,5 +152,53 @@
       document.addEventListener("pointerdown", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
       document.addEventListener("focusin", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
     },
+    /* The save engine of every body editor (the Notes page, the item page). What is typed saves itself a second
+       after typing stops (soon), and at once on blur, Ctrl+S and finishing (save). Saves run one after another, and
+       each is sent with the version it was typed on, so one that finds a newer version is a conflict, never an
+       overwrite. The text is read when the save is asked for: opening another note right after typing never
+       loses it. opts: read() the text to save now or null; skip(text) nothing to send (the page may say why);
+       fields(text) and base(text) what is sent; saving(text), saved(text, updated_at), conflict(text, error),
+       failed(text, error) what the page shows. */
+    autosave: function (opts) {
+      var timer = null, inflight = Promise.resolve();
+      function save(text) {
+        clearTimeout(timer);
+        text = text || opts.read();
+        inflight = inflight.then(function () {
+          if (!text || opts.skip(text)) return null;
+          opts.saving(text);
+          var body = opts.fields(text);
+          body.expected_updated_at = opts.base(text);
+          return NM.server.items.edit(text.id, body).then(function (r) {
+            opts.saved(text, (r.item && r.item.updated_at) || r.updated_at);
+          }).catch(function (e) { return e.status === 409 ? opts.conflict(text, e) : opts.failed(text, e); });
+        });
+        return inflight;
+      }
+      return {
+        save: save,
+        soon: function () { clearTimeout(timer); timer = setTimeout(function () { save(); }, AUTOSAVE_MS); },
+        cancel: function () { clearTimeout(timer); },
+        // The saves asked for so far, settled (finishing waits for them before its own).
+        idle: function () { return inflight; },
+      };
+    },
+    /* A session that changed the text ends with one toast naming the item; Undo runs restore(), which puts the text
+       from before the session back. */
+    finished: function (title, changed, restore) {
+      if (!changed) return;
+      NM.toast("Saved: " + NM.plainTitle(title), function () {
+        Promise.resolve().then(restore).catch(function (e) { NM.reportError(e); });
+      });
+    },
+    /* The choices after a save found a newer version, the same on every editor (Keep both is the safe one, so it is
+       first): Keep both puts their text, a rule, then yours; Keep mine replaces theirs; Keep theirs drops yours. */
+    conflictChoices: function () {
+      return '<button type="button" class="btn primary" data-keep="both">Keep both</button>' +
+        '<button type="button" class="btn" data-keep="mine">Keep mine</button>' +
+        '<button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button>';
+    },
+    kept: function (theirs, mine, kind) { return kind === "both" ? String(theirs || "").trimEnd() + "\n\n---\n\n" + mine : mine; },
+    keptText: function (kind, title) { return (kind === "both" ? "Kept both versions: " : "Kept yours: ") + NM.plainTitle(title); },
   };
 })();

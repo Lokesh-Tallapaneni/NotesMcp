@@ -92,54 +92,55 @@
       if (edited()) NM.draft.set(state.view.item.id, { title: $("note-title").value, body: $("note-body").value, base: state.base });
       else NM.draft.clear(state.view.item.id);
       if (e.target.id === "note-body") fitBody();
-      clearTimeout(autoTimer);
-      autoTimer = setTimeout(autosave, AUTOSAVE_MS);
+      saver.soon();
     }
   });
   document.addEventListener("focusout", function (e) {
-    if ((e.target.id === "note-body" || e.target.id === "note-title") && edited()) autosave();
+    if ((e.target.id === "note-body" || e.target.id === "note-title") && edited()) saver.save();
   });
 
-  /* Autosave: what is typed saves itself a second after typing stops, when the box loses focus, on Ctrl+S, and
-     when editing finishes. The text is read when the save is asked for, so opening another note right after
-     typing never loses it. */
-  var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
+  /* Autosave runs on the shared engine (NM.bodyEditor.autosave). A save belongs to the note it was typed into, even
+     if another note has opened since; its result shows in the editor only while that note is still being edited. */
   function typed() {
     return state.editing && state.view && $("note-body") ? { view: state.view, id: state.view.item.id, title: $("note-title").value.trim(), body: $("note-body").value } : null;
   }
-  // A save's result shows in the editor only while that note is still the one being edited.
   function ownsEditor(v) { return v === state.view && state.editing && !!$("note-saved"); }
-  function autosave(text) {
-    clearTimeout(autoTimer);
-    text = text || typed();
-    autoInflight = autoInflight.then(function () {
-      // The note it was typed into, even if another note has opened since.
-      var v = text && text.view, here = v && v === state.view;
-      if (!v || (here && state.conflict)) return null;
-      if (text.title === v.item.title && text.body === (v.item.body || "")) return null;
-      var err = here && $("note-err"), saved = here && $("note-saved");
-      if (!text.title) { if (err) err.textContent = "Title cannot be empty."; return null; }
-      if (saved) saved.textContent = "Saving…";
-      return NM.server.items.edit(text.id, { title: text.title, body: text.body, expected_updated_at: here ? state.base : v.item.updated_at }).then(function (r) {
-        var fresh = (r.item && r.item.updated_at) || r.updated_at;
-        v.item.title = text.title; v.item.body = text.body; v.item.updated_at = fresh;
-        if (v === state.view) state.base = fresh;
-        if (v !== state.view || !edited()) NM.draft.clear(text.id);
-        if (!ownsEditor(v)) return;
-        $("note-err").textContent = "";
-        NM.savedNote($("note-saved"), "Saved");
-      }).catch(function (e) {
-        if (!ownsEditor(v)) {
-          NM.reportError({ message: "Could not save " + NM.plainTitle(text.title) + ": " + e.message, status: e.status }, function () { autosave(text); });
-          return;
-        }
-        $("note-saved").textContent = "";
-        if (e.status === 409) return conflict(v, text.title, text.body);
-        $("note-err").textContent = e.message;
-      });
-    });
-    return autoInflight;
+  function failedElsewhere(text, e) {
+    NM.reportError({ message: "Could not save " + NM.plainTitle(text.title) + ": " + e.message, status: e.status }, function () { saver.save(text); });
   }
+  var saver = NM.bodyEditor.autosave({
+    read: typed,
+    skip: function (text) {
+      var v = text.view, here = v === state.view;
+      if (here && state.conflict) return true;
+      if (text.title === v.item.title && text.body === (v.item.body || "")) return true;
+      if (text.title) return false;
+      if (here && $("note-err")) $("note-err").textContent = "Title cannot be empty.";
+      return true;
+    },
+    fields: function (text) { return { title: text.title, body: text.body }; },
+    base: function (text) { return text.view === state.view ? state.base : text.view.item.updated_at; },
+    saving: function (text) { if (text.view === state.view && $("note-saved")) $("note-saved").textContent = "Saving…"; },
+    saved: function (text, fresh) {
+      var v = text.view;
+      v.item.title = text.title; v.item.body = text.body; v.item.updated_at = fresh;
+      if (v === state.view) state.base = fresh;
+      if (v !== state.view || !edited()) NM.draft.clear(text.id);
+      if (!ownsEditor(v)) return;
+      $("note-err").textContent = "";
+      NM.savedNote($("note-saved"), "Saved");
+    },
+    conflict: function (text, e) {
+      if (!ownsEditor(text.view)) return failedElsewhere(text, e);
+      $("note-saved").textContent = "";
+      return conflict(text.view, text.title, text.body);
+    },
+    failed: function (text, e) {
+      if (!ownsEditor(text.view)) return failedElsewhere(text, e);
+      $("note-saved").textContent = "";
+      $("note-err").textContent = e.message;
+    },
+  });
   /* Finish editing: save what is typed, then read the note fresh. It stays open while a save failed or a title is
      empty; a conflict has its own screen. A session that changed the note ends with a toast whose Undo puts the
      title and body from before it back. */
@@ -147,7 +148,7 @@
     if (!state.editing) return Promise.resolve();
     // The finish belongs to the note it started on: another note opened meanwhile keeps its own editor.
     var text = typed(), before = state.session, v = state.view;
-    return autosave(text).then(function () {
+    return saver.save(text).then(function () {
       var here = state.view === v;
       if (here && (state.conflict || !state.editing || edited())) return null;
       var id = v.item.id, after = { title: v.item.title, body: v.item.body || "" };
@@ -155,11 +156,10 @@
       return load().then(function () {
         if (here && state.sel === id) return open(id).then(function () { if (refocus) focusReading(); });
       }).then(function () {
-        if (!before || (before.title === after.title && before.body === after.body)) return;
-        NM.toast("Saved: " + NM.plainTitle(after.title), function () {
-          NM.server.items.view(id).then(function (now) {
+        NM.bodyEditor.finished(after.title, !!before && (before.title !== after.title || before.body !== after.body), function () {
+          return NM.server.items.view(id).then(function (now) {
             return NM.server.items.edit(id, { title: before.title, body: before.body, expected_updated_at: now.item.updated_at });
-          }).then(function () { return load(); }).then(function () { if (state.sel === id && !state.editing) return open(id); }).catch(function (e) { NM.reportError(e); });
+          }).then(function () { return load(); }).then(function () { if (state.sel === id && !state.editing) return open(id); });
         });
       });
     });
@@ -170,7 +170,7 @@
     root: function () { return $("note-form"); },
     open: function () { return !!(state.editing && $("note-form")); },
     finish: finishNote,
-    saveNow: function () { autosave(); },
+    saveNow: function () { saver.save(); },
   });
 
   /* Someone else saved first: show both versions and let the person decide. */
@@ -181,18 +181,18 @@
       if (latest && latest.id === t.id) { mineTitle = latest.title || mineTitle; mineBody = latest.body; }
       $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-dialog-title">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div class="s-de3b1c6"><div class="panel s-cc79f7e"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel s-cc781ba"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
-        '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
+        '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap">' + NM.bodyEditor.conflictChoices() + "</div></div>";
       state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };
     }).catch(function (e) { $("note-err").textContent = e.message; });
   }
   function resolve(kind) {
     var c = state.conflict;
     if (kind === "theirs") { state.conflict = null; NM.draft.clear(c.id); return open(c.id); }
-    var body = kind === "mine" ? c.mineBody : c.theirBody.trimEnd() + "\n\n---\n\n" + c.mineBody;
+    var body = NM.bodyEditor.kept(c.theirBody, c.mineBody, kind);
     return NM.server.items.edit(c.id, { title: c.mineTitle, body: body, expected_updated_at: c.updated_at }).then(function () {
       state.conflict = null; state.editing = false;
       NM.draft.clear(c.id);
-      NM.toast(kind === "both" ? "Kept both versions" : "Kept yours");
+      NM.toast(NM.bodyEditor.keptText(kind, c.mineTitle));
       return load().then(function () { return open(c.id); });
     }).catch(function (e) {
       if (e.status === 409) return conflict({ item: { id: c.id } }, c.mineTitle, c.mineBody);
@@ -317,7 +317,7 @@
   });
   document.addEventListener("submit", function (e) {
     // Enter in the title submits the form: save now, and carry on in the text.
-    if (e.target.id === "note-form") { e.preventDefault(); autosave(); $("note-body").focus(); }
+    if (e.target.id === "note-form") { e.preventDefault(); saver.save(); $("note-body").focus(); }
   });
   document.addEventListener("click", function (e) {
     if (e.target.id !== "todays-note") return;
