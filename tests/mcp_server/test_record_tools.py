@@ -265,3 +265,21 @@ async def test_a_read_key_cannot_define_a_record_type() -> None:
     project = str((await svc.create_project("Job hunt")).id)
     with acting_as(READER), pytest.raises(McpToolError):
         await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+
+
+async def test_a_definition_with_another_change_is_refused_and_nothing_is_written() -> None:
+    """definition sent with archived for a type another type points at: the definition was
+    stored, then the archive refused, so the call failed but half of it stayed (CodeRabbit)."""
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    company = await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+    await mcp_call(server, "create_record_type", project_id=project, definition=JOB)
+    grown = {**COMPANY, "fields": [*COMPANY["fields"], {"name": "careers_url", "kind": "url"}]}
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(
+            server, "update_record_type", type_id=company["id"], definition=grown, archived=True
+        )
+    assert refused.value.code == "validation"
+    described = await mcp_call(server, "get_record_type", project_id=project, type_name="Company")
+    assert "careers_url" not in {f["name"] for f in described["fields"]}

@@ -1,8 +1,8 @@
 """Record types and records: define a project's data shapes, write records, read them back.
 
-Some routes are also MCP tools (reading types, finding and writing records, linking a record
-to an item, one action on many records); defining types and archiving or deleting a single
-record are HTTP-only.
+Some routes are also MCP tools (defining, changing and reading types, finding and writing
+records, linking a record to an item, one action on many records); archiving or deleting a
+single record is HTTP-only.
 """
 
 from __future__ import annotations
@@ -193,9 +193,9 @@ async def create_record_type(
     expose_as_mcp_tool=True,
     summary="Update a record type",
     mcp_description=(
-        "Change a record type; send only what changes. definition replaces it whole (read "
-        "get_record_type first); an edit that breaks records needs confirm_breaking. mode: "
-        "report or enforce. archived hides or restores it."
+        "Change a record type. Send definition alone: it replaces the type whole, its mode "
+        "included (read get_record_type first); an edit that breaks records needs "
+        "confirm_breaking. Or send mode (report or enforce) and/or archived (hide or restore)."
     ),
 )
 async def update_record_type(
@@ -206,12 +206,18 @@ async def update_record_type(
     mode: Annotated[str | None, Body(None, embed=True)] = None,
     archived: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> RecordTypeRowResponse:
-    """Change a type: its definition (a breaking edit that affects records needs
-    confirm_breaking), report or enforce, and archived or restored; send only what changes,
-    applied in that order. Archiving hides the type and its records (409 while another type
-    points at it); restoring brings them back (409 while an active type has its name)."""
+    """Change a type: its definition, sent alone so a refused part never leaves another
+    stored (a breaking edit that affects records needs confirm_breaking; the definition's own
+    mode sets report or enforce), or its mode and archived. Archiving hides the type and its
+    records (409 while another type points at it); restoring brings them back (409 while an
+    active type has its name)."""
     if definition is None and mode is None and archived is None:
         raise ValidationError(field="definition", reason="send definition, mode or archived")
+    if definition is not None and (mode is not None or archived is not None):
+        raise ValidationError(
+            field="definition",
+            reason="send definition alone; its mode field sets report or enforce",
+        )
     row: Mapping[str, object] = {}
     if definition is not None:
         row = await type_service.edit_type(
