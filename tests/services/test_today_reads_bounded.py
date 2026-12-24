@@ -173,3 +173,27 @@ async def test_close_the_day_lists_a_bounded_slice_of_old_overdue_tasks(
     closed = await today.close_the_day(agg)
     assert len(closed["slipped"]) == today.ACT_NOW_OVERDUE_SHOWN
     assert closed["slipped_total"] >= today.ACT_NOW_OVERDUE_SHOWN + 20
+
+
+async def test_a_planned_overdue_task_past_the_slice_is_counted_once(
+    agg: AggregatorService,
+) -> None:
+    """A task both overdue and planned for today, beyond the overdue slice, came back through
+    the planned path: listed past the cap and counted twice in slipped_total."""
+    day = agg.local_day
+    shown = today.ACT_NOW_OVERDUE_SHOWN
+    for n in range(shown):
+        due = day.start_of(day.today() - timedelta(days=1))
+        await agg.add_item(title=f"Recent {n}", is_task=True, due_at=due)
+    oldest = await agg.add_item(
+        title="Oldest", is_task=True, due_at=day.start_of(day.today() - timedelta(days=90))
+    )
+    await agg.cache.set_plan(str(oldest.id), day.today().isoformat())
+    planned_only = await agg.add_item(title="Planned only", is_task=True)
+    await agg.cache.set_plan(str(planned_only.id), day.today().isoformat())
+    closed = await today.close_the_day(agg)
+    ids = [s["id"] for s in closed["slipped"]]
+    assert str(oldest.id) not in ids
+    assert str(planned_only.id) in ids
+    assert len(ids) == shown + 1
+    assert closed["slipped_total"] == shown + 2

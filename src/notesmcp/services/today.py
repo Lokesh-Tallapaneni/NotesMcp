@@ -225,28 +225,32 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
     )
     due_soon = [*overdue, *due_tomorrow]
     seen = {str(r["id"]) for r in due_soon}
+    beginning = datetime.min.replace(tzinfo=start.tzinfo)
+
+    def due_in(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
+        due = parse_time(row["due_at"])
+        return due is not None and lo <= due < hi
+
+    # A planned task that is overdue belongs to the overdue set: when it is not in the slice
+    # read above it is past the cap, counted in overdue_total and not listed.
     planned_rows = [
         r
         for r in await agg.cache.get_item_rows_by_ids(sorted(set(plans) - seen))
         if r["is_task"]
         and not (r["done"] or r["archived"] or r["is_placeholder"])
         and not _snoozed(r, day.now())
+        and not due_in(r, beginning, tomorrow_start)
     ]
     open_rows = sorted([*due_soon, *planned_rows], key=_due_order)
 
     def brief(row: dict[str, Any]) -> DayEntry:
         return {"id": str(row["id"]), "title": row["title"], "due_at": row["due_at"]}
 
-    def due_in(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
-        due = parse_time(row["due_at"])
-        return due is not None and lo <= due < hi
-
     def planned_for(row: dict[str, Any], iso: str) -> bool:
         return plans.get(str(row["id"]), {}).get("day") == iso
 
     today_iso = today.isoformat()
     tomorrow_iso = (today + timedelta(days=1)).isoformat()
-    beginning = datetime.min.replace(tzinfo=start.tzinfo)
     slipped = [
         # The plan it had, so moving it to tomorrow can be undone exactly.
         {
@@ -267,8 +271,9 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
         "date": today_iso,
         "done": [brief(r) for r in finished],
         "slipped": slipped,
-        # The overdue tasks past the shown slice are counted, never listed.
-        "slipped_total": len(slipped) + max(0, overdue_total - len(overdue)),
+        # Every overdue task once (those past the slice are counted, never listed), and the
+        # planned ones that are not overdue.
+        "slipped_total": overdue_total + sum(1 for s in slipped if not s["deadline"]),
         "tomorrow": coming,
     }
 
