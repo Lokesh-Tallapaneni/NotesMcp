@@ -272,3 +272,28 @@ def test_an_agent_key_cannot_switch_the_rules_even_with_admin(
     )
     assert r.status_code == 403
     assert _rules(client)["accept_agent_changes"] is False
+
+
+def test_an_auto_accepted_change_never_rewrites_a_change_already_reviewed(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """The request id is the client's own (X-Request-ID): a later call reusing it folded into
+    the row a person had accepted, rewriting it and hiding the new change from webhooks."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}", "X-Request-ID": "repeat"}
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "B"}, headers=agent).status_code == 200
+    )
+    first = client.get(f"/api/v1/changes?item_id={item}&limit=5", headers=H).json()["items"][0]
+    assert client.post(f"/api/v1/changes/{first['id']}/accept", headers=H).status_code == 200
+    _set(client, "accept_agent_changes", True)
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "C"}, headers=agent).status_code == 200
+    )
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=5", headers=H).json()["items"]
+    edits = [r for r in rows if r["op"] == "update_item"]
+    assert len(edits) == 2  # the reviewed change kept as it was, the new one its own row
+    reviewed = next(r for r in edits if r["id"] == first["id"])
+    assert reviewed["diff"] == {"title": ["A", "B"]} and reviewed["review"] == "accepted"
+    newer = next(r for r in edits if r["id"] != first["id"])
+    assert newer["id"] > first["id"] and newer["diff"] == {"title": ["B", "C"]}

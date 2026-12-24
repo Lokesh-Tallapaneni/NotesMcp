@@ -66,15 +66,16 @@ class ChangesMixin(CacheHost):
 
         A reviewable change in the same request, by the same key, to the same item as one still
         awaiting review folds into that row: one ``update_item`` is one entry to review.
-        ``accepted`` logs it as already accepted (and folds into an accepted row instead).
+        ``accepted`` logs it as already accepted, always its own row (the request id is the
+        client's, so folding could rewrite a row someone already reviewed).
         """
         db = self._db
         now = datetime.now(UTC)
-        if diff and request_id and not op.startswith("refused:"):
-            state = "review_state = 'accepted'" if accepted else "reviewed_at IS NULL"
+        if diff and request_id and not accepted and not op.startswith("refused:"):
             async with db.query(
                 "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? AND "
-                f"actor_prefix = ? AND {state} AND diff IS NOT NULL ORDER BY id DESC LIMIT 1",
+                "actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL "
+                "ORDER BY id DESC LIMIT 1",
                 (item_id, request_id, actor_prefix),
             ) as cur:
                 earlier = await cur.fetchone()
