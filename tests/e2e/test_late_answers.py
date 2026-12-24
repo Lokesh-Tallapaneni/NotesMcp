@@ -69,6 +69,29 @@ async def test_undo_of_a_star_waits_for_the_star_and_is_not_dropped(seeded: Seed
     await _browse(flow)
 
 
+async def test_the_opposite_click_waits_for_the_first_star(seeded: Seeded) -> None:
+    await seeded.svc.create_project("Starrable")
+
+    def flow(page: Any) -> None:
+        page.goto(f"{seeded.base_url}/projects")
+        star = page.locator("#list tr", has_text="Starrable").locator("[data-star]")
+        star.wait_for()
+        # The row is drawn again, but the sidebar's refresh is still on its way.
+        page.evaluate(
+            """() => { const go = NM.refreshNav; NM.refreshNav = () =>
+              new Promise((ok) => { window.letGo = ok; }).then(() => { NM.refreshNav = go; }); }"""
+        )
+        star.click()
+        expect(star).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function("() => !!window.letGo")
+        star.click()
+        page.evaluate("window.letGo()")
+        expect(page.locator(".toast.show", has_text="Unstarred: Starrable")).to_be_visible()
+        expect(star).to_have_attribute("aria-pressed", "false")
+
+    await _browse(flow)
+
+
 async def test_a_late_rename_leaves_the_next_dialog_open(seeded: Seeded) -> None:
     await seeded.svc.create_project("Slow")
 

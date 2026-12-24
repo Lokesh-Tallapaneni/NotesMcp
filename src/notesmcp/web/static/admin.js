@@ -25,16 +25,18 @@
     ]);
   }
   /* A star puts the project in the sidebar and the phone Menu; the toast's Undo takes it back. A second click
-     while the first is on its way is dropped (the button stays usable, so focus never leaves it); an Undo waits its turn. */
+     for the same thing while the first is on its way is dropped (the button stays usable, so focus never leaves it);
+     the opposite one, a click or the toast's Undo, waits its turn. */
   var starring = {};
   function setStar(id, name, on, undoable) {
-    if (starring[id] && undoable) return starring[id];
-    var run = (starring[id] || Promise.resolve()).then(function () { return NM.server.projects.star(id, on); }).then(function () {
+    var before = starring[id];
+    if (before && before.on === on) return before.run;
+    var run = (before ? before.run : Promise.resolve()).then(function () { return NM.server.projects.star(id, on); }).then(function () {
       NM.forgetCounts();
       NM.toast((on ? "Starred: " : "Unstarred: ") + name, undoable ? function () { setStar(id, name, !on, false); } : null);
       return load();
-    }).then(NM.refreshNav).catch(fail).then(function () { if (starring[id] === run) delete starring[id]; });
-    starring[id] = run;
+    }).then(NM.refreshNav).catch(fail).then(function () { if (starring[id].run === run) delete starring[id]; });
+    starring[id] = { on: on, run: run };
     return run;
   }
   function starButton(p, starred) {

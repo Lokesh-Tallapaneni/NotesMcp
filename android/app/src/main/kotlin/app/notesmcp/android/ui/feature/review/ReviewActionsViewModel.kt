@@ -80,12 +80,12 @@ class ReviewActionsViewModel(
 
     fun onEvent(event: ReviewActionsEvent) {
         when (event) {
-            is ReviewActionsEvent.Accept -> run({ id, done -> ReviewNotice.Accepted(id, event.title, undoable(event.changeId, done)) }) {
-                reviewer.accept(event.changeId)
-            }
-            is ReviewActionsEvent.Revert -> run({ id, done -> ReviewNotice.Reverted(id, event.title, undoable(event.changeId, done)) }) {
-                reviewer.revert(event.changeId)
-            }
+            is ReviewActionsEvent.Accept -> run({ id, done ->
+                ReviewNotice.Accepted(id, event.title, undoable(event.changeId, done))
+            }) { reviewer.accept(event.changeId) }
+            is ReviewActionsEvent.Revert -> run({ id, done ->
+                ReviewNotice.Reverted(id, event.title, undoable(event.changeId, done))
+            }) { reviewer.revert(event.changeId) }
             is ReviewActionsEvent.Restore -> restore(event.changeIds, event.kept)
             is ReviewActionsEvent.AcceptAll -> run({ id, _ -> ReviewNotice.AllAccepted(id) }) {
                 reviewer.acceptAll(event.upToId)

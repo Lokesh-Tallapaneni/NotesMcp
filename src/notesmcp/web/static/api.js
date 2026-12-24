@@ -120,7 +120,7 @@
       pending: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
       accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
-      // was: the review being taken back ("accepted" | "reverted"); a newer decision is left alone.
+      // was: the review being taken back ("accepted" | "reverted"); refused when it has the other one by now.
       restore: function (changeId, was) { return post("/changes/" + enc(changeId) + "/restore", { was: was }); },
       // Every waiting change up to the newest one shown, loaded or not; one that arrives later stays for review.
       acceptAll: function (upToId) { return post("/changes/accept-all", { up_to_id: upToId }); },

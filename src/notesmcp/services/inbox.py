@@ -155,7 +155,7 @@ async def restore_change(
     agg: AggregatorService, change_id: int, *, was: str | None = None
 ) -> ReviewedChange:
     """Take back a review: an undone change is applied again, a kept one waits in Review again.
-    ``was`` names the review to take back, so an old Undo never touches a newer decision."""
+    ``was`` names the review to take back: refused when the change has the other one by now."""
     if was is not None and was not in REVIEW_STATES:
         raise ValidationError(field="was", reason=f"must be {' or '.join(REVIEW_STATES)}")
     await agg.restore_change(change_id, was)
@@ -273,4 +273,4 @@ async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> 
         accepted += batch
         if len(batch) < MAX_REVIEW_ROWS:
             break
-    return accepted
+    return sorted(accepted, reverse=True)  # a change may arrive between two batches
