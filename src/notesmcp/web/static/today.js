@@ -3,34 +3,37 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var CHAIN_ROWS = 4;
-
-  function taskRow(t, actions) {
-    var meta = [];
-    if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
-    else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
+  /* One task: complete it with the circle; everything else is in its menu, on every row and always in sight. The
+     menu's choices press the row's own hidden controls (NM.rowMenu). */
+  function taskRow(t) {
+    var id = NM.esc(t.id), name = NM.title(t.title), late = t.status === "overdue", meta = [];
+    // The days late sit at the row's end; a phone has no room there, so they lead the line under the title.
+    if (late) meta.push('<span class="due-over phone-only">' + NM.overdueLabel(t.days_overdue) + "</span>");
     meta.push(NM.refTag(t.ref), NM.srcTag(t.source, t.external_url));
     if (t.project_name) meta.push(NM.esc(t.project_name));
-    if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
+    if (t.waiting_on) meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     // No tags on Today: the due text and the project are what order the day.
-    // The circle completes the task; the rest show on hover or focus (always on touch screens). An overdue task can
-    // be moved to a new day, which ends its overdue; Snooze only hides it until then.
-    var id = NM.esc(t.id), late = t.status === "overdue";
-    var move = late ? '<button class="btn quiet" data-act="tomorrow" data-id="' + id + '">Tomorrow</button><button class="btn quiet" data-act="date" data-id="' + id + '">Date…</button>' : "";
-    var btns = actions ? '<div class="row-actions">' + move + '<button class="btn quiet" data-act="snooze" data-id="' + id + '">' + (late ? "Hide…" : "Snooze") + "</button></div>" : "";
-    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" : NM.status(t.status);
-    return (
-      '<div class="row" data-key="' + NM.esc(t.id) + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
-    );
+    var acts = ["tomorrow", "date", "snooze", "archive"].filter(function (a) { return a !== "archive" || NM.can(t, "archive"); });
+    return '<div class="row" data-key="' + id + '"><button type="button" class="status-btn" data-act="done" data-id="' + id + '" aria-label="Complete: ' + name + '">' + NM.completeGlyph(t.waiting_on ? "waiting" : "open") + "</button>" +
+      '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + separated(meta.filter(Boolean)) + "</div></div>" +
+      (late ? '<span class="due-over due-side phone-hide" title="' + NM.overdueLabel(t.days_overdue) + '">' + t.days_overdue + (t.days_overdue === 1 ? " day" : " days") + "</span>" : "") +
+      "<span hidden>" + acts.map(function (a) { return '<button type="button" data-' + a + ' data-act="' + a + '" data-id="' + id + '"></button>'; }).join("") + "</span>" +
+      '<button type="button" class="btn quiet row-more" data-menu aria-haspopup="menu" aria-label="Actions for ' + name + '">' + NM.MORE_ICON + "</button></div>";
+  }
+  // The dot after the days late goes with them: neither shows where the row's end already says it.
+  function separated(bits) {
+    var first = bits[0] || "", rest = bits.slice(1).join(" · ");
+    if (first.indexOf("due-over phone-only") === -1) return bits.join(" · ");
+    return first + (rest ? '<span class="phone-only"> · </span>' + rest : "");
   }
 
   function empty(msg) { return '<div class="empty">' + msg + "</div>"; }
 
   /* The blocks keep the height they had last time (this tab), so a populated Today does not jump while it loads. */
   /* A section that may be empty ("hold-sec" around "hold") starts shown again if it had rows last time. */
-  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "recent", "snz", "pin"];
-  var OPTIONAL = { hold: 1, recent: 1, snz: 1, pin: 1 }, SIDE = { recent: 1, snz: 1, pin: 1 };
+  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "snz", "pin"];
+  var OPTIONAL = { hold: 1, snz: 1, pin: 1 };
   function reserveHeights() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(HEIGHT_KEY) || "{}");
@@ -38,7 +41,6 @@
         if (!saved[id]) return;
         $(id).style.minHeight = saved[id] + "px";
         if (OPTIONAL[id]) $(id + "-sec").hidden = false;
-        if (SIDE[id]) $("today-side").hidden = false;
       });
     } catch (_) { /* no storage: the template's own minimum heights apply */ }
   }
@@ -49,8 +51,8 @@
   }
   reserveHeights();
 
-  // Tasks captured on this visit lead Act now, so a capture never lands behind a long overdue run.
-  var ACT_PAGE = 8, actShown = ACT_PAGE, lastData = null, capturedHere = [];
+  // Tasks captured on this visit lead their group, so a capture never lands behind a long run.
+  var LATE_PAGE = 5, allLate = false, lastData = null, capturedHere = [];
   function capturedFirst(rows) {
     var mine = rows.filter(function (t) { return capturedHere.indexOf(t.id) !== -1; });
     return mine.length ? mine.concat(rows.filter(function (t) { return capturedHere.indexOf(t.id) === -1; })) : rows;
@@ -61,24 +63,26 @@
     // A brand-new workspace shows one "Get started" card instead of nine empty blocks.
     var fresh = !d.act_now.length && !d.planned.length && !d.planned_evening.length && !d.rest_of_week.length && !d.by_project.length && !d.recent.length && !d.pinned_notes.length && !d.back_from_snooze.length;
     $("getstarted").hidden = !fresh;
-    $("today-cols").hidden = fresh;
+    $("today-lists").hidden = fresh;
     // Upcoming is offered only when something is due in the next seven days, with how much.
     var soon = d.rest_of_week.length;
     $("see-upcoming").hidden = !soon;
-    $("see-upcoming").textContent = soon ? "See upcoming: " + soon + " due in the next 7 days" : "";
+    $("see-upcoming").textContent = soon ? soon + " due in the next 7 days" : "";
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); // day first, as every date here
-    // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
-    var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
-    // An empty Act now is one sentence, not a heading with "0 items" over it.
-    $("act-n").textContent = actTotal ? String(actTotal) : "";
-    $("h-act").hidden = !actTotal;
-    var act = capturedFirst(d.act_now), actRows = act.slice(0, actShown);
-    NM.reconcile($("act"), act.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (act.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (act.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
+    // What is due today comes first, then what is late. The server lists at most 100 overdue tasks and says how many
+    // it left out; the count covers all.
+    var isLate = function (t) { return t.status === "overdue"; }, hiddenOverdue = d.overdue_hidden || 0;
+    var due = capturedFirst(d.act_now.filter(function (t) { return !isLate(t); })), late = capturedFirst(d.act_now.filter(isLate));
+    var lateRows = allLate ? late : late.slice(0, LATE_PAGE), more = late.length - lateRows.length;
+    var group = function (key, name, n, rows) { return rows.length ? '<h2 class="group-head" data-key="' + key + '">' + name + ' <span class="meta">' + n + "</span></h2>" + rows.map(taskRow).join("") : ""; };
+    NM.reconcile($("act"), d.act_now.length ? group("due", "Due today", due.length, due) + group("late", "Overdue", late.length + hiddenOverdue, lateRows) +
+      (more ? '<div class="load-more"><button type="button" class="btn quiet" id="act-more">Show ' + more + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks?tab=overdue">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "")
+      : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks."));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
       var sec = $(g[0] + "-sec"), had = !sec.hidden && !!$(g[0]).querySelector("[data-key]");
-      if (g[1].length) $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
-      NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
+      if (g[1].length) $(g[0] + "-n").textContent = String(g[1].length);
+      NM.reconcile($(g[0]), g[1].map(taskRow).join(""));
       // A section emptied by Complete hides once its last row has faded out, not under it.
       if (g[1].length) sec.hidden = false;
       else if (had) setTimeout(function () { if (!$(g[0]).querySelector("[data-key]")) sec.hidden = true; }, NM.ROW_EXIT_MS);
@@ -86,46 +90,33 @@
     });
 
     // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.
-    var chain = d.holding_up.slice().reverse();
-    $("hold-sec").hidden = chain.length < 2;
-    var shown = chain.slice(0, CHAIN_ROWS), hidden = chain.length - shown.length;
-    $("hold").innerHTML = chain.length < 2 ? "" : '<ol class="chain">' + shown.map(function (n, i) {
-      var last = i === chain.length - 1;
-      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span>" + NM.refTag(n.ref) + "</a></li>";
-    }).join("") + "</ol>" + '<p class="muted">' + (hidden ? hidden + " more in the chain · " : "") + '<a class="link" href="/map">Open map</a></p>';
-
-    $("recent-sec").hidden = !d.recent.length;
-    // More than three of the same kind in a row ("created" six times) read as one line.
-    $("recent").innerHTML = NM.groupRepeats(d.recent, function (e) { return e.kind; }).map(function (g) {
-      var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
-      if (g.items.length > 1) {
-        var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.item_title, "(untitled)"); }).join(", ");
-        return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta prose">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
-      }
-      return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.item_title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
-    }).join("");
+    // The one task at the root of the longest chain, said in a line; the map draws the rest.
+    var root = d.holding_up[0], held = d.holding_up.length - 1;
+    $("hold-sec").hidden = held < 1;
+    $("hold").innerHTML = held < 1 ? "" : NM.status("waiting") + '<span class="grow"><a class="title" href="/item/' + encodeURIComponent(root.id) + '">' + NM.title(root.title, "(untitled)") + "</a><span class=\"meta prose\">holds up " + held + (held === 1 ? " task" : " tasks") + '</span></span><a class="btn" href="/map">Open map</a>';
 
     $("snz-sec").hidden = !d.back_from_snooze.length;
     $("snz").innerHTML = d.back_from_snooze.map(function (t) {
-      return '<div class="row s-99fb937">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + "</a></div>";
+      return '<div class="row">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + "</a></div>";
     }).join("");
 
     $("pin-sec").hidden = !d.pinned_notes.length;
     $("pin").innerHTML = d.pinned_notes.map(function (n) {
-      return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+      return '<div class="row"><div class="grow"><a class="title" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
     }).join("");
-    // With nothing beside the lists, the summary column gives its room back to them.
-    $("today-side").hidden = $("recent-sec").hidden && $("snz-sec").hidden && $("pin-sec").hidden;
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
     revealBelowAct();
+    place.settle();
   }
 
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#act-more") || !lastData) return;
-    // The button names how many are left, so it shows all of them.
-    actShown = lastData.act_now.length;
+    // The button names how many are left, so it shows all of them, and focus goes to the first it brought.
+    allLate = true;
     render(lastData);
+    var first = $("act").querySelectorAll('[data-key="late"] ~ .row')[LATE_PAGE];
+    if (first) first.querySelector("a.title").focus({ preventScroll: true });
   });
 
   /* --- close the day: what got done, what slipped, what is set for tomorrow --- */
@@ -173,9 +164,9 @@
     }).catch(function (err) { slip.disabled = false; NM.reportError(err, null); });
   });
 
-  /* What sits below or beside "Act now" stays invisible (but laid out) until the first answer, so the list growing
+  /* What sits below the first list stays invisible (but laid out) until the first answer, so the list growing
      into its real height moves nothing anyone can see: no layout shift, even on a first visit. */
-  function revealBelowAct() { $("today-cols").classList.remove("awaiting"); }
+  function revealBelowAct() { $("today-lists").classList.remove("awaiting"); }
 
   var refresh = NM.page({
     host: function () { return $("act"); },
@@ -187,22 +178,34 @@
   var load = refresh.load;
 
 
+  function rows() { return Array.prototype.slice.call(document.querySelectorAll("#main .row:not(.row-out)")); }
+  var place = NM.keepPlace($("today-lists"), rows);
+
   document.addEventListener("click", function (e) {
+    var more = e.target.closest("[data-menu]");
+    if (more) {
+      NM.rowMenu(more, "Task actions", [["tomorrow", "Tomorrow"], ["date", "Pick a date…"], ["snooze", "Snooze…"], ["archive", "Archive"]].filter(function (a) { return more.parentNode.querySelector("[data-" + a[0] + "]"); }));
+      return;
+    }
     var b = e.target.closest("[data-act]");
     if (!b) return;
+    place.mark(b.closest(".row"));
+    // The pickers open under the row's menu button, since the control the menu pressed is not on screen.
+    var anchor = b.closest(".row").querySelector("[data-menu]");
     var id = b.getAttribute("data-id"), kind = b.getAttribute("data-act");
     if (kind === "tomorrow") { moveDue(id, NM.addDays(NM.todayKey(), 1), b); return; }
     if (kind === "date") {
-      NM.pickDate(b, { label: "Due date", clearable: false, min: NM.todayKey() }).then(function (c) { if (c && c.date) moveDue(id, c.date, b); });
+      NM.pickDate(anchor, { label: "Due date", clearable: false, min: NM.todayKey() }).then(function (c) { if (c && c.date) moveDue(id, c.date, b); });
       return;
     }
     if (kind === "snooze") {
-      NM.pickSnooze(b, b.textContent === "Hide…" ? "Hide until" : "Snooze until").then(function (c) {
+      NM.pickSnooze(anchor).then(function (c) {
         if (!c) return;
         snoozeTask(id, c.until);
       });
       return;
     }
+    if (kind === "archive") { run("archive", id, b); return; }
     complete(id, b);
   });
 
@@ -236,11 +239,13 @@
 
   function complete(id, b) {
     var untick = NM.itemActions.tick(b);
-    if (!untick) return;
+    if (untick) run("done", id, b, untick);
+  }
+  function run(kind, id, b, undoTick) {
     var title = titleOf(id);
-    NM.itemActions.run("done", [id], b).then(function (res) {
-      if (!res.ok.length) untick();
-      NM.itemActions.report(res, load, { title: title, retry: function () { complete(id, b); } });
+    NM.itemActions.run(kind, [id], b).then(function (res) {
+      if (!res.ok.length && undoTick) undoTick();
+      NM.itemActions.report(res, load, { title: title, retry: function () { if (kind === "done") complete(id, b); else run(kind, id, b); } });
       load(); NM.refreshNav();
     });
   }
@@ -263,9 +268,9 @@
       });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
-      .then(function () { NM.quickAdd.busyUi(form, input, false); });
+      .then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); }); // ready for the next one
   });
 
   load();
-  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#main .row")); });
+  NM.listKeys(rows);
 })();

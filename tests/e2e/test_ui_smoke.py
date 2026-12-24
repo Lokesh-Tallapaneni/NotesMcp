@@ -2406,14 +2406,14 @@ def _mobile_today(seeded: Seeded) -> dict[str, object]:
         phone.goto(f"{base}/today")
         phone.locator("#act .row").first.wait_for()
         out["capture_hidden"] = phone.locator("#capture").is_hidden()
-        out["row_buttons_hidden"] = phone.locator("#act [data-act=snooze]").first.is_hidden()
+        out["row_menu"] = phone.locator("#act [data-menu]").first.is_visible()
         out["circle_visible"] = phone.locator("#act [data-act=done]").first.is_visible()
         out["tabbar"] = phone.locator(".tabbar").is_visible()
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{base}/today")
         desktop.locator("#act .row").first.wait_for()
         out["desktop_capture"] = desktop.locator("#capture").is_visible()
-        out["desktop_buttons"] = desktop.locator("#act [data-act]").first.is_visible()
+        out["desktop_buttons"] = desktop.locator("#act [data-menu]").first.is_visible()
         browser.close()
     return out
 
@@ -2422,7 +2422,7 @@ async def test_mobile_today_has_a_compact_header_and_plain_rows(seeded: Seeded) 
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_today(seeded))
     assert out == {
         "capture_hidden": True,
-        "row_buttons_hidden": True,
+        "row_menu": True,
         "circle_visible": True,
         "tabbar": True,
         "desktop_capture": True,
@@ -2506,8 +2506,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
         # The kept rows fade out first; the empty state takes their place after the fade.
-        page.locator(".empty", has_text="Nothing to review").wait_for()
-        out["after"] = page.locator(".empty", has_text="Nothing to review").count()
+        page.locator(".empty", has_text="All caught up").wait_for()
+        out["after"] = page.locator(".empty", has_text="All caught up").count()
         out["sub"] = page.locator("#sub").inner_text()
         browser.close()
     return out

@@ -25,21 +25,12 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         row = page.locator("#act .row", has_text="Circle one").first
         expect(row).to_be_visible()
-        out["text_buttons"] = [b.inner_text() for b in row.locator("button").all()]
-        snooze = row.get_by_role("button", name="Hide…")
-        out["opacity_rest"] = snooze.evaluate("e => getComputedStyle(e.parentElement).opacity")
-        row.hover()
-        page.wait_for_timeout(250)
-        out["opacity_hover"] = snooze.evaluate("e => getComputedStyle(e.parentElement).opacity")
-        page.mouse.move(0, 0)
-        page.wait_for_timeout(250)
-        # keyboard: circle, title link, then the first action, which shows on focus
-        row.get_by_role("button", name="Complete").focus()
-        page.keyboard.press("Tab")
-        page.keyboard.press("Tab")
-        page.wait_for_timeout(300)
-        out["focused"] = page.evaluate("document.activeElement.textContent")
-        out["opacity_focus"] = snooze.evaluate("e => getComputedStyle(e.parentElement).opacity")
+        out["text_buttons"] = [
+            b.inner_text() for b in row.locator("button").all() if b.is_visible()
+        ]
+        row.get_by_role("button", name="Actions for Circle one").click()
+        out["menu"] = page.locator("#row-menu [role=menuitem]").all_inner_texts()
+        page.keyboard.press("Escape")
         # complete with the circle, then Undo
         other = page.locator("#act .row", has_text="Circle two").first
         other.get_by_role("button", name="Complete").click()
@@ -52,16 +43,16 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
     return out
 
 
-async def test_s01_circle_completes_and_snooze_appears_on_hover_or_focus(seeded: Seeded) -> None:
+async def test_s01_circle_completes_and_the_rest_is_in_a_menu_always_in_sight(
+    seeded: Seeded,
+) -> None:
     for title in ("Circle one", "Circle two"):
         await seeded.svc.add_item(
             title=title, is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
         )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
-    # The circle has no text; an overdue task can move to a new day, or be hidden until one.
-    assert out["text_buttons"] == ["", "Tomorrow", "Date…", "Hide…"]
-    assert out["opacity_rest"] == "0" and out["opacity_hover"] == "1"
-    assert out["focused"] == "Tomorrow" and out["opacity_focus"] == "1"
+    assert out["text_buttons"] == ["", ""]  # the circle and the menu, both icons
+    assert out["menu"] == ["Tomorrow", "Pick a date…", "Snooze…", "Archive"]
     assert out["gone"] == 0
 
 
@@ -146,15 +137,15 @@ def _move(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         row = page.locator("#act .row", has_text="Late report").first
         expect(row).to_be_visible()
-        out["planned_buttons"] = [
-            b.inner_text()
-            for b in page.locator(".row", has_text="On time").first.locator("button").all()
-        ]
-        row.hover()
-        row.get_by_role("button", name="Tomorrow").click()
+        out["heads"] = page.locator("#act .group-head").all_inner_texts()
+        out["order"] = page.locator("#act a.title").all_inner_texts()
+        row.get_by_role("button", name="Actions for Late report").click()
+        page.get_by_role("menuitem", name="Tomorrow").click()
         toast = page.locator(".toast.show", has_text="Due tomorrow: Late report")
         expect(toast).to_be_visible()
         expect(page.locator("#act .row", has_text="Late report")).to_have_count(0)
+        # The row that took its place has the keyboard, so J, K and X carry on from there.
+        expect(page.locator("#act a.title", has_text="On time")).to_be_focused()
         out["moved"] = page.evaluate(
             "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item",
             item_id,
@@ -180,4 +171,34 @@ async def test_an_overdue_task_moves_to_tomorrow_keeping_its_time(seeded: Seeded
     moved = datetime.fromisoformat(out["moved"]["due_at"]).astimezone(day.zone)
     assert (moved.date(), moved.time()) == (today + timedelta(days=1), time(15, 30))
     assert datetime.fromisoformat(out["undone"]["due_at"]) == due
-    assert out["planned_buttons"] == ["", "Snooze"]  # a task that is not late is only snoozed
+    # What is due today leads; what is late has its own group under it.
+    assert out["heads"] == ["Due today 1", "Overdue 1"]
+    assert out["order"] == ["On time", "Late report"]
+
+
+def _blocked(seeded: Seeded) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Move in")
+        expect(row).to_contain_text("waits on 1")
+        row.locator("a.title").focus()
+        page.keyboard.press("x")
+        toast = page.locator(".toast.show")
+        expect(toast).to_be_visible()
+        page.wait_for_timeout(400)
+        expect(row.locator("a.title")).to_be_focused()
+        text = str(toast.inner_text())
+        browser.close()
+    return text
+
+
+async def test_a_task_that_waits_says_why_it_cannot_be_completed(seeded: Seeded) -> None:
+    lease = await seeded.svc.add_item(title="Sign the lease", is_task=True)
+    move = await seeded.svc.add_item(
+        title="Move in", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    await seeded.svc.add_dependency(lease.id, move.id)
+    text = await asyncio.to_thread(_in_browser_thread, lambda: _blocked(seeded))
+    assert "Could not complete: Move in. It waits on 1 task that is not done." in text

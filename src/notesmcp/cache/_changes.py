@@ -283,13 +283,13 @@ class ChangesMixin(CacheHost):
         return changed > 0
 
     @writes
-    async def mark_change_unreviewed(self, change_id: int) -> bool:
-        """Return an undone change to Review (it was put back); False unless it was undone."""
+    async def mark_change_unreviewed(self, change_id: int, state: str) -> bool:
+        """Return a reviewed change to Review; False unless its review still says ``state``."""
         db = self._db
         changed = await db.execute(
             "UPDATE item_changes SET reviewed_at = NULL, review_state = NULL "
-            "WHERE id = ? AND review_state = 'reverted'",
-            (change_id,),
+            "WHERE id = ? AND review_state = ?",
+            (change_id, state),
         )
         return changed > 0
 

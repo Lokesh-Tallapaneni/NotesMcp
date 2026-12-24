@@ -2167,3 +2167,13 @@ def test_a_chat_refresh_keeps_opened_step_lists() -> None:
     js = (DS.parent / "agentchats.js").read_text(encoding="utf-8")
     assert "view = NM.agentChatWords.keepEarlier(before, v);" in js
     assert 'querySelectorAll("[data-ac-steps][open]")' in js
+
+
+def test_changed_lines_show_only_the_lines_one_side_holds() -> None:
+    out = run_ds(
+        'NM.changedLines("# Plan\\n\\nOld words\\n- Redis", "# Plan\\n\\nNew words\\n- Redis\\na\\nb\\nc")'
+    )
+    assert out == {
+        "removed": {"lines": ["Old words"], "more": 0},
+        "added": {"lines": ["New words", "a", "b"], "more": 1},
+    }

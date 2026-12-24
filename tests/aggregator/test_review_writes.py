@@ -14,6 +14,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConflictError
 from notesmcp.core.ids import ProjectId
+from notesmcp.security.scope import Actor, acting_as
 from tests.web.conftest import _build_aggregator
 
 Op = Callable[[AggregatorService, str], Awaitable[object]]
@@ -169,3 +170,19 @@ async def test_a_different_future_snooze_still_blocks_an_undo() -> None:
     diff = {"snoozed_until": [_hours_from_now(24), _hours_from_now(48)]}
     with pytest.raises(ConflictError, match="snoozed_until"):
         await svc._writes._require_side(item.id, diff, 1, "by hand")
+
+
+async def test_a_kept_change_can_go_back_to_review_without_touching_the_item() -> None:
+    svc = await _build_aggregator()
+    item = await svc.add_item(title="Plan", is_task=True)
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await svc.update_item(item.id, title="Agent plan")
+    [change] = await svc.cache.list_changes(limit=5, pending_review=True)
+    await svc.accept_change(int(change["id"]))
+    # An edit made since does not matter: the kept change stays applied, only its review reopens.
+    await svc.update_item(item.id, title="My plan")
+    await svc.restore_change(int(change["id"]))
+    assert await svc.cache.count_unreviewed_changes() == 1
+    assert (await svc.get_item(item.id)).item.title == "My plan"
+    with pytest.raises(ConflictError):
+        await svc.restore_change(int(change["id"]))  # it already waits in Review

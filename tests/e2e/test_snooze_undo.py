@@ -55,7 +55,8 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         )
         page.goto(f"{seeded.base_url}/today")
         row = page.locator(".row", has_text="Overdue S01").first
-        row.get_by_role("button", name="Hide…").click()
+        row.get_by_role("button", name="Actions for Overdue S01").click()
+        page.get_by_role("menuitem", name="Snooze…").click()
         out["menu"] = page.locator("#snooze-menu").get_attribute("aria-label")
         _choose_tomorrow(page)
         page.wait_for_selector(".toast.show")

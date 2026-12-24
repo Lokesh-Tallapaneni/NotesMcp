@@ -376,7 +376,6 @@
   NM.REVIEW = {
     mode: "Apply, let me check",
     modeNote: "Agents' changes are applied right away. Keep each one, or Revert it.",
-    state: "Applied · Keep or Revert",
     keep: "Keep",
     undo: "Revert",
     kept: "Kept",
@@ -925,6 +924,21 @@
       out.push(empty(a) ? NM.fieldLabel(k) + " cleared" : NM.fieldLabel(k) + " changed to " + NM.fieldValue(k, a, names));
     });
     return out;
+  };
+
+  /* The lines a text edit took out and put in, for a person deciding whether to keep it: lines both
+     versions hold and blank lines are left off, and each side is cut to ``max`` lines with a count of the rest. */
+  NM.changedLines = function (before, after, max) {
+    var cap = max || 3;
+    var linesOf = function (text) { return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean); };
+    var b = linesOf(before), a = linesOf(after);
+    var side = function (lines, other) {
+      var held = new Map();
+      other.forEach(function (l) { held.set(l, (held.get(l) || 0) + 1); });
+      var said = lines.filter(function (l) { var n = held.get(l) || 0; if (n) held.set(l, n - 1); return !n; });
+      return { lines: said.slice(0, cap).map(function (l) { return NM.clip(l, 200); }), more: Math.max(0, said.length - cap) };
+    };
+    return { removed: side(b, a), added: side(a, b) };
   };
 
   /* A change's sentences as one escaped line; "" where the verb already says it ("completed", "created"). */

@@ -2,62 +2,47 @@
 {% from "_macros.html" import page_head with context %}
 {% block content %}
 {% set eyebrow %}<div class="eyebrow s-7c4705b" id="eyebrow">&nbsp;</div>{% endset %}
-{% call page_head("Today", sub=none, before=eyebrow) %}
-  <form class="s-1c92652" id="capture" aria-label="Quick capture">
-    <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri 4pm p1 #payments"' autocomplete="off" aria-label="Quick capture">
-    <div id="capture-chips" class="chips capture-chips" hidden></div>
-  </form>
-{% endcall %}
+{{ page_head("Today", sub=none, before=eyebrow) }}
+<form class="today-capture phone-hide" id="capture" aria-label="Quick capture">
+  <div class="hstack"><input class="field grow" id="capture-input" placeholder="Add a task: Call Sam fri 4pm p1 #payments" autocomplete="off" aria-label="Quick capture"><button type="submit" class="btn primary">Add</button></div>
+  <div id="capture-chips" class="chips capture-chips" hidden></div>
+</form>
 
 <section id="getstarted" class="panel s-becd1ce" aria-labelledby="h-start" hidden>
   <h2 class="h2 s-58d955e" id="h-start">Get started</h2>
   <p class="meta s-7d0b01b">Nothing here yet. Three small steps make this useful:</p>
   <ol class="s-7a826f8">
-    <li><b>Write your first task</b> in the box at the top: <span class="mono">Call Sam fri #payments</span> sets the date and tag for you.</li>
+    <li><b>Write your first task</b>, for example <span class="mono">Call Sam fri #payments</span> sets its date and tag for you.</li>
     <li><b>Let an AI tool in.</b> <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes appear here for you to Keep or Revert.</li>
     <li><b>Bring your other lists.</b> <a class="link" href="/settings/connect">Connect a source</a>, or take the <a class="link" href="/welcome">short tour</a>.</li>
   </ol>
 </section>
 
-<div class="cols awaiting" id="today-cols">
-  <div>
-    <section aria-labelledby="h-act">
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-act">Act now</h2><span class="s-022dbad"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
-      <div class="s-25228a5" id="act"><div class="skeleton s-830720b"></div></div>
-    </section>
+<div class="today-lists awaiting" id="today-lists">
+  <section aria-label="Due today and overdue">
+    <div class="card-list" id="act"><div class="skeleton s-830720b"></div></div>
+  </section>
 
-    <section class="section" aria-labelledby="h-planned" id="planned-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-planned">Planned for today</h2><span class="meta" id="planned-n"></span></div>
-      <div id="planned"></div>
-    </section>
-    <section class="section" aria-labelledby="h-evening" id="evening-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-evening">This evening</h2><span class="meta" id="evening-n"></span></div>
-      <div id="evening"></div>
-    </section>
+  <section aria-labelledby="h-planned" id="planned-sec" hidden>
+    <h2 class="group-head" id="h-planned">Planned for today <span class="meta" id="planned-n"></span></h2>
+    <div class="card-list" id="planned"></div>
+  </section>
+  <section aria-labelledby="h-evening" id="evening-sec" hidden>
+    <h2 class="group-head" id="h-evening">This evening <span class="meta" id="evening-n"></span></h2>
+    <div class="card-list" id="evening"></div>
+  </section>
+  <section aria-labelledby="h-snz" id="snz-sec" hidden>
+    <h2 class="group-head" id="h-snz">Back from snooze</h2>
+    <div class="card-list" id="snz"></div>
+  </section>
+  <section aria-labelledby="h-pin" id="pin-sec" hidden>
+    <h2 class="group-head" id="h-pin">Pinned notes</h2>
+    <div class="card-list" id="pin"></div>
+  </section>
+  <section aria-label="Holding things up" id="hold-sec" hidden><div class="panel hold-line" id="hold"></div></section>
 
-    <section class="section" aria-labelledby="h-hold" id="hold-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-hold">Holding things up</h2>{#- On a phone the chain's own Open map, under the list, keeps the + button's column clear. #}<a class="link meta phone-hide" href="/map">Open map</a></div>
-      <div id="hold"></div>
-    </section>
-
-    {#- Today is for acting; the week's figures, project progress and the charts are on Insights. #}
-    <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming" hidden></a><a class="link" href="/insights">This week's figures</a></p>
-  </div>
-
-  <aside aria-label="Summary" id="today-side" hidden>
-    <section aria-labelledby="h-recent" id="recent-sec" hidden>
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
-      <div id="recent"></div>
-    </section>
-    <section aria-labelledby="h-snz" id="snz-sec" hidden>
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-snz">Back from snooze</h2></div>
-      <div id="snz"></div>
-    </section>
-    <section aria-labelledby="h-pin" id="pin-sec" hidden>
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-pin">Pinned notes</h2><a class="link meta" href="/notes">Notes</a></div>
-      <div id="pin"></div>
-    </section>
-  </aside>
+  {#- Today is for acting; the week's figures, project progress and the charts are on Insights, what changed is on Activity. #}
+  <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming" hidden></a><a class="link" href="/insights">This week's figures</a><button type="button" class="btn quiet" id="close-day">Close the day</button></p>
 </div>
 <dialog class="s-dda8ed7" id="close-dialog" aria-labelledby="h-close">
   <h2 class="h2 u-mt-0" id="h-close">Close the day</h2>

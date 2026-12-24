@@ -123,7 +123,7 @@ def test_the_keyboard_cursor_row_has_a_bar_as_well_as_a_tint() -> None:
     # Tasks' own cursor and the shared J/K cursor (NM.listKeys) look the same.
     assert '.task[aria-current="true"],\n.kb-cursor {' in CSS
     cursor = _block(CSS, ".kb-cursor {")
-    assert "background: var(--hover)" in cursor and "inset 2px 0 0 var(--ink)" in cursor
+    assert "background: var(--picked)" in cursor and "inset 3px 0 0 var(--accent)" in cursor
 
 
 def test_selects_take_their_height_from_one_token() -> None:

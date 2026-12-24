@@ -155,7 +155,7 @@ def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/review")
-        page.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        page.locator("#list .row").first.wait_for()
         out["hint"] = page.locator("#inbox-keys").inner_text()
         before = page.locator("#list .row").count()
         page.keyboard.press("a")
@@ -198,11 +198,11 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         phone.goto(f"{seeded.base_url}/review")
-        phone.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        phone.locator("#list .row").first.wait_for()
         out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
-        row = phone.locator("#list .row", has_text="claude-laptop").first
+        row = phone.locator("#list .row").first
         row_box = row.bounding_box()
-        # C26: one Undo per row, below the change and wide enough to hit (no Keep of its own).
+        # Keep and Revert sit below the change, wide enough to hit.
         revert = row.get_by_role("button", name="Revert").bounding_box()
         assert row_box and revert
         out["buttons_below_text"] = revert["y"] > row_box["y"] + 40
@@ -212,7 +212,7 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         )
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{seeded.base_url}/review")
-        desktop.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        desktop.locator("#list .row").first.wait_for()
         out["desktop_hints"] = desktop.locator("#inbox-keys").is_visible()
         browser.close()
     return out

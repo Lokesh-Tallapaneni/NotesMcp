@@ -152,7 +152,7 @@ async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChang
 
 
 async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
-    """Put back a change that was undone; it waits in Review again."""
+    """Take back a review: an undone change is applied again, a kept one waits in Review again."""
     await agg.restore_change(change_id)
     return await _reviewed(agg, change_id)
 

@@ -46,12 +46,14 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(1)
         # Move to a project
         row = page.locator("#list .row", has_text="Plumber")
-        row.get_by_role("button", name="Move…").click()
+        row.get_by_role("button", name="Project: Plumber").click()
         expect(page.locator("#palette-input")).to_have_attribute(
             "placeholder", "Move to which project?"
         )
         page.locator("#palette-list .pal-row", has_text="Home").first.click()
         expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
+        # Its place goes to the next task, so the keyboard carries on from there.
+        expect(page.locator("#list .row", has_text="Electrician")).to_be_focused()
         out["moved"] = page.request.get(
             f"{seeded.base_url}/api/ui/items/{ids['plumber']}/view", headers=HDR
         ).json()["project_name"]
@@ -108,7 +110,8 @@ def _phone_inbox(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/inbox")
         row = page.locator("#list .row", has_text="Phone triage").first
         expect(row).to_be_visible()
-        out["inline_actions_hidden"] = row.locator(".row-actions").is_hidden()
+        place = row.get_by_role("button", name="Date: Phone triage").bounding_box()
+        out["date_height"] = place["height"] if place else 0
         title = row.locator("a.title").bounding_box()
         out["title_width"] = title["width"] if title else 0
         row.locator(".row-more").click()
@@ -126,7 +129,7 @@ async def test_the_phone_inbox_row_keeps_its_title_and_acts_through_one_menu(
     await seeded.svc.add_item(title="Phone triage", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_inbox(seeded))
     # The row also keeps 60 px clear of the + button (test_fab_clearance), so the title is the rest.
-    assert out["inline_actions_hidden"] is True and out["title_width"] > 190
+    assert out["date_height"] >= 44 and out["title_width"] > 190
     assert out["gone"] == 0
 
 

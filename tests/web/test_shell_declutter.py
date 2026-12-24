@@ -148,7 +148,7 @@ def test_today_has_no_rest_of_the_week_section_but_links_to_upcoming(client) -> 
     assert '<a class="link" href="/upcoming" id="see-upcoming" hidden></a>' in html
 
 
-@pytest.mark.parametrize("section", ["hold-sec", "recent-sec", "snz-sec", "pin-sec"])
+@pytest.mark.parametrize("section", ["hold-sec", "snz-sec", "pin-sec"])
 def test_today_sections_that_may_be_empty_start_hidden(client, section: str) -> None:  # noqa: F811
     html = client.get("/today").text
     assert re.search(rf'<section [^>]*id="{section}" hidden>', html)

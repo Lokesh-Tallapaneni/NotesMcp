@@ -191,11 +191,11 @@ return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
 
 def test_a7_review_vocabulary_and_singular_plural_sentence() -> None:
     out = run("""
-return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), state: NM.REVIEW.state, mode: NM.REVIEW.mode };
+return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), mode: NM.REVIEW.mode };
 """)
     assert out["one"] == "1 agent change is applied and needs your Keep or Revert."
     assert out["many"] == "3 agent changes are applied and need your Keep or Revert."
-    assert out["state"] == "Applied · Keep or Revert" and out["mode"] == "Apply, let me check"
+    assert out["mode"] == "Apply, let me check"
 
 
 def test_a7_no_page_script_uses_the_old_review_wording() -> None:

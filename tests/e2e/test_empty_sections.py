@@ -44,24 +44,23 @@ def _pages(base: str) -> dict[str, Any]:
         page.goto(f"{base}/today")
         expect(page.locator("#act .empty")).to_be_visible()
         out["today_empty"] = page.locator("#act .empty").inner_text()
-        out["today_act_heading"] = _visible(page, "#h-act")
-        out["today_act_count"] = page.locator("#act-n").inner_text()
+        out["today_act_heading"] = _visible(page, "#act .group-head")
         out["today_close_day"] = _visible(page, "#close-day")
         page.goto(f"{base}/upcoming")
         expect(page.locator("#cal .cal-grid, #cal .empty").first).to_be_visible()
         out["upcoming_next"] = page.locator("#cal h2", has_text="Next 14 days").count()
         out["upcoming_sub"] = page.locator("#sub").inner_text()
         page.goto(f"{base}/review")
-        expect(page.locator(".empty", has_text="Nothing to review")).to_be_visible()
+        expect(page.locator(".empty", has_text="All caught up")).to_be_visible()
         out["review_sub"] = page.locator("#sub").inner_text()
-        out["review_sentences"] = page.get_by_text("Nothing to review").count()
+        out["review_sentences"] = page.get_by_text("All caught up").count()
         browser.close()
     return out
 
 
 async def test_pages_with_no_tasks_draw_no_empty_sections(notes_only: str) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _pages(notes_only))
-    assert out["today_act_heading"] == 0 and out["today_act_count"] == "", out
+    assert out["today_act_heading"] == 0, out
     assert "fresh workspace" not in out["today_empty"].lower(), out
     # The note counts as created in the 14-day chart, so that disclosure has something to show.
     assert out["today_close_day"] == 1, out

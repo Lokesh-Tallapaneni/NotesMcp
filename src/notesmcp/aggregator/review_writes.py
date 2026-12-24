@@ -119,7 +119,7 @@ class ReviewWrites(CallerCache):
             await self._revert_change(change_id)
 
     async def restore_change(self, change_id: int) -> None:
-        """Put back a change that was undone, and return it to Review (Undo of an Undo)."""
+        """Return a reviewed change to Review; an undone one is applied again first."""
         async with self._review_lock:
             await self._restore_change(change_id)
 
@@ -159,14 +159,19 @@ class ReviewWrites(CallerCache):
         await self._cache.mark_change_reviewed(change_id, "reverted")
 
     async def _restore_change(self, change_id: int) -> None:
-        """Apply an undone change again: refused unless it was undone and the item still holds
-        the values the Undo put back (nobody edited it since). It waits in Review once more."""
+        """Take back a review, so the change waits in Review once more. A kept change is still in
+        place, so only its mark goes. An undone one is applied again: refused unless the item still
+        holds the values the Undo put back (nobody edited it since)."""
         change = await self._cache.get_change(change_id)
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
+        if change["review_state"] == "accepted":
+            if not await self._cache.mark_change_unreviewed(change_id, "accepted"):
+                raise AlreadyReviewedError("this change was reviewed again meanwhile")
+            return
         if change["review_state"] != "reverted":
-            raise ConflictError("only an undone change can be put back")
+            raise ConflictError("only a kept or undone change can be put back")
         diff = json.loads(change["diff"]) if change["diff"] else None
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be put back")
@@ -178,7 +183,7 @@ class ReviewWrites(CallerCache):
         else:
             await self._require_side(item_id, diff, _BEFORE, "put it back by hand")
             await self._apply_side(item_id, diff, _AFTER)
-        if not await self._cache.mark_change_unreviewed(change_id):
+        if not await self._cache.mark_change_unreviewed(change_id, "reverted"):
             raise AlreadyReviewedError("this change was reviewed again meanwhile")
 
     async def _require_side(

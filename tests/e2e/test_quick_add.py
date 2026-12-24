@@ -232,29 +232,6 @@ async def test_s10_s11_the_dialog_creates_once_and_survives_a_failure(seeded: Se
     assert out["retry"] == 1
 
 
-def _recent_after_capture(seeded: Seeded) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    pw, browser, page = _open_today(seeded)
-    try:
-        page.fill("#capture-input", "Call Alex fri #payments !high")
-        with page.expect_response(
-            lambda r: r.url.endswith("/api/v1/items") and r.request.method == "POST"
-        ):
-            page.keyboard.press("Enter")
-        row = page.locator("#recent .row", has_text="Call Alex")
-        expect(row).to_be_visible()
-        out["recent"] = row.inner_text()
-    finally:
-        browser.close()
-        pw.stop()
-    return out
-
-
-async def test_a9_a_dated_capture_reads_created_in_recent_changes(seeded: Seeded) -> None:
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _recent_after_capture(seeded))
-    assert "created" in out["recent"] and "edited" not in out["recent"], out
-
-
 def _new_from(seeded: Seeded, path: str, button: str | None, title: str) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)

@@ -120,6 +120,34 @@
     });
   };
 
+  /* Keeps a person's place in a list whose rows leave as they are dealt with. ``mark(row)`` when an action on a row
+     starts; ``settle()`` after each paint: once that row has gone and focus went with it, the row that took its
+     place (else the last one) gets it. A click elsewhere on the page gives the place up. */
+  NM.keepPlace = function (host, rows) {
+    var row = null, key = null, at = -1;
+    document.addEventListener("pointerdown", function (e) {
+      if (row && !row.contains(e.target) && !(e.target.closest && e.target.closest(".menu, dialog, .toast-stack"))) row = null;
+    }, true);
+    return {
+      mark: function (el) { row = el; key = el.getAttribute("data-key"); at = rows().indexOf(el); },
+      settle: function () {
+        var list = rows(), active = document.activeElement;
+        if (!row || list.indexOf(row) !== -1) return;
+        // The same row drawn again (its text changed) is still here: take that one, not its neighbour.
+        var same = key && list.filter(function (r) { return r.getAttribute("data-key") === key; })[0];
+        row = null;
+        if (active && active !== document.body && !host.contains(active)) return;
+        if (active && host.contains(active) && list.some(function (r) { return r.contains(active); })) return;
+        var next = same || list[Math.min(Math.max(at, 0), list.length - 1)];
+        if (!next) return;
+        if (next.hasAttribute("tabindex")) { next.focus(); return; }
+        // Rows that are not focused themselves (NM.listKeys): their link, with the cursor's mark.
+        var link = next.querySelector("a[href]") || next.querySelector("a,button,input");
+        if (link) { next.classList.add("kb-cursor"); link.focus(); }
+      },
+    };
+  };
+
   /* --- lists that update by id ----------------------------------------------------------------- */
   /* Replace a list's content with ``html`` without redrawing what did not change: rows are matched by their
      key (data-key, data-id, or the id on their first action button), identical rows are left alone (focus and

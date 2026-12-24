@@ -28,7 +28,7 @@ TINT = """([el, ground]) => {
   };
   const lum = (c) => {
     const ch = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
-      v = Number(v) / 255;
+      v = c.startsWith("color(") ? Number(v) : Number(v) / 255;  // color-mix() gives color(srgb …)
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
@@ -193,7 +193,7 @@ async def test_records_rows_show_hover_and_a_j_k_cursor_that_opens(world: World)
 SKIP_CONTRAST = """() => {
   const lum = (c) => {
     const ch = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
-      v = Number(v) / 255;
+      v = c.startsWith("color(") ? Number(v) : Number(v) / 255;  // color-mix() gives color(srgb …)
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];

@@ -63,8 +63,8 @@ async def revert_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
 
 @router.post("/{change_id}/restore", dependencies=[needs_scope("write")])
 async def restore_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
-    """Put back a change that was undone (refused if the item changed again since); it waits
-    in Review again."""
+    """Take back a review, so the change waits in Review again: a kept one as it is, an undone
+    one applied again (refused if the item changed again since)."""
     return ReviewedChangeResponse.model_validate(await service.restore_change(agg, change_id))
 
 
