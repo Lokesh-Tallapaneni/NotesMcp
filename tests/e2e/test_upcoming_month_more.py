@@ -21,7 +21,7 @@ def _month(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.locator(".cal-grid").wait_for()
         day = page.get_by_role("group", name="5 tasks")
         out: dict[str, Any] = {"grids": page.locator("[role=grid]").count(), "days": day.count()}

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ChangeEntry
@@ -27,7 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Review by exception on a phone: Keep all is the one Keep, and a change is undone by swiping its row left. */
+/** Review on a phone: each change has Keep and Revert, a swipe right or left does the same, and Keep all is on top. */
 @RunWith(AndroidJUnit4::class)
 class ReviewRowActionsTest {
     @get:Rule
@@ -84,9 +85,17 @@ class ReviewRowActionsTest {
     }
 
     @Test
-    fun aChangeShowsUndoAsOnTheWebAndASwipeLeftStillUndoesIt() {
+    fun aChangeIsKeptByItsButtonOrASwipeRight() {
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
-        rule.onNodeWithText("Keep").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Keep: Pay rent").performClick()
+        assertEquals(listOf(ReviewActionsEvent.Accept(7, "Pay rent")), sent)
+        rule.onNodeWithText("Pay rent").performTouchInput { swipeRight() }
+        assertEquals(List(2) { ReviewActionsEvent.Accept(7, "Pay rent") }, sent)
+    }
+
+    @Test
+    fun aChangeIsRevertedByItsButtonOrASwipeLeft() {
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithContentDescription("Revert: Pay rent").performClick()
         assertEquals(listOf(ReviewActionsEvent.Revert(7, "Pay rent")), sent)
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
@@ -103,7 +112,7 @@ class ReviewRowActionsTest {
     }
 
     @Test
-    fun keepAllIsTheOnlyKeepAndARunHasNoButtonsOfItsOwn() {
+    fun keepAllIsOnTopAndARunHasNoButtonsOfItsOwn() {
         val run = listOf(change(9, "Buy milk", "2026-11-30T09:01:00Z"), change(8, "Call Sam", "2026-11-30T09:00:00Z"))
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"), run)
         rule.onNodeWithText("Keep 308 changes").assertExists()

@@ -22,8 +22,8 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/sources")
-        expect(page.locator("tbody tr").first).to_be_visible()
-        out["rows"] = [r.inner_text() for r in page.locator("tbody tr").all()]
+        expect(page.locator(".source-row").first).to_be_visible()
+        out["rows"] = [r.inner_text() for r in page.locator(".source-row").all()]
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["chips"] = page.locator(".task .src-tag").count()

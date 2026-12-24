@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 from tests.e2e.test_connect_wizard import PASSPHRASE, Server, locked  # noqa: E402,F401
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
@@ -103,11 +104,40 @@ async def test_s06_radios_sit_inside_a_label_with_a_24px_hit_area(locked: Server
     assert out and all(h >= 24 for _, h in out), out
 
 
-async def test_s07_settings_tab_strip_hints_that_it_scrolls(locked: Server) -> None:
-    out = await _run(
-        locked,
-        "/settings?tab=mcp",
-        "(() => { const t = document.getElementById('tabs'); return [t.scrollWidth > t.clientWidth, getComputedStyle(t).backgroundImage !== 'none']; })()",
-        "#tabs .tab",
-    )
-    assert out == [True, True]
+def _phone_list(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport=PHONE, has_touch=True).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        rows = page.get_by_role("navigation", name="Settings sections").get_by_role("button")
+        expect(rows).to_have_count(12)
+        expect(page.locator("#tab-network .tab-value")).to_have_text("This computer")
+        out["wraps"] = page.evaluate(
+            "[...document.querySelectorAll('#tabs .tab')].some(t => t.getBoundingClientRect().height > 60)"
+        )
+        rows.filter(has_text="Agents").click()
+        expect(page.locator("#at-once")).to_be_visible()
+        out["list_gone"] = page.locator("#tabs").is_hidden()
+        page.fill("#at-once", "7")
+        page.go_back()
+        expect(page.locator("#tab-agents")).to_be_focused()
+        out["unsaved"] = page.locator("#tab-agents [aria-label='Unsaved changes']").count()
+        page.locator("#tab-agents").click()
+        expect(page.locator("#at-once")).to_have_value("7")
+        page.get_by_role("link", name="‹ Settings").click()  # noqa: RUF001
+        expect(rows.first).to_be_visible()
+        # A link to one section has no list behind it in the history, and still leads back to the list.
+        page.goto(f"{server.base_url}/settings?tab=data")
+        page.get_by_role("link", name="‹ Settings").click()  # noqa: RUF001
+        expect(rows.first).to_be_visible()
+        out["path"] = page.evaluate("location.pathname + location.search")
+        browser.close()
+    return out
+
+
+async def test_s07_settings_open_as_a_list_whose_rows_lead_to_each_section(locked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_list(locked))
+    assert out == {"wraps": False, "list_gone": True, "unsaved": 1, "path": "/settings"}

@@ -24,12 +24,13 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         page.wait_for_selector("#capture-input")
         box = page.locator("#capture-input")
-        before = page.locator("#h-act").bounding_box()
+        expect(page.locator("#act .empty")).to_be_visible()  # Today is drawn, not its skeleton
+        before = page.locator("#act").bounding_box()
         box.fill("Call Sam fri #payments !high every week")
         chips = page.locator("#capture-chips .chip")
         expect(chips).to_have_count(4)
         out["chips"] = [c.inner_text() for c in chips.all()]
-        after = page.locator("#h-act").bounding_box()
+        after = page.locator("#act").bounding_box()
         out["no_shift"] = before == after
         # keep #payments as plain text
         page.get_by_role("button", name="Undo tag payments").click()

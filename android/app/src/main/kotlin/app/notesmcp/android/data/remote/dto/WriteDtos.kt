@@ -81,6 +81,10 @@ data class ItemPatchDto(
 @Serializable
 data class AcceptAllRequestDto(@SerialName("up_to_id") val upToId: Long)
 
+/** [was] is the review being taken back, "accepted" or "reverted"; the server refuses if it has another by now. */
+@Serializable
+data class RestoreChangeRequestDto(val was: String)
+
 @Serializable
 data class CommentRequestDto(
     @SerialName("item_id") val itemId: String,

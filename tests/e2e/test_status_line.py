@@ -34,7 +34,7 @@ def _status(seeded: Seeded) -> dict[str, Any]:
         page.keyboard.press("j")
         page.wait_for_timeout(600)
         out["after_moving"] = status.inner_text()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         title = page.locator("#cal-title")
         expect(title).not_to_be_empty()
         expect(status).to_contain_text(title.inner_text())

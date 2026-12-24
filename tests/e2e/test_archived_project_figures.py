@@ -25,7 +25,11 @@ def _archived_views(seeded: Seeded, project_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/projects")
         page.locator('[data-show="archived"]').click()
         row = page.locator("#list tr", has_text="Shelved")
-        expect(row).to_contain_text(HIDDEN)
+        expect(row).to_be_visible()
+        # Said once for the whole list, not on every row.
+        expect(page.locator("#list")).to_contain_text(
+            "Their tasks and notes are hidden until you restore them."
+        )
         out["row"] = row.inner_text()
         out["bars"] = row.locator("[role=img]").count()
         page.goto(f"{seeded.base_url}/projects/{project_id}")

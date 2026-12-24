@@ -126,7 +126,7 @@ def _done_without_save(base: str, token: str, choose: str, url: str | None) -> d
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         steps = _first_steps(page, base, token)
-        steps.get_by_text(choose).click()
+        steps.get_by_label(choose).check()
         if url is not None:
             steps.locator("#reach-url").fill(url)
         steps.get_by_role("button", name="Continue").click()
@@ -161,7 +161,7 @@ def _walk(base: str, token: str, width: int) -> dict[str, Any]:
         out["primaries"] = page.locator(".btn.primary:visible").count()
         out["question"] = steps.locator("h2").first.inner_text()
         out["default"] = steps.locator("input[name=mode]:checked").get_attribute("value")
-        steps.get_by_text("The internet (advanced)").click()
+        steps.get_by_label("The internet").check()
         steps.locator("#reach-url").fill("http://notes.example.com")
         steps.get_by_role("button", name="Continue").click()
         error = steps.locator("[data-reach-error]")
@@ -180,10 +180,18 @@ def _walk(base: str, token: str, width: int) -> dict[str, Any]:
         out["back_to"] = _current_step(page)
         out["kept_choice"] = steps.locator("input[name=mode]:checked").get_attribute("value")
         steps.get_by_role("button", name="Continue").click()
-        steps.locator("[data-ai-local='claude-code']").click()
+        where = steps.get_by_role("group", name="Where is the tool?")
+        out["where_fits"] = where.evaluate(
+            "(g) => g.getBoundingClientRect().right"
+            " <= g.closest('[data-setup-step]').getBoundingClientRect().right + 1"
+        )
+        steps.get_by_role("button", name="Claude Code").click()
         out["local_text"] = steps.locator("[data-ai-text]").inner_text()
-        steps.get_by_label("Apply its changes directly").check()
-        steps.locator("[data-ai-remote='cursor']").click()
+        steps.get_by_role("button", name="Another computer").click()
+        steps.get_by_role("button", name="Make a key for Claude Code").wait_for()
+        steps.get_by_label("Apply its changes without review").check()
+        steps.get_by_role("button", name="Cursor").click()
+        steps.get_by_role("button", name="Make a key for Cursor").click()
         steps.locator("[data-ai-out]").filter(has_text="Bearer").wait_for()
         out["remote"] = steps.locator("[data-ai-out]").inner_text()
         out["overflow"] = page.evaluate(
@@ -196,7 +204,7 @@ def _walk(base: str, token: str, width: int) -> dict[str, Any]:
     return out
 
 
-@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("width", [1280, 390, 320])
 async def test_first_run_reaches_the_home_network_and_connects_a_tool(
     first_run: tuple[str, str], tmp_path: Path, width: int
 ) -> None:
@@ -220,7 +228,7 @@ async def test_first_run_reaches_the_home_network_and_connects_a_tool(
     )
     assert "Bearer" not in out["local_text"]
     assert "Bearer nmcp_" in out["remote"] and "apply directly" in out["remote"]
-    assert out["overflow"] is False
+    assert out["overflow"] is False and out["where_fits"] is True
     saved = (tmp_path / "config.toml").read_text(encoding="utf-8")
     assert 'web_host = "0.0.0.0"' in saved and 'access_mode = "home"' in saved
 
@@ -257,9 +265,7 @@ async def test_continue_with_a_choice_that_cannot_be_saved_stays_and_says_why(
     base, token = first_run
     out = await asyncio.to_thread(
         _in_browser_thread,
-        lambda: _done_without_save(
-            base, token, "The internet (advanced)", "http://notes.example.com"
-        ),
+        lambda: _done_without_save(base, token, "The internet", "http://notes.example.com"),
     )
     assert "must be an https address" in out["error"]
     assert out["url"].endswith("/settings/next-steps")

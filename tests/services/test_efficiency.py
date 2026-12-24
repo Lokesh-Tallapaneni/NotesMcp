@@ -373,7 +373,7 @@ def _agent_edit_headers(client: TestClient) -> dict[str, str]:  # noqa: F811
     return {**H, "Authorization": f"Bearer {token}"}
 
 
-def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClient) -> None:  # noqa: F811
+def test_accept_all_accepts_every_agent_change_and_names_them(client: TestClient) -> None:  # noqa: F811
     ids = [
         client.post("/api/v1/items", json={"title": f"T{n}", "is_task": True}, headers=H).json()[
             "id"
@@ -384,9 +384,10 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
     for item in ids:
         client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=agent)
     client.patch(f"/api/v1/items/{ids[0]}", json={"title": "mine"}, headers=H)
-    assert len(client.get("/api/v1/changes?review=pending").json()["items"]) == 3
+    waiting = client.get("/api/v1/changes?review=pending").json()["items"]
+    assert len(waiting) == 3
     done = client.post("/api/v1/changes/accept-all", json={}, headers=H)
-    assert done.json() == {"accepted": 3}
+    assert done.json() == {"accepted": 3, "change_ids": [c["id"] for c in waiting]}
     assert client.get("/api/v1/changes?review=pending").json() == {
         "total": 0,
         "next_cursor": None,
@@ -394,7 +395,8 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
         "items": [],
         "names": {},
     }
-    assert client.post("/api/v1/changes/accept-all", json={}, headers=H).json() == {"accepted": 0}
+    again = client.post("/api/v1/changes/accept-all", json={}, headers=H)
+    assert again.json() == {"accepted": 0, "change_ids": []}
 
 
 def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClient) -> None:  # noqa: F811
@@ -405,7 +407,7 @@ def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClie
     for n in range(3):
         client.patch(f"/api/v1/items/{item}", json={"title": f"edit {n}"}, headers=agent)
     cache = client.app.state.service.cache
-    assert asyncio.run(cache.accept_unreviewed_changes(limit=2)) == 2
+    assert len(asyncio.run(cache.accept_unreviewed_changes(limit=2))) == 2
     assert client.get("/api/v1/changes?review=pending").json()["total"] == 1
 
 

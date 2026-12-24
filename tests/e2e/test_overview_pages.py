@@ -33,7 +33,7 @@ def _next_due_cells(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/projects")
         for name in ("Behind", "Ahead"):
-            cell = page.locator("#list tr", has_text=name).locator("td").nth(6)
+            cell = page.locator("#list tr", has_text=name).locator("td").nth(4)
             expect(cell).to_contain_text(f"{name} task")
             out[name] = {
                 "text": cell.inner_text(),

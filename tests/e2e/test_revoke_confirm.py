@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,11 @@ from tests.e2e.test_connect_wizard import PASSPHRASE, Server, locked  # noqa: E4
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 
 pytestmark = pytest.mark.e2e
+
+
+def _revoke(page: Any) -> None:
+    page.get_by_role("button", name="Actions for ci-agent").click()
+    page.get_by_role("menuitem", name="Revoke…").click()
 
 
 def _flow(server: Server) -> dict[str, object]:
@@ -27,8 +33,7 @@ def _flow(server: Server) -> dict[str, object]:
             page.fill("#mint-form input[name=label]", label)
             page.get_by_role("button", name="Create key").click()
             page.locator("tr", has_text=label).wait_for()
-        row = page.locator("tr", has_text="ci-agent")
-        row.get_by_role("button", name="Revoke").click()
+        _revoke(page)
         dialog = page.get_by_role("dialog")
         dialog.wait_for()
         out["heading"] = dialog.locator("h2").inner_text()
@@ -38,10 +43,8 @@ def _flow(server: Server) -> dict[str, object]:
         out["disabled_when_partial"] = go.is_disabled()
         dialog.get_by_role("button", name="Cancel").click()
         dialog.wait_for(state="hidden")
-        out["still_active"] = (
-            page.locator("tr", has_text="ci-agent").get_by_role("button", name="Revoke").count()
-        )
-        row.get_by_role("button", name="Revoke").click()
+        out["still_active"] = page.get_by_role("button", name="Actions for ci-agent").count()
+        _revoke(page)
         dialog.locator("#revoke-type").fill("ci-agent")
         out["enabled_when_typed"] = go.is_enabled()
         go.click()
@@ -52,9 +55,7 @@ def _flow(server: Server) -> dict[str, object]:
         out["hidden_after"] = page.locator("tr", has_text="ci-agent").count()
         page.get_by_role("button", name="Show revoked (1)").click()
         out["row_state"] = page.locator("tr", has_text="ci-agent").inner_text()
-        out["other_untouched"] = (
-            page.locator("tr", has_text="other").get_by_role("button", name="Revoke").count()
-        )
+        out["other_untouched"] = page.get_by_role("button", name="Actions for other").count()
         browser.close()
     return out
 

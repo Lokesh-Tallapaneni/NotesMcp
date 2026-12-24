@@ -48,7 +48,7 @@ async def test_today_does_not_shift_while_it_loads(seeded: Seeded, width: int) -
         )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _measure(seeded, width))
     assert (
-        out["rows"] == 8 and out["more"].startswith("Show 17 more") and out["rows_after_more"] == 25
+        out["rows"] == 5 and out["more"].startswith("Show 20 more") and out["rows_after_more"] == 25
     )
     assert out["second"] < 0.1, out
     assert out["first"] < 0.1, out

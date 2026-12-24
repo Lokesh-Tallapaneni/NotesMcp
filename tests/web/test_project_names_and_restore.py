@@ -122,4 +122,4 @@ def test_the_projects_page_restores_with_undo_and_shows_refusals_inline() -> Non
     restore = restore[: restore.index("return;\n    }")]
     assert "NM.toast(" in restore and "NM.server.projects.archive(" in restore
     assert "fail(err)" in restore
-    assert "data-archive-ask" in admin  # archiving still asks first
+    assert "NM.projectActions.archive(" in admin  # the shared dialog asks first

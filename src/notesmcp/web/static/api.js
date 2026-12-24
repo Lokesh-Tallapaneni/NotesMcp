@@ -120,10 +120,11 @@
       pending: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
       accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
-      restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },
+      // was: the review being taken back ("accepted" | "reverted"); refused when it has the other one by now.
+      restore: function (changeId, was) { return post("/changes/" + enc(changeId) + "/restore", { was: was }); },
       // Every waiting change up to the newest one shown, loaded or not; one that arrives later stays for review.
       acceptAll: function (upToId) { return post("/changes/accept-all", { up_to_id: upToId }); },
-      // filters: who ("agents" | "people"), op ("refused" is every refused write); the server narrows the whole log.
+      // filters: who ("agents" | "people"), kind (one kind of change, "refused" is every refused write); the server narrows the whole log.
       activity: function (limit, cursor, filters) { return withQuery("/changes", Object.assign({ days: 30, limit: limit, cursor: cursor }, filters || {})); }
     },
     items: {

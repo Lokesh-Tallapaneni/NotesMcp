@@ -56,33 +56,31 @@
   function rowHtml(w, paths) {
     var project = w.project_id ? paths[w.project_id] || "a removed project" : "Every project";
     var held = w.held_changes ? '<p class="meta">Holding ' + w.held_changes.toLocaleString() + " change-log rows for this webhook until it is on again or deleted.</p>" : "";
-    return '<article class="panel u-pad-16 wh-card" data-key="' + NM.esc(w.id) + '" data-wh="' + NM.esc(w.id) + '" data-menu-row>' +
-      '<div class="hstack wrap wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.esc(statusText(w)) + "</span></div>" +
+    return '<article class="panel set-card wh-card" data-key="' + NM.esc(w.id) + '" data-wh="' + NM.esc(w.id) + '" data-menu-row><div class="set-row"><div>' +
+      '<div class="wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.status(!w.enabled ? "placeholder" : w.consecutive_failures ? "waiting" : "done") + NM.esc(statusText(w)) + "</span></div>" +
       '<p class="meta mono wh-url">' + NM.esc(w.url) + "</p>" +
-      '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held +
-      '<div class="hstack wrap wh-actions"><button type="button" class="btn" data-wh-test>Send test</button>' +
-      '<button type="button" class="btn" data-wh-log aria-expanded="' + !!logs[w.id] + '">Call log</button>' +
-      // The rest are rarer, and two of them break a receiver: they sit in the ⋯ menu, which presses these.
+      '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held + '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p></div>" +
+      // Send test is the one you press while setting up; the rest are rarer and sit in the ⋯ menu, which presses these.
+      '<div class="set-ctl"><button type="button" class="btn" data-wh-test>Send test</button>' +
       '<button type="button" class="btn quiet row-more" data-wh-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(w.host) + '">' + NM.MORE_ICON + "</button>" +
-      '<span hidden><button type="button" data-wh-edit>Edit</button><button type="button" data-wh-toggle>' + (w.enabled ? "Turn off" : "Turn on") + "</button>" +
-      '<button type="button" data-wh-secret>New secret</button><button type="button" data-wh-delete>Delete</button></span></div>' +
-      '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p>" + logHtml(w.id) + "</article>";
+      '<span hidden><button type="button" data-wh-log aria-expanded="' + !!logs[w.id] + '">Call log</button><button type="button" data-wh-edit>Edit</button><button type="button" data-wh-toggle>' + (w.enabled ? "Turn off" : "Turn on") + "</button>" +
+      '<button type="button" data-wh-secret>New secret</button><button type="button" data-wh-delete>Delete</button></span></div></div>' + logHtml(w.id) + "</article>";
   }
 
   function paint(target, d, refresh) {
     pane = target; data = d; reload = refresh;
     var off = d.items.filter(function (w) { return !w.enabled && w.disabled_reason; }).length;
     var paths = projectPaths();
-    var html = off ? '<p class="status-chip" id="webhooks-off" role="status"><span>' + (off === 1 ? "1 webhook is off" : off + " webhooks are off") + " after failed deliveries</span></p>" : "";
+    // The same head as every Settings section, with its add button.
+    var html = '<div class="set-top"><div><h2 class="h2 set-title" tabindex="-1">Webhooks</h2><p class="meta">Send each change to another site.</p></div>' +
+      (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>New webhook</button>' : "") + "</div>";
+    if (off) html += '<p class="status-chip" id="webhooks-off" role="status"><span>' + (off === 1 ? "1 webhook is off" : off + " webhooks are off") + " after failed deliveries</span></p>";
     if (secretShown) {
       html += '<div class="panel s-ec21eec"><b>Signing secret</b><p class="muted">Copy it now; it is shown once. Each delivery carries <span class="mono">X-NotesMCP-Signature: sha256=</span> and the HMAC-SHA256 of the body with this secret.</p>' +
         '<div class="hstack wrap"><input class="field mono s-0466783" readonly value="' + NM.esc(secretShown.secret) + '" aria-label="Signing secret"><button type="button" class="btn" data-wh-copy>Copy</button></div></div>';
     }
-    // The same head as API keys: the title with its add button on one ruled line.
-    html += '<div class="section-head head-tools"><h2 class="h2">Webhooks</h2>' +
-      (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>New webhook</button>' : "") + "</div>" +
-      '<p class="meta wh-lede">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>';
     html += d.items.length ? d.items.map(function (w) { return rowHtml(w, paths); }).join("") : '<div class="empty">No webhooks yet</div>';
+    html += '<details id="wh-how"><summary>How deliveries work</summary><p class="meta wh-lede">Each change is posted as signed JSON and retried for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p></details>';
     // Cards are matched by id: a refresh leaves an unchanged card (and its open call log) alone, an added one fades in.
     NM.reconcile(pane, html);
   }
@@ -165,7 +163,7 @@
     if (btn.matches("[data-wh-delete]")) { confirmDelete(w); return; }
     if (btn.matches("[data-wh-secret]")) { confirmSecret(w); return; }
     if (btn.matches("[data-wh-more]")) {
-      NM.rowMenu(btn, "Webhook actions", [["wh-edit", "Edit"], ["wh-toggle", w.enabled ? "Turn off" : "Turn on"], ["wh-secret", "New secret…"], ["wh-delete", "Delete…"]]);
+      NM.rowMenu(btn, "Webhook actions", [["wh-log", logs[id] ? "Hide call log" : "Call log"], ["wh-edit", "Edit"], ["wh-toggle", w.enabled ? "Turn off" : "Turn on"], ["wh-secret", "New secret…"], ["wh-delete", "Delete…"]]);
       return;
     }
     if (btn.matches("[data-wh-log]")) {

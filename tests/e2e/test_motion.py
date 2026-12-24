@@ -125,10 +125,10 @@ SHOWN_INK = "() => [...document.querySelectorAll('#tabs .tab-ink')].filter(e => 
 INK_TOP = "() => document.querySelector('#tabs .tab-ink').getBoundingClientRect().top"
 
 
-def _settings_ink(server: Server, width: int) -> dict[str, Any]:
+def _settings_ink(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
-        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         # Settings asks for a sign-in; without it the page is the login form and has no tabs at all.
         _sign_in(page, server, "profile")
         page.locator("#tabs [aria-selected=true]").wait_for()
@@ -163,13 +163,11 @@ def _settings_ink(server: Server, width: int) -> dict[str, Any]:
     return out
 
 
-async def test_settings_slides_a_vertical_ink_wide_and_an_underline_on_a_phone(
+async def test_settings_slides_a_vertical_ink(
     unlocked: Server,
 ) -> None:
-    wide = await asyncio.to_thread(_in_browser_thread, lambda: _settings_ink(unlocked, 1280))
-    phone = await asyncio.to_thread(_in_browser_thread, lambda: _settings_ink(unlocked, 390))
-    assert (wide["shown"], phone["shown"]) == (1, 1)
-    assert (wide["vertical"], phone["vertical"]) == (True, False)
+    wide = await asyncio.to_thread(_in_browser_thread, lambda: _settings_ink(unlocked))
+    assert wide["shown"] == 1 and wide["vertical"] is True
     # The wide list's ink slides down to the chosen row instead of the highlight jumping there.
     assert abs(wide["end"] - wide["tab_top"]) <= 2, wide
     between = [
