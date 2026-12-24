@@ -17,9 +17,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
-
-from notesmcp.adapters.http_errors import extract_error_message
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.mentions import replace_mentions
@@ -339,7 +336,7 @@ class GitHubSource(BaseSource):
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
         path = f"/repos/{owner}/{repo}/issues/{number}/comments"
         resp = await self._client.post(path, json={"body": _native_mentions(body)})
-        _require_2xx(resp, f"github POST {path}")
+        self._client.require_ok(resp, f"github POST {path}")
         created = self._client.parse_json(resp, expect=(200, 201), what="comment")
         if not isinstance(created, dict):
             raise AdapterError(backend=GITHUB_SPEC.name, message="comment: expected an object")
@@ -425,17 +422,17 @@ class GitHubSource(BaseSource):
         # just the number. Fall back to the raw value for legacy bare-number ids.
         number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
         resp = await self._client.patch(f"/repos/{owner}/{repo}/issues/{number}", json=payload)
-        _require_2xx(resp, "github issue patch")
+        self._client.require_ok(resp, "github issue patch")
 
     async def _post(self, path: str, payload: dict[str, Any]) -> None:
         resp = await self._client.post(path, json=payload)
-        _require_2xx(resp, f"github POST {path}")
+        self._client.require_ok(resp, f"github POST {path}")
 
     async def _delete(self, path: str, *, allow_404: bool = False) -> None:
         resp = await self._client.delete(path)
         if resp.status_code == 404 and allow_404:
             return
-        _require_2xx(resp, f"github DELETE {path}")
+        self._client.require_ok(resp, f"github DELETE {path}")
 
     async def close(self) -> None:
         """Close the shared API client. Called by AggregatorService.rebuild_source on swap."""
@@ -911,18 +908,6 @@ def _describe(exc: BaseException) -> str:
 def _failure_summary(failed: Mapping[str, str]) -> str:
     """One line naming every owner or repository that failed and why."""
     return "; ".join(f"{name}: {why}" for name, why in sorted(failed.items()))
-
-
-def _require_2xx(resp: httpx.Response, what: str) -> None:
-    """A write succeeded only on 2xx; a 3xx (renamed or transferred repository) is a failure."""
-    if resp.status_code == 422:
-        raise ValidationError(field="payload", reason=f"{what}: {extract_error_message(resp)}")
-    if not 200 <= resp.status_code < 300:
-        location = resp.headers.get("Location")
-        moved = f" (moved to {location})" if location and 300 <= resp.status_code < 400 else ""
-        raise AdapterError(
-            backend=GITHUB_SPEC.name, message=f"{what} failed: {resp.status_code}{moved}"
-        )
 
 
 _PARENT_URL = re.compile(r"/repos/([^/]+/[^/]+)/issues/(\d+)$")

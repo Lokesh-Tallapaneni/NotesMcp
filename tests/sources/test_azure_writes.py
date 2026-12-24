@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import ValidationError
 from notesmcp.sources.azure.source import AzureSource
 from tests.databases import make_cache
 from tests.providers._context import source_context
@@ -98,11 +98,10 @@ async def test_set_due_none_emits_remove_op(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_http_400_raises_adapter_error(cache: UnifiedCache) -> None:
+async def test_http_400_is_a_validation_error(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
         _install_probe_mocks(mock)
         mock.patch("/orgX/projectY/_apis/wit/workitems/42").mock(return_value=Response(400))
-        with pytest.raises(AdapterError) as ei:
+        with pytest.raises(ValidationError):
             await src.mark_done(external_id="42", external_url=None)
-    assert ei.value.backend == "azure"
