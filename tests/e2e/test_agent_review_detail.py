@@ -29,12 +29,12 @@ def _review(seeded: Seeded) -> dict[str, Any]:
         expect(head).to_be_visible()
         out["head"] = head.inner_text()
         out["rows"] = page.locator("#list .row").count()
-        card = page.locator(".preview-card")
-        out["card"] = card.inner_text()
+        created = page.locator("#list .row", has_text="Summary of vendor call")
+        out["created"] = created.locator(".review-diff").inner_text()
         out["no_mono_box"] = page.locator("#list .mono").count() == 0
-        out["move_line"] = page.locator(".diff-lines li", has_text="Moved").first.inner_text()
+        out["move_line"] = page.locator(".review-diff", has_text="Moved to").first.inner_text()
         # keep the whole run
-        head.get_by_role("button", name="Keep 3").click()
+        head.get_by_role("button", name="Keep these 3").click()
         expect(page.locator(".toast.show", has_text="Kept 3 changes")).to_be_visible()
         expect(page.locator("#list .row", has_text="Summary of vendor call")).to_have_count(0)
         browser.close()
@@ -56,11 +56,7 @@ async def test_s01_a_run_is_grouped_with_a_preview_and_plain_diffs(seeded: Seede
         await seeded.svc.update_item(other.id, title="paint the front door")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _review(seeded))
     assert "3 changes" in out["head"] and "claude-laptop" in out["head"] and out["rows"] == 3
-    assert (
-        "Summary of vendor call" in out["card"]
-        and "in Home" in out["card"]
-        and "Agreed on the new price." in out["card"]
-    )
+    assert "Task in Home" in out["created"] and "Agreed on the new price." in out["created"]
     assert out["no_mono_box"] is True and out["move_line"] == "Moved to Home"
 
 

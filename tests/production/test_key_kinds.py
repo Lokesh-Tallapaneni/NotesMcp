@@ -95,7 +95,7 @@ def test_a_person_key_can_review_agent_changes_one_by_one_and_all_at_once(
     r = client.post(f"/api/v1/changes/{first['id']}/accept", json={}, headers=person)
     assert r.status_code == 200
     r = client.post("/api/v1/changes/accept-all", json={}, headers=person)
-    assert r.json() == {"accepted": 2} and _changes(client) == []
+    assert r.json()["accepted"] == 2 and _changes(client) == []
 
 
 def test_a_read_only_person_key_still_cannot_write_or_review(client: TestClient) -> None:  # noqa: F811

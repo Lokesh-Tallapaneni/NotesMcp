@@ -119,8 +119,8 @@ def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
             ),
         )
         page.goto(f"{seeded.base_url}/sources")
-        page.wait_for_selector("table.grid tbody tr")
-        buttons = page.locator("table.grid tbody td .btn")
+        page.wait_for_selector(".source-row")
+        buttons = page.locator("#list .btn")
         out = {"buttons": buttons.count(), "visible": sum(b.is_visible() for b in buttons.all())}
         browser.close()
     return out
@@ -135,7 +135,7 @@ FOCUS_TARGETS = {
     "/inbox": ".row button, .row a",
     "/archive": "tbody input[type=checkbox]",
     "/today": ".row a.title",
-    "/tasks": ".task input[type=checkbox]",
+    "/tasks": ".task[data-id]",
     "/notes": ".note-row",
 }
 
@@ -381,7 +381,9 @@ def _tasks_cursor_marks(seeded: Seeded) -> dict[str, Any]:
         page.wait_for_selector(".task[data-id]")
         page.eval_on_selector_all(".task[data-id]", MARK)
         ids = page.eval_on_selector_all(".task[data-id]", "(rows) => rows.map((r) => r.dataset.id)")
-        for key in ("j", "j", "j", "k"):
+        page.keyboard.press("j")
+        page.keyboard.press("Space")
+        for key in ("j", "j", "k"):
             page.keyboard.press(key)
         page.wait_for_timeout(300)
         current = page.eval_on_selector_all(

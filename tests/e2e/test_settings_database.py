@@ -28,6 +28,7 @@ def _flow(server: Server, width: int) -> dict[str, Any]:
         panel = page.locator("#server-config")
         out = {
             "text": note.inner_text(),
+            "how": panel.locator("details").evaluate("(d) => d.textContent"),
             "controls": panel.locator("input, select, button, a").count(),
             "overflow": page.evaluate(
                 "() => document.documentElement.scrollWidth > window.innerWidth"
@@ -43,7 +44,7 @@ async def test_the_data_tab_names_the_database_without_a_control(
     width: int,
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked, width))
-    assert out["text"].startswith(f"Your data is kept in {TEST_DATABASE} ("), out
-    assert "NOTESMCP_DATABASE_URL" in out["text"] and "restart to apply" in out["text"]
+    assert out["text"].startswith(f"{TEST_DATABASE} ("), out
+    assert "NOTESMCP_DATABASE_URL" in out["how"] and "then restart" in out["how"]
     assert out["controls"] == 0, "a read-only setting must not look like a control"
     assert not out["overflow"], "a long database path must not widen the page"

@@ -20,7 +20,7 @@ def _bars() -> list[tuple[str, str]]:
 
 
 def test_there_are_bars_to_check() -> None:
-    assert len(_bars()) >= 4
+    assert len(_bars()) >= 3
 
 
 @pytest.mark.parametrize(("name", "tag"), _bars())

@@ -4,9 +4,8 @@
 {% block content %}
 {% call page_head("Upcoming") %}
   <div class="s-06307df">
-    <div class="seg" role="group" aria-label="View"><button type="button" data-cal-mode="week" aria-pressed="false">Week</button><button type="button" data-cal-mode="month" aria-pressed="true">Month</button><button type="button" data-cal-mode="agenda" aria-pressed="false">Agenda</button></div>
-    <a class="status-chip od-chip" id="od-chip" href="/tasks?tab=overdue" hidden></a>
-    <div id="cal-nav" class="hstack center"><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><b class="s-261ea5c" id="cal-title"></b><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button><button class="btn" type="button" data-cal-today>Today</button></div>
+    <div class="seg" role="group" aria-label="View"><button type="button" data-cal-mode="agenda" aria-pressed="true">Agenda</button><button type="button" data-cal-mode="week" aria-pressed="false">Week</button><button type="button" data-cal-mode="month" aria-pressed="false">Month</button></div>
+    <div id="cal-nav" class="hstack center" hidden><b class="s-261ea5c" id="cal-title"></b><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><button class="btn" type="button" data-cal-today>Today</button><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button></div>
   </div>
 {% endcall %}
 <div id="cal"><div class="skeleton s-aa550ac"></div></div>

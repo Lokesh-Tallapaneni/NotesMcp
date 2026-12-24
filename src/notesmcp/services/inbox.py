@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 from notesmcp.core import limits
-from notesmcp.core.change_log import actor_kind
+from notesmcp.core.change_log import CHANGE_KINDS, actor_kind
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services.pagination import (
     PageFields,
@@ -151,9 +151,14 @@ async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChang
     return await _reviewed(agg, change_id)
 
 
-async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
-    """Put back a change that was undone; it waits in Review again."""
-    await agg.restore_change(change_id)
+async def restore_change(
+    agg: AggregatorService, change_id: int, *, was: str | None = None
+) -> ReviewedChange:
+    """Take back a review: an undone change is applied again, a kept one waits in Review again.
+    ``was`` names the review to take back: refused when the change has the other one by now."""
+    if was is not None and was not in REVIEW_STATES:
+        raise ValidationError(field="was", reason=f"must be {' or '.join(REVIEW_STATES)}")
+    await agg.restore_change(change_id, was)
     return await _reviewed(agg, change_id)
 
 
@@ -165,7 +170,7 @@ class ChangePage(PageFields):
 
 REVIEW_FILTERS = ("pending",)
 WHO_FILTERS = ("agents", "people")
-REFUSED_OP = "refused"
+REVIEW_STATES = ("accepted", "reverted")
 
 
 def _refused_scope(op: str) -> str | None:
@@ -198,10 +203,12 @@ async def list_changes(
     days: int | None = None,
     who: str | None = None,
     op: str | None = None,
+    kind: str | None = None,
 ) -> ChangePage:
     """The change log newest first (who, what, when, diff, review state), filtered to one item,
     to changes still waiting for review, to the last ``days``, to agents or people (``who``),
-    to one ``op``; ``op="refused"`` is every refused write, whatever access it lacked.
+    to one ``op``, or to one ``kind`` of change (``CHANGE_KINDS``; "refused" is every refused
+    write, whatever access it lacked).
 
     The cursor continues below the last change id shown, so changes made or reviewed between
     pages never repeat or skip a row; ``total`` counts every change still waiting for review."""
@@ -213,12 +220,16 @@ async def list_changes(
         raise ValidationError(field="who", reason="must be agents or people")
     if op is not None and not op.strip():
         raise ValidationError(field="op", reason="must not be empty")
+    if op == "refused":  # no write has this op; an empty page would read as "nothing was refused"
+        raise ValidationError(field="op", reason="use kind=refused for every refused write")
+    if kind is not None and kind not in CHANGE_KINDS:
+        raise ValidationError(field="kind", reason=f"must be one of {', '.join(CHANGE_KINDS)}")
     pending = review == "pending"
     size = clip_limit(limit, MAX_REVIEW_ROWS if pending else MAX_FEED_ROWS)
     if item_id is not None and await agg.cache.get_item_row(item_id) is None:
         raise NotFoundError(f"item not found: {item_id}")
     since = agg.local_day.now() - timedelta(days=days) if days is not None else None
-    query = query_fingerprint("list_changes", item_id, review, days, who, op)
+    query = query_fingerprint("list_changes", item_id, review, days, who, op, kind)
     before = read_after_id(cursor, query)
     found = await agg.cache.list_changes(
         limit=size + 1,
@@ -227,8 +238,8 @@ async def list_changes(
         item_id=item_id,
         pending_review=pending,
         by_agent=None if who is None else who == "agents",
-        op=None if op == REFUSED_OP else op,
-        refused=op == REFUSED_OP,
+        op=op,
+        kind=kind,
     )
     page = keyset_page(found, size, query, lambda r: int(r["id"]))
     rows = page.window
@@ -247,19 +258,19 @@ async def list_changes(
     }
 
 
-async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> int:
+async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> list[int]:
     """Accept every unreviewed change, or with ``up_to_id`` every one up to the newest the person
-    saw (so a change that arrived since is not kept unseen); returns how many. Agent keys are
-    refused."""
+    saw (so a change that arrived since is not kept unseen); returns their ids,
+    newest first, so an Undo takes back these and no others. Agent keys are refused."""
     ensure_may_bulk_review()
     if up_to_id is not None and up_to_id < 1:
         raise ValidationError(field="up_to_id", reason="must be a change id (1 or more)")
-    accepted = 0
+    accepted: list[int] = []
     # In batches, so one call clears the whole queue the badge counts without one huge write.
-    while (
-        batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS, up_to_id=up_to_id)
-    ) > 0:
+    while batch := await agg.cache.accept_unreviewed_changes(
+        limit=MAX_REVIEW_ROWS, up_to_id=up_to_id
+    ):
         accepted += batch
-        if batch < MAX_REVIEW_ROWS:
+        if len(batch) < MAX_REVIEW_ROWS:
             break
-    return accepted
+    return sorted(accepted, reverse=True)  # a change may arrive between two batches

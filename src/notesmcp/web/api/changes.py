@@ -19,9 +19,9 @@ router = APIRouter(prefix="/changes", tags=["changes"])
     expose_as_mcp_tool=True,
     summary="List activity",
     mcp_description=(
-        "The change log, newest first, with diffs and review state. Filters: item_id, "
-        "review=pending, days, who=agents|people, op (refused: every refused write); "
-        "cursor=next_cursor."
+        "Change log, newest first, with diffs. Filters: "
+        "review=pending, who=agents|people, kind=created|edited|moved|completed|"
+        "linked|deleted|refused; cursor=next_cursor."
     ),
 )
 async def list_activity(
@@ -33,6 +33,7 @@ async def list_activity(
     days: int | None = None,
     who: str | None = None,
     op: str | None = None,
+    kind: str | None = None,
 ) -> ChangesResponse:
     """The change log newest first; changes made or reviewed between pages never repeat."""
     return ChangesResponse.model_validate(
@@ -45,6 +46,7 @@ async def list_activity(
             days=days,
             who=who,
             op=op,
+            kind=kind,
         )
     )
 
@@ -62,10 +64,17 @@ async def revert_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
 
 
 @router.post("/{change_id}/restore", dependencies=[needs_scope("write")])
-async def restore_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
-    """Put back a change that was undone (refused if the item changed again since); it waits
-    in Review again."""
-    return ReviewedChangeResponse.model_validate(await service.restore_change(agg, change_id))
+async def restore_change(
+    agg: Agg, change_id: int, was: Annotated[str | None, Body(None, embed=True)] = None
+) -> ReviewedChangeResponse:
+    """Take back a review, so the change waits in Review again: a kept one as it is, an undone
+    one applied again (refused if the item changed again since).
+
+    was: the review being taken back (accepted or reverted); refused if it has another by now.
+    """
+    return ReviewedChangeResponse.model_validate(
+        await service.restore_change(agg, change_id, was=was)
+    )
 
 
 @router.post("/accept-all", dependencies=[needs_scope("write")])
@@ -76,7 +85,8 @@ async def accept_all(
 
     up_to_id: the newest change the person saw; changes made after it stay for review.
     """
-    return AcceptedResponse(accepted=await service.accept_all(agg, up_to_id=up_to_id))
+    ids = await service.accept_all(agg, up_to_id=up_to_id)
+    return AcceptedResponse(accepted=len(ids), change_ids=ids)
 
 
 __all__ = ["router"]

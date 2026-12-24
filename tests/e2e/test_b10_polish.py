@@ -90,7 +90,7 @@ def _spring(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         chip = page.locator(".cal-chip.locked").first
         chip.wait_for()
         chip.evaluate(

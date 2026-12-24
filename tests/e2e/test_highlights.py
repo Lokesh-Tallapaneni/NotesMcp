@@ -28,7 +28,7 @@ TINT = """([el, ground]) => {
   };
   const lum = (c) => {
     const ch = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
-      v = Number(v) / 255;
+      v = c.startsWith("color(") ? Number(v) : Number(v) / 255;  // color-mix() gives color(srgb …)
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
@@ -44,7 +44,7 @@ def _settings(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "signin")
-        expect(page.locator("#access-form .kind-card").first).to_be_visible()
+        expect(page.locator("#access-form .choice").first).to_be_visible()
         # The chosen tab's tint is the sliding ink (NM.ink, vertical strip), not the tab itself.
         ink = "[role=tablist] .tab-ink-v"
         expect(page.locator(ink)).to_have_count(1)
@@ -63,14 +63,14 @@ def _settings(server: Server) -> dict[str, Any]:
         out["tab_hover"] = page.evaluate(TINT, ["#tab-keys", ".settings-layout"])
         page.mouse.move(0, 0)
         out["card_checked"] = page.evaluate(
-            TINT, ["#access-form .kind-card:has(input:checked)", "#access-form"]
+            TINT, ["#access-form .choice:has(input:checked)", "#access-form"]
         )
-        checked = page.locator("#access-form .kind-card:has(input:checked)")
-        out["card_border"] = checked.evaluate("e => getComputedStyle(e).borderTopColor")
-        page.locator("#access-form .kind-card:not(:has(input:checked))").first.hover()
+        checked = page.locator("#access-form .choice:has(input:checked)")
+        out["card_border"] = checked.evaluate("e => getComputedStyle(e).boxShadow")
+        page.locator("#access-form .choice:not(:has(input:checked))").first.hover()
         page.wait_for_timeout(300)
         out["card_hover"] = page.evaluate(
-            TINT, ["#access-form .kind-card:not(:has(input:checked)):hover", "#access-form"]
+            TINT, ["#access-form .choice:not(:has(input:checked)):hover", "#access-form"]
         )
         out["accent"] = page.evaluate(
             """() => {
@@ -91,7 +91,7 @@ async def test_settings_tabs_and_choice_cards_show_hover_and_choice(unlocked: Se
     assert out["tab_selected"] >= 1.3 and out["tab_hover"] >= 1.3, out
     assert out["ink_on_tab"], out
     assert out["card_checked"] >= 1.3 and out["card_hover"] >= 1.3, out
-    assert out["card_border"] == out["accent"], out
+    assert out["accent"] in out["card_border"], out
 
 
 def _today_cursor(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
@@ -193,7 +193,7 @@ async def test_records_rows_show_hover_and_a_j_k_cursor_that_opens(world: World)
 SKIP_CONTRAST = """() => {
   const lum = (c) => {
     const ch = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
-      v = Number(v) / 255;
+      v = c.startsWith("color(") ? Number(v) : Number(v) / 255;  // color-mix() gives color(srgb …)
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];

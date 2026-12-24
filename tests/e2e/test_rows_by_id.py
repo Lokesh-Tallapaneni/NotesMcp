@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import pick  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -30,7 +31,7 @@ def _tasks_flow(seeded: Seeded) -> dict[str, Any]:
         )
         # complete one row
         first = page.locator(f'.task[data-id="{ids[0]}"]')
-        first.locator("input[type=checkbox]").check()
+        pick(first)
         page.locator("[data-bulk=done]").click()
         page.wait_for_selector(".toast.show")
         expect(page.locator(f'.task[data-id="{ids[0]}"]')).to_have_count(0)

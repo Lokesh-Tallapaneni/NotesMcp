@@ -107,4 +107,4 @@ def _settings(server: Server) -> dict[str, Any]:
 
 async def test_the_vertical_settings_tabs_take_up_and_down(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _settings(unlocked))
-    assert out == {"down": "tab-keys", "orientation": "vertical"}
+    assert out == {"down": "tab-network", "orientation": "vertical"}

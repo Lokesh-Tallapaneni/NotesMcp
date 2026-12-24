@@ -82,7 +82,7 @@ def _project_menu(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
         row.locator("[data-row-more]").click()
         out["choices"] = page.locator("#row-menu [role=menuitem]").all_inner_texts()
         page.locator("#row-menu [role=menuitem]", has_text="Rename").click()
-        out["renaming"] = page.locator("form[data-rename] input[name=name]").input_value()
+        out["renaming"] = page.locator("#pm-name").input_value()
         browser.close()
         return out
 
@@ -92,6 +92,6 @@ async def test_on_a_laptop_project_actions_sit_in_one_menu(seeded: Seeded) -> No
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_menu(seeded))
     assert out == {
         "inline": False,
-        "choices": ["Rename", "Move", "Archive…"],
+        "choices": ["Rename…", "Move…", "Archive…"],
         "renaming": "Menu project",
     }

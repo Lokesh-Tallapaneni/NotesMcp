@@ -20,3 +20,9 @@ def open_filter(page: Any) -> Any:
 def open_display(page: Any) -> Any:
     """Group by, List or Board, and Order."""
     return _open(page, "open-display")
+
+
+def pick(row: Any) -> None:
+    """Selects one Tasks row as a person does with the keyboard; its box shows from then on."""
+    row.focus()
+    row.press("Shift+X")

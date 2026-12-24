@@ -59,8 +59,8 @@ async def test_the_theme_offers_system_and_says_where_each_choice_is_kept(
     assert out["choices"] == ["Light", "Dark", "System"], out
     assert out["pressed_first"] == "System" and out["first_theme"] == "dark", out
     assert out["sidebar_toggle"] == 0, out
-    assert out["theme_note"] == "Kept in this browser only.", out
-    assert out["palette_note"].endswith("Saved for every device you sign in from."), out
+    assert out["theme_note"] == "This browser only.", out
+    assert out["palette_note"].endswith("Every device you sign in from."), out
     assert out["light"] == ["light", "light"] and out["light_ignores_computer"] == "light", out
     assert out["system"] == ["dark", None] and out["followed"] is True, out
     assert out["pressed_after_reload"] == "System", out

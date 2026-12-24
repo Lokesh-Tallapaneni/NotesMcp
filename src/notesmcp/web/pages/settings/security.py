@@ -261,7 +261,7 @@ async def phone_sign_in(request: Request) -> Response:
         return error_response(
             "sign_in_codes_needed",
             "Signing in with a password needs a sign-in password and sign-in codes. Set both up "
-            "in Settings, Profile, on the web, or connect this phone with a QR code.",
+            "in Settings, Sign-in, on the web, or connect this phone with a QR code.",
             409,
         )
     accepted = await asyncio.to_thread(

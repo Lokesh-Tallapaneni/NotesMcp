@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""C26: Review by exception: one quiet Revert per row, one primary Keep all; a Revert undoes."""
+"""Review: every row has Keep and Revert, one primary Keep all, and each of them can be undone."""
 
 from __future__ import annotations
 
@@ -36,23 +36,32 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         toast.get_by_role("button", name="Undo").click()
         expect(rows).to_have_count(2)
         expect(page.locator("#list")).to_contain_text("Pay rent on the 1st")
-        # The keyboard keeps a row without a Keep button on it.
+        # A keeps the focused row, the next one takes focus, and Undo sends the change back.
         rows.first.focus()
         page.keyboard.press("a")
         expect(rows).to_have_count(1)
-        expect(page.locator(".toast.show", has_text="Kept:")).to_be_visible()
+        expect(rows.first).to_be_focused()
+        kept = page.locator(".toast.show", has_text="Kept:")
+        kept.get_by_role("button", name="Undo").click()
+        expect(rows).to_have_count(2)
+        page.locator("#mark-all-read").click()
+        expect(rows).to_have_count(0)
+        page.locator(".toast.show", has_text="Kept 2 changes").get_by_role(
+            "button", name="Undo"
+        ).click()
+        expect(rows).to_have_count(2)
         browser.close()
     return out
 
 
-async def test_review_rows_have_one_quiet_undo_and_an_undo_can_be_undone(seeded: Seeded) -> None:
+async def test_review_rows_keep_and_revert_and_each_can_be_undone(seeded: Seeded) -> None:
     item = await seeded.svc.add_item(title="Pay rent", is_task=True)
     with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
         await seeded.svc.update_item(item.id, title="Pay rent on the 1st")
         await seeded.svc.add_item(title="Call the landlord", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded, str(item.id)))
     assert out["primary"] == ["Keep 2 changes"], out
-    assert out["row_buttons"] == ["Revert"] and out["quiet"] == 1
+    assert out["row_buttons"] == ["Revert", "Keep"] and out["quiet"] == 1
     after = await seeded.svc.cache.get_item_row(str(item.id))
     assert after is not None and after["title"] == "Pay rent on the 1st"
 
@@ -65,7 +74,7 @@ def _phone_run(seeded: Seeded) -> dict[str, Any]:
         head = page.locator("#list .group-head").first
         expect(head).to_be_visible()
         box = head.bounding_box()
-        undo_run = head.get_by_role("button", name="Revert 2").bounding_box()
+        undo_run = head.get_by_role("button", name="Revert these 2").bounding_box()
         first_row = page.locator("#list .row[data-change]").first.bounding_box()
         browser.close()
     assert box and undo_run and first_row

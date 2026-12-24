@@ -1,4 +1,4 @@
-/* Upcoming: week / month / agenda over the due-dated tasks, one fetch per range, no page reloads. */
+/* Upcoming: agenda / week / month over the due-dated tasks, one fetch per range, no page reloads. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -6,9 +6,21 @@
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   // Days are the server's (nav/counts.timezone), like Today: a Date here only carries a calendar day.
-  // A month grid is unreadable at phone width (about 50 px a day), so phones open on the list.
-  var PHONE = NM.below("rail").matches;
-  var state = { mode: PHONE ? "agenda" : "month", anchor: null, tasks: [], overdue: [], undated: 0 }, zone = "UTC";
+  // The view is the address's, else the last one chosen in this browser, else the agenda.
+  var MODES = ["agenda", "week", "month"], MODE_KEY = "nm-upcoming-view";
+  function firstMode() {
+    var asked = new URLSearchParams(location.search).get("view"), kept = null;
+    try { kept = localStorage.getItem(MODE_KEY); } catch (_) { /* storage is off: the agenda */ }
+    return [asked, kept, "agenda"].filter(function (m) { return MODES.indexOf(m) !== -1; })[0];
+  }
+  function setMode(mode) {
+    state.mode = mode;
+    try { localStorage.setItem(MODE_KEY, mode); } catch (_) { /* kept in the address only */ }
+    showInAddress();
+  }
+  function showInAddress() { history.replaceState(history.state, "", location.pathname + "?" + new URLSearchParams({ view: state.mode })); }
+  var state = { mode: firstMode(), anchor: null, tasks: [], overdue: 0, oldest: null, undated: 0 }, zone = "UTC";
+  showInAddress(); // a remembered view too, so a copied link opens what you see
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return startOfDay(x); }
@@ -23,7 +35,8 @@
     if (state.mode === "month") {
       var first = new Date(state.anchor.getFullYear(), state.anchor.getMonth(), 1);
       var gridStart = mondayOf(first);
-      return [gridStart, addDays(gridStart, 42)];
+      var weeks = Math.ceil(((first.getDay() + 6) % 7 + new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) / 7);
+      return [gridStart, addDays(gridStart, 7 * weeks)];
     }
     var t = today();
     return [t, addDays(t, 60)];
@@ -49,23 +62,19 @@
   }
   function fetchRange() {
     var r = range();
-    var q = "&limit=500&order_by=due&order=asc&compact=true&with_status=true";
     var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc&compact=true&with_status=true";
     if (rangeQuery !== pagerRange) { pager = NM.findItemsPager(rangeQuery, 500); pagerRange = rangeQuery; }
-    // "Next 14 days" is always counted from today: reuse the loaded range when it covers them, else ask for them.
-    var soon = addDays(today(), 14), covered = r[0] <= today() && r[1] >= soon;
     return Promise.all([
       pager.load(),
-      NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + q),
+      // One row is enough for the overdue line: the oldest, and how many there are.
+      NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(serverTime(today(), "00:00")) + "&limit=1&order_by=due&order=asc&compact=true&with_status=true&with_total=true"),
       NM.server.queries.findItems("is_task=true&done=false&has_due=false&limit=1&compact=true&with_total=true"),
-      covered ? Promise.resolve(null) : NM.server.queries.findItems("is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(today(), "00:00")) + "&due_before=" + encodeURIComponent(serverTime(soon, "00:00")) + "&limit=100&order_by=due&order=asc&compact=true&with_status=true"),
     ]).then(function (res) {
-      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = !!res[1].next_cursor;
+      state.tasks = res[0].items;
+      state.overdue = res[1].total; state.oldest = res[1].items[0] || null;
       state.undated = res[2].total;
-      state.upNext = res[3] ? res[3].items : null;
       NM.seedStatuses(res[1].statuses);
-      if (res[3]) NM.seedStatuses(res[3].statuses);
-      return res[0].items.concat(res[1].items, state.upNext || []);
+      return state.tasks.concat(state.oldest ? [state.oldest] : []);
     });
   }
 
@@ -74,7 +83,8 @@
     var drag = movable(i) ? ' draggable="true"' : "";
     var tip = movable(i) ? NM.plainTitle(i.title) : NM.plainTitle(i.title) + " (synced: change its date at the source)";
     var tone = i.status === "waiting" ? " wait" : i.status === "overdue" ? " over" : "";
-    return '<a class="cal-chip' + tone + (movable(i) ? "" : " locked") + '" href="/item/' + encodeURIComponent(i.id) + '" data-id="' + NM.esc(i.id) + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.status(i.status || "open") + "<span>" + NM.title(i.title) + "</span></a>";
+    var said = i.status === "waiting" ? "Waiting: " : i.status === "overdue" ? "Overdue: " : "";
+    return '<a class="cal-chip' + tone + (movable(i) ? "" : " locked") + '" href="/item/' + encodeURIComponent(i.id) + '" data-id="' + NM.esc(i.id) + '"' + drag + ' title="' + NM.esc(tip) + '">' + (said ? '<b class="sr-only">' + said + "</b>" : "") + "<span>" + NM.title(i.title) + "</span></a>";
   }
 
   /* ``day`` null clears the due date (the date picker's No date). */
@@ -93,16 +103,24 @@
     });
   }
 
-  function taskOf(id) { return state.tasks.concat(state.overdue).filter(function (t) { return t.id === id; })[0]; }
+  function taskOf(id) { return state.tasks.filter(function (t) { return t.id === id; })[0]; }
 
-  // Complete from an agenda row: the circle ticks at once and the toast offers Undo, the flow Today and a project use.
-  function complete(id, b) {
-    var untick = NM.itemActions.tick(b);
-    if (!untick) return;
+  function rows() { return Array.prototype.slice.call(document.querySelectorAll("#cal .cal-agenda .row")); }
+  // When a row leaves, the next one takes the keyboard's place.
+  var place = NM.keepPlace($("cal"), rows);
+
+  function run(kind, id, untick) {
     var was = taskOf(id);
-    NM.itemActions.run("done", [id], b).then(function (res) {
-      if (!res.ok.length) untick();
-      NM.itemActions.report(res, load, { title: was ? was.title : "", retry: function () { complete(id, b); } });
+    NM.itemActions.run(kind, [id]).then(function (res) {
+      if (!res.ok.length && untick) untick();
+      NM.itemActions.report(res, load, { title: was ? was.title : "", retry: function () { run(kind, id); } });
+      load(); NM.refreshNav();
+    });
+  }
+  function snooze(id, until) {
+    var was = taskOf(id);
+    NM.itemActions.snooze([id], until).then(function (res) {
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snooze(id, until); }, was ? was.title : "");
       load(); NM.refreshNav();
     });
   }
@@ -114,7 +132,7 @@
   }
 
   function grid() {
-    var r = range(), days = byDay(), now = NM.ymd(today()), n = state.mode === "week" ? 7 : 42, out = "";
+    var r = range(), days = byDay(), now = NM.ymd(today()), n = Math.round((r[1] - r[0]) / 86400000), out = "";
     // Not an ARIA grid (that promises arrow keys between cells): each day is a labelled group of links, Tab walks them.
     WEEKDAYS.forEach(function (d) { out += '<div class="cal-head" aria-hidden="true">' + d + "</div>"; });
     for (var i = 0; i < n; i++) {
@@ -124,54 +142,50 @@
       // In a month a day shows three tasks; "+N more" shows the rest in place, and "Show less" folds them again.
       var more = state.mode !== "month" || items.length <= 3 ? ""
         : '<button type="button" class="btn quiet cal-more" data-cal-more="' + key + '" aria-expanded="' + all + '">' + (all ? "Show less" : "+" + (items.length - 3) + " more") + "</button>";
-      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" role="group" aria-label="' + NM.esc(label) + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key === now ? " today" : "") + '" aria-hidden="true">' + d.getDate() + "</span>" + (all ? items : items.slice(0, 3)).map(chip).join("") + more + "</div>";
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + (key < now ? " past" : "") + '" role="group" aria-label="' + NM.esc(label) + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key === now ? " today" : "") + '" aria-hidden="true">' + d.getDate() + "</span>" + (all ? items : items.slice(0, 3)).map(chip).join("") + more + "</div>";
     }
-    return '<div class="cal-grid" aria-label="Due dates">' + out + "</div>";
+    return '<div class="cal-grid is-' + state.mode + '" aria-label="Due dates">' + out + "</div>";
   }
 
   function agenda() {
     // The same words as Android's Upcoming, with the one next step.
     if (!state.tasks.length) return '<div class="panel"><div class="empty"><b class="empty-title">Nothing scheduled</b><p class="meta">Tasks with a due date show here, day by day.</p><button type="button" class="btn" data-new-item="task">Add a task</button></div></div>';
-    var groups = {}, order = [];
-    state.tasks.forEach(function (i) { var k = NM.day(dueKey(i) + "T12:00:00"); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
-    return '<section class="panel u-clip cal-agenda">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";
+    var days = byDay();
+    return '<section class="panel u-clip cal-agenda" aria-label="Agenda">' + Object.keys(days).sort().map(function (key) {
+      return '<div class="ag-day" data-key="' + key + '"><h2 class="ag-date">' + dayName(key) + '</h2><div class="ag-rows">' + days[key].map(row).join("") + "</div></div>";
+    }).join("") + "</section>";
+  }
+  /* "Today", "Tomorrow" or the weekday, over the date. */
+  function dayName(key) {
+    var d = NM.fromYmd(key), now = NM.ymd(today()), date = d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3);
+    var near = key === now ? "Today" : key === NM.addDays(now, 1) ? "Tomorrow" : "";
+    var weekday = d.toLocaleDateString("en-GB", { weekday: "long" });
+    return (near || weekday) + "<small>" + (near ? weekday.slice(0, 3) + " " : "") + date + "</small>";
   }
 
-  /* An agenda row: Complete in front, as on Today and a project; Reschedule for a task whose date can move here.
-     The day is the group's heading, so the row does not repeat it and the title keeps the room. */
+  /* An agenda row: Complete in front and the menu at the end, as on Today. The day is beside the rows, so a row does
+     not repeat it. A task whose date is set at its source has no date choices. */
   function row(i) {
-    var id = NM.esc(i.id), name = NM.esc(NM.plainTitle(i.title));
-    var tick = '<button type="button" class="status-btn" data-act="done" data-id="' + id + '" aria-label="Complete: ' + name + '">' + NM.completeGlyph(i.status === "waiting" ? "waiting" : "open") + "</button>";
-    var move = movable(i) ? '<span class="row-actions"><button type="button" class="btn quiet" data-resched="' + id + '" aria-label="Reschedule: ' + name + '">Reschedule</button></span>' : "";
-    return '<div class="row s-3877ff1">' + tick + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + move + "</div>";
+    var id = NM.esc(i.id), name = NM.title(i.title), waiting = i.status === "waiting";
+    var acts = (movable(i) ? ["tomorrow", "date"] : []).concat("snooze", NM.can(i, "archive") ? ["archive"] : []);
+    var facts = [waiting ? '<span class="due-wait">waiting</span>' : "", NM.refTag(i.ref), NM.srcTag(i.source, i.external_url)].filter(Boolean).join(" · ");
+    return '<div class="row" data-key="' + id + '"><button type="button" class="status-btn" data-act="done" data-id="' + id + '" aria-label="Complete: ' + name + '">' + NM.completeGlyph(waiting ? "waiting" : "open") + "</button>" +
+      '<div class="grow t-main"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a><div class="meta">' + facts + "</div></div>" +
+      "<span hidden>" + acts.map(function (a) { return '<button type="button" data-' + a + ' data-act="' + a + '" data-id="' + id + '"></button>'; }).join("") + "</span>" +
+      '<button type="button" class="btn quiet row-more" data-menu aria-haspopup="menu" aria-label="Actions for ' + name + '">' + NM.MORE_ICON + "</button></div>";
   }
 
-  // The side panel is narrow: the due day goes under the title, which may take two lines.
-  function sideRow(i) {
-    var due = NM.esc(NM.day(dueKey(i) + "T12:00:00"));
-    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div></div>";
-  }
+  var KEYS = {
+    agenda: '<kbd>J</kbd> <kbd>K</kbd> move · <kbd>X</kbd> complete · <kbd>Enter</kbd> open',
+    grid: "Drag a task to another day, or press <kbd>D</kbd> on it",
+  };
 
-  // How to move a task: at the foot of the side list, or under the calendar when there is no side list.
-  var MOVE_HINT = '<p class="meta u-mt-12 drag-hint">Drag onto a day or press <kbd>D</kbd>. Synced tasks move at their source; read-only ones cannot</p>';
-
-  // Agenda already lists these days, so the side list is drawn only beside the calendar grids.
-  function nextDays() {
-    if (state.mode === "agenda") return "";
-    var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
-    var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
-    if (!list.length) return "";
-    return '<aside class="panel s-c572271 cal-side"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      list.map(sideRow).join("") + MOVE_HINT + "</aside>";
-  }
-
-  function banner() {
-    // On a phone the banner gives way to a slim chip beside the view switch that opens the overdue list.
-    var chip = $("od-chip");
-    chip.hidden = !state.overdue.length;
-    chip.innerHTML = "<span>" + state.overdue.length + (state.overdueMore ? "+" : "") + " overdue</span>";
-    if (!state.overdue.length) return "";
-    return '<div class="agent-note s-92494c8 od-banner" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
+  /* Overdue tasks are Today's work: one line here says how many and leads there. */
+  function overdueLine() {
+    if (!state.overdue) return "";
+    var days = state.oldest && state.oldest.days_overdue;
+    return '<div class="panel hold-line od-line"><div class="od-text"><b class="due-over">' + state.overdue + " overdue</b>" +
+      (days && state.overdue > 1 ? '<span class="phone-hide">, the oldest by ' + days + (days === 1 ? " day" : " days") + "</span>" : "") + '</div><a class="btn quiet" href="/today">Sort out on Today</a></div>';
   }
 
   function title() {
@@ -181,14 +195,16 @@
   }
 
   function render() {
-    var dated = state.tasks.length, undated = state.undated ? state.undated + (dated ? " more have none" : state.undated === 1 ? " task has no due date" : " tasks have no due date") : "";
-    $("sub").textContent = (dated ? dated + (pager && pager.next ? "+" : "") + (dated === 1 ? " task" : " tasks") + " with due dates in this view" : "") + (dated && undated ? " · " : "") + undated;
+    var dated = state.tasks.length;
+    $("sub").textContent = [dated ? dated + (pager && pager.next ? "+" : "") + (dated === 1 ? " task" : " tasks") + (state.mode === "agenda" ? " in the next 60 days" : "") : "",
+      state.undated ? state.undated + (state.undated === 1 ? " has no due date" : " have no due date") : ""].filter(Boolean).join(" · ");
     $("cal-title").textContent = title();
     NM.announce(title() + ". " + $("sub").textContent);
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
-    var side = nextDays();
-    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (!side && state.tasks.length ? MOVE_HINT : "") + (pager ? pager.footer() : "");
+    $("cal").innerHTML = overdueLine() + (state.mode === "agenda" ? agenda() : grid()) + (pager ? pager.footer() : "") +
+      (state.tasks.length ? '<p class="meta key-legend">' + KEYS[state.mode === "agenda" ? "agenda" : "grid"] + "</p>" : "");
+    place.settle();
   }
 
   function step(n) {
@@ -198,15 +214,22 @@
   }
 
   document.addEventListener("click", function (e) {
-    var done = e.target.closest('#cal [data-act="done"]');
-    if (done) { complete(done.getAttribute("data-id"), done); return; }
-    var resched = e.target.closest("[data-resched]");
-    if (resched) {
-      var task = taskOf(resched.getAttribute("data-resched"));
-      if (!task) return;
-      NM.pickDate(resched, { value: dueKey(task) }).then(function (c) {
-        if (c) reschedule(task.id, c.clear ? null : NM.fromYmd(c.date));
-      });
+    var menu = e.target.closest("#cal [data-menu]");
+    if (menu) {
+      NM.rowMenu(menu, "Task actions", [["tomorrow", "Tomorrow"], ["date", "Pick a date…"], ["snooze", "Snooze…"], ["archive", "Archive"]].filter(function (a) { return menu.parentNode.querySelector("[data-" + a[0] + "]"); }));
+      return;
+    }
+    var b = e.target.closest("#cal [data-act]");
+    if (b) {
+      var at = b.closest(".row"), id = b.getAttribute("data-id"), kind = b.getAttribute("data-act"), anchor = at.querySelector("[data-menu]");
+      place.mark(at);
+      if (kind === "tomorrow") reschedule(id, addDays(today(), 1));
+      else if (kind === "date") NM.pickDate(anchor, { value: dueKey(taskOf(id)) }).then(function (c) { if (c) reschedule(id, c.clear ? null : NM.fromYmd(c.date)); });
+      else if (kind === "snooze") NM.pickSnooze(anchor).then(function (c) { if (c) snooze(id, c.until); });
+      else {
+        var untick = kind === "done" ? NM.itemActions.tick(b) : null;
+        if (kind !== "done" || untick) run(kind, id, untick);
+      }
       return;
     }
     var more = e.target.closest("[data-cal-more]");
@@ -221,7 +244,7 @@
       return;
     }
     var m = e.target.closest("[data-cal-mode]");
-    if (m) { state.mode = m.getAttribute("data-cal-mode"); state.anchor = today(); load(); return; }
+    if (m) { setMode(m.getAttribute("data-cal-mode")); state.anchor = today(); load(); return; }
     var s = e.target.closest("[data-cal-step]");
     if (s) { step(parseInt(s.getAttribute("data-cal-step"), 10)); return; }
     if (e.target.closest("[data-cal-today]")) { state.anchor = today(); load(); }
@@ -270,7 +293,7 @@
     if (e.key.toLowerCase() !== "d" || e.metaKey || e.ctrlKey || e.altKey || !c || !c.classList || !c.classList.contains("cal-chip")) return;
     if (c.getAttribute("draggable") !== "true") { NM.toast("Synced tasks change date at their source"); return; }
     e.preventDefault();
-    // The same picker as the agenda's Reschedule: typed words ("next thu") or the calendar.
+    // The same picker as the agenda's menu: typed words ("next thu") or the calendar.
     var task = taskOf(c.getAttribute("data-id"));
     NM.pickDate(c, { value: task && task.due_at ? NM.dayKey(new Date(task.due_at)) : "" }).then(function (p) {
       if (p) reschedule(c.getAttribute("data-id"), p.clear ? null : NM.fromYmd(p.date));
@@ -278,7 +301,7 @@
   });
 
   // J and K walk the agenda's rows (Enter opens, X completes), as on every list.
-  NM.listKeys(function () { return Array.prototype.slice.call(document.querySelectorAll("#cal .cal-agenda .row")); });
+  NM.listKeys(rows);
 
   var refresh = NM.page({ host: function () { return $("cal"); }, load: fetchAll, render: withStatuses });
   var load = refresh.load;

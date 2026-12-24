@@ -11,9 +11,11 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from notesmcp.aggregator.archive_purge import purge_items
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ConflictError
-from notesmcp.core.ids import ProjectId
+from notesmcp.core.errors import AlreadyReviewedError, ConflictError, NotFoundError
+from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.security.scope import Actor, acting_as
 from tests.web.conftest import _build_aggregator
 
 Op = Callable[[AggregatorService, str], Awaitable[object]]
@@ -169,3 +171,49 @@ async def test_a_different_future_snooze_still_blocks_an_undo() -> None:
     diff = {"snoozed_until": [_hours_from_now(24), _hours_from_now(48)]}
     with pytest.raises(ConflictError, match="snoozed_until"):
         await svc._writes._require_side(item.id, diff, 1, "by hand")
+
+
+async def test_a_kept_change_can_go_back_to_review_without_touching_the_item() -> None:
+    svc = await _build_aggregator()
+    item = await svc.add_item(title="Plan", is_task=True)
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await svc.update_item(item.id, title="Agent plan")
+    [change] = await svc.cache.list_changes(limit=5, pending_review=True)
+    await svc.accept_change(int(change["id"]))
+    # An edit made since does not matter: the kept change stays applied, only its review reopens.
+    await svc.update_item(item.id, title="My plan")
+    await svc.restore_change(int(change["id"]))
+    assert await svc.cache.count_unreviewed_changes() == 1
+    assert (await svc.get_item(item.id)).item.title == "My plan"
+    with pytest.raises(ConflictError):
+        await svc.restore_change(int(change["id"]))  # it already waits in Review
+
+
+async def _kept_title_change(svc: AggregatorService) -> tuple[ItemId, int]:
+    item = await svc.add_item(title="Plan", is_task=True)
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await svc.update_item(item.id, title="Agent plan")
+    [change] = await svc.cache.list_changes(limit=1, pending_review=True)
+    return item.id, int(change["id"])
+
+
+async def test_an_old_undo_never_takes_back_a_newer_decision() -> None:
+    svc = await _build_aggregator()
+    item_id, change = await _kept_title_change(svc)
+    await svc.revert_change(change)
+    with pytest.raises(AlreadyReviewedError):
+        await svc.restore_change(change, "accepted")  # the Undo of a Keep that no longer stands
+    assert (await svc.get_item(item_id)).item.title == "Plan"
+    await svc.restore_change(change, "reverted")
+    assert (await svc.get_item(item_id)).item.title == "Agent plan"
+
+
+async def test_a_kept_change_of_a_purged_item_stays_out_of_review() -> None:
+    svc = await _build_aggregator()
+    item_id, change = await _kept_title_change(svc)
+    await svc.accept_change(change)
+    await svc.archive_item(item_id)
+    await purge_items(svc, [str(item_id)])
+    with pytest.raises(NotFoundError):
+        await svc.restore_change(change)
+    assert await svc.cache.count_unreviewed_changes() == 0

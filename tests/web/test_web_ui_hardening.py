@@ -82,7 +82,10 @@ def test_the_toast_waits_while_it_is_hovered_or_focused_and_clears_the_tab_bar()
 
 def test_settings_tabs_are_complete_aria_tabs() -> None:
     page = _text(WEB / "templates" / "settingspage.html")
-    assert page.count('role="tab"') == page.count('aria-controls="pane"') >= 7
+    # One template line draws every tab, so each has what the first has.
+    tab = next(line for line in page.splitlines() if 'role="tab"' in line)
+    assert 'aria-controls="pane"' in tab and 'aria-selected="false"' in tab
+    assert len(re.findall(r'\("[a-z]+", "[^"]+"\)', page)) == 12
     assert 'role="tabpanel"' in page
     pane_line = next(line for line in page.splitlines() if 'id="pane"' in line)
     assert "aria-live" not in pane_line, "the whole pane must not be read out on every tab change"
@@ -216,7 +219,9 @@ def test_titles_are_isolated_from_the_text_around_them() -> None:
 
 def test_the_api_keys_table_stacks_inside_its_panel_on_a_narrow_screen() -> None:
     settings = _text(STATIC / "settings.js")
-    wrapped = '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key'
+    wrapped = (
+        '<div class="panel u-scroll-x"><table class="grid stack-grid key-grid"><thead><tr><th>Key'
+    )
     assert wrapped in settings
     assert 'NM.cellLabel("Last used")' in settings and 'NM.cellLabel("Expires")' in settings
 

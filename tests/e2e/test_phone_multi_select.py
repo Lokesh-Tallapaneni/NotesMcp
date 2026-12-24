@@ -94,10 +94,6 @@ async def test_chromes_early_long_press_menu_selects_the_row_instead(seeded: See
     assert out == {"menu": 0, "bulk": True, "menu_after": 0, "n": "1 selected"}, out
 
 
-def _middle(box: dict[str, float]) -> float:
-    return box["y"] + box["height"] / 2
-
-
 def _selecting_layout(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -109,28 +105,28 @@ def _selecting_layout(seeded: Seeded) -> dict[str, Any]:
         _long_press(page, row)
         box, title = row.bounding_box(), row.locator(".t-title").bounding_box()
         mark = row.locator("svg.st").bounding_box()
-        due = row.locator(".t-due").bounding_box()
+        due = row.locator(".meta .phone-only").bounding_box()
         box_input = row.locator("input[type=checkbox]")
         tick = box_input.evaluate("c => getComputedStyle(c, '::after').display")
         browser.close()
     return {
         "hints": hints,
         "title_after_mark": 0 <= title["x"] - (mark["x"] + mark["width"]) <= 16,
-        "due_on_the_title_line": abs(_middle(due) - _middle(title)) < 8,
-        "one_line_row": box["height"] < 60,
+        "due_under_the_title": due["y"] >= title["y"] + title["height"] - 2,
+        "two_line_row": box["height"] < 80,
         "tick_drawn": tick != "inline",
     }
 
 
-async def test_selecting_on_a_phone_keeps_each_row_on_one_line(seeded: Seeded) -> None:
-    # A date, so the due column is drawn and has to share the line.
+async def test_selecting_on_a_phone_keeps_each_row_in_place(seeded: Seeded) -> None:
+    # A date, so the line under the title is drawn too.
     due = datetime.now(UTC) + timedelta(days=2)
     await seeded.svc.add_item(title="Laid out", is_task=True, due_at=due)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _selecting_layout(seeded))
     assert out == {
         "hints": False,
         "title_after_mark": True,
-        "due_on_the_title_line": True,
-        "one_line_row": True,
+        "due_under_the_title": True,
+        "two_line_row": True,
         "tick_drawn": True,
     }, out
