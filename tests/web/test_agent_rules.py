@@ -297,3 +297,19 @@ def test_an_auto_accepted_change_never_rewrites_a_change_already_reviewed(
     assert reviewed["diff"] == {"title": ["A", "B"]} and reviewed["review"] == "accepted"
     newer = next(r for r in edits if r["id"] != first["id"])
     assert newer["id"] > first["id"] and newer["diff"] == {"title": ["B", "C"]}
+
+
+def test_a_pending_change_never_folds_across_a_newer_auto_accepted_one(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """A->B pending, B->C auto-accepted, rule off, C->D with the same request id: C->D folded
+    into the first row as A->D, and reverting it overwrote the accepted C (CodeRabbit on #243)."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}", "X-Request-ID": "same"}
+    for title, auto in (("B", False), ("C", True), ("D", False)):
+        _set(client, "accept_agent_changes", auto)
+        r = client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=agent)
+        assert r.status_code == 200
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=10", headers=H).json()["items"]
+    diffs = sorted((r["id"], r["diff"]["title"]) for r in rows if r["op"] == "update_item")
+    assert [d for _, d in diffs] == [["A", "B"], ["B", "C"], ["C", "D"]]

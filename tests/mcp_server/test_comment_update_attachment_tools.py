@@ -133,3 +133,20 @@ async def test_item_attachments_are_listed_and_deleted_over_mcp(tmp_path: object
     assert [a["file_name"] for a in listed["items"]] == ["plan.txt"]
     await mcp_call(server, "delete_attachment", attachment_id=stored["id"])
     assert (await mcp_call(server, "list_item_attachments", item_id=item["id"]))["items"] == []
+
+
+async def test_a_key_granted_write_comment_alone_cannot_delete_a_comment() -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    svc = await make_service()
+    server = await make_server(svc)
+    item = await add_item_via_service(svc, title="kept here")
+    posted = await mcp_call(server, "write_comment", item_id=item["id"], body="note")
+    limited = Actor(
+        prefix="nmk_limited", label="limited", scope="write", actions=("write_comment",)
+    )
+    with acting_as(limited), pytest.raises(McpToolError) as err:
+        await mcp_call(
+            server, "write_comment", item_id=item["id"], comment_id=posted["id"], deleted=True
+        )
+    assert err.value.code == "action_not_allowed"

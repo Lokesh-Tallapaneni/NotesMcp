@@ -64,19 +64,18 @@ class ChangesMixin(CacheHost):
         """Append one row to the change log and answer its id (the ``prune_change_log`` job drops
         old ones).
 
-        A reviewable change in the same request, by the same key, to the same item as one still
-        awaiting review folds into that row: one ``update_item`` is one entry to review.
-        ``accepted`` logs it as already accepted, always its own row (the request id is the
-        client's, so folding could rewrite a row someone already reviewed).
+        A reviewable change folds into the item's newest row when that one is still pending and
+        from the same request and key (one ``update_item``, one entry to review). ``accepted``
+        logs it already accepted, always its own row (the request id is the client's).
         """
         db = self._db
         now = datetime.now(UTC)
         if diff and request_id and not accepted and not op.startswith("refused:"):
             async with db.query(
                 "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? AND "
-                "actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL "
-                "ORDER BY id DESC LIMIT 1",
-                (item_id, request_id, actor_prefix),
+                "actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL AND id = "
+                "(SELECT MAX(id) FROM item_changes WHERE item_id = ?)",
+                (item_id, request_id, actor_prefix, item_id),
             ) as cur:
                 earlier = await cur.fetchone()
             if earlier is not None:
