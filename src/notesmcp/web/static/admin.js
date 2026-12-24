@@ -376,21 +376,15 @@
   // The page's own reloads go through the wrapper too, so an older answer can never draw over a newer one.
   function loadTags(paged) { return load(paged); }
   // Like the Tasks search: wait for a pause in typing, then ask the server; the old list dims in place.
-  var TAG_FILTER_PAUSE_MS = 150, tagTimer = null;
   function filterTags() {
-    host.classList.add("is-searching");
-    host.setAttribute("aria-busy", "true");
-    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
-    return loadTags("filter").then(done, function (err) { done(); fail(err); });
+    return NM.dimWhile(host, loadTags("filter")).catch(fail);
   }
+  var tagsTyped = NM.debounce(filterTags, NM.TYPING_PAUSE_MS);
   function loadActivity(more) { return load(more); }
   // A tab or filter asks the server again; the old list dims in place until the answer replaces it.
   function filterActivity() {
     renderTabsOnly();
-    host.classList.add("is-searching");
-    host.setAttribute("aria-busy", "true");
-    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
-    return load("filter").then(done, function (err) { done(); fail(err); });
+    return NM.dimWhile(host, load("filter")).catch(fail);
   }
   function renderTabsOnly() {
     $("tabs").querySelectorAll("[data-act-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-act-tab") === state.actTab)); });
@@ -520,8 +514,7 @@
     }
     if (e.target.id === "tag-filter") {
       state.tagFilter = e.target.value;
-      clearTimeout(tagTimer);
-      tagTimer = setTimeout(filterTags, TAG_FILTER_PAUSE_MS);
+      tagsTyped();
     }
   });
 

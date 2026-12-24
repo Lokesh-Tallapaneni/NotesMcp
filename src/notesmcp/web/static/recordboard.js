@@ -92,18 +92,15 @@
     /* Every column again in one read, the board swapped in one pass. */
     function load() {
       var mine = ++seq, cols = columnsWanted();
-      host.classList.add("is-searching");
       var body = Object.assign({}, ctx.query(), { field: ctx.field, fields: cardFields(), per_column: PAGE });
       delete body.limit; delete body.cursor;
-      return NM.server.records.board(body).then(function (answer) {
+      return NM.dimWhile(host, NM.server.records.board(body)).then(function (answer) {
         if (mine !== seq) return;
-        host.classList.remove("is-searching");
         fill(cols, answer);
         board.paint(cols.filter(function (c) { return !c.extra || c.total > 0; }));
         remember();
       }, function (err) {
         if (mine !== seq) return;
-        host.classList.remove("is-searching");
         throw err;
       });
     }

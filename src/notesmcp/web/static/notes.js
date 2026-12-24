@@ -21,7 +21,7 @@
     if (i.__hay === undefined) i.__hay = (i.title + " " + i.body).toLowerCase();
     return i.__hay;
   }
-  var FILTER_PAUSE_MS = 120, filterTimer = null;
+  var filterTyped = NM.debounce(function () { renderList(); }, 120);
 
   function renderList() {
     var q = state.q.toLowerCase();
@@ -271,8 +271,7 @@
   document.addEventListener("input", function (e) {
     if (e.target.id !== "filter") return;
     state.q = e.target.value;
-    clearTimeout(filterTimer);
-    filterTimer = setTimeout(renderList, FILTER_PAUSE_MS);
+    filterTyped();
   });
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-note-back]")) {

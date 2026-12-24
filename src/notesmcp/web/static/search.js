@@ -119,15 +119,16 @@
     var mine = ++newest;
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
-    if (resorting && found) markSearching(true);
-    else { host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'; NM.watchSkeleton(host.querySelector(".skeleton")); }
+    var dimmed = resorting && found;
+    if (!dimmed) { NM.undim(host); host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'; NM.watchSkeleton(host.querySelector(".skeleton")); }
     var sort = searchSort;
-    return Promise.all([
+    var asked = Promise.all([
       NM.server.queries.search(q, PAGE, "auto", true, { sort: sort }),
       NM.server.records.search(q, 10)
-    ]).then(function (both) {
+    ]);
+    if (dimmed) NM.dimWhile(host, asked);
+    return asked.then(function (both) {
       if (mine !== newest) return;
-      markSearching(false);
       var d = both[0];
       d.records = both[1].items; d.records_total = both[1].total; d.records_cursor = both[1].next_cursor;
       d.query = q; d.sort = sort; found = d;
@@ -136,7 +137,6 @@
       withStatuses(d, d.items);
     }).catch(function (e) {
       if (mine !== newest) return;
-      markSearching(false);
       host.innerHTML = "";
       if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
       else NM.loadFailed(host, e, function () { doSearch(q, resorting); }, "results");
@@ -148,10 +148,6 @@
       history.replaceState(null, "", "/search?q=" + encodeURIComponent($("q").value));
       doSearch($("q").value);
     });
-  function markSearching(on) {
-    host.classList.toggle("is-searching", on);
-    host.setAttribute("aria-busy", on ? "true" : "false");
-  }
   /* A late answer applies only to the results it was asked for, and only while no newer search has started:
      a newer query keeps `found` until its own answer arrives. */
   function stillShown(d, gen) { return found === d && gen === newest; }

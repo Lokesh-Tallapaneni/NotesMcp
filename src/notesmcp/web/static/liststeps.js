@@ -1,9 +1,45 @@
 /* Lists: J and K on a list page; from the item and record pages what each list remembers as it paints,
-   with the "Back to list  < 4 of 37 >" control and its keys; and NM.reconcile, which updates a list by
-   row id. Loaded after ds.js and api.js. */
+   with the "Back to list  < 4 of 37 >" control and its keys; NM.reconcile, which updates a list by
+   row id; and NM.dimWhile / NM.debounce, how a list waits for the server. Loaded after ds.js and api.js. */
 (function () {
   "use strict";
+
   var NM = (window.NM = window.NM || {});
+
+  /* The old list dims in place while the server answers (UI rule: a search or filter never moves the
+     page), and a screen reader is told the region is busy. The newest call on a host owns the dimming,
+     so an older answer arriving late never undims a newer search. Returns ``promise``. */
+  NM.dimWhile = function (host, promise) {
+    if (!host) return promise;
+    var mine = {};
+    host._dimmedBy = mine;
+    host.classList.add("is-searching");
+    host.setAttribute("aria-busy", "true");
+    var settle = function () { if (host._dimmedBy === mine) NM.undim(host); };
+    promise.then(settle, settle);
+    return promise;
+  };
+  /* Stop dimming now (the list was put back without asking the server); answers still on their way
+     no longer undim it. */
+  NM.undim = function (host) {
+    if (!host) return;
+    host._dimmedBy = null;
+    host.classList.remove("is-searching");
+    host.removeAttribute("aria-busy");
+  };
+  /* ``fn`` once typing (or any burst of calls) pauses for ``ms``; ``cancel()`` drops a pending call. */
+  NM.debounce = function (fn, ms) {
+    var timer = null;
+    var run = function () {
+      var self = this, args = arguments;
+      clearTimeout(timer);
+      timer = setTimeout(function () { timer = null; fn.apply(self, args); }, ms);
+    };
+    run.cancel = function () { clearTimeout(timer); timer = null; };
+    return run;
+  };
+  // How long typing pauses before a list asks the server again.
+  NM.TYPING_PAUSE_MS = 150;
 
   /* The list a detail page was opened from. Each list saves the ids it shows (in this tab) when it
      paints, so the item and record pages can step to the previous and next one. A page reached

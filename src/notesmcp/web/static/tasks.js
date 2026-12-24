@@ -441,21 +441,17 @@
     if (onBoard()) st.layout = "board";
     return st;
   }
-  var searchTimer = null, searched = "";
-  var SEARCH_PAUSE_MS = 150, searchSeq = 0;
-  // The list keeps its place and only dims while the server answers, so nothing moves under the pointer.
-  function markSearching(on) {
-    var host = document.getElementById("list");
-    if (!host) return;
-    host.classList.toggle("is-searching", on);
-    host.setAttribute("aria-busy", on ? "true" : "false");
-  }
-  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile. */
+  var searched = "";
+  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile, so
+     nothing moves under the pointer. */
   function narrow() {
-    markSearching(true);
-    var done = function () { markSearching(false); };
-    return load(true).then(done, done);
+    return NM.dimWhile(document.getElementById("list"), load(true));
   }
+  // Typing asks once it pauses; the list dims from the first key until that answer.
+  var searchTyped = NM.debounce(function (answered) {
+    searched = state.q;
+    load(true).then(answered, answered);
+  }, NM.TYPING_PAUSE_MS);
   function applyState(st) {
     var keep = state.showDone, keepSource = state.source;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
@@ -677,11 +673,7 @@
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") {
       state.q = e.target.value;
-      clearTimeout(searchTimer);
-      markSearching(true);
-      var mine = ++searchSeq;
-      var done = function () { if (mine === searchSeq) markSearching(false); };
-      searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
+      NM.dimWhile(document.getElementById("list"), new Promise(function (answered) { searchTyped(answered); }));
     }
   });
   /* The key hints stay until a row key has been used once; from the next visit a button stands in for them.

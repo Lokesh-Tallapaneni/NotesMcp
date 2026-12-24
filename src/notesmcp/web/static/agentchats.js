@@ -143,13 +143,11 @@
       if (!body) return;
       // Every run, even one that only puts the list back, retires the answers still on their way.
       var mine = ++search.seq;
-      if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
+      if (!searching()) { NM.undim(body); paintList(); return; }
       // The old rows dim in place while the server answers, so the list never jumps.
-      body.setAttribute("aria-busy", "true");
       var within = search.chat ? null : directory.within();
-      NM.server.agentChats.search(search.q, search.chat && search.chat.id, within).then(function (d) {
+      NM.dimWhile(body, NM.server.agentChats.search(search.q, search.chat && search.chat.id, within)).then(function (d) {
         if (mine !== search.seq || !searching()) return;
-        body.removeAttribute("aria-busy");
         // Names that match come first (the agents, groups or conversations of where you search), then messages.
         var names = search.chat ? "" : directory.matchesHtml(search.q);
         var hits = d.items.length ? '<p class="meta ac-dir-label">Messages · ' + d.items.length + "</p>" + d.items.map(hitHtml).join("") : "";
@@ -158,7 +156,6 @@
           : '<p class="empty">Nothing matches “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
       }, function (err) {
         if (mine !== search.seq) return;
-        body.removeAttribute("aria-busy");
         body.innerHTML = '<p class="status-chip" role="status"><span>Search did not run: ' + NM.esc(err.message) + "</span></p>";
       });
     }

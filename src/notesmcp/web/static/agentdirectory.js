@@ -252,8 +252,7 @@
     }
     function go(next, direction) {
       at = next;
-      hosts.body.setAttribute("aria-busy", "true");
-      return load().then(function () { hosts.body.removeAttribute("aria-busy"); paint(direction); }, function (err) { hosts.body.removeAttribute("aria-busy"); NM.showError(err); });
+      return NM.dimWhile(hosts.body, load()).then(function () { paint(direction); }, NM.showError);
     }
 
     /* Shows the page that holds ``chat`` (the Open line, a search hit or a link asked for it). */

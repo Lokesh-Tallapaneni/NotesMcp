@@ -106,31 +106,28 @@
   var load = refresh.load;
 
   // Like the Tasks and Tags searches: wait for a pause in typing, then ask; the old list dims in place.
-  var FILTER_PAUSE_MS = 150, filterTimer = null;
   function filterList() {
     var q = state.q.trim();
     pager = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200, null, NM.server.queries.searchItems) : archive;
-    if (pager === archive) { state.items = archive.items; render(); return; }
+    if (pager === archive) {
+      // A search still on its way must not leave the full list dimmed.
+      NM.undim(host);
+      state.items = archive.items; render(); return;
+    }
     var mine = pager;
-    host.classList.add("is-searching");
-    host.setAttribute("aria-busy", "true");
-    mine.load().then(function () {
+    NM.dimWhile(host, mine.load()).then(function () {
       if (mine !== pager) return;
-      host.classList.remove("is-searching");
-      host.setAttribute("aria-busy", "false");
       state.items = mine.items; render();
     }, function (err) {
       if (mine !== pager) return;
-      host.classList.remove("is-searching");
-      host.setAttribute("aria-busy", "false");
       NM.reportError(err, filterList);
     });
   }
+  var filterTyped = NM.debounce(filterList, NM.TYPING_PAUSE_MS);
   document.addEventListener("input", function (e) {
     if (e.target.id !== "filter") return;
     state.q = e.target.value;
-    clearTimeout(filterTimer);
-    filterTimer = setTimeout(filterList, FILTER_PAUSE_MS);
+    filterTyped();
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "pick-all") {
