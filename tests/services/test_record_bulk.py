@@ -328,3 +328,28 @@ async def test_a_bulk_set_field_reads_the_type_once_per_batch(
     )
     assert all(r.ok for r in done.results), done.results[:1]
     assert reads <= 4
+
+
+async def test_a_type_gone_between_batches_refuses_the_rest_and_keeps_what_was_done(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The type read that starts a batch raised out of the request when the type was archived
+    between batches, losing the results of the batches already committed (CodeRabbit on #241)."""
+    project = await _project(agg, mode="report")
+    ids = await _companies(agg, project, *(f"Co {n}" for n in range(record_bulk.BATCH + 5)))
+    reads = 0
+    real = agg.cache.records.find_record_type
+
+    async def gone_on_the_second_batch(*args: Any, **kwargs: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        return None if reads == 3 else await real(*args, **kwargs)
+
+    monkeypatch.setattr(agg.cache.records, "find_record_type", gone_on_the_second_batch)
+    done = await _bulk(
+        agg, project, "Company", "set_field", ids=ids, field="website", value="https://x.io"
+    )
+    ok = [r for r in done.results if r.ok]
+    refused = [r for r in done.results if not r.ok]
+    assert len(ok) == record_bulk.BATCH and all(r.previous is not None for r in ok)
+    assert len(refused) == 5 and {r.error for r in refused} == {"not_found"}

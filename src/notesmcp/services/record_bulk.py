@@ -111,7 +111,13 @@ async def _each(
     for start in range(0, len(records), BATCH):
         async with agg.cache.transaction():
             if begin is not None:
-                await begin()
+                try:
+                    await begin()
+                except NotesMCPError as error:
+                    # The type went away between batches: the records not reached yet are
+                    # refused with that reason; the batches already done keep their results.
+                    results.extend(_failed(str(r["id"]), error) for r in records[start:])
+                    return results
             for record in records[start : start + BATCH]:
                 record_id = str(record["id"])
                 try:
