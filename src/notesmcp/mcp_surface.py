@@ -134,7 +134,7 @@ class _RouteArguments:
     scope: str | None
     # The route's name in a key's action list; the page read models count as reading.
     action: str
-    # The handler slots tool arguments bind to, type-checked before Veloce binds them.
+    # The handler slots tool arguments bind to, all type-checked before Veloce binds the first.
     slots: tuple[Any, ...]
     # Path parameters: over HTTP the path names them, so the query or body must not disagree.
     path: frozenset[str] = frozenset()
