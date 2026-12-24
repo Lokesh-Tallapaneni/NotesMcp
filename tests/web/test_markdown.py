@@ -304,3 +304,13 @@ def test_a_task_line_mentioning_an_item_is_still_a_task() -> None:
     from notesmcp.services.markdown import task_lines
 
     assert task_lines(f"- [ ] call about {REF}\n- [x] done") == frozenset({0, 1})
+
+
+def test_a_wikilink_inside_link_text_stays_text() -> None:
+    """[see [[Foo]]](https://x.org) rendered a link inside a link: the wikilink expander was a
+    copy of _link_matches without its link-text guard (S2-03)."""
+    item = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    out = render_markdown("[see [[Foo]]](https://x.org) and [[Foo]]", {"foo": [item]})
+    assert out.count("<a ") == 2, out
+    assert ">see [[Foo]]</a>" in out
+    assert out.count(f"/item/{item}") == 1

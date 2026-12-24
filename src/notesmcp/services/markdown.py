@@ -199,6 +199,32 @@ def _link_item_numbers(tokens: list[Token], numbers: Mapping[int, str]) -> None:
     _link_matches(tokens, ITEM_NUMBER, link)
 
 
+def _split_text(
+    content: str, pattern: re.Pattern[str], html_for: Callable[[re.Match[str]], str | None]
+) -> list[Token]:
+    """``content`` as text tokens with each match swapped for ``html_for(match)`` (None keeps
+    the match as text)."""
+    out: list[Token] = []
+    pos = 0
+    for match in pattern.finditer(content):
+        html = html_for(match)
+        if html is None:
+            continue
+        if match.start() > pos:
+            plain = Token("text", "", 0)
+            plain.content = content[pos : match.start()]
+            out.append(plain)
+        swapped = Token("html_inline", "", 0)
+        swapped.content = html
+        out.append(swapped)
+        pos = match.end()
+    if pos < len(content):
+        tail = Token("text", "", 0)
+        tail.content = content[pos:]
+        out.append(tail)
+    return out
+
+
 def _link_matches(
     tokens: list[Token], pattern: re.Pattern[str], html_for: Callable[[re.Match[str]], str | None]
 ) -> None:
@@ -213,23 +239,7 @@ def _link_matches(
             if child.type != "text" or in_link or not pattern.search(child.content):
                 rebuilt.append(child)
                 continue
-            pos = 0
-            for match in pattern.finditer(child.content):
-                html = html_for(match)
-                if html is None:
-                    continue
-                if match.start() > pos:
-                    plain = Token("text", "", 0)
-                    plain.content = child.content[pos : match.start()]
-                    rebuilt.append(plain)
-                link = Token("html_inline", "", 0)
-                link.content = html
-                rebuilt.append(link)
-                pos = match.end()
-            if pos < len(child.content):
-                tail = Token("text", "", 0)
-                tail.content = child.content[pos:]
-                rebuilt.append(tail)
+            rebuilt.extend(_split_text(child.content, pattern, html_for))
         block.children = rebuilt
 
 
@@ -282,34 +292,16 @@ def _wikilink_html(title: str, ids: Sequence[str], *, create_missing: bool = Tru
 def _expand_wikilinks(
     tokens: list[Token], resolved: Mapping[str, Sequence[str]], *, create_missing: bool = True
 ) -> None:
-    """Turn ``[[Title]]`` in text nodes into links; code spans and blocks are left alone."""
-    for block in tokens:
-        if not block.children:
-            continue
-        rebuilt: list[Token] = []
-        for child in block.children:
-            if child.type != "text" or "[[" not in child.content:
-                rebuilt.append(child)
-                continue
-            pos = 0
-            for match in WIKILINK.finditer(child.content):
-                title = " ".join(match.group(1).split())
-                if _INTERNAL_REF.match(title):
-                    continue
-                if match.start() > pos:
-                    plain = Token("text", "", 0)
-                    plain.content = child.content[pos : match.start()]
-                    rebuilt.append(plain)
-                link = Token("html_inline", "", 0)
-                ids = resolved.get(normalize_title(title), ())
-                link.content = _wikilink_html(title, ids, create_missing=create_missing)
-                rebuilt.append(link)
-                pos = match.end()
-            if pos < len(child.content):
-                tail = Token("text", "", 0)
-                tail.content = child.content[pos:]
-                rebuilt.append(tail)
-        block.children = rebuilt
+    """Turn ``[[Title]]`` in text into links; code, link text and internal refs are left alone."""
+
+    def html_for(match: re.Match[str]) -> str | None:
+        title = " ".join(match.group(1).split())
+        if _INTERNAL_REF.match(title):
+            return None
+        ids = resolved.get(normalize_title(title), ())
+        return _wikilink_html(title, ids, create_missing=create_missing)
+
+    _link_matches(tokens, WIKILINK, html_for)
 
 
 def _demote_headings(tokens: list[Token]) -> None:
@@ -354,22 +346,7 @@ def _mark_mentions(text: str) -> tuple[str, _Marks]:
 
 
 def _split_marked(content: str, marks: _Marks) -> list[Token]:
-    out: list[Token] = []
-    pos = 0
-    for match in marks.pattern.finditer(content):
-        if match.start() > pos:
-            plain = Token("text", "", 0)
-            plain.content = content[pos : match.start()]
-            out.append(plain)
-        chip = Token("html_inline", "", 0)
-        chip.content = marks.chip(match)
-        out.append(chip)
-        pos = match.end()
-    if pos < len(content):
-        tail = Token("text", "", 0)
-        tail.content = content[pos:]
-        out.append(tail)
-    return out
+    return _split_text(content, marks.pattern, marks.chip)
 
 
 def _show_mentions(tokens: list[Token], marks: _Marks) -> None:
