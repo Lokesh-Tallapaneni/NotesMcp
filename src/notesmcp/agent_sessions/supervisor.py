@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ from notesmcp.agent_sessions.process import pid_alive, reap_recorded
 from notesmcp.agent_sessions.progress import ProgressView
 from notesmcp.agent_sessions.runtime import ModelChoice, Runtime, RuntimeFactory
 from notesmcp.agent_sessions.usage import Reading, UsageSampler, usage_payload
-from notesmcp.core.errors import ConfigError, NotFoundError
+from notesmcp.core.errors import ConfigError, DatabaseBusyError, NotFoundError
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -54,6 +55,8 @@ CLAIM_KEY: Final = "agent_supervisor"
 # The running server renews its claim this often; one not renewed for CLAIM_LEASE has lapsed.
 CLAIM_RENEW_S: Final = 30.0
 CLAIM_LEASE: Final = timedelta(seconds=90)
+# The machine a claim was made on: a process id means something only there.
+_HOST: Final = socket.gethostname()
 # How long Stop this answer waits for an interrupted turn to end before stopping the session.
 SOFT_STOP_S: Final = 10.0
 
@@ -64,9 +67,15 @@ class _Claim:
     token: str | None
     # None in a claim written before leases: it lasts while its process lives.
     until: datetime | None
+    # None in a claim written before hosts were recorded: taken as this machine's.
+    host: str | None = None
 
     def holds(self, now: datetime) -> bool:
         """Whether another server still runs agents under this claim."""
+        if self.host is not None and self.host != _HOST:
+            # Another machine (a host starting the new instance beside the old one): its process
+            # ids mean nothing here, so only its lease says whether it still runs agents.
+            return self.until is not None and self.until > now
         live_lease = self.until is None or self.until > now
         return self.pid != os.getpid() and live_lease and pid_alive(self.pid)
 
@@ -87,7 +96,13 @@ def _read_claim(row: tuple[str, str] | None) -> _Claim | None:
             ends = datetime.fromisoformat(written) + CLAIM_LEASE
         else:
             ends = None
-        return _Claim(pid=int(raw["pid"]), token=token, until=ends)
+        host = raw.get("host")
+        return _Claim(
+            pid=int(raw["pid"]),
+            token=token,
+            until=ends,
+            host=str(host) if host is not None else None,
+        )
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -140,15 +155,22 @@ class Supervisor:
         return self._host.pair_limit
 
     async def start(self) -> None:
-        """Start every enabled agent, unless another server process already runs them."""
-        if not await self._claim():
-            return
+        """Start every enabled agent, unless another server process already runs them.
+
+        Either way the claim is then kept, or taken as soon as the other server lets it lapse.
+        """
+        if await self._claim():
+            await self._begin_running()
+        self._renewer = asyncio.create_task(self._renew(), name="agent-claim")
+        self._usage_task = asyncio.create_task(self._sample_usage(), name="agent-usage")
+
+    async def _begin_running(self) -> None:
         # Agents a server left running when it died hard (Codex keeps listening without it).
         reaped = await asyncio.to_thread(reap_recorded, self._host.state_root)
         if reaped:
             logger.warning("agent_processes_reaped", extra={"count": reaped})
+        self._paused = False
         await self._launch_enabled()
-        self._usage_task = asyncio.create_task(self._sample_usage(), name="agent-usage")
 
     async def _launch_enabled(self) -> None:
         for row in await self._host.cache.agents.list_managed_agents():
@@ -170,14 +192,19 @@ class Supervisor:
             renewer.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await renewer
-        await self._halt_all()
+        if self._database_is_ours():
+            await self._halt_all()
+        else:
+            await self._drop_workers()  # a handed-over server writes nothing
         while self._cleanups:
             await asyncio.gather(*self._cleanups, return_exceptions=True)
         if self._claimed:
             self._claimed = False
-            stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
-            if stored is not None and stored.token == self._token:
-                await self._host.cache.delete_app_setting(CLAIM_KEY)
+            # A server that handed its database over may not write: its lease simply lapses.
+            if self._database_is_ours():
+                stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
+                if stored is not None and stored.token == self._token:
+                    await self._host.cache.delete_app_setting(CLAIM_KEY)
 
     def wake_all(self) -> None:
         """Let every agent look again at its waiting messages, as after a limit changed."""
@@ -392,16 +419,37 @@ class Supervisor:
         await worker.shutdown()
         try:
             await worker.close_working_turns(reason, settle=settle)
-        except ClaimLostError:
-            return  # another server runs the agents now and closes what was left
-        await self._host.cache.agents.update_managed_agent(agent_id, state="stopped")
+            await self._host.cache.agents.update_managed_agent(agent_id, state="stopped")
+        except (ClaimLostError, DatabaseBusyError):
+            # Another server runs the agents now, or this one handed its database over: the next
+            # owner closes what was left.
+            return
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 
-    async def _claim(self) -> bool:
-        """Record this process as the one running agents; False if another live one is."""
+    def _database_is_ours(self) -> bool:
+        """False once this server handed its Postgres database to a replacement."""
+        try:
+            self._host.cache.ensure_accepts_writes()
+        except DatabaseBusyError:
+            return False
+        return True
+
+    async def _claim(self, *, quiet: bool = False) -> bool:
+        """Record this process as the one running agents; False if another live one is.
+
+        Never while this server is handing its database over or has handed it over: the server
+        that holds the database runs the agents.
+        """
         cache = self._host.cache
+        if not self._database_is_ours():
+            return False
         value = json.dumps(
-            {"pid": os.getpid(), "token": self._token, "since": datetime.now(UTC).isoformat()}
+            {
+                "pid": os.getpid(),
+                "host": _HOST,
+                "token": self._token,
+                "since": datetime.now(UTC).isoformat(),
+            }
         )
         async with cache.transaction():
             row = await cache.get_app_setting_row(CLAIM_KEY)
@@ -411,16 +459,16 @@ class Supervisor:
                 await cache.set_app_setting_if_unchanged(CLAIM_KEY, value, expected=row)
             )
         if not taken:
-            pid = other.pid if other is not None else None
-            refusal = ConfigError(
-                f"agents are already run by another NotesMCP server (process {pid}) "
-                "on this database; managed agents will not start in this one"
-            )
-            logger.error(str(refusal), extra={"other_pid": pid})
+            if not quiet:
+                pid = other.pid if other is not None else None
+                refusal = ConfigError(
+                    f"agents are already run by another NotesMCP server (process {pid}) "
+                    "on this database; managed agents start here once it stops"
+                )
+                logger.error(str(refusal), extra={"other_pid": pid})
             return False
         self._claim_value = value
         self._claimed = True
-        self._renewer = asyncio.create_task(self._renew(), name="agent-claim")
         return True
 
     async def keep_claim(self) -> None:
@@ -437,17 +485,41 @@ class Supervisor:
         raise ClaimLostError("another NotesMCP server runs the managed agents on this database")
 
     async def _renew(self) -> None:
-        """Keep the lease. Stop the agents here if another server took the claim, or before the
-        lease runs out while it cannot be renewed (they start again once it can)."""
+        """Keep the lease. Stop the agents here if another server took the claim, when this
+        server hands its database over, or before the lease runs out while it cannot be renewed
+        (they start again once it can). Without the claim, take it once it lapses."""
         cache = self._host.cache
         renewed = time.monotonic()
         while True:
             await asyncio.sleep(CLAIM_RENEW_S)
+            if not self._claimed:
+                try:
+                    if await self._claim(quiet=True):
+                        renewed = time.monotonic()
+                        logger.info("agent_claim_taken_over")
+                        await self._begin_running()
+                except Exception:
+                    # The database refused (a handoff again) or failed: try on the next tick. A
+                    # claim taken but not started is renewed, and starts once renewal works; a
+                    # paused supervisor has no workers, so drop any that did start.
+                    logger.exception("agent_claim_retry_failed")
+                    if self._claimed:
+                        await self._drop_workers()
+                        self._paused = True
+                continue
+            if not self._database_is_ours():
+                # Handing the database over: the new server runs the agents once this lease
+                # lapses, so stop them here now rather than let both run a turn.
+                if not self._paused:
+                    logger.warning("agents_stopped_database_handed_over")
+                    self._paused = True
+                    await self._drop_workers()
+                continue
             try:
                 async with cache.transaction():
                     await self.keep_claim()
             except ClaimLostError:
-                return
+                continue
             except Exception:
                 logger.exception("agent_claim_renewal_failed")
                 deadline = max(CLAIM_LEASE.total_seconds() - CLAIM_RENEW_S, CLAIM_RENEW_S)
@@ -458,8 +530,14 @@ class Supervisor:
                 continue
             renewed = time.monotonic()
             if self._paused:
+                try:
+                    await self._launch_enabled()
+                except Exception:
+                    # Stay paused, without half the workers: the next renewal tries again.
+                    logger.exception("agent_launch_after_renewal_failed")
+                    await self._drop_workers()
+                    continue
                 self._paused = False
-                await self._launch_enabled()
 
     async def _give_up(self) -> None:
         """Another server holds the claim: stop the agents here without writing anything."""
@@ -467,12 +545,8 @@ class Supervisor:
             "another NotesMCP server took over the managed agents on this database; "
             "they stop in this one"
         )
+        # The renewer keeps running: it takes the claim back once the other server lets it lapse.
         self._claimed = False
-        renewer, self._renewer = self._renewer, None
-        if renewer is not None and renewer is not asyncio.current_task():
-            renewer.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await renewer
         await self._drop_workers()
 
     async def _drop_workers(self) -> None:

@@ -184,3 +184,65 @@ def test_parse_token_handles_edge_cases() -> None:
     # bug. The dot separator is unambiguous because urlsafe-base64 secrets
     # never contain it.
     assert ak.parse_token("nmcp_abc12345.x_y_z") == ("abc12345", "x_y_z")
+
+
+async def test_a_key_revoked_at_the_replacement_never_writes_through_the_old_server(
+    postgres_container: object,
+) -> None:
+    """The old server's cached verification may be stale after a handover; it never takes the
+    database back, so that key gets no write there (it asks to be restarted instead)."""
+    import asyncio
+
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    try:
+        await old.migrate()
+        minted = await ak.mint(old, label="x", scope="write")
+        assert await ak.verify(old, token=minted.token) is not None  # now cached on the old one
+        new = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+        await asyncio.wait_for(new.open(), 20)
+        try:
+            assert await ak.revoke(new, prefix=minted.prefix)
+        finally:
+            await new.close()  # the new version failed
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await old.set_app_setting("probe", "1")
+        assert await ak.verify(old, token=minted.token) is None  # read fresh: revoked
+    finally:
+        await old.close()
+
+
+async def test_a_handed_over_server_reads_every_key_fresh_from_the_database(
+    postgres_container: object,
+) -> None:
+    """After a successful handover the old server can still be reached for a moment; a check it
+    cached would keep a key the replacement revoked working for reads there (CodeRabbit)."""
+    import asyncio
+
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    try:
+        await old.migrate()
+        minted = await ak.mint(old, label="x", scope="write")
+        new = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+        await asyncio.wait_for(new.open(), 20)
+        try:
+            assert (
+                await ak.verify(old, token=minted.token) is not None
+            )  # checked after the handover
+            assert await ak.revoke(new, prefix=minted.prefix)
+            assert await ak.verify(old, token=minted.token) is None
+        finally:
+            await new.close()
+    finally:
+        await old.close()

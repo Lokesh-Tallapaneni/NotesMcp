@@ -360,7 +360,7 @@ async def serve_web(
     """
     # Build adapter + service inside the running event loop so aiosqlite/psycopg connections are
     # tied to the loop that will actually drive them.
-    service, master_key = await build_service(settings)
+    service, master_key = await build_service(settings, serving=True)
     https: Any = None
     supervisor: Any = None
     try:
@@ -409,7 +409,30 @@ async def serve_web(
             logger.info("public_listener", extra={"port": settings.public_port})
             if settings.internet_via == "domain" and settings.public_url:
                 https = await _start_https(app, settings)
-        await _serve_until(server, settings.web_port, on_ready=on_ready, stop=stop, also=public)
+        abandoned = asyncio.Event()
+
+        async def watch_handoff() -> None:
+            await service.cache.wait_until_abandoned()
+            abandoned.set()
+
+        watching = asyncio.create_task(watch_handoff(), name="handoff-abandoned")
+        try:
+            await _serve_until(
+                server,
+                settings.web_port,
+                on_ready=on_ready,
+                stop=stop,
+                also=public,
+                abandoned=abandoned,
+            )
+        finally:
+            watching.cancel()
+        if abandoned.is_set():
+            # Exiting with an error lets the host start this server again with the current state.
+            raise ConfigError(
+                "this server handed the database to a replacement that went away without it; "
+                "it does not take it back, so it stops to be started again"
+            )
     finally:
         if supervisor is not None:
             await _finish_even_if_cancelled(supervisor.stop())
@@ -475,9 +498,12 @@ async def _serve_until(
     on_ready: Callable[[int], None] | None,
     stop: asyncio.Event | None,
     also: uvicorn.Server | None = None,
+    abandoned: asyncio.Event | None = None,
 ) -> None:
     with _sigterm_ends_serve():
-        await _serve_and_watch(server, port, on_ready=on_ready, stop=stop, also=also)
+        await _serve_and_watch(
+            server, port, on_ready=on_ready, stop=stop, also=also, abandoned=abandoned
+        )
 
 
 @contextlib.contextmanager
@@ -504,6 +530,7 @@ async def _serve_and_watch(
     on_ready: Callable[[int], None] | None,
     stop: asyncio.Event | None,
     also: uvicorn.Server | None = None,
+    abandoned: asyncio.Event | None = None,
 ) -> None:
     serving = asyncio.create_task(server.serve())
     watchers: list[asyncio.Task[Any]] = []
@@ -517,13 +544,15 @@ async def _serve_and_watch(
             on_ready(port)
 
         watchers.append(asyncio.create_task(announce()))
-    if stop is not None:
+    for ending in (stop, abandoned):
+        if ending is None:
+            continue
 
-        async def stop_when_asked() -> None:
-            await stop.wait()
+        async def stop_when_set(event: asyncio.Event = ending) -> None:
+            await event.wait()
             server.should_exit = True
 
-        watchers.append(asyncio.create_task(stop_when_asked()))
+        watchers.append(asyncio.create_task(stop_when_set()))
     try:
         await serving
     finally:

@@ -364,6 +364,8 @@ class WriteBase(WriteGate):
 
         - A provider whose registry spec does not declare the capability for ``op`` →
           ReadOnlyError naming the provider and the action; the source is not called.
+        - A server handing its Postgres database over → `DatabaseBusyError`; the source is
+          not called.
         - `NotConfiguredError` (stub source) propagates as-is so MCP / web map it
           to the existing `source_not_configured` error code.
         - `NotImplementedError` from the provider → the same ReadOnlyError (provider
@@ -374,6 +376,9 @@ class WriteBase(WriteGate):
         """
         if op not in REMOTE_OPS:
             raise ValueError(f"unknown remote write op: {op!r}")
+        # Before the provider is called: a server handing over must not change the source and
+        # then fail to record it.
+        self._cache.ensure_accepts_writes()
         source_name = str(row["source"])
         item_id = str(row["id"])
         source = self._sources.get(source_name)

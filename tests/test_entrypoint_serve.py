@@ -122,3 +122,24 @@ async def test_a_taken_public_port_stops_the_start_with_a_clear_reason(
         )
         with pytest.raises(ConfigError, match=f"port {public} for internet access is in use"):
             await asyncio.wait_for(serve_web(settings), timeout=30)
+
+
+async def test_a_server_whose_replacement_left_stops_to_be_started_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After handing its database over, a server never takes it back: when the replacement leaves
+    without it, serving ends with an error, so the host starts it again with the current state."""
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.errors import ConfigError
+
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "serve-web-test-key")
+
+    async def left_soon(self: UnifiedCache) -> None:
+        await asyncio.sleep(0.5)
+
+    monkeypatch.setattr(UnifiedCache, "wait_until_abandoned", left_soon)
+    port = next_free_port("127.0.0.1", 19365)
+    settings = Settings(sqlite_path=tmp_path / "notes.db", web_port=port)
+    with pytest.raises(ConfigError, match="does not take it back"):
+        await asyncio.wait_for(serve_web(settings), timeout=30)

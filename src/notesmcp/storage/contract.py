@@ -12,7 +12,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
+
+T = TypeVar("T")
 
 Params = Sequence[Any] | Mapping[str, Any]
 
@@ -200,6 +202,44 @@ class Database(Protocol):
         not each call the providers and run the jobs. Never blocks; asked again on every tick,
         so another process takes over when the one doing the work ends.
         """
+        ...
+
+    def is_writable(self) -> bool:
+        """Whether this server may change the database (False once it handed it over)."""
+        ...
+
+    def ensure_accepts_writes(self) -> None:
+        """Raise ``DatabaseBusyError`` while this server must change nothing, here or remotely.
+
+        A Postgres server handing the database over to its replacement refuses writes, and a
+        write to a provider must be refused before it is sent, not after it landed.
+        """
+        ...
+
+    def claim_write(self) -> AbstractAsyncContextManager[None]:
+        """Around a write that reaches a provider and records the result here.
+
+        A server handing the database over refuses new ones (``DatabaseBusyError``) and waits for
+        the running ones, so a provider change is never left without its record.
+        """
+        ...
+
+    def get_ownership_epoch(self) -> int:
+        """A number that changes when this server hands its database over.
+
+        What was cached from the database before (a verified API key) is not trusted after it.
+        """
+        ...
+
+    async def wait_until_abandoned(self) -> None:
+        """Return once this server handed its database over and the replacement went away
+        without it. The server never takes it back (what it holds in memory may be stale); it
+        exits so the host starts it again. Never returns where there is no handoff."""
+        ...
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        """``work`` (a follow-up a write starts, which may outlive it) counted as a write in
+        flight from now until it ends, so a handoff waits for it instead of refusing it."""
         ...
 
 
