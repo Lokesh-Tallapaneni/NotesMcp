@@ -158,9 +158,9 @@ class ChangesMixin(CacheHost):
         await self._db.execute(
             "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
             f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
-            "AND NOT (review_state = 'accepted' AND by_agent = 1 AND EXISTS (SELECT 1 FROM "
-            "item_changes p WHERE p.item_id = item_changes.item_id AND p.id < item_changes.id "
-            "AND p.reviewed_at IS NULL AND p.diff IS NOT NULL AND p.by_agent = 1)) "
+            "AND NOT (COALESCE(review_state, '') = 'accepted' AND by_agent = 1 AND EXISTS ("
+            "SELECT 1 FROM item_changes p WHERE p.item_id = item_changes.item_id AND p.id < "
+            "item_changes.id AND p.reviewed_at IS NULL AND p.diff IS NOT NULL AND p.by_agent = 1)) "
             # A webhook, on or off, has not read past its cursor yet: keep what it will send.
             "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
             (utc_iso(cutoff),),
