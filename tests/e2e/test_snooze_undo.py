@@ -40,7 +40,7 @@ def _record_snooze_edit(request: Any, calls: list[str]) -> None:
 
 
 def _choose_tomorrow(page: Any) -> None:
-    page.locator("#snooze-menu button.menu-item[data-i]").nth(1).click()
+    page.locator("#snooze-menu button.menu-item[data-key]:not([data-key=pick])").nth(1).click()
 
 
 def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
@@ -116,7 +116,7 @@ def _item_page(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
         page.locator("[data-do=snooze]").click()
-        page.locator("#snooze-menu button.menu-item[data-i]").last.click()
+        page.locator("#snooze-menu button.menu-item[data-key]:not([data-key=pick])").last.click()
         page.wait_for_selector(".toast.show")
         out["changed"] = _view(page, item_id)["snoozed_until"]
         page.locator(".toast .btn").click()

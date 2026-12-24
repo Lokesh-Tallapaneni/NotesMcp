@@ -732,23 +732,14 @@
   function closeRowMenu() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
   function rowMenu(id, x, y, anchor) {
     closeRowMenu();
-    var m = document.createElement("div");
-    m.id = "row-menu"; m.className = "menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "Task actions");
-    m.innerHTML = ROW_ACTIONS.map(function (a) {
-      return '<button type="button" role="menuitem" class="menu-item" data-row-act="' + a[0] + '"><span>' + a[1] + '</span><kbd>' + a[2] + "</kbd></button>";
-    }).join("");
-    var stop = NM.popover(m, { anchor: anchor, at: function () { return { left: x, top: y }; } });
-    m.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-row-act]");
-      if (!b) return;
-      var kind = b.getAttribute("data-row-act");
-      stop(false);
+    var items = ROW_ACTIONS.map(function (a) { return { key: a[0], label: a[1], hint: a[2] }; });
+    NM.menu(anchor || document.body, { id: "row-menu", label: "Task actions", items: items, restoreFocus: false, at: function () { return { left: x, top: y }; }, onPick: function (kind) {
       if (kind === "open") location.href = "/item/" + id;
       else if (kind === "snooze") NM.pickSnooze(anchor || document.body).then(function (c) { if (c) act("snooze", [id], c.until); });
       else if (kind === "link") {
         NM.copyText(location.origin + "/item/" + id, "Link copied");
       } else act(kind, [id]);
-    });
+    } });
   }
   document.addEventListener("contextmenu", function (e) {
     var row = e.target.closest && e.target.closest(".task[data-id]");

@@ -143,17 +143,7 @@
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("#add-prop");
     if (!btn) return;
-    var menu = document.createElement("div");
-    menu.id = "add-prop-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Add property");
-    menu.innerHTML = addable.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-add-prop="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
-    var box = btn.getBoundingClientRect();
-    var stop = NM.popover(menu, { anchor: btn, at: function () { return { left: box.left, top: box.bottom + 4 }; } });
-    menu.addEventListener("click", function (ev) {
-      var pick = ev.target.closest("[data-add-prop]");
-      if (!pick) return;
-      stop(false);
-      addProperty(pick.getAttribute("data-add-prop"));
-    });
+    NM.menu(btn, { id: "add-prop-menu", label: "Add property", items: addable, restoreFocus: false, onPick: addProperty });
   });
   function render() {
     var it = v.item, r = v.relationships, can = v.can;
@@ -541,7 +531,12 @@
     return peopleList;
   }
   var pick = { box: null, opts: [], at: 0 };
-  function closePick(focus) { if (pick.box) { pick.box.remove(); pick.box = null; } if (focus && $("assignee-btn")) $("assignee-btn").focus(); }
+  function closePick(focus) {
+    if (!pick.box) return;
+    var stop = pick.stop;
+    pick.box = null; pick.stop = null;
+    stop(!!focus && !!$("assignee-btn"));
+  }
   function pickOptions(r, typed) {
     var q = typed.trim().toLowerCase();
     var opts = [{ label: "Nobody", value: null }].concat(r.items.filter(function (p) {
@@ -566,15 +561,20 @@
       pick.box = document.createElement("div");
       pick.box.className = "menu";
       pick.box.innerHTML = '<input class="field" id="assignee-filter" role="combobox" aria-expanded="true" aria-controls="assignee-opts" aria-label="Find a person" autocomplete="off" placeholder="Find a person"><div id="assignee-opts" role="listbox" aria-label="People"></div>';
-      document.body.appendChild(pick.box);
+      // Placed, dismissed (outside click, Escape) and given back focus like every other popover; the box's own
+      // arrow keys move through the people.
       var rect = btn.getBoundingClientRect();
-      pick.box.style.left = rect.left + "px"; pick.box.style.top = Math.min(window.innerHeight - 300, rect.bottom + 4) + "px";
+      var box = pick.box;
+      pick.stop = NM.popover(pick.box, {
+        anchor: btn, arrows: false,
+        at: function () { return { left: rect.left, top: rect.bottom + 4 }; },
+        onClose: function () { if (pick.box === box) { pick.box = null; pick.stop = null; } },
+      });
       pick.at = 0; paintPick(r);
       var filter = $("assignee-filter");
       filter.addEventListener("input", function () { pick.at = 0; paintPick(r); });
       filter.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePick(true); }
-        else if (e.key === "ArrowDown") { e.preventDefault(); pick.at = (pick.at + 1) % pick.opts.length; paintPick(r); }
+        if (e.key === "ArrowDown") { e.preventDefault(); pick.at = (pick.at + 1) % pick.opts.length; paintPick(r); }
         else if (e.key === "ArrowUp") { e.preventDefault(); pick.at = (pick.at - 1 + pick.opts.length) % pick.opts.length; paintPick(r); }
         else if (e.key === "Enter") { e.preventDefault(); assign(pick.opts[pick.at]); }
       });
@@ -612,7 +612,6 @@
     if (e.target.closest("#assignee-btn")) { openPick(e.target.closest("#assignee-btn")); return; }
     var o = e.target.closest("[data-assign-i]");
     if (o) { assign(pick.opts[parseInt(o.getAttribute("data-assign-i"), 10)]); return; }
-    if (pick.box && !e.target.closest(".menu")) closePick(false);
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;

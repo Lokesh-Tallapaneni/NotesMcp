@@ -1744,8 +1744,8 @@ def test_every_popover_shares_one_dismissal() -> None:
     """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
-    # Snooze, the date picker and the shared row "⋯" menu.
-    assert pickers.count("NM.popover(") == 3
+    # NM.menu (every menu, snooze and the row "⋯" menu included) and the date picker.
+    assert pickers.count("NM.popover(") == 2
     # The filter popover lives with the table controls and goes through NM.popover too.
     tables = (DS.parent / "tables.js").read_text(encoding="utf-8")
     assert "mousedown" not in tables and tables.count("NM.popover(") == 1
@@ -1758,9 +1758,10 @@ def test_a_credential_save_names_the_values_it_removed() -> None:
 
 
 def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> None:
+    form = (DS.parent / "sourceactions.js").read_text(encoding="utf-8")
+    assert '!f.required && f.state === "saved"' in form and "data-clear=" in form
     js = (DS.parent / "settings.js").read_text(encoding="utf-8")
-    assert '!f.required && f.state === "saved"' in js and "data-clear=" in js
-    assert "NM.server.settings.connectSource(name, values, clear)" in js
+    assert "NM.server.settings.connectSource(name, sent.values, sent.clear)" in js
     api = (DS.parent / "api.js").read_text(encoding="utf-8")
     assert "{ values: values, clear: clear }" in api
 
