@@ -147,3 +147,18 @@ def test_the_burnup_counts_scope_and_done_per_week(client: TestClient) -> None: 
     assert len(burn) == 4
     assert burn[-1]["scope"] == 2 and burn[-1]["done"] == 1
     assert burn[0]["scope"] == 0
+
+
+def test_updates_page_with_a_cursor_and_refuse_a_forged_one(client: TestClient) -> None:  # noqa: F811
+    proj = _project(client)
+    for n in range(3):
+        client.post(f"/api/v1/projects/{proj}/updates", json={"body": f"Week {n}"}, headers=H)
+    first = client.get(f"/api/v1/projects/{proj}/updates?limit=2", headers=H).json()
+    assert len(first["items"]) == 2 and first["next_cursor"]
+    rest = client.get(
+        f"/api/v1/projects/{proj}/updates?limit=2&cursor={first['next_cursor']}", headers=H
+    ).json()
+    seen = [u["body"] for u in first["items"] + rest["items"]]
+    assert sorted(seen) == ["Week 0", "Week 1", "Week 2"] and rest["next_cursor"] is None
+    bad = client.get(f"/api/v1/projects/{proj}/updates?cursor=nonsense", headers=H)
+    assert bad.status_code == 422 and bad.json()["details"]["field"] == "cursor"
