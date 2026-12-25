@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -50,6 +50,7 @@ from notesmcp.hooks.contract import (
     Maintenance,
     SourceChanged,
 )
+from notesmcp.hooks.deliver_automations import JOB_NAME as DELIVER_AUTOMATIONS_JOB
 from notesmcp.hooks.deliver_webhooks import JOB_NAME as DELIVER_WEBHOOKS_JOB
 from notesmcp.hooks.discovery import discover_hooks, discover_jobs
 from notesmcp.providers.contract import SourceProvider
@@ -87,6 +88,10 @@ class AggregatorService:
         # Whether a write should wake webhook delivery: refreshed by each delivery run and set by
         # webhook_enabled. Stale False only waits for the minute's run; nothing is lost.
         self._webhooks_wanted = True
+        # Automations work the same way; their delivery is plugged in by the bootstrap (it lives
+        # in services, which build on the aggregator), so a bare service has none.
+        self._automations_wanted = True
+        self._automation_runner: Callable[[datetime], Awaitable[int]] | None = None
         # Set by a packaged build (desktop app or --serve); None when run from source.
         self.updates: UpdateChannel | None = None
         self._events = EventBus()
@@ -169,10 +174,25 @@ class AggregatorService:
         self.deliver_webhooks_soon()
 
     def deliver_webhooks_soon(self) -> None:
-        """Deliver webhooks on a tick that starts now instead of within the minute, while an
-        enabled webhook can receive them (with none, a write wakes nothing)."""
-        if self._background_sync is not None and self._webhooks_wanted:
+        """Deliver webhooks and automations on a tick that starts now instead of within the
+        minute, while one of each that is enabled can receive them (with none, a write wakes
+        nothing)."""
+        if self._background_sync is None:
+            return
+        if self._webhooks_wanted:
             self._background_sync.run_job_soon(DELIVER_WEBHOOKS_JOB)
+        if self._automations_wanted and self._automation_runner is not None:
+            self._background_sync.run_job_soon(DELIVER_AUTOMATIONS_JOB)
+
+    def use_automation_runner(self, runner: Callable[[datetime], Awaitable[int]]) -> None:
+        """Plug in automation delivery: queue what each enabled automation matched and send the
+        due runs, answering how many were delivered."""
+        self._automation_runner = runner
+
+    def automations_changed(self) -> None:
+        """An automation or channel was turned on: writes wake delivery again, starting now."""
+        self._automations_wanted = True
+        self.deliver_webhooks_soon()
 
     def webhook_enabled(self) -> None:
         """A webhook was created or turned back on: writes wake delivery again, starting now."""
@@ -222,6 +242,13 @@ class AggregatorService:
             self._webhooks_wanted = await cache.has_enabled_webhook()
             return delivered
 
+        async def deliver_automations(at: datetime) -> int:
+            if self._automation_runner is None:
+                return 0
+            delivered = await self._automation_runner(at)
+            self._automations_wanted = await cache.automations.has_enabled_automation()
+            return delivered
+
         async def check_updates(at: datetime) -> None:
             if self.updates is not None:
                 await self.updates.tick(self._local_day.now())
@@ -236,10 +263,12 @@ class AggregatorService:
                 purge_idempotency_keys=purge_idempotency_keys,
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
+                prune_automation_runs=cache.automations.prune_automation_runs,
                 prune_agent_messages=prune_agent_messages,
                 refresh_planner_stats=cache.optimize_planner_stats,
             ),
             deliver_webhooks=deliver_webhooks,
+            deliver_automations=deliver_automations,
             check_updates=check_updates,
         )
 

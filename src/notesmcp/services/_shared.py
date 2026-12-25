@@ -7,7 +7,11 @@ from datetime import date, datetime
 from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator._row import iso_to_dt, row_assignee, row_ref
+
+# row_assignee and row_ref are shared with the other services from here (the one private import).
+from notesmcp.aggregator._row import iso_to_dt
+from notesmcp.aggregator._row import row_assignee as row_assignee
+from notesmcp.aggregator._row import row_ref as row_ref
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 from notesmcp.security import scope

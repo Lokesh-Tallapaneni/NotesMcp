@@ -143,6 +143,29 @@ async def send(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> SendResult:
     """POST ``body`` to ``url``, signed; a redirect is not followed and counts as a failure."""
+    headers = {
+        "Content-Type": "application/json",
+        "X-NotesMCP-Event": event,
+        "X-NotesMCP-Delivery": delivery_id,
+        "X-NotesMCP-Signature": signature(secret, body),
+    }
+    return await send_request(
+        "POST", url, headers, body, allow_private=allow_private, transport=transport
+    )
+
+
+async def send_request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: bytes,
+    *,
+    allow_private: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SendResult:
+    """Send one request to a public address (pinned to the address checked), keeping only an
+    excerpt of the answer; a redirect is not followed and counts as a failure. Webhooks and
+    automations both send through here."""
     started = time.monotonic()
 
     def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
@@ -150,13 +173,10 @@ async def send(
         return SendResult(code, excerpt[:EXCERPT_CHARS], took, failure)
 
     headers = {
-        "Content-Type": "application/json",
         "User-Agent": _USER_AGENT,
+        **headers,
         # Only an excerpt is kept and read, so a small compressed answer cannot grow while read.
         "Accept-Encoding": "identity",
-        "X-NotesMCP-Event": event,
-        "X-NotesMCP-Delivery": delivery_id,
-        "X-NotesMCP-Signature": signature(secret, body),
     }
     try:
         target, host, port = check_url(url)
@@ -168,7 +188,7 @@ async def send(
             ) as http,
         ):
             request = pinned_request(
-                http, "POST", target, host, port, address, headers=headers, content=body
+                http, method, target, host, port, address, headers=headers, content=body
             )
             response = await http.send(request, stream=True)
             try:
@@ -341,5 +361,6 @@ __all__ = [
     "secret_source",
     "send",
     "send_ping",
+    "send_request",
     "signature",
 ]
