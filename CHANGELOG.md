@@ -400,7 +400,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Leaving a filled record form or a typed project update asks "Discard your changes?", on the phone also from the tabs, Menu, links and notifications. The phone keeps what was typed when the app is closed by the system.
 - Undo of a card moved out of a board's "Other values" column puts back the value the card had.
 - Sorting a records table or running a batch action keeps the keyboard focus in the table.
-- On the phone, a record's comments no longer say you can only view them while the app is still finding out, refresh with the page and offer Retry when they fail to load; a selected chip is announced as selected; a second tap on Review while a change is running says so.
+- On the phone, a record's comments no longer say you can only view them while the app is still finding out, refresh with the page and offer Retry when they fail to load; a selected chip is announced as selected; a second tap on Review while a change is running says so. Its record form shows a stored choice that left the list, and a page or thread that could not load offline says to connect and try again.
 
 - A Postgres writer that reconnected but could not take the server lock back was kept, so the next write ran without the lock; the connection is now closed and the next write tries again.
 - A slow outbound webhook send can no longer put a newer successful delivery back to pending: a try's outcome is stored only over the attempt as it was read.

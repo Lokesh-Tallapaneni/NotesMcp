@@ -181,6 +181,41 @@ class RecordFormScreenTest {
     }
 
     @Test
+    fun theChosenOptionSaysItIsSelected() {
+        show()
+        rule.onNodeWithText("offer").performScrollTo().assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("offer").assertIsSelected()
+        rule.onNodeWithText("applied").assertIsNotSelected()
+    }
+
+    @Test
+    fun aStoredChoiceThatLeftTheListIsShownAndCanBeChosenBack() {
+        val stored = RecordDetail(
+            id = "r1", title = "Backend", projectId = "p1", projectName = "Jobs", typeName = "Job",
+            fields = emptyList(), references = emptyList(), referencedBy = emptyList(), links = emptyList(),
+            violations = emptyList(), definition = job,
+            values = mapOf("title" to "Backend", "status" to "legacy"), picked = emptyMap()
+        )
+        val model = RecordFormViewModel(editor, "p1", "Job", "r1") { AppResult.Success(stored) }
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                RecordFormRoute(viewModel = model, typeName = "Job", onBack = {}, onSaved = { _, _ -> })
+            }
+        }
+        val old = rule.onNodeWithText("legacy (not an option any more)")
+        old.performScrollTo().assertIsSelected()
+        rule.onNodeWithText("offer").performClick()
+        rule.waitForIdle()
+        old.assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        old.assertIsSelected()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(emptyMap<String, FieldInput>(), editor.sent.single())
+    }
+
+    @Test
     fun theServersSentenceAppearsUnderTheFieldItRefused() {
         editor.result = AppResult.Failure(
             AppError.RecordRejected(listOf(RecordRuleError("title", "required", null, null, emptyList())))

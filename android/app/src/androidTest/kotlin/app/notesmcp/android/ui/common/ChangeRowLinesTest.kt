@@ -51,7 +51,7 @@ class ChangeRowLinesTest {
     fun aSecondSentenceLinesUpWithTheFirstInsideTheRow() {
         show(entry())
         val title = rule.onNodeWithText("Decide on crash reporting", useUnmergedTree = true).fetchSemanticsNode()
-        val second = rule.onNodeWithText("Due changed", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+        val second = rule.onNodeWithText("Due set", substring = true, useUnmergedTree = true).fetchSemanticsNode()
         assertEquals(title.boundsInRoot.left, second.boundsInRoot.left, 1f)
         // It belongs to the row the tap opens, not a line of its own after it.
         val row = rule.onNodeWithText("Decide on crash reporting").fetchSemanticsNode()
@@ -63,7 +63,7 @@ class ChangeRowLinesTest {
         show(entry(refused = true))
         val said = rule.onNodeWithText("Decide on crash reporting").fetchSemanticsNode()
             .config[SemanticsProperties.ContentDescription].joinToString(" ")
-        assertTrue(said, "Due changed" in said)
+        assertTrue(said, "Due set" in said)
         assertTrue(said, "was refused" in said)
     }
 }

@@ -7,11 +7,16 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.RecordCommentChange
 import app.notesmcp.android.data.repository.RecordComments
 import app.notesmcp.android.domain.model.ItemComment
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private const val STOP_TIMEOUT_MS = 5_000L
 
 /** What a change to the thread said: [undo] is the change Undo makes, null when there is none. */
 sealed interface RecordCommentNotice {
@@ -25,6 +30,7 @@ sealed interface RecordCommentNotice {
 
 data class RecordCommentsState(
     val comments: List<ItemComment> = emptyList(),
+    /** Why the thread could not be read; the comments read before stay. */
     val error: AppError? = null,
     val busy: Boolean = false,
     /** Online with a write key: the thread's buttons work. */
@@ -32,11 +38,19 @@ data class RecordCommentsState(
     val notice: RecordCommentNotice? = null
 )
 
-/** One record's comment thread: read when the page opens and after every change. */
-class RecordCommentsViewModel(private val comments: RecordComments, private val recordId: String) : ViewModel() {
-    private val mutableState = MutableStateFlow(RecordCommentsState())
-    val state: StateFlow<RecordCommentsState> = mutableState.asStateFlow()
+/** One record's comment thread: read when the page opens or is pulled down, and after every change. */
+class RecordCommentsViewModel(
+    private val comments: RecordComments,
+    private val recordId: String,
+    canWrite: Flow<Boolean>,
+    online: Flow<Boolean>
+) : ViewModel() {
+    private val local = MutableStateFlow(RecordCommentsState())
     private var nextNotice = 1L
+
+    val state: StateFlow<RecordCommentsState> = combine(local, canWrite, online) { current, write, up ->
+        current.copy(canWrite = write && up)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), RecordCommentsState())
 
     init {
         reload()
@@ -45,23 +59,21 @@ class RecordCommentsViewModel(private val comments: RecordComments, private val 
     fun reload() {
         viewModelScope.launch {
             when (val read = comments.list(recordId)) {
-                is AppResult.Success -> mutableState.update {
-                    it.copy(comments = read.value, error = null, canWrite = comments.unavailable() == null)
-                }
-                is AppResult.Failure -> mutableState.update { it.copy(error = read.error) }
+                is AppResult.Success -> local.update { it.copy(comments = read.value, error = null) }
+                is AppResult.Failure -> local.update { it.copy(error = read.error) }
             }
         }
     }
 
     fun change(change: RecordCommentChange) {
-        if (mutableState.value.busy) return
-        mutableState.update { it.copy(busy = true) }
+        if (local.value.busy) return
+        local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val notice = when (val done = comments.apply(recordId, change)) {
                 is AppResult.Success -> RecordCommentNotice.Done(nextNotice++, change, change.inverse())
                 is AppResult.Failure -> RecordCommentNotice.Failed(nextNotice++, done.error)
             }
-            mutableState.update { it.copy(busy = false, notice = notice) }
+            local.update { it.copy(busy = false, notice = notice) }
             reload()
         }
     }
@@ -69,17 +81,17 @@ class RecordCommentsViewModel(private val comments: RecordComments, private val 
     /** A tap on a button that cannot work now says why. */
     fun explain() {
         val why = comments.unavailable() ?: return
-        mutableState.update { it.copy(notice = RecordCommentNotice.Failed(nextNotice++, why)) }
+        local.update { it.copy(notice = RecordCommentNotice.Failed(nextNotice++, why)) }
     }
 
     fun undo(noticeId: Long) {
-        val shown = mutableState.value.notice as? RecordCommentNotice.Done ?: return
+        val shown = local.value.notice as? RecordCommentNotice.Done ?: return
         if (shown.id != noticeId) return
-        mutableState.update { it.copy(notice = null) }
+        local.update { it.copy(notice = null) }
         shown.undo?.let(::change)
     }
 
     fun dismissNotice(noticeId: Long) {
-        mutableState.update { if (it.notice?.id == noticeId) it.copy(notice = null) else it }
+        local.update { if (it.notice?.id == noticeId) it.copy(notice = null) else it }
     }
 }

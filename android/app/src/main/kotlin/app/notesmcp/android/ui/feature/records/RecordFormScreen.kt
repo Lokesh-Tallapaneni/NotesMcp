@@ -48,6 +48,7 @@ import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordForm
+import app.notesmcp.android.ui.common.DiscardDialog
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.PageHeader
@@ -59,7 +60,6 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.Chip
-import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Divider
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.Panel
@@ -87,7 +87,9 @@ fun RecordFormRoute(
     typeName: String,
     onBack: () -> Unit,
     onSaved: (saved: RecordSaved, edited: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Told whether leaving now would lose typed values, for the exits that are not the form's own (tabs, Menu). */
+    onUnsaved: (Boolean) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val edited = state.editing != null
@@ -97,22 +99,19 @@ fun RecordFormRoute(
             viewModel.savedShown()
         }
     }
+    LaunchedEffect(state.changed) { onUnsaved(state.changed) }
     val title = if (edited) R.string.record_edit_title else R.string.record_new_title
     // Back, the header arrow and Cancel all ask first when something typed would be lost, as the item editor does.
     var askDiscard by rememberSaveable { mutableStateOf(false) }
-    val leave = { if (state.changed && state.saved == null) askDiscard = true else onBack() }
+    val leave = { if (state.changed) askDiscard = true else onBack() }
     BackHandler(enabled = state.changed) { leave() }
     if (askDiscard) {
-        ConfirmDialog(
-            title = stringResource(R.string.edit_discard_title),
-            message = stringResource(R.string.edit_discard_message),
-            confirmLabel = stringResource(R.string.edit_discard_confirm),
-            onConfirm = {
+        DiscardDialog(
+            onDiscard = {
                 askDiscard = false
                 onBack()
             },
-            onDismiss = { askDiscard = false },
-            cancelLabel = stringResource(R.string.edit_discard_keep)
+            onKeep = { askDiscard = false }
         )
     }
     // A form reads best in one column of a set width, so on a tablet it sits centred rather than edge to edge.
@@ -327,15 +326,17 @@ private fun EnumChoice(
     error: String?
 ) {
     val chosen = (input as? FieldInput.Text)?.value.orEmpty()
+    // A stored value that left the list stays choosable while the form is open, as on the web.
+    val gone = rememberSaveable { if (chosen in field.options) "" else chosen }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            field.options.forEach { option ->
+            (field.options + listOf(gone).filter(String::isNotEmpty)).forEach { option ->
                 Chip(
-                    option,
+                    if (option == gone) stringResource(R.string.record_choice_gone, option) else option,
                     selected = option == chosen,
                     onClick = { form.edit(path, FieldInput.Text(if (option == chosen) "" else option)) }
                 )

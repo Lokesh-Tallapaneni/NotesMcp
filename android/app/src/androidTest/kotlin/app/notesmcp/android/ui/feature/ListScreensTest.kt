@@ -112,7 +112,7 @@ class ListScreensTest {
     fun todayErrorOffersTryAgain() {
         today(TodayUiState.Error(AppError.Offline))
         rule.onNodeWithText("Could not load this").assertIsDisplayed()
-        rule.onNodeWithText("You're offline and nothing has been saved yet.").assertIsDisplayed()
+        rule.onNodeWithText("You're offline. Connect and try again.").assertIsDisplayed()
         rule.onNodeWithText("Try again").performClick()
         assertEquals(listOf<TodayUiEvent>(TodayUiEvent.Refresh), todayEvents)
     }

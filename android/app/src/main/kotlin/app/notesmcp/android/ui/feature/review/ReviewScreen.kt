@@ -229,6 +229,7 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
             reviewed(R.string.review_notice_reverted, R.string.review_notice_undone_item, notice.title)
         is ReviewNotice.AllAccepted -> stringResource(R.string.review_notice_all_accepted)
         is ReviewNotice.Failed -> notice.error.message()
+        is ReviewNotice.Busy -> stringResource(R.string.error_catalog_busy)
         is ReviewNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }

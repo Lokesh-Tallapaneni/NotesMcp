@@ -25,18 +25,22 @@ sealed interface ChangeSentence {
 
     data object Reopened : ChangeSentence
 
-    /** [day] is in the server's zone; null when the change did not say which day. */
-    data class DueChanged(val day: LocalDate?) : ChangeSentence
+    /**
+     * [day] is in the server's zone; null when the change did not say which day. [from] is the day before the change,
+     * when it can be read; [first] when there was no due date before.
+     */
+    data class DueChanged(val day: LocalDate?, val from: LocalDate? = null, val first: Boolean = false) : ChangeSentence
 
-    data object DueRemoved : ChangeSentence
+    /** [was] is the day that was removed, when the change said it. */
+    data class DueRemoved(val was: LocalDate? = null) : ChangeSentence
 
     data class Snoozed(val day: LocalDate?) : ChangeSentence
 
     data object Woken : ChangeSentence
 
-    data class PriorityChanged(val level: Priority?) : ChangeSentence
+    data class PriorityChanged(val level: Priority?, val from: Priority? = null) : ChangeSentence
 
-    data object PriorityRemoved : ChangeSentence
+    data class PriorityRemoved(val was: Priority? = null) : ChangeSentence
 
     data class Tagged(val names: List<String>) : ChangeSentence
 
@@ -122,10 +126,11 @@ object ChangeSentences {
         "archived" -> listOf(if (line.to == TRUE) ChangeSentence.Archived else ChangeSentence.Restored)
         "is_task" -> listOf(if (line.to == TRUE) ChangeSentence.MadeTask else ChangeSentence.MadeNote)
         "due_at", "due" ->
-            listOf(line.to?.let { ChangeSentence.DueChanged(dayOf(it, zone)) } ?: ChangeSentence.DueRemoved)
+            listOf(dueSentence(line, zone))
         "snoozed_until" -> listOf(line.to?.let { ChangeSentence.Snoozed(dayOf(it, zone)) } ?: ChangeSentence.Woken)
         "priority" -> listOf(
-            line.to?.let { ChangeSentence.PriorityChanged(Priority.parse(it)) } ?: ChangeSentence.PriorityRemoved
+            line.to?.let { ChangeSentence.PriorityChanged(Priority.parse(it), Priority.parse(line.from)) }
+                ?: ChangeSentence.PriorityRemoved(Priority.parse(line.from))
         )
         "tags" -> tagSentences(line)
         "project_id" ->
@@ -136,6 +141,12 @@ object ChangeSentences {
         "plan" -> listOf(planSentence(line.to))
         "done_at" -> emptyList()
         else -> listOf(ChangeSentence.Edited)
+    }
+
+    private fun dueSentence(line: DiffLine, zone: ZoneId): ChangeSentence {
+        val before = line.from?.let { dayOf(it, zone) }
+        val after = line.to ?: return ChangeSentence.DueRemoved(before)
+        return ChangeSentence.DueChanged(dayOf(after, zone), before, first = line.from == null)
     }
 
     /** A plan is stored as `{"day": "2026-12-08", "evening": false}`; its JSON text arrives here. */
@@ -176,16 +187,16 @@ object ChangeSentences {
     private fun isTaskOnly(sentence: ChangeSentence): Boolean = when (sentence) {
         ChangeSentence.MarkedDone,
         ChangeSentence.Reopened,
-        ChangeSentence.DueRemoved,
         ChangeSentence.Woken,
-        ChangeSentence.PriorityRemoved,
         ChangeSentence.MadeTask,
         ChangeSentence.AssigneeChanged,
         ChangeSentence.WaitsOnAdded,
         ChangeSentence.WaitsOnRemoved,
         is ChangeSentence.DueChanged,
+        is ChangeSentence.DueRemoved,
         is ChangeSentence.Snoozed,
         is ChangeSentence.PriorityChanged,
+        is ChangeSentence.PriorityRemoved,
         is ChangeSentence.RepeatChanged,
         is ChangeSentence.PlanChanged -> true
         else -> false

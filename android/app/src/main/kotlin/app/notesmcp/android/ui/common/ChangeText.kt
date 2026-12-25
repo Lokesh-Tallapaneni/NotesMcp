@@ -45,17 +45,15 @@ fun ChangeSentence.text(): String = when (this) {
     ChangeSentence.MarkedDone -> stringResource(R.string.change_marked_done)
     ChangeSentence.Reopened -> stringResource(R.string.change_reopened)
     is ChangeSentence.DueChanged ->
-        day?.let { stringResource(R.string.change_due_changed_to, dayText(it)) }
-            ?: stringResource(R.string.change_due_changed)
-    ChangeSentence.DueRemoved -> stringResource(R.string.change_due_removed)
+        if (from != null && from != day) said(from, day) { dayText(it) } else said(day) { dayText(it) }
+    is ChangeSentence.DueRemoved -> said(was) { dayText(it) }
     is ChangeSentence.Snoozed ->
         day?.let { stringResource(R.string.change_snoozed_until, dayText(it)) }
             ?: stringResource(R.string.change_snoozed)
     ChangeSentence.Woken -> stringResource(R.string.change_woken)
     is ChangeSentence.PriorityChanged ->
-        level?.let { stringResource(R.string.change_priority_set, stringResource(it.labelRes())) }
-            ?: stringResource(R.string.change_priority_changed)
-    ChangeSentence.PriorityRemoved -> stringResource(R.string.change_priority_removed)
+        said(from, level) { stringResource(it.labelRes()) }
+    is ChangeSentence.PriorityRemoved -> said(was) { stringResource(it.labelRes()) }
     is ChangeSentence.Tagged ->
         if (names.isEmpty()) {
             stringResource(R.string.change_tagged)
@@ -71,6 +69,33 @@ fun ChangeSentence.text(): String = when (this) {
     is ChangeSentence.RepeatChanged -> stringResource(repeatRes(repeats))
     is ChangeSentence.PlanChanged -> planText(this)
     else -> stringResource(plainRes())
+}
+
+/** [valueRes] filled with the value before and the one after, or the only one known, as [name] says them. */
+@Composable
+private fun <T : Any> ChangeSentence.said(first: T?, second: T? = null, name: @Composable (T) -> String): String {
+    val known = listOfNotNull(first, second).map { name(it) }
+    return stringResource(valueRes(), known.firstOrNull().orEmpty(), known.getOrNull(1).orEmpty())
+}
+
+/** The words of a due or priority change: they name what was there before when it is known and differs. */
+internal fun ChangeSentence.valueRes(): Int = when (this) {
+    is ChangeSentence.DueChanged -> when {
+        day == null -> R.string.change_due_changed
+        first -> R.string.change_due_set
+        from != null && from != day -> R.string.change_due_changed_from_to
+        // Only the time moved, or the old date could not be read.
+        else -> R.string.change_due_changed_to
+    }
+    is ChangeSentence.DueRemoved -> if (was == null) R.string.change_due_removed else R.string.change_due_removed_was
+    is ChangeSentence.PriorityChanged -> when {
+        level == null -> R.string.change_priority_changed
+        from == null -> R.string.change_priority_set
+        else -> R.string.change_priority_changed_from_to
+    }
+    is ChangeSentence.PriorityRemoved ->
+        if (was == null) R.string.change_priority_removed else R.string.change_priority_removed_was
+    else -> plainRes()
 }
 
 private fun repeatRes(repeats: Boolean?): Int = when (repeats) {
@@ -120,11 +145,11 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.MarkedDone -> R.string.change_group_marked_done
     ChangeSentence.Reopened -> R.string.change_group_reopened
     is ChangeSentence.DueChanged -> R.string.change_group_due_changed
-    ChangeSentence.DueRemoved -> R.string.change_group_due_removed
+    is ChangeSentence.DueRemoved -> R.string.change_group_due_removed
     is ChangeSentence.Snoozed -> R.string.change_group_snoozed
     ChangeSentence.Woken -> R.string.change_group_woken
     is ChangeSentence.PriorityChanged -> R.string.change_group_priority_changed
-    ChangeSentence.PriorityRemoved -> R.string.change_group_priority_removed
+    is ChangeSentence.PriorityRemoved -> R.string.change_group_priority_removed
     is ChangeSentence.Tagged -> R.string.change_group_tagged
     is ChangeSentence.Untagged -> R.string.change_group_untagged
     ChangeSentence.MovedToProject -> R.string.change_group_moved_to_project

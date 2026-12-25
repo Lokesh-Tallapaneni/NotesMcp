@@ -53,7 +53,7 @@ class ChangeSentencesTest {
     @Test
     fun `a due change names the day in the server zone`() {
         val sentence = of("set_due", DiffLine("due_at", null, "2026-11-27T17:00:00+05:30")).single()
-        assertEquals(ChangeSentence.DueChanged(LocalDate.of(2026, 11, 27)), sentence)
+        assertEquals(ChangeSentence.DueChanged(LocalDate.of(2026, 11, 27), first = true), sentence)
     }
 
     @Test
@@ -64,13 +64,29 @@ class ChangeSentencesTest {
 
     @Test
     fun `clearing due and snooze reads as removed and woken`() {
-        assertEquals(listOf(ChangeSentence.DueRemoved), of("set_due", DiffLine("due", "2026-11-20", null)))
+        assertEquals(
+            listOf(ChangeSentence.DueRemoved(LocalDate.of(2026, 11, 20))),
+            of("set_due", DiffLine("due", "2026-11-20", null))
+        )
         assertEquals(listOf(ChangeSentence.Woken), of("unsnooze", DiffLine("snoozed_until", "2026-11-20", null)))
     }
 
     @Test
+    fun `a moved due date and a changed priority name what they were before`() {
+        val moved = of("set_due", DiffLine("due_at", "2026-12-30T00:00:00Z", "2027-01-10T00:00:00Z")).single()
+        assertEquals(ChangeSentence.DueChanged(LocalDate.of(2027, 1, 10), LocalDate.of(2026, 12, 30)), moved)
+        assertEquals(
+            ChangeSentence.PriorityChanged(Priority.HIGH, Priority.LOW),
+            of("set_priority", DiffLine("priority", "low", "high")).single()
+        )
+    }
+
+    @Test
     fun `an unreadable date keeps the sentence without a day`() {
-        assertEquals(listOf(ChangeSentence.DueChanged(null)), of("set_due", DiffLine("due_at", null, "soon")))
+        assertEquals(
+            listOf(ChangeSentence.DueChanged(null, first = true)),
+            of("set_due", DiffLine("due_at", null, "soon"))
+        )
     }
 
     @Test
@@ -93,7 +109,10 @@ class ChangeSentencesTest {
             listOf(ChangeSentence.PriorityChanged(Priority.HIGH)),
             of("set_priority", DiffLine("priority", null, "high"))
         )
-        assertEquals(listOf(ChangeSentence.PriorityRemoved), of("set_priority", DiffLine("priority", "high", null)))
+        assertEquals(
+            listOf(ChangeSentence.PriorityRemoved(Priority.HIGH)),
+            of("set_priority", DiffLine("priority", "high", null))
+        )
         assertEquals(listOf(ChangeSentence.MovedToProject), of("set_project", DiffLine("project_id", null, "p1")))
         assertEquals(listOf(ChangeSentence.RemovedFromProject), of("set_project", DiffLine("project_id", "p1", null)))
         assertEquals(listOf(ChangeSentence.MovedUnder), of("set_parent", DiffLine("parent_id", null, "i1")))

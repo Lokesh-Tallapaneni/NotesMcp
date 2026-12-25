@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.RecordRuleError
@@ -310,5 +311,68 @@ class RecordFormViewModelTest {
         val state = model("r1", AppResult.Success(broken)).state.value
         assertEquals(mapOf("title" to "Title can have at most 5 characters."), state.fieldErrors)
         assertEquals("Budget is not a field of this type.", state.formMessage)
+    }
+
+    private fun formIn(handle: SavedStateHandle, load: AppResult<RecordDetail>, from: FakeEditor = editor) =
+        RecordFormViewModel(from, "p1", "Job", "r1", savedState = handle) { load }
+
+    /** What the system hands the next process: the same keys and values in a new handle. */
+    private fun afterProcessDeath(handle: SavedStateHandle) =
+        SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })
+
+    @Test
+    fun `typed values and picks come back after the app is killed, still counted as unsaved`() {
+        val handle = SavedStateHandle()
+        val before = formIn(handle, AppResult.Success(detail()))
+        before.edit(listOf("title"), FieldInput.Text("Backend lead"))
+        before.edit(listOf("company"), FieldInput.Picked(listOf(RecordRef("c2", "Globex"))))
+        val after = formIn(afterProcessDeath(handle), AppResult.Success(detail())).state.value
+        assertEquals(FieldInput.Text("Backend lead"), after.inputs["title"])
+        assertEquals(FieldInput.Picked(listOf(RecordRef("c2", "Globex"))), after.inputs["company"])
+        assertTrue(after.changed)
+    }
+
+    @Test
+    fun `a form brought back keeps the version it was typed on, so a change made meanwhile is a conflict`() {
+        val handle = SavedStateHandle()
+        formIn(handle, AppResult.Success(detail().copy(updatedAt = "v1")))
+            .edit(listOf("title"), FieldInput.Text("Backend lead"))
+        val after = formIn(afterProcessDeath(handle), AppResult.Success(detail().copy(updatedAt = "v2")))
+        after.submit()
+        assertEquals("v1", editor.sent.single().second?.updatedAt)
+    }
+
+    @Test
+    fun `a form that cannot be read again after the app is killed still counts as unsaved`() {
+        val handle = SavedStateHandle()
+        formIn(handle, AppResult.Success(detail())).edit(listOf("title"), FieldInput.Text("Backend lead"))
+        val after = formIn(afterProcessDeath(handle), AppResult.Failure(AppError.Offline))
+        assertTrue(after.state.value.changed)
+    }
+
+    @Test
+    fun `a saved form leaves nothing typed behind`() {
+        val handle = SavedStateHandle()
+        val model = formIn(handle, AppResult.Success(detail()))
+        model.edit(listOf("title"), FieldInput.Text("Backend lead"))
+        model.submit()
+        assertFalse(model.state.value.changed)
+        assertFalse(formIn(afterProcessDeath(handle), AppResult.Success(detail())).state.value.changed)
+    }
+
+    @Test
+    fun `an edit sends only the fields the person changed`() {
+        val model = model("r1")
+        model.edit(listOf("title"), FieldInput.Text("Backend lead"))
+        model.submit()
+        assertEquals(mapOf("title" to FieldInput.Text("Backend lead")), editor.sent.single().first)
+    }
+
+    @Test
+    fun `a required field left as it is stored is not called empty`() {
+        val model = model("r1")
+        model.edit(listOf("company"), FieldInput.Picked())
+        model.submit()
+        assertEquals(setOf("company"), editor.sent.single().first.keys)
     }
 }

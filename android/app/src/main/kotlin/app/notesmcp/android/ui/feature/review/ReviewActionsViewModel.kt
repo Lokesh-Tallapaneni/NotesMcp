@@ -32,6 +32,9 @@ sealed interface ReviewNotice {
     data class Failed(override val id: Long, val error: AppError) : ReviewNotice
 
     data class Unavailable(override val id: Long, val offline: Boolean) : ReviewNotice
+
+    /** A choice was made while an earlier one is still being sent. */
+    data class Busy(override val id: Long) : ReviewNotice
 }
 
 data class ReviewActionsUiState(
@@ -99,19 +102,23 @@ class ReviewActionsViewModel(
     /** What an Undo may take back: nothing when somebody else reviewed the change first. */
     private fun undoable(changeId: Long, done: Boolean) = if (done) listOf(changeId) else emptyList()
 
+    /** Why a dimmed choice cannot be made: one is still being sent, offline, or a key that can only view. */
     private fun unavailable(): ReviewNotice {
         val current = state.value
-        return ReviewNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        return if (current.canWrite && current.online && current.busy) {
+            ReviewNotice.Busy(nextNoticeId++)
+        } else {
+            ReviewNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        }
     }
 
     /** [notice] gets the toast's id and whether this review is the one that counted. */
     private fun run(notice: (Long, Boolean) -> ReviewNotice, call: suspend () -> AppResult<Unit>) {
         val current = state.value
-        if (!current.canWrite || !current.online) {
+        if (!current.canWrite || !current.online || current.busy) {
             local.update { it.copy(notice = unavailable()) }
             return
         }
-        if (current.busy) return
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = call()
