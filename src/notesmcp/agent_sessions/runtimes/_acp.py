@@ -326,7 +326,8 @@ class AcpRuntime:
             self._turn_ended = bool("".join(self._turn_text).strip())
         elif self._turn_ended and (kind == "tool_call" or _chunk_text(update, kind)):
             self._earlier.append("".join(self._turn_text).strip())
-            self._turn_text, self._turn_ended = [], False
+            # A message that turn sent does not stand for this prompt's answer.
+            self._turn_text, self._sent_to, self._turn_ended = [], set(), False
 
     def _report(self, progress: Progress) -> None:
         if self._progress is not None:

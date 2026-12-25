@@ -1,4 +1,4 @@
-"""Migrations 0071 and 0072 hand each agent's one session to one conversation.
+"""Migrations 0071, 0072 and 0086 hand each agent's one session to one conversation.
 
 Rows are written the way a pre-0071 server left them, then the migrations run again, as they
 would on an upgraded database.
@@ -103,3 +103,12 @@ async def test_rerunning_changes_nothing(cache: UnifiedCache) -> None:
     await _rerun(cache)
     await _rerun(cache)
     assert await _sessions(cache) == [("a1", "group:g1", "sess-a", 0)]
+
+
+async def test_an_agent_with_only_a_chat_with_another_agent_keeps_its_session_there(
+    cache: UnifiedCache,
+) -> None:
+    await _agent(cache, "a1", "nmcp_a", "sess-a")
+    await _chat(cache, "pair:nmcp_a|nmcp_b", "pair", ["nmcp_a", "nmcp_b"], T1)
+    await _rerun(cache)
+    assert await _sessions(cache) == [("a1", "pair:nmcp_a|nmcp_b", "sess-a", 0)]

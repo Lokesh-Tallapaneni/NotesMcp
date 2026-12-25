@@ -19,6 +19,9 @@ H = {"X-Requested-With": "NotesMCP"}
 TOOLS = {
     "list_record_types",
     "get_record_type",
+    "create_record_type",
+    "update_record_type",
+    "list_record_comments",
     "find_records",
     "write_record",
     "bulk_records",
@@ -173,3 +176,111 @@ async def _define_jobs(svc: Any) -> str:
     for name in ("Company", "Contact", "Job"):
         await record_types.define_type(svc, project, job_types()[name], author="tester")
     return project
+
+
+COMPANY = {
+    "name": "Company",
+    "purpose": "Companies I may work for",
+    "fields": [
+        {"name": "name", "kind": "text", "required": True},
+        {"name": "tier", "kind": "enum", "options": ["A", "B", "C"]},
+    ],
+    "key_fields": ["name"],
+    "summary_fields": ["name", "tier"],
+}
+JOB = {
+    "name": "Job",
+    "purpose": "Openings worth a look",
+    "fields": [
+        {"name": "title", "kind": "text", "required": True},
+        {"name": "company", "kind": "reference", "target_type": "Company", "required": True},
+    ],
+    "summary_fields": ["title", "company"],
+}
+
+
+async def test_an_agent_designs_linked_record_types_and_fills_them_over_mcp() -> None:
+    """Record types could only be defined on the web page or the HTTP route; an agent asked to
+    keep structured records could fill types but never make one."""
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    made = await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+    await mcp_call(server, "create_record_type", project_id=project, definition=JOB)
+    acme = await mcp_call(
+        server, "write_record", project_id=project, type_name="Company", values={"name": "Acme"}
+    )
+    job = await mcp_call(
+        server,
+        "write_record",
+        project_id=project,
+        type_name="Job",
+        values={"title": "Platform engineer", "company": acme["record"]["id"]},
+    )
+    assert job["created"] is True
+    # A field added later; then the type is switched to enforce its rules.
+    grown = {**COMPANY, "fields": [*COMPANY["fields"], {"name": "careers_url", "kind": "url"}]}
+    changed = await mcp_call(server, "update_record_type", type_id=made["id"], definition=grown)
+    assert changed["version"] == 2
+    enforced = await mcp_call(server, "update_record_type", type_id=made["id"], mode="enforce")
+    assert enforced["mode"] == "enforce"
+    described = await mcp_call(server, "get_record_type", project_id=project, type_name="Company")
+    assert "careers_url" in {f["name"] for f in described["fields"]}
+
+
+async def test_a_breaking_type_edit_over_mcp_needs_confirm_breaking() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    made = await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+    await mcp_call(
+        server, "write_record", project_id=project, type_name="Company", values={"name": "Acme"}
+    )
+    stricter = {
+        **COMPANY,
+        "fields": [*COMPANY["fields"], {"name": "size", "kind": "number", "required": True}],
+    }
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(server, "update_record_type", type_id=made["id"], definition=stricter)
+    assert refused.value.code == "confirm_required"
+    applied = await mcp_call(
+        server, "update_record_type", type_id=made["id"], definition=stricter, confirm_breaking=True
+    )
+    assert applied["version"] == 2
+
+
+async def test_a_type_another_type_points_at_cannot_be_archived_over_mcp() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    company = await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+    await mcp_call(server, "create_record_type", project_id=project, definition=JOB)
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(server, "update_record_type", type_id=company["id"], archived=True)
+    assert refused.value.code == "conflict"
+
+
+async def test_a_read_key_cannot_define_a_record_type() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    with acting_as(READER), pytest.raises(McpToolError):
+        await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+
+
+async def test_a_definition_with_another_change_is_refused_and_nothing_is_written() -> None:
+    """definition sent with archived for a type another type points at: the definition was
+    stored, then the archive refused, so the call failed but half of it stayed (CodeRabbit)."""
+    svc = await make_service()
+    server = await make_server(svc)
+    project = str((await svc.create_project("Job hunt")).id)
+    company = await mcp_call(server, "create_record_type", project_id=project, definition=COMPANY)
+    await mcp_call(server, "create_record_type", project_id=project, definition=JOB)
+    grown = {**COMPANY, "fields": [*COMPANY["fields"], {"name": "careers_url", "kind": "url"}]}
+    with pytest.raises(McpToolError) as refused:
+        await mcp_call(
+            server, "update_record_type", type_id=company["id"], definition=grown, archived=True
+        )
+    assert refused.value.code == "validation"
+    described = await mcp_call(server, "get_record_type", project_id=project, type_name="Company")
+    assert "careers_url" not in {f["name"] for f in described["fields"]}

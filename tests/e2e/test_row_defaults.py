@@ -43,7 +43,7 @@ def _rows(world: World, project_id: str) -> dict[str, Any]:  # noqa: F811
         phone.goto(f"{world.base_url}/tasks")
         task = phone.locator(".task[data-id]", has_text="Undated chore").first
         expect(task).to_be_visible()
-        out["phone due"] = task.locator(".t-due").inner_text()
+        out["phone due"] = task.locator(".t-due").text_content()
         browser.close()
     return out
 

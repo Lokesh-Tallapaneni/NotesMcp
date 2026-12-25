@@ -51,7 +51,16 @@ class ProjectLabelRuleTest {
 
     @Test
     fun `paths and breadcrumbs are joined only by the label helper`() {
-        val offenders = uiFiles.filter { it.text.contains("ProjectTree.SEPARATOR") }
+        // Passing the separator to fold a long path for display is fine; building a path with it is not.
+        val joins =
+            Regex(
+                listOf(
+                    """joinToString\(\s*ProjectTree\.SEPARATOR""",
+                    """\+\s*ProjectTree\.SEPARATOR""",
+                    """ProjectTree\.SEPARATOR\s*\+"""
+                ).joinToString("|")
+            )
+        val offenders = uiFiles.filter { joins.containsMatchIn(it.text) }
         assertTrue("use ProjectTree.label: ${offenders.map { it.name }}", offenders.isEmpty())
     }
 }

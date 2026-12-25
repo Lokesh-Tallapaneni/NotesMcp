@@ -84,7 +84,7 @@ async def test_notes_edit_as_they_read_save_as_you_type_and_undo(seeded: Seeded)
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _flow(seeded, str(first.id), str(second.id))
     )
-    assert out["edit_button"] == 0 and out["save_cancel"] == 0
+    assert out["edit_button"] == 1 and out["save_cancel"] == 0
     assert out["autosaved"] == "Alpha beta"
     assert out["ctrl_s"] == "Alpha beta gamma"
     assert out["after_undo"] == "Alpha"

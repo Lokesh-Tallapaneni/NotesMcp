@@ -27,7 +27,6 @@ def _agenda(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/upcoming")
         page.locator("[data-cal-mode='week']").click()
         cell_chips = page.locator(".cal-chip", has_text="Week pile")
-        # Month (the first view) shows three a day; Week, once drawn, shows all five.
         expect(page.locator("[data-cal-mode='week']")).to_have_attribute("aria-pressed", "true")
         expect(cell_chips).to_have_count(5)
         out["week_chips"] = cell_chips.count()
@@ -35,11 +34,15 @@ def _agenda(seeded: Seeded) -> dict[str, Any]:
         page.locator("[data-cal-mode='agenda']").click()
         rows = page.locator("#cal .cal-agenda .row", has_text="Agenda done")
         expect(rows).to_have_count(1)
-        out["side_list"] = page.get_by_role("heading", name="Next 14 days").count()
         page.get_by_role("button", name="Complete: Agenda done").click()
         expect(page.locator(".toast.show", has_text="Agenda done")).to_contain_text("Completed")
         expect(rows).to_have_count(0)
-        page.get_by_role("button", name="Reschedule: Agenda move").click()
+        # The row menu offers the day; a finished row hands the keyboard to the next one.
+        out["focus_moved_on"] = page.evaluate(
+            "!!document.activeElement.closest('.cal-agenda .row')"
+        )
+        page.get_by_role("button", name="Actions for Agenda move").click()
+        page.get_by_role("menuitem", name="Pick a date").click()
         menu = page.locator("#date-menu")
         expect(menu).to_be_visible()
         menu.locator(".dp-day:not(.out)").nth(20).click()
@@ -58,4 +61,30 @@ async def test_agenda_rows_complete_and_reschedule_and_week_shows_every_task(
         await seeded.svc.add_item(title=f"Week pile {n}", is_task=True, due_at=datetime.now(UTC))
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agenda(seeded))
     assert out["week_chips"] == 5 and out["week_more"] == 0
-    assert out["side_list"] == 0
+    assert out["focus_moved_on"] is True
+
+
+def _views(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        pressed = page.locator("[data-cal-mode][aria-pressed=true]")
+        page.goto(f"{seeded.base_url}/upcoming")
+        expect(page.locator(".cal-agenda")).to_be_visible()
+        out: dict[str, Any] = {"first": pressed.inner_text()}
+        out["days"] = page.locator(".ag-date").first.inner_text().split("\n")[0]
+        out["shown_once"] = page.get_by_role("link", name="Said once").count()
+        page.locator("[data-cal-mode=week]").click()
+        expect(page.locator(".cal-grid")).to_be_visible()
+        page.goto(f"{seeded.base_url}/upcoming")
+        expect(page.locator(".cal-grid")).to_be_visible()
+        out["again"] = pressed.inner_text()
+        browser.close()
+    return out
+
+
+async def test_upcoming_opens_on_the_agenda_then_the_way_it_was_left(seeded: Seeded) -> None:
+    noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+    await seeded.svc.add_item(title="Said once", is_task=True, due_at=noon)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _views(seeded))
+    assert out == {"first": "Agenda", "days": "Today", "shown_once": 1, "again": "Week"}

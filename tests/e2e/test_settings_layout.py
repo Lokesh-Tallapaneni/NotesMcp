@@ -28,12 +28,13 @@ def _layout(server: Server) -> dict[str, dict[str, bool]]:
             tabs = page.locator("#tabs .tab")
             tabs.first.wait_for()
             first, second = tabs.nth(0).bounding_box(), tabs.nth(1).bounding_box()
+            assert first and second
             pane = page.locator("#pane").bounding_box()
-            assert first and second and pane
             out[name] = {
                 "stacked": second["y"] > first["y"] + first["height"] - 2
                 and abs(second["x"] - first["x"]) < 2,
-                "pane_right": pane["x"] > first["x"] + first["width"] - 2,
+                "pane_shown": page.locator("#pane").is_visible(),
+                "pane_right": bool(pane and pane["x"] > first["x"] + first["width"] - 2),
                 "no_overflow": bool(
                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 ),
@@ -42,13 +43,13 @@ def _layout(server: Server) -> dict[str, dict[str, bool]]:
     return out
 
 
-async def test_settings_nav_is_vertical_when_wide_and_horizontal_when_narrow(
+async def test_settings_sections_stand_beside_the_page_when_wide_and_alone_when_narrow(
     locked: Server,  # noqa: F811
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _layout(locked))
-    assert out["wide"] == {"stacked": True, "pane_right": True, "no_overflow": True}
-    assert out["narrow"]["stacked"] is False and out["narrow"]["pane_right"] is False
-    assert out["narrow"]["no_overflow"] is True
+    beside = {"stacked": True, "pane_shown": True, "pane_right": True, "no_overflow": True}
+    assert out["wide"] == beside
+    assert out["narrow"] == {**beside, "pane_shown": False, "pane_right": False}
 
 
 def _live_keys(server: Server) -> dict[str, object]:
@@ -113,7 +114,7 @@ def _kind_selector(server: Server) -> dict[str, object]:
         page.get_by_role("button", name="Create key").click()
         row = page.locator("tr", has_text="my-phone")
         row.wait_for()
-        out["row_kind"] = row.locator("td").nth(2).inner_text()
+        out["row_kind"] = row.locator("td").nth(1).inner_text()
         out["api_kind"] = page.evaluate(
             "fetch('/api/v1/api-keys').then(r => r.json())"
             ".then(d => d.items.find(k => k.label === 'my-phone').kind)"
@@ -131,7 +132,7 @@ async def test_the_keys_tab_mints_a_person_key_from_the_kind_choice(
         "An app I use myself\nLike your phone. Its changes apply directly and count as yours.",
     ]
     assert out["default"] == "agent" and float(str(out["smallest_px"])) >= 12
-    assert out["row_kind"] == "Person app" and out["api_kind"] == "person"
+    assert str(out["row_kind"]).endswith("Your app") and out["api_kind"] == "person"
 
 
 def _data_pane(server: Server) -> dict[str, object]:
@@ -146,11 +147,9 @@ def _data_pane(server: Server) -> dict[str, object]:
         link = page.locator("#export-link")
         link.wait_for()
         out["href"] = link.get_attribute("href")
-        out["retention_shown"] = (
-            page.locator("#server-config dt", has_text="Retention").count() == 1
-        )
+        out["retention_shown"] = page.locator("#server-config dt", has_text="Archive").count() == 1
         out["config_terms"] = page.locator("#server-config dt").all_inner_texts()
-        out["headings"] = page.locator("#pane h2").all_inner_texts()
+        out["headings"] = page.locator("#pane h3").all_inner_texts()
         out["export_lede_words"] = len(page.locator("#export-lede").inner_text().split())
         more = page.locator("#pane details", has_text="What is included")
         out["detail_folded"] = more.get_attribute("open") is None
@@ -169,8 +168,8 @@ async def test_the_data_tab_offers_a_json_export_download(locked: Server) -> Non
     # One sentence on Export, the detail folded; the read-only settings in one list.
     assert out["export_lede_words"] <= 15 and out["detail_folded"] is True, out
     assert out["detail_names_backup"] is True, out
-    assert out["config_terms"] == ["Time zone", "Database", "Retention"], out
-    assert out["headings"][:2] == ["Export", "Server configuration"], out
+    assert out["config_terms"] == ["Time zone", "Database", "Archive"], out
+    assert out["headings"][0] == "This server", out
     assert str(out["filename"]).startswith("notesmcp-export-") and str(out["filename"]).endswith(
         ".json"
     )
@@ -260,15 +259,15 @@ async def test_the_keys_tab_lists_keys_first_and_creates_one_in_a_dialog(
     locked: Server,  # noqa: F811
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keys_first(locked))
-    assert out["pane_heading"] == "Your keys" and out["form_before"] == 0, out
+    assert out["pane_heading"] == "API keys" and out["form_before"] == 0, out
     assert "No keys yet" in str(out["empty"]), out
     assert out["order"] == [
-        "What is it for?",
-        "What may it do?",
         "Name",
-        "Expires",
+        "Who uses it?",
+        "What may it do?",
         "Limit to some projects or actions",
+        "Expires",
     ], out
-    assert out["focused"] == "kind" and out["limits_open"] is None, out
+    assert out["focused"] == "label" and out["limits_open"] is None, out
     assert out["limits_hidden_for_everything"] is True, out
     assert out["token_before_list"] and out["copy_focused"] is True, out

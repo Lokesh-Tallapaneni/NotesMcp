@@ -45,7 +45,8 @@ def test_start_at_sign_in_refuses_a_word_for_enabled(
 
 
 def test_no_route_takes_a_plain_bool_from_the_body() -> None:
-    # Flag + read_flag is the one spelling: a body bool is published and checked the same way.
+    # Flag (optional) or RequiredFlag is the one spelling: a StrictBool, so Veloce publishes it as
+    # a boolean and refuses anything but a JSON true or false.
     found = [
         f"{path.name}:{n}"
         for path in sorted(SRC.glob("*.py"))

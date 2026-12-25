@@ -232,3 +232,20 @@ def test_runtimes_route(server: Server) -> None:
     runtimes = server.local.get(f"{P}/runtimes", headers=H).json()["items"]
     assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
     assert all(isinstance(r["available"], bool) for r in runtimes)
+
+
+@pytest.mark.parametrize("mode", ["read-only", "edit"])
+def test_an_agent_that_runs_commands_without_asking_is_added_only_on_this_computer(
+    server: Server, mode: str
+) -> None:
+    body = {
+        "name": "Phone",
+        "runtime": "hermes",
+        "workdir": str(server.folder),
+        "permission_mode": mode,
+    }
+    r = server.remote.post(P, json=body, headers=server.token())
+    assert (r.status_code, r.json()["code"]) == (403, "local_only")
+    assert "add an agent that runs commands without asking" in r.json()["message"]
+    assert server.local.get(P, headers=H).json()["items"] == []
+    assert server.local.post(P, json=body, headers=H).status_code == 201

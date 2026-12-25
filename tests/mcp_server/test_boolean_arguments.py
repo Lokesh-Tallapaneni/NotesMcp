@@ -60,7 +60,7 @@ async def test_update_item_takes_a_json_boolean_and_refuses_a_word() -> None:
         with pytest.raises(McpToolError) as refused:
             await mcp_call(server, "update_item", item_id=item["id"], done=value)
         assert refused.value.code == "validation"
-        assert "done" in refused.value.message and "true or false" in refused.value.message
+        assert "done" in refused.value.message and "boolean" in refused.value.message
 
 
 @pytest.mark.parametrize("value", ["true", "yes", 1, 0])

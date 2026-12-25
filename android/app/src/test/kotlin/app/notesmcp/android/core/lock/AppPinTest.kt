@@ -2,6 +2,9 @@ package app.notesmcp.android.core.lock
 
 import app.notesmcp.android.FixedClock
 import java.time.Duration
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -25,7 +28,10 @@ class AppPinTest {
     fun `only the hash is kept, never the PIN`() {
         pin.set("4821")
         val kept = store.record!!
-        assertFalse(kept.hash.contains("4821"))
+        // Derived again from the kept salt: a random hash may contain "4821" by chance, so no substring check.
+        val spec = PBEKeySpec("4821".toCharArray(), Base64.getDecoder().decode(kept.salt), 120_000, 256)
+        val expected = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        assertEquals(Base64.getEncoder().encodeToString(expected), kept.hash)
         assertNotEquals("4821", kept.hash)
         assertTrue(pin.isSet)
     }
@@ -64,5 +70,18 @@ class AppPinTest {
         pin.set("4821")
         pin.clear()
         assertFalse(pin.isSet)
+    }
+
+    @Test
+    fun `a try count that cannot be saved never crashes the check`() {
+        pin.set("4821")
+        val failing = object : PinStore {
+            override fun read(): PinRecord? = store.record
+
+            override fun write(record: PinRecord?): Unit = throw java.io.IOException("disk full")
+        }
+        val checking = AppPin(failing, clock)
+        assertEquals(PinCheck.Right, checking.check("4821"))
+        assertTrue(checking.check("0000") is PinCheck.Wrong)
     }
 }

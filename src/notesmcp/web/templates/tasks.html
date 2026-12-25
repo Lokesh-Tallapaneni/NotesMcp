@@ -2,16 +2,14 @@
 {% from "_macros.html" import page_head, view_dialog with context %}
 {% block page %}tasks{% endblock %}
 {% block content %}
-{% call page_head("Tasks") %}
-  <div class="hstack desk-actions"><button type="button" class="btn" id="save-view">Save view</button></div>
-{% endcall %}
+{{ page_head("Tasks") }}
 
 <div id="cell-chip" class="hstack wrap u-mb-8" hidden></div>
 <div class="tabs ink s-99fb937" role="tablist" aria-label="Task views" id="tabs"></div>
 
 {#- Search, then Filter (what is listed) and Display (how it is shown); a phone opens both in one sheet. #}
 <div class="s-aed5bfb filter-bar">
-  <input class="field s-3d7a598" id="filter" type="search" placeholder="Search title, #tag, project or assignee" aria-label="Search tasks">
+  <input class="field s-3d7a598" id="filter" type="search" placeholder="Search tasks" title="Search title, #tag, project or assignee" aria-label="Search tasks">
   <div class="pop-anchor">
     <button type="button" class="btn" id="open-filter" aria-haspopup="true" aria-expanded="false" aria-controls="filter-pop">Filter<span class="btn-n" id="filter-n"></span></button>
     <div id="filter-pop" class="menu pop-panel" role="dialog" aria-label="Filter" hidden>
@@ -41,6 +39,7 @@
       <div class="sheet-sec"><h3>Order</h3><div id="order-opts"></div></div>
     </div>
   </div>
+  <button type="button" class="btn quiet" id="save-view">Save view</button>
 </div>
 
 <div class="bulkbar" id="bulk" hidden>
@@ -56,15 +55,13 @@
 </div>
 
 <div id="task-board" hidden></div>
-<div class="cols no-peek" id="task-cols">
-  <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %} u-clip" aria-label="Task list">
-    <div class="task task-head s-010f5b3" aria-hidden="true">
-      <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span class="t-due">Due</span><span class="t-src">Source</span>
-    </div>
+<div class="task-cols" id="task-cols">
+  <div class="peek-dock"><aside class="panel task-peek" id="peek" aria-label="Task" hidden></aside></div>
+  <section class="panel task-list" aria-label="Task list">
     <div id="list"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
   </section>
-  <aside class="panel peek" id="peek" aria-label="Peek"><p class="muted">Select a task to peek. <kbd>Space</kbd></p></aside>
 </div>
+<p class="meta key-legend" id="task-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>X</kbd> complete · <kbd>Space</kbd> peek · <kbd>Enter</kbd> open · <button type="button" class="link" data-open-keymap>All shortcuts <kbd>?</kbd></button></p>
 
 {{ view_dialog("Keeps the current tab, filters, grouping and order under a name.", "Checkout this sprint") }}
 <dialog id="sheet" class="sheet" aria-label="Filter and display">
@@ -73,17 +70,11 @@
   <div id="sheet-body"></div>
 </dialog>
 
-{#- Below 1200 px the peek has no column beside the list, so a tapped task opens here, over it. #}
+{#- Below 1200 px a tapped task opens here, as a sheet over the list. #}
 <dialog id="peek-sheet" class="sheet peek-sheet" aria-label="Task">
   <div class="grab" aria-hidden="true"></div>
   <div id="peek-sheet-body"></div>
 </dialog>
 
-{#- Shown until a row key has been used once; after that one button leads to the full list (?). #}
-<button type="button" class="btn quiet keys-btn" data-open-keymap hidden><kbd>?</kbd> Keyboard shortcuts</button>
-<div class="hints" id="task-keys" aria-label="Keyboard shortcuts">
-  <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> done</span><span><kbd>Shift</kbd> <kbd>X</kbd> select</span><span><kbd>E</kbd> archive</span>
-  <span><kbd>H</kbd> snooze</span><span><kbd>Space</kbd> peek</span><span><kbd>↵</kbd> open</span><span><kbd>C</kbd> new item</span><span><kbd data-mod="K">Ctrl K</kbd> search</span>
-</div>
 {% endblock %}
 {% block scripts %}<script src="/static/board.js?v={{ asset_v }}"></script><script src="/static/taskboard.js?v={{ asset_v }}"></script><script src="/static/tasks.js?v={{ asset_v }}"></script>{% endblock %}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -267,3 +268,33 @@ async def test_post_and_reply_lookups_use_an_index(cache: UnifiedCache) -> None:
         async with conn.execute("EXPLAIN QUERY PLAN " + sql) as cur:
             plan = " ".join(str(row[3]) for row in await cur.fetchall())
         assert "USING INDEX" in plan, (sql, plan)
+
+
+async def test_unread_chat_rows_leave_out_skipped_chats_before_the_limit(
+    cache: UnifiedCache,
+) -> None:
+    busy = await cache.agents.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
+    free = await cache.agents.ensure_pair_chat("amy", "bob", mode="auto", now=NOW)
+    await _post(cache, busy.id, ["amy"], from_prefix="zed", body="first")
+    await _post(cache, busy.id, ["amy"], from_prefix="zed", body="second")
+    kept = await _post(cache, free.id, ["amy"], from_prefix="bob", body="now")
+    # A chat already answering could otherwise fill the page and hide every other chat.
+    rows = await cache.agents.list_unread_chat_rows("amy", limit=1, skip=[busy.id])
+    assert [r.id for r in rows] == kept
+
+
+async def test_the_turn_at_a_moment_is_looked_up_within_its_chat(cache: UnifiedCache) -> None:
+    agent = await cache.agents.add_managed_agent(
+        agent_id="ag-amy", name="Amy", runtime="claude", workdir="/work",
+        permission_mode="read-only", key_prefix="amy", settings={},
+    )  # fmt: skip
+    one = await cache.agents.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
+    two = await cache.agents.ensure_pair_chat("amy", "bob", mode="auto", now=NOW)
+    [first] = await _post(cache, one.id, ["amy"], from_prefix="zed")
+    [second] = await _post(cache, two.id, ["amy"], from_prefix="bob")
+    turn = await cache.agents.add_agent_turn(agent.id, message_id=first, peer="zed", attempt=1)
+    # A later turn in another chat overlaps it: answers run in each chat at once.
+    await cache.agents.add_agent_turn(agent.id, message_id=second, peer="bob", attempt=1)
+    moment = datetime.now(UTC).isoformat()
+    found = await cache.agents.find_agent_turn_at(agent.id, moment, chat_id=one.id)
+    assert found is not None and found.id == turn.id

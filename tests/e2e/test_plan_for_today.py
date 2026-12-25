@@ -36,8 +36,8 @@ def _flow(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
         out["planned"] = page.locator("#planned").inner_text()
         out["evening"] = page.locator("#evening").inner_text()
         out["heads"] = [
-            page.locator("#h-planned").inner_text(),
-            page.locator("#h-evening").inner_text(),
+            page.locator("#h-planned").inner_text().split("\n")[0],
+            page.locator("#h-evening").inner_text().split("\n")[0],
         ]
         # take the first back off Today
         page.goto(f"{seeded.base_url}/item/{first}")

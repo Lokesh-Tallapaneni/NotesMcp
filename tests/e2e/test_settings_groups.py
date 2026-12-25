@@ -19,8 +19,8 @@ pytestmark = pytest.mark.e2e
 GROUPS = {
     "Account": ["Profile", "Appearance", "Reminders"],
     "Connections": ["Sources", "MCP server", "Webhooks"],
-    "Security": ["Network", "Sign-in", "API keys", "Master key"],
-    "System": ["Data", "Agents"],
+    "Security": ["Sign-in", "Network", "API keys", "Master key"],
+    "System": ["Agents", "Data"],
 }
 
 
@@ -53,7 +53,7 @@ def _flow(server: Server) -> dict[str, Any]:
         page.get_by_role("tab", name="Reminders").press("ArrowDown")
         out["after_arrow"] = page.locator('#tabs [role="tab"][aria-selected="true"]').inner_text()
         page.get_by_role("tab", name="Appearance").click()
-        expect(page.locator("#pane").get_by_role("heading", name="Theme")).to_be_visible()
+        expect(page.locator("#pane").get_by_role("group", name="Theme")).to_be_visible()
         out["name_in_appearance"] = page.locator("#pane #me-form").count()
         page.get_by_role("tab", name="Sign-in").click()
         expect(page.locator("#pane #access-form")).to_be_visible()
@@ -70,13 +70,7 @@ def _flow(server: Server) -> dict[str, Any]:
         )
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         _sign_in(phone, server)
-        out["phone_heads_hidden"] = phone.evaluate(
-            "[...document.querySelectorAll('#tabs .tab-group-h')].every(h => !h.offsetParent)"
-        )
-        out["phone_one_line"] = phone.evaluate(
-            """() => { const t = [...document.querySelectorAll('#tabs [role="tab"]')];
-                return t.every(x => Math.abs(x.getBoundingClientRect().top - t[0].getBoundingClientRect().top) < 2); }"""
-        )
+        out["phone_heads"] = phone.locator("#tabs .tab-group-h:visible").all_inner_texts()
         out["phone_no_overflow"] = phone.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
@@ -87,12 +81,12 @@ def _flow(server: Server) -> dict[str, Any]:
 async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(locked))
     assert out["selected"] == "Profile" and out["url_tab"] == "profile"
-    assert out["password"] == 1, "the sign-in password is on Profile"
+    assert out["password"] == 0, "Profile holds the name; the password is on Sign-in"
     assert out["groups"] == [[k, v] for k, v in GROUPS.items()]
     assert out["tab_count"] == sum(len(tabs) for tabs in GROUPS.values())
     assert out["after_arrow"] == "Sources"
-    assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 0
-    assert out["phone_heads_hidden"] and out["phone_one_line"] and out["phone_no_overflow"]
+    assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 1
+    assert out["phone_heads"] == list(GROUPS) and out["phone_no_overflow"]
     assert out["mcp_cards_lined_up"], "Connect an AI tool lines up with Connect a phone"
 
 
@@ -104,7 +98,7 @@ def _agent_limits(server: Server) -> dict[str, Any]:
         _sign_in(page, server)
         page.get_by_role("tab", name="Agents").click()
         form = page.locator("#pane #agent-limits-form")
-        expect(form.get_by_role("heading", name="Agent conversations")).to_be_visible()
+        expect(form).to_be_visible()
         out["shown"] = [
             form.locator("[name=at_once]").input_value(),
             form.locator("[name=idle_minutes]").input_value(),

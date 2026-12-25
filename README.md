@@ -59,7 +59,7 @@ Settings load (later wins): defaults → `config.toml` in the config directory �
 
 - The config directory is `NOTESMCP_CONFIG_DIR` when set, otherwise `~/.config/notesmcp` on Linux, `~/Library/Application Support/notesmcp` on macOS and `%LOCALAPPDATA%\notesmcp` on Windows (`master.key` lives there too). Keys in `config.toml` are the setting names in lower case without the prefix, for example `web_port = 9000` or `timezone = "Asia/Kolkata"`. A missing file is fine; a file that is not valid TOML, an unknown key or a value of the wrong type stops startup with an error naming the file. Source credentials work the same way (`todoist_token = "..."` for `NOTESMCP_TODOIST_TOKEN`), and the environment, `.env` and `config.toml` all win over a value saved on the Settings page.
 - `.env` is read from the directory the process starts in. An MCP client that spawns `notesmcp` chooses that directory, so a stdio server reads whatever `.env` sits in the client's directory, or none. Put settings for stdio sessions in `config.toml` or in the client's `env` block. At startup the log names the `config.toml` and `.env` files it read (paths only).
-- `NOTESMCP_CONFIG_DIR` and `NOTESMCP_MASTER_KEY` are read from the environment only. The security switches (`NOTESMCP_REQUIRE_AUTH`, `NOTESMCP_TRUSTED_PROXIES`, `NOTESMCP_TRUST_PROXY_HEADERS`, `NOTESMCP_ALLOWED_HOSTS`, `NOTESMCP_ALLOW_UNAUTHENTICATED_API`, `NOTESMCP_DISABLE_GATING`) are settings like the others: `config.toml` (`require_auth = true`), `.env` and the environment all set them, and a value that is neither on nor off stops startup. The ones that widen who the server trusts, `NOTESMCP_TRUSTED_PROXIES`, `NOTESMCP_TRUST_PROXY_HEADERS`, `NOTESMCP_ALLOWED_HOSTS`, `NOTESMCP_ALLOW_UNAUTHENTICATED_API` and `NOTESMCP_DISABLE_GATING`, are read from the process environment only; in `.env` or `config.toml` they stop startup with a message saying so. `NOTESMCP_REQUIRE_AUTH` only narrows trust, so every source sets it.
+- `NOTESMCP_CONFIG_DIR` and `NOTESMCP_MASTER_KEY` are read from the environment only. Of the security switches, only `NOTESMCP_REQUIRE_AUTH` (it narrows trust) loads like any other setting: `config.toml` (`require_auth = true`), `.env` and the environment all set it. The five that widen who the server trusts, `NOTESMCP_TRUSTED_PROXIES`, `NOTESMCP_TRUST_PROXY_HEADERS`, `NOTESMCP_ALLOWED_HOSTS`, `NOTESMCP_ALLOW_UNAUTHENTICATED_API` and `NOTESMCP_DISABLE_GATING`, are read from the process environment only; in `.env` or `config.toml` they stop startup with a message saying so. A switch value that is neither on nor off stops startup.
 
 Common values:
 
@@ -86,7 +86,7 @@ NOTESMCP_SOURCES=local,github,notion,...      # which sources to wire up
 uv run notesmcp --web
 ```
 
-Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Profile** and choose a sign-in password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
+Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Sign-in** and choose a password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
 
 **Env still wins.** If a source's env var is set (e.g. `NOTESMCP_GITHUB_TOKEN`), it overrides the UI-stored value — handy for deployments or one-off rotations. The field shows `✅ env` in that case.
 
@@ -113,7 +113,7 @@ Settings › Webhooks (a person's admin key; agent keys are refused) sends this 
  "item": {"id": "...", "title": "Pay rent", "done": true, "...": "..."}, "changes": {"done": [false, true]}}
 ```
 
-with `X-NotesMCP-Event`, `X-NotesMCP-Delivery` and `X-NotesMCP-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, keyed by the secret shown once when the webhook is added (Settings can replace it). Delivery is at least once: a retry reuses the delivery id, so dedupe on `X-NotesMCP-Delivery`. One webhook gets its new events in the order they happened; a retried one can arrive after later events. A failure (no 2xx within 10 seconds; redirects are not followed) is retried after 1, 5, 15 and 30 minutes, and 10 failures in a row turn the webhook off with the reason; turning it on again sends what happened meanwhile. `item.deleted` has `item: null` and reaches only webhooks for every project. Receivers on this computer or its network are refused unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1`. `[hooks] deliver_webhooks = false` in `config.toml` stops delivery; `/metrics` reports `notesmcp_webhook_failures{webhook}`.
+with `X-NotesMCP-Event`, `X-NotesMCP-Delivery` and `X-NotesMCP-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, keyed by the secret shown once when the webhook is added (Settings can replace it). Delivery is at least once: a retry reuses the delivery id, so dedupe on `X-NotesMCP-Delivery` (during a Postgres handoff, `NOTESMCP_DATABASE_HANDOFF_WAIT_S`, the old and the new server can both send a delivery that was in flight). One webhook gets its new events in the order they happened; a retried one can arrive after later events. A failure (no 2xx within 10 seconds; redirects are not followed) is retried after 1, 5, 15 and 30 minutes, and 10 failures in a row turn the webhook off with the reason; turning it on again sends what happened meanwhile. `item.deleted` has `item: null` and reaches only webhooks for every project. Receivers on this computer or its network are refused unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1`. `[hooks] deliver_webhooks = false` in `config.toml` stops delivery; `/metrics` reports `notesmcp_webhook_failures{webhook}`.
 
 ## Claude Code wiring
 
@@ -286,7 +286,10 @@ Settings, or `kind` in `POST /api/v1/api-keys`; default `agent`):
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
   and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
   edits to synced items is on by default; to let agents edit them again turn it off in Settings >
-  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`.
+  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`. To keep agents'
+  changes without reviewing each one, turn on "Keep agent changes without review"
+  (`accept_agent_changes`): they apply and stay in History with who made them, but skip the
+  Review queue (a hold rule still refuses what it holds). Only a person's key changes the rules.
 - **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
   changes apply directly, are not queued for review, show as "You" in Activity and are never held
   by agent rules. Scope still applies (a `read` person key cannot write).
@@ -436,7 +439,7 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 40 tools is about 96 KB,
+Every tool schema is loaded into each agent session (the full set of 47 tools is about 106 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
 `NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
@@ -444,14 +447,17 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add four tools to the `full` set:
-`record_types` (what types exist, then one type's fields), `find_records` (small pages of
+fields, references between records and a unique key) add these tools to the `full` set:
+`create_record_type` and `update_record_type` (an agent designs the types itself: fields,
+references to other types in the project, the unique key, report or enforce; an edit that would
+break existing records needs `confirm_breaking`), `list_record_types` and `get_record_type` (what
+types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key)
 and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
 replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
-record to a note or task, and `write_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
+record to a note or task, `write_comment` with `record_id` comments on one (with `comment_id` it edits, or with `deleted` deletes or restores, a comment on an item or record) and `list_record_comments` reads a record's thread. `list_project_updates` and `post_project_update` read and post a project's status updates; `list_item_attachments` and `delete_attachment` list and remove an item's files. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -547,7 +553,7 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 ## Data store
 
-All items live in one database: a SQLite file by default (`NOTESMCP_SQLITE_PATH`), or a Postgres 16+ database when `NOTESMCP_DATABASE_URL` names one (`postgresql://<user>:<password>@<host>/<db>`; install the driver with `uv sync --extra postgres`). Every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. On Postgres one server owns the database: a second one is refused while the first holds its lock, and a transaction pooler (a `-pooler` host or port 6543) is refused because it would hand the lock to another session. NotesMCP keeps its tables in its own schema, `notesmcp`, created on first start, so a host's API roles never reach them (Supabase serves `public` over its Data API to the anon key). On Supabase use the direct connection, or the Session pooler (port 5432, user `postgres.<project-ref>`) where the direct host is IPv6-only and your network is not; the user needs to be allowed to create that schema, or create it once yourself (`CREATE SCHEMA notesmcp`). Back up a SQLite file with `notesmcp --backup FILE`; back up Postgres with its host's tools (`pg_dump`, or the provider's snapshots). On Windows the stdio server (`notesmcp`) cannot use Postgres (the driver needs a different event loop than stdin): run `notesmcp --web` and point stdio-only clients at `notesmcp --mcp-bridge`, or use WSL.
+All items live in one database: a SQLite file by default (`NOTESMCP_SQLITE_PATH`), or a Postgres 16+ database when `NOTESMCP_DATABASE_URL` names one (`postgresql://<user>:<password>@<host>/<db>`; install the driver with `uv sync --extra postgres`). Every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. On Postgres one server owns the database: a second one is refused while the first holds its lock (with `NOTESMCP_DATABASE_HANDOFF_WAIT_S` set to a number of seconds on both, as for a host that starts the new instance before it stops the old one such as Render, a new web server is handed the database instead: the old one lets its provider writes finish, answers saves with `database_busy` until the switch, and if the new one goes away without the database it exits with an error so the host starts it again (it never takes the database back, and a release older than the database's schema refuses it, so rolling back across a migration means restoring a copy taken before the upgrade); one-off commands such as `--doctor` are still refused; default 0), and a transaction pooler (a `-pooler` host or port 6543) is refused because it would hand the lock to another session. NotesMCP keeps its tables in its own schema, `notesmcp`, created on first start, so a host's API roles never reach them (Supabase serves `public` over its Data API to the anon key). On Supabase use the direct connection, or the Session pooler (port 5432, user `postgres.<project-ref>`) where the direct host is IPv6-only and your network is not; the user needs to be allowed to create that schema, or create it once yourself (`CREATE SCHEMA notesmcp`). Back up a SQLite file with `notesmcp --backup FILE`; back up Postgres with its host's tools (`pg_dump`, or the provider's snapshots). On Windows the stdio server (`notesmcp`) cannot use Postgres (the driver needs a different event loop than stdin): run `notesmcp --web` and point stdio-only clients at `notesmcp --mcp-bridge`, or use WSL.
 
 ### Moving to another database
 

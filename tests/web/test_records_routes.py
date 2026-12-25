@@ -151,9 +151,9 @@ def test_edit_type_needs_confirmation_for_a_breaking_change_and_archive_hides_it
     edited["fields"].append({"name": "tier", "kind": "text", "required": True})
     edited["mode"] = "report"
     path = f"/api/v1/record-types/{row['id']}"
-    refused = client.put(path, json={"definition": edited}, headers=H)
+    refused = client.patch(path, json={"definition": edited}, headers=H)
     assert refused.status_code == 409 and "1 record" in refused.json()["message"]
-    applied = client.put(path, json={"definition": edited, "confirm_breaking": True}, headers=H)
+    applied = client.patch(path, json={"definition": edited, "confirm_breaking": True}, headers=H)
     assert applied.status_code == 200 and applied.json()["version"] == 2
     assert client.patch(path, json={"archived": True}, headers=H).status_code == 200
     assert type_id["items"]

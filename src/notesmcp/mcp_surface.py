@@ -127,34 +127,14 @@ ERROR_CODES: Final[dict[str, int]] = {
 class _RouteArguments:
     accepted: frozenset[str]
     required: tuple[str, ...]
-    # Body arguments the schema types as boolean: their value must be true, false or null. A read
-    # filter keeps taking a word for true, since some MCP clients send every argument as text.
-    booleans: frozenset[str]
     has_body: bool
     scope: str | None
     # The route's name in a key's action list; the page read models count as reading.
     action: str
-    # The handler slots tool arguments bind to, type-checked before Veloce binds them.
+    # The handler slots tool arguments bind to, all type-checked before Veloce binds the first.
     slots: tuple[Any, ...]
     # Path parameters: over HTTP the path names them, so the query or body must not disagree.
     path: frozenset[str] = frozenset()
-
-
-def _boolean_arguments(schema: dict[str, Any], body: frozenset[str]) -> frozenset[str]:
-    """The ``body`` properties a schema publishes as a boolean (alone or with null)."""
-
-    def types(prop: dict[str, Any]) -> set[str]:
-        kind = prop.get("type")
-        found = set(kind) if isinstance(kind, list) else {kind} if kind else set()
-        for option in prop.get("anyOf", ()):
-            found |= types(option)
-        return found
-
-    return frozenset(
-        name
-        for name, prop in schema.get("properties", {}).items()
-        if name in body and "boolean" in (found := types(prop)) and found <= {"boolean", "null"}
-    )
 
 
 def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
@@ -178,7 +158,6 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
         table[(method, template)] = _RouteArguments(
             frozenset(schema.get("properties", {})),
             tuple(schema.get("required", ())),
-            _boolean_arguments(schema, body),
             has_body,
             declared_scope(info.dependencies or ()),
             "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
@@ -207,15 +186,16 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             return
         if route.scope is not None:
             require_scope(route.scope)
-        checked, from_json = True, True
+        checked = True
         if request.is_mcp or (
-            route.has_body and "json" in (request.headers.get("content-type") or "")
+            # Case-insensitive, as Veloce parses the body: application/JSON is JSON too.
+            route.has_body and "json" in (request.headers.get("content-type") or "").lower()
         ):
             body = await request.json()
             supplied = body if isinstance(body, dict) else {}
         elif request.path.startswith(api_prefixes):
             # A misspelt filter would otherwise be ignored and return everything.
-            supplied, from_json = dict.fromkeys(request.args.keys()), False
+            supplied = dict.fromkeys(request.args.keys())
         else:
             supplied, checked = {}, False
         if request.is_mcp or request.path.startswith(api_prefixes):
@@ -234,8 +214,6 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             )
         if not request.is_mcp:
             _require_path_agrees(route.path, supplied, request)
-        if from_json:
-            _require_booleans(route.booleans, supplied)
         if request.is_mcp:
             check_argument_types(route.slots, supplied)
 
@@ -260,14 +238,6 @@ def _path_values(template: str, path: str) -> dict[str, str]:
     pattern = re.sub(r"\\\{(\w+)(?::[^}]*)?\\\}", r"(?P<\1>[^/]+)", re.escape(template))
     found = re.fullmatch(pattern, path)
     return {k: unquote(v) for k, v in found.groupdict().items()} if found else {}
-
-
-def _require_booleans(names: frozenset[str], supplied: dict[str, Any]) -> None:
-    """A boolean argument is a JSON true or false (or null), never a word or a number."""
-    for name in sorted(names & supplied.keys()):
-        value = supplied[name]
-        if value is not None and not isinstance(value, bool):
-            raise ValidationError(field=name, reason="must be true or false")
 
 
 def _require_route_action(action: str, arguments: dict[str, Any]) -> None:

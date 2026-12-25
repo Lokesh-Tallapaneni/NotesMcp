@@ -24,7 +24,15 @@ items_router = APIRouter(prefix="/items", tags=["attachments"])
 routers = (router, items_router)
 
 
-@items_router.get("/{item_id}/attachments")
+@items_router.get(
+    "/{item_id}/attachments",
+    expose_as_mcp_tool=True,
+    summary="List item attachments",
+    mcp_description=(
+        "The files attached to an item kept on this server: name, type, size, who added it "
+        "and its URL. A synced item's own files are get_item's remote_attachments."
+    ),
+)
 async def list_item_attachments(
     agg: Agg, item_id: str, limit: int = 100, cursor: str | None = None
 ) -> AttachmentsListResponse:
@@ -96,7 +104,14 @@ async def serve_attachment(agg: Agg, attachment_id: str) -> Response:
     )
 
 
-@router.delete("/{attachment_id}", dependencies=[needs_scope("write")], status_code=204)
+@router.delete(
+    "/{attachment_id}",
+    dependencies=[needs_scope("write")],
+    status_code=204,
+    expose_as_mcp_tool=True,
+    summary="Delete attachment",
+    mcp_description="Remove a file attached to an item, and its stored copy, for good.",
+)
 async def delete_attachment(agg: Agg, attachment_id: str) -> None:
     """Remove an attachment and its stored file."""
     await service.remove(agg, attachment_id)

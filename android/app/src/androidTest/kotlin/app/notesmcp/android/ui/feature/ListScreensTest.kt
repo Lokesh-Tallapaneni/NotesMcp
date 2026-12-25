@@ -121,14 +121,16 @@ class ListScreensTest {
     fun todayEmptyHasItsOwnWords() {
         today(TodayUiState.Empty(day, Freshness.JustNow, refreshing = false))
         rule.onNodeWithText("Nothing to do today").assertIsDisplayed()
-        rule.onNodeWithText("Saturday, 14 November").assertIsDisplayed()
+        rule.onNodeWithText("Saturday 14 November").assertIsDisplayed()
     }
 
     @Test
     fun todayShowsGroupsWithWordsNotJustColour() {
         today(todayContent())
-        rule.onNodeWithText("Act now").assertIsDisplayed()
-        rule.onNodeWithText("1 item").assertIsDisplayed()
+        rule.onNodeWithText("Overdue").assertIsDisplayed()
+        // Nothing is due today here, so its heading is not drawn.
+        rule.onNodeWithText("Due today").assertDoesNotExist()
+        rule.onNodeWithText("1").assertIsDisplayed()
         rule.onNodeWithText("Reconcile refunds").assertIsDisplayed()
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Holding things up").assertIsDisplayed()
@@ -137,6 +139,15 @@ class ListScreensTest {
         rule.onNodeWithText("See upcoming", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
         rule.onNodeWithText("Back from snooze").assertDoesNotExist()
+    }
+
+    @Test
+    fun whatIsDueTodayComesBeforeWhatIsLate() {
+        val late = task("a", "Reconcile refunds", TaskStatus.OVERDUE, daysOverdue = 5)
+        today(todayContent().copy(actNow = listOf(late, task("c", "Call Sam"))))
+        val due = rule.onNodeWithText("Due today").fetchSemanticsNode().boundsInRoot.top
+        val overdue = rule.onNodeWithText("Overdue").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("$due < $overdue", due < overdue)
     }
 
     @Test

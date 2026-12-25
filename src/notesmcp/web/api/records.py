@@ -1,8 +1,8 @@
 """Record types and records: define a project's data shapes, write records, read them back.
 
-Some routes are also MCP tools (reading types, finding and writing records, linking a record
-to an item, one action on many records); defining types and archiving or deleting a single
-record are HTTP-only.
+Some routes are also MCP tools (defining, changing and reading types, finding and writing
+records, linking a record to an item, one action on many records); archiving or deleting a
+single record is HTTP-only.
 """
 
 from __future__ import annotations
@@ -162,7 +162,19 @@ async def record_types_overview(agg: Agg) -> RecordOverviewResponse:
     return RecordOverviewResponse.model_validate(await record_pages.overview(agg))
 
 
-@types_router.post("", dependencies=[needs_scope("write")])
+@types_router.post(
+    "",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Create a record type",
+    mcp_description=(
+        "Define a record type to fill with write_record. definition: {name, purpose, fields, "
+        "key_fields, summary_fields, mode}; a field is {name, kind, required}, kind one of "
+        "text, number, boolean, date, datetime, enum (options), list (item), object (fields), "
+        "reference (target_type: a type in this project), url, email, money, percent. mode "
+        "report lists records that break a rule, enforce refuses them."
+    ),
+)
 async def create_record_type(
     agg: Agg,
     project_id: Annotated[str, Body(embed=True)],
@@ -175,37 +187,46 @@ async def create_record_type(
     return RecordTypeRowResponse(**row)
 
 
-@types_router.put("/{type_id}", dependencies=[needs_scope("write")])
-async def replace_record_type(
-    agg: Agg,
-    type_id: str,
-    definition: Annotated[dict[str, Any], Body(embed=True)],
-    confirm_breaking: Annotated[Flag, Body(False, embed=True)] = False,
-) -> RecordTypeRowResponse:
-    """Replace a type's definition; a breaking edit that affects records needs confirm_breaking."""
-    row = await type_service.edit_type(
-        agg,
-        type_id,
-        _definition(definition),
-        author=current_author(),
-        confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
-    )
-    return RecordTypeRowResponse(**row)
-
-
-@types_router.patch("/{type_id}", dependencies=[needs_scope("write")])
+@types_router.patch(
+    "/{type_id}",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Update a record type",
+    mcp_description=(
+        "Change a record type. Send definition alone: it replaces the type whole, mode "
+        "included (no mode means report; read get_record_type first); an edit that breaks "
+        "records needs confirm_breaking. Or send mode (report or enforce) and/or archived."
+    ),
+)
 async def update_record_type(
     agg: Agg,
     type_id: str,
+    definition: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
+    confirm_breaking: Annotated[Flag, Body(False, embed=True)] = False,
     mode: Annotated[str | None, Body(None, embed=True)] = None,
     archived: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> RecordTypeRowResponse:
-    """Switch a type between report and enforce, and archive or restore it; send only what
-    changes. Archiving hides the type and its records (409 while another type points at it);
-    restoring brings them back (409 while an active type has its name)."""
-    if mode is None and archived is None:
-        raise ValidationError(field="mode", reason="send mode, archived or both")
+    """Change a type: its definition, sent alone so a refused part never leaves another
+    stored (a breaking edit that affects records needs confirm_breaking; the definition's own
+    mode sets report or enforce), or its mode and archived. Archiving hides the type and its
+    records (409 while another type points at it); restoring brings them back (409 while an
+    active type has its name)."""
+    if definition is None and mode is None and archived is None:
+        raise ValidationError(field="definition", reason="send definition, mode or archived")
+    if definition is not None and (mode is not None or archived is not None):
+        raise ValidationError(
+            field="definition",
+            reason="send definition alone; its mode field sets report or enforce",
+        )
     row: Mapping[str, object] = {}
+    if definition is not None:
+        row = await type_service.edit_type(
+            agg,
+            type_id,
+            _definition(definition),
+            author=current_author(),
+            confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
+        )
     if mode is not None:
         row = await type_service.set_mode(agg, type_id, mode, author=current_author())
     if archived is not None:

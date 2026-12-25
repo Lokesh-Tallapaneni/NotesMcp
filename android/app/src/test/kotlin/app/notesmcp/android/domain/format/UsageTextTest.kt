@@ -1,6 +1,7 @@
 package app.notesmcp.android.domain.format
 
 import app.notesmcp.android.domain.model.Usage
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -14,7 +15,8 @@ class UsageTextTest {
 
     @Test
     fun memoryFromOneGigabyteHasOneDecimal() {
-        assertEquals("1.5 GB", memoryText(1536L * 1024 * 1024))
+        // English here: the default is the phone's own locale (MemoryTextLocaleTest covers that).
+        assertEquals("1.5 GB", memoryText(1536L * 1024 * 1024, Locale.ENGLISH))
     }
 
     @Test

@@ -50,12 +50,16 @@ def test_putting_an_undone_change_back_applies_it_and_returns_it_to_review(
     assert [c["id"] for c in _pending(client)] == [change]
 
 
-def test_a_change_that_was_not_undone_cannot_be_put_back(client: TestClient) -> None:  # noqa: F811
-    _, change = _agent_renames(client)
+def test_only_a_settled_change_can_be_put_back(client: TestClient) -> None:  # noqa: F811
+    item, change = _agent_renames(client)
     r = client.post(f"{P}/changes/{change}/restore", json={}, headers=H)
     assert r.status_code == 409
+    # A kept change returns to Review; the item keeps what the change wrote.
     client.post(f"{P}/changes/{change}/accept", json={}, headers=H)
-    assert client.post(f"{P}/changes/{change}/restore", json={}, headers=H).status_code == 409
+    assert _pending(client) == []
+    assert client.post(f"{P}/changes/{change}/restore", json={}, headers=H).status_code == 200
+    assert [c["id"] for c in _pending(client)] == [change]
+    assert _title(client, item) == "Pay rent on the 1st"
 
 
 def test_putting_back_never_overwrites_an_edit_made_after_the_undo(

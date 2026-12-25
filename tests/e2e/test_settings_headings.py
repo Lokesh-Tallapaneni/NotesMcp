@@ -27,10 +27,10 @@ def _flow(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "signin")
         for tab, last in (
-            ("profile", "Sign-in password"),
-            ("network", "Where can NotesMCP be reached from?"),
-            ("signin", "Signed-in browsers"),
-            ("keys", "Your keys"),
+            ("profile", "Profile"),
+            ("network", "Network"),
+            ("signin", "Sign-in"),
+            ("keys", "API keys"),
             ("master", "Master key"),
             ("webhooks", "Webhooks"),
         ):
@@ -43,9 +43,14 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_settings_panels_have_matching_titles(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    # Network and Sign-in are two tabs, each asking one question.
-    assert [h[0] for h in out["network"]] == ["Where can NotesMCP be reached from?"], out
-    assert [h[0] for h in out["signin"]] == ["Who can open NotesMCP?", "Signed-in browsers"], out
-    assert [h[0] for h in out["profile"]] == ["Your name", "Sign-in password", "Sign-in codes"]
-    sizes = {(h[1], h[2]) for tab in out.values() for h in tab}
+    # Each section opens with one title of its own name; the cards under it are a level down.
+    assert {tab: [h[0] for h in heads] for tab, heads in out.items()} == {
+        "profile": ["Profile"],
+        "network": ["Network"],
+        "signin": ["Sign-in"],
+        "keys": ["API keys"],
+        "master": ["Master key"],
+        "webhooks": ["Webhooks"],
+    }, out
+    sizes = {(h[1], h[2]) for heads in out.values() for h in heads}
     assert len(sizes) == 1, out

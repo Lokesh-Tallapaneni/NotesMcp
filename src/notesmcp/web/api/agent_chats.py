@@ -25,6 +25,7 @@ from notesmcp.web.api._responses import answer_created, create_once, request_ide
 from notesmcp.web.deps import (
     Agg,
     Flag,
+    RequiredFlag,
     get_cache_and_wake,
     get_event_publisher,
     get_identity,
@@ -186,11 +187,11 @@ async def agent_chats_answer_ask(
     request: Request,
     chat_id: str,
     ask_id: str,
-    allow: Annotated[Flag, Body(None, embed=True)] = None,
+    allow: Annotated[RequiredFlag, Body(embed=True)],
 ) -> AgentChatAskAnsweredResponse:
     """Allow or deny the tool call an agent in this chat waits on (permissions "Ask me"); 409
     when it no longer waits."""
-    allowed = read_flag(allow, "allow")
+    allowed = allow
     cache, _wake = get_cache_and_wake(request)
     sup = app_state.agent_supervisor(request.app)
     await service.answer_ask(cache, sup, chat_id, ask_id, allow=allowed)

@@ -18,6 +18,8 @@ class TaskRowResponse(WireModel):
     assigned_to_me: bool
     project_id: str | None
     project_name: str | None
+    # The name after its parents' names, since sibling names repeat.
+    project_path: str | None
     source: str
     ref: str | None
     # The task in its own app; None for local tasks.

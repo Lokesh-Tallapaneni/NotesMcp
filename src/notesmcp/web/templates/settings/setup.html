@@ -30,9 +30,9 @@
   </div>
   <label class="meta" for="confirm">Repeat the password</label>
   <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required{% if error %} aria-invalid="true" aria-describedby="setup-err"{% endif %}>
-  <fieldset class="auth-choices"><legend class="meta">Who can open NotesMCP?</legend>
-    <label class="panel kind-card"><input type="radio" name="gate" value="signed-in"{% if gate != "this-computer" %} checked{% endif %}><span><span class="u-weight-500">Only people who are signed in</span><br><span class="meta">Recommended. Every page asks for your password, on this computer too. Programs here still reach the API and MCP without a key.</span></span></label>
-    <label class="panel kind-card"><input type="radio" name="gate" value="this-computer"{% if gate == "this-computer" %} checked{% endif %}><span><span class="u-weight-500">Anyone on this computer</span><br><span class="meta">Pages open without signing in here; Settings still ask.</span></span></label>
+  <fieldset class="auth-choices"><legend class="u-weight-500">Who has to sign in?</legend><div class="choices">
+    <label class="choice"><input type="radio" name="gate" value="signed-in"{% if gate != "this-computer" %} checked{% endif %}><span><b>Everyone</b><span class="meta">Recommended. Every page asks for your password, on this computer too. Programs here still reach the API and MCP without a key.</span></span></label>
+    <label class="choice"><input type="radio" name="gate" value="this-computer"{% if gate == "this-computer" %} checked{% endif %}><span><b>Only other computers</b><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></div>
   </fieldset>
   {% if error %}<p class="due-over auth-error" id="setup-err" role="alert">{{ error }}</p>{% endif %}
   <div class="setup-step-actions"><button class="btn primary" type="submit">Set password and continue</button></div>

@@ -420,3 +420,174 @@ async def test_a_blank_comment_is_refused_before_the_provider_is_called(
     with pytest.raises(ValidationError, match="body: must not be empty"):
         await svc.add_comment("R1", body)
     assert gh.calls == []
+
+
+async def test_a_server_handing_over_never_sends_a_write_to_the_provider(
+    postgres_container: object,
+) -> None:
+    """The provider must not change and then the database refuse to record it."""
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    try:
+        await old.migrate()
+        gh = _WritableSource("github")
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False), "github": gh})
+        await old.upsert_item(
+            id="R1", source="github", external_id="42",
+            external_url="https://github.com/owner/repo/issues/42",
+            title="gh issue", body="", is_task=True, done=False,
+        )  # fmt: skip
+        await asyncio.wait_for(replacement.open(), 20)
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await svc.mark_done("R1")  # type: ignore[arg-type]
+        assert gh.calls == []
+    finally:
+        await replacement.close()
+        await old.close()
+
+
+async def test_a_provider_write_running_when_the_handoff_starts_is_recorded(
+    postgres_container: object,
+) -> None:
+    """The old server waits for it: the source changed, so the cache must say so too."""
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    class _SlowSource(_WritableSource):
+        def __init__(self) -> None:
+            super().__init__("github")
+            self.called = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def mark_done(self, *, external_id, external_url) -> None:
+            self.called.set()
+            await self.release.wait()
+            await super().mark_done(external_id=external_id, external_url=external_url)
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    try:
+        await old.migrate()
+        gh = _SlowSource()
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False), "github": gh})
+        await old.upsert_item(
+            id="R1", source="github", external_id="42",
+            external_url="https://github.com/owner/repo/issues/42",
+            title="gh issue", body="", is_task=True, done=False,
+        )  # fmt: skip
+        writing = asyncio.create_task(svc.mark_done("R1"))  # type: ignore[arg-type]
+        await asyncio.wait_for(gh.called.wait(), 10)
+        opening = asyncio.create_task(replacement.open())
+
+        async def draining() -> None:
+            while not old._db._stepping_down:  # type: ignore[attr-defined]
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(draining(), 10)
+        assert not opening.done(), "the handover waits for the provider write"
+        gh.release.set()
+        item = await asyncio.wait_for(writing, 20)
+        assert item.done is True
+        await asyncio.wait_for(opening, 20)
+        row = await old.get_item_row("R1")
+        assert row is not None and row["done"] == 1
+    finally:
+        await replacement.close()
+        await old.close()
+
+
+async def test_while_handing_over_reads_answer_and_new_writes_are_refused(
+    postgres_container: object,
+) -> None:
+    """A bulk run's read after a write is not a write; item and record writes wait their turn."""
+    import contextvars
+
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+    from notesmcp.services import record_types, records
+    from notesmcp.storage.postgres.driver import PostgresDatabase
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    replacement = PostgresDatabase(dsn, handoff_wait_s=20)
+    release = asyncio.Event()
+    try:
+        await old.migrate()
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False)})
+        project = str((await svc.create_project("Sales")).id)
+        company = RecordTypeDef(
+            name="Company", purpose="", fields=(FieldDef("name", FieldKind.TEXT),)
+        )
+        await record_types.define_type(svc, project, company, author="t")
+        task = await svc.add_item(title="pay rent", is_task=True)
+
+        async def running_write() -> None:
+            async with old.claim_write():
+                await release.wait()
+
+        fresh = contextvars.Context
+        holding = asyncio.create_task(running_write(), context=fresh())
+        opening = asyncio.create_task(replacement.open())
+
+        async def draining() -> None:
+            while not old._db._stepping_down:  # type: ignore[attr-defined]
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(draining(), 10)
+        due = svc._writes.next_copy_due(task.id)  # what a bulk complete reads after each write
+        assert await asyncio.create_task(due, context=fresh()) is None
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await asyncio.create_task(svc.mark_done(task.id), context=fresh())
+        with pytest.raises(DatabaseBusyError, match="handing over"):
+            await asyncio.create_task(
+                records.write_record(svc, project, "Company", {"name": "Acme"}, author="t"),
+                context=fresh(),
+            )
+        release.set()
+        await asyncio.wait_for(holding, 10)
+        await asyncio.wait_for(opening, 20)
+    finally:
+        release.set()
+        await replacement.close()
+        await old.close()
+
+
+async def test_a_write_after_the_replacement_left_is_refused_never_taken_back(
+    postgres_container: object,
+) -> None:
+    """The key may have been revoked or narrowed at the replacement meanwhile, and the old
+    server's sources may be stale: it never takes the database back to write."""
+    from notesmcp.core.errors import DatabaseBusyError
+    from notesmcp.security import api_keys as ak
+    from notesmcp.storage.url import parse_database_url
+    from tests.databases import fresh_postgres_dsn
+
+    dsn = await fresh_postgres_dsn(postgres_container)
+    old = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+    await old.open()
+    try:
+        await old.migrate()
+        svc = _make_svc(old, {"local": _NoopSource("local", is_remote=False)})
+        minted = await ak.mint(old, label="x", scope="write")
+        assert await ak.verify(old, token=minted.token) is not None
+        new = UnifiedCache.open_url(parse_database_url(dsn), handoff_wait_s=20)
+        await asyncio.wait_for(new.open(), 20)
+        await new.close()
+        await asyncio.wait_for(old.wait_until_abandoned(), 15)
+        with pytest.raises(DatabaseBusyError):
+            await svc.add_item(title="after the replacement left")
+    finally:
+        await old.close()

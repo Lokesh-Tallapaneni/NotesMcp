@@ -37,7 +37,7 @@ def test_bulk_and_palette_assign_through_one_action() -> None:
 
 def test_settings_sets_my_name() -> None:
     js = _js("settings.js")
-    assert 'id="me-form"' in js and "NM.server.settings.setMe(" in js
+    assert 'id="me-form"' in js and "S.setMe(" in js
 
 
 @pytest.mark.parametrize(

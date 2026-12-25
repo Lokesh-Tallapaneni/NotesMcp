@@ -57,6 +57,7 @@ def test_tasks_view_names_its_fields(spec: dict[str, Any]) -> None:
         "assigned_to_me",
         "project_id",
         "project_name",
+        "project_path",
         "source",
         "ref",
         "waiting_on",

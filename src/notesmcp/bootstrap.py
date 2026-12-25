@@ -53,19 +53,27 @@ def _known(names: list[str]) -> list[str]:
     return names
 
 
-def cache_for(settings: Settings) -> UnifiedCache:
-    """The cache on the configured database (NOTESMCP_DATABASE_URL), not opened yet."""
+def cache_for(settings: Settings, *, serving: bool = False) -> UnifiedCache:
+    """The cache on the configured database (NOTESMCP_DATABASE_URL), not opened yet.
+
+    Only the server that will serve (``serving``, the web server) asks a running one to hand
+    a Postgres database over; a one-off command (doctor, backup, a stdio session) is refused
+    while one runs, so it never pauses the server it cannot replace.
+    """
     return UnifiedCache.open_url(
         settings.database(),
         attachments_path=settings.attachments_path,
         pool_max=settings.database_pool_max,
+        handoff_wait_s=settings.database_handoff_wait_s if serving else 0,
         keep_migration_backups=settings.migration_backups_keep,
     )
 
 
-async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKey]:
+async def build_service(
+    settings: Settings, *, serving: bool = False
+) -> tuple[AggregatorService, MasterKey]:
     names = resolve_source_names(settings)
-    cache = cache_for(settings)
+    cache = cache_for(settings, serving=serving)
     await cache.open()
     try:
         return await _open_service(settings, cache, names)

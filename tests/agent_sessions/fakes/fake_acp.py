@@ -7,7 +7,8 @@ command that fails, ``SLOW`` streams words for 30 s unless ``session/cancel`` en
 ``stopReason: cancelled`` (as Hermes does), ``MODEL`` answers with the model in use (``fake:one``
 or ``fake:two``, set by ``session/set_model``), ``DELEGATE`` sends two helpers off the way
 Hermes' ``delegate_task`` does over ACP (the call completes at once), ``LATE`` first relays a
-turn the agent ran on its own (a helper's result) and then answers, ``STEPS`` answers in two
+turn the agent ran on its own (a helper's result) and then answers, ``LATESEND:<prefix>`` does
+the same with a send_message call in the earlier turn, ``STEPS`` answers in two
 messages around a tool call, ``TITLED`` gets a new title part way through its answer, anything
 else is echoed as ``<n>:<text>`` in two chunks. ``FAKE_ARGV_FILE`` records every request the
 client sends; ``FAKE_SESSION_NEW_ERROR`` makes ``session/new`` answer that error (not signed in).
@@ -81,6 +82,13 @@ def relay(session: str, text: str) -> None:
     if text == "LATE":
         say(session, "Helper says: ")
         say(session, "alpha-done")
+        turn_end(session)
+        say(session, "Your answer")
+    elif text.startswith("LATESEND:"):
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": "s0",
+                         "title": "mcp_notesmcp_send_message", "kind": "other",
+                         "rawInput": {"to_prefix": text[9:], "body": "done"}})  # fmt: skip
+        say(session, "Helper says: done")
         turn_end(session)
         say(session, "Your answer")
     elif text == "STEPS":
@@ -238,7 +246,7 @@ def main() -> None:
             if text == "SLOW":
                 slow(session, mid)
                 continue
-            if text in ("LATE", "STEPS", "TITLED"):
+            if text in ("LATE", "STEPS", "TITLED") or text.startswith("LATESEND:"):
                 relay(session, text)
                 out({"id": mid, "result": {"stopReason": "end_turn"}})
                 continue

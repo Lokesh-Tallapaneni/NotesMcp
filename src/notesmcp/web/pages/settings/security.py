@@ -170,7 +170,10 @@ async def login_post(request: Request) -> Any:
     remember = form.get("remember") == "1"
     if await two_step.is_two_step_on(app_state.service(request.app), mk):
         token = app_state.pending_sign_ins(request.app).add(
-            remember=remember, next_path=next_path, now=_time.monotonic()
+            remember=remember,
+            next_path=next_path,
+            now=_time.monotonic(),
+            epoch=await session_epoch(request),
         )
         return templates.TemplateResponse(
             "settings/login_code.html", {"request": request, "token": token, "error": None}
@@ -193,6 +196,10 @@ async def _check_code(
     token = str(form.get("token", ""))
     waiting = pending.get(token, _time.monotonic())
     if waiting is None or not mk:
+        return RedirectResponse(url="/settings/login?expired=1", status_code=303)
+    if waiting.epoch != await session_epoch(request):
+        # The password changed (or every browser was signed out) after it was typed.
+        pending.finish(token)
         return RedirectResponse(url="/settings/login?expired=1", status_code=303)
     agg = app_state.service(request.app)
     if not await two_step.check_sign_in_code(agg, mk, str(form.get("code", ""))):
@@ -261,7 +268,7 @@ async def phone_sign_in(request: Request) -> Response:
         return error_response(
             "sign_in_codes_needed",
             "Signing in with a password needs a sign-in password and sign-in codes. Set both up "
-            "in Settings, Profile, on the web, or connect this phone with a QR code.",
+            "in Settings, Sign-in, on the web, or connect this phone with a QR code.",
             409,
         )
     accepted = await asyncio.to_thread(

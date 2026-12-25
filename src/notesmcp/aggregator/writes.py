@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import timedelta, tzinfo
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._change_log import (
     _record_change,
@@ -22,7 +23,7 @@ from notesmcp.core.clock import Clock
 from notesmcp.core.ids import ItemId
 from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider
-from notesmcp.security.scope import guard_methods
+from notesmcp.security.scope import guard_methods, require_key_checked_in
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.people import PeopleCollaborator
@@ -33,6 +34,19 @@ from notesmcp.aggregator.provider_writes import ProviderWrites
 from notesmcp.aggregator.state_writes import StateWrites
 
 
+@asynccontextmanager
+async def _whole_write(self: Any) -> AsyncIterator[None]:
+    """One write with its change-log record, which a database handoff waits for or refuses.
+
+    Its key must have been checked since the database last changed hands here; while the write
+    is claimed, it cannot change hands again.
+    """
+    cache = self._cache
+    async with cache.claim_write():
+        require_key_checked_in(cache.get_ownership_epoch())
+        yield
+
+
 @guard_methods(
     needed="write",
     read_only=frozenset({"list_links", "get_project", "wikilink_warnings"}),
@@ -40,6 +54,9 @@ from notesmcp.aggregator.state_writes import StateWrites
     after=_record_change,
     before=_snapshot_before,
     on_refused=_record_refusal,
+    around=_whole_write,
+    # A read the bulk run makes after a write; it must not be refused as a new write.
+    outside_around=frozenset({"next_copy_due"}),
 )
 class WritesCollaborator(
     ItemWrites,

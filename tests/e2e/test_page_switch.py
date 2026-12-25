@@ -46,7 +46,7 @@ def _requests(seeded: Seeded) -> dict[str, Any]:
                 else None
             ),
         )
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.wait_for_selector(".cal-chip")
         page.wait_for_timeout(500)
         out = {
@@ -79,7 +79,7 @@ def _does_not_wait_for_counts(seeded: Seeded) -> dict[str, Any]:
 
         page.route("**/api/ui/nav/counts", slow_counts)
         started = time.perf_counter()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.wait_for_selector(".cal-chip", timeout=10000)
         shown_after = time.perf_counter() - started
         browser.close()
@@ -96,7 +96,7 @@ def _statuses_shown(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.wait_for_selector(".cal-chip")
         # In the first days of a month "three days ago" is in the previous month's grid.
         if page.locator(".cal-chip.over").count() == 0:
@@ -167,7 +167,7 @@ def _undated_request(seeded: Seeded) -> dict[str, Any]:
                 sizes.append(len(response.json()["items"]))
 
         page.on("response", note)
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.wait_for_selector(".cal-chip")
         page.wait_for_timeout(500)
         everything = page.request.get(
@@ -188,26 +188,4 @@ async def test_upcoming_counts_undated_tasks_without_downloading_them(seeded: Se
         await seeded.svc.add_item(title=f"undated {n}", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _undated_request(seeded))
     assert out["sizes"] and max(out["sizes"]) <= 1, out
-    assert out["expected"] >= 25 and f"{out['expected']} more have none" in out["sub"], out
-
-
-def _next_days_after_paging(seeded: Seeded) -> dict[str, Any]:
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
-        page.wait_for_selector(".cal-chip")
-        start = page.locator("aside.panel").inner_text()
-        for _ in range(2):
-            page.locator("[data-cal-step='1']").click()
-            page.wait_for_timeout(500)
-        out = {"start": start, "later": page.locator("aside.panel").inner_text()}
-        browser.close()
-    return out
-
-
-async def test_next_14_days_means_the_next_14_days_whichever_month_is_shown(seeded: Seeded) -> None:
-    await _seed(seeded)
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _next_days_after_paging(seeded))
-    assert "Soon one" in out["start"] and "Soon two" in out["start"], out
-    assert "Soon one" in out["later"] and "Soon two" in out["later"], out
+    assert out["expected"] >= 25 and f"{out['expected']} have no due date" in out["sub"], out

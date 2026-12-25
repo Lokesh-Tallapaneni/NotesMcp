@@ -43,7 +43,7 @@ async def test_query_searches_an_index(tmp_path: Path, sql: str, params: tuple[s
 
 async def test_the_activity_log_looks_tags_up_by_key(tmp_path: Path) -> None:
     """Tag events (item_id 'tag:<id>') join tags by primary key, never a scan per row."""
-    from notesmcp.cache._changes import LIST_CHANGES_SQL
+    from notesmcp.cache._change_list import LIST_CHANGES_SQL
 
     cache = make_cache(str(tmp_path / "notes.db"))
     await cache.open()

@@ -31,6 +31,16 @@ _BEFORE, _AFTER = 0, 1
 _TAG_OPS = frozenset({"rename_tag", "merge_tag", "delete_tag"})
 
 
+def _refuse_if_superseded(change: dict[str, Any], doing: str) -> None:
+    """A later agent change on the item was kept (by hand or by the owner's rule): comparing
+    values alone could let this review overwrite that kept work, so it is refused."""
+    if change.get("superseded"):
+        raise ConflictError(
+            f"a later change to this item was kept, so this one cannot {doing}; "
+            "change the item by hand instead"
+        )
+
+
 class ReviewWrites(CallerCache):
     """Change review, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
 
@@ -118,10 +128,11 @@ class ReviewWrites(CallerCache):
         async with self._review_lock:
             await self._revert_change(change_id)
 
-    async def restore_change(self, change_id: int) -> None:
-        """Put back a change that was undone, and return it to Review (Undo of an Undo)."""
+    async def restore_change(self, change_id: int, was: str | None = None) -> None:
+        """Return a reviewed change to Review; an undone one is applied again first. ``was`` is the
+        review the caller means to take back: refused when the change has another one by now."""
         async with self._review_lock:
-            await self._restore_change(change_id)
+            await self._restore_change(change_id, was)
 
     async def accept_change(self, change_id: int) -> None:
         """Mark an agent's change as seen and kept."""
@@ -144,6 +155,7 @@ class ReviewWrites(CallerCache):
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be reverted")
         item_id = ItemId(str(change["item_id"]))
+        _refuse_if_superseded(change, "undo")
         if str(change["op"]) in _TAG_OPS:
             # Local only, so the undo and its mark land together: a crash between them would
             # leave the change offered for an undo that already happened.
@@ -158,27 +170,39 @@ class ReviewWrites(CallerCache):
             await self._apply_side(item_id, diff, _BEFORE)
         await self._cache.mark_change_reviewed(change_id, "reverted")
 
-    async def _restore_change(self, change_id: int) -> None:
-        """Apply an undone change again: refused unless it was undone and the item still holds
-        the values the Undo put back (nobody edited it since). It waits in Review once more."""
+    async def _restore_change(self, change_id: int, was: str | None) -> None:
+        """Take back a review, so the change waits in Review once more. A kept change is still in
+        place, so only its mark goes. An undone one is applied again: refused unless the item still
+        holds the values the Undo put back (nobody edited it since)."""
         change = await self._cache.get_change(change_id)
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
-        if change["review_state"] != "reverted":
-            raise ConflictError("only an undone change can be put back")
+        state = change["review_state"]
+        if was is not None and state is not None and state != was:
+            raise AlreadyReviewedError("this change was reviewed again meanwhile")
+        if state == "accepted":
+            gone = await self._cache.get_item_row(str(change["item_id"])) is None
+            if gone and str(change["op"]) not in _TAG_OPS:
+                raise NotFoundError(f"item not found: {change['item_id']}")
+            if not await self._cache.mark_change_unreviewed(change_id, "accepted"):
+                raise AlreadyReviewedError("this change was reviewed again meanwhile")
+            return
+        if state != "reverted":
+            raise ConflictError("only a kept or undone change can be put back")
         diff = json.loads(change["diff"]) if change["diff"] else None
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be put back")
         if str(change["op"]) in _TAG_OPS:
             raise ConflictError("an undone tag change is not put back; make it again on Tags")
+        _refuse_if_superseded(change, "put back")
         item_id = ItemId(str(change["item_id"]))
         if "__created__" in diff:
             await self.restore_item(item_id)
         else:
             await self._require_side(item_id, diff, _BEFORE, "put it back by hand")
             await self._apply_side(item_id, diff, _AFTER)
-        if not await self._cache.mark_change_unreviewed(change_id):
+        if not await self._cache.mark_change_unreviewed(change_id, "reverted"):
             raise AlreadyReviewedError("this change was reviewed again meanwhile")
 
     async def _require_side(

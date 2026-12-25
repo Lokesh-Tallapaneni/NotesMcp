@@ -299,7 +299,6 @@ async def today_view(agg: AggregatorService) -> TodayView:
     week_end = day.start_of(today + timedelta(days=8))
     graph = await agg.relationship_graph()
     project_rows = {str(p["id"]): p for p in await agg.cache.list_project_rows()}
-    projects = {pid: str(p["name"]) for pid, p in project_rows.items()}
 
     # The lists come from the same bounded queries as the today API (``agg.today``).
     overdue, due_today, planned_items = await agg.today_to_act_on(
@@ -328,7 +327,7 @@ async def today_view(agg: AggregatorService) -> TodayView:
 
     def shape(row: dict[str, Any]) -> TaskRow:
         return task_row(
-            row, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities
+            row, graph=graph, projects=project_rows, tags=tags, now=now, priorities=priorities
         )
 
     act_now = [shape(rows[i]) for i in act_ids if i in rows]

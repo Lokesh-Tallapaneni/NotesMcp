@@ -33,7 +33,7 @@ def _flow(server: Server) -> dict[str, Any]:
         page.get_by_role("button", name="Create key").click()
         row = page.locator("#pane tbody tr", has_text="laptop")
         expect(row).to_be_visible()
-        out["cells"] = [c.inner_text().strip() for c in row.locator("td").all()][1:5]
+        out["cells"] = [c.inner_text().strip() for c in row.locator("td").all()][1:4]
         browser.close()
     return out
 
@@ -42,6 +42,6 @@ async def test_key_values_are_in_sentence_case(unlocked: Server) -> None:  # noq
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
     assert out["scopes"] == ["Read only", "Read and change", "Everything"]
     assert out["values"] == ["read", "write", "admin"] and out["default"] == "write"
-    # May do, Kind, Last used, Expires (the last two carry a label for the stacked phone layout).
-    assert out["cells"][0] == "Read and change" and out["cells"][1] == "AI tool", out
-    assert out["cells"][2].endswith("Never") and out["cells"][3].endswith("Never"), out
+    # May do with who uses it, Last used, Expires (these two carry a label for the phone layout).
+    assert out["cells"][0].split("\n") == ["Read and change", "AI tool"], out
+    assert out["cells"][1].endswith("Never") and out["cells"][2].endswith("Never"), out

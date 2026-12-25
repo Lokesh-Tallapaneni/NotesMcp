@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from notesmcp.core.wikilinks import normalize_title
 from notesmcp.services.markdown import item_numbers_in, render_markdown
 
 
@@ -31,3 +32,19 @@ def test_an_unknown_number_stays_text() -> None:
 @pytest.mark.parametrize("text", ["`#12`", "```\n#12\n```", "[see #12](https://example.com)"])
 def test_code_and_link_text_are_left_alone(text: str) -> None:
     assert "item-ref-link" not in render_markdown(text, numbers={12: "01ITEM"})
+
+
+def test_a_task_box_is_named_by_its_line_with_the_item_number() -> None:
+    html = render_markdown("- [ ] #12", numbers={12: "01ITEM"})
+    assert 'aria-label="#12"' in html
+    assert '<a class="item-ref-link" href="/item/01ITEM">#12</a>' in html
+
+
+def test_a_wikilink_whose_title_holds_a_number_still_links_to_its_note() -> None:
+    html = render_markdown(
+        "See [[Release #12]] and #12.",
+        {normalize_title("Release #12"): ["01NOTE"]},
+        numbers={12: "01ITEM"},
+    )
+    assert '<a class="wikilink" href="/item/01NOTE">Release #12</a>' in html
+    assert html.count("item-ref-link") == 1

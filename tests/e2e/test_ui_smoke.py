@@ -27,7 +27,7 @@ from veloce import LiveServer  # noqa: E402
 from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.e2e._item_props import show_property  # noqa: E402
-from tests.e2e._tasks_menus import open_filter  # noqa: E402
+from tests.e2e._tasks_menus import open_filter, pick  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -238,7 +238,7 @@ def _tasks_flow(seeded: Seeded) -> dict[str, object]:
         out["rows"] = page.locator(".task[data-id]").count()
         out["waiting_tab"] = page.get_by_role("tab", name="Waiting").inner_text()
         out["bulk_hidden"] = page.locator("#bulk").is_hidden()
-        page.locator(".task[data-id] input[type=checkbox]").first.check()
+        pick(page.locator(".task[data-id]").first)
         out["bulk_visible"] = page.locator("#bulk").is_visible()
         page.locator("[data-bulk=done]").click()
         page.wait_for_selector(".toast.show")
@@ -274,17 +274,18 @@ def _admin_pages(seeded: Seeded) -> dict[str, object]:
         page.locator("#list .empty").filter(has_text="Nothing archived").wait_for()
         out["archived_empty"] = page.locator("#list .empty").inner_text()
         page.goto(f"{seeded.base_url}/sources")
-        page.wait_for_selector("#list table")
-        out["source_headers"] = page.locator("#list th").all_inner_texts()
+        yours = page.get_by_role("list", name="Your sources")
+        yours.wait_for()
+        out["yours"] = yours.inner_text()
         browser.close()
     return out
 
 
-async def test_projects_and_sources_show_the_designed_columns(seeded: Seeded) -> None:
+async def test_projects_and_sources_show_their_lists(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _admin_pages(seeded))
     assert [s.split()[0] for s in out["segments"]] == ["Active", "Archived"]
     assert "Nothing archived" in str(out["archived_empty"])
-    assert out["source_headers"][:4] == ["Source", "State", "Last good sync", "Last attempt"]
+    assert "Local notes" in str(out["yours"]) and "Kept on this server" in str(out["yours"])
 
 
 def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
@@ -330,9 +331,9 @@ def _calendar(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         page.locator(".cal-grid").wait_for()
-        out["empty_banner"] = page.locator(".agent-note").count()
+        out["empty_banner"] = page.locator(".od-line").count()
         for title, due in (("Due soon", soon), ("Way late", late)):
             made = page.request.post(
                 f"{seeded.base_url}/api/v1/items",
@@ -343,11 +344,11 @@ def _calendar(seeded: Seeded) -> dict[str, object]:
                 f"{seeded.base_url}/api/v1/items/{made}", data={"due": due}, headers=hdr
             )
         page.reload()
-        page.locator(".agent-note").wait_for()
-        out["banner"] = page.locator(".agent-note").inner_text()
+        page.locator(".od-line").wait_for()
+        out["banner"] = page.locator(".od-line").inner_text()
         out["chip"] = page.get_by_role("link", name="Due soon").first.is_visible()
         page.get_by_role("button", name="Agenda").click()
-        page.locator(".group-head").first.wait_for()
+        page.locator(".ag-date").first.wait_for()
         out["agenda_has_grid"] = page.locator(".cal-grid").count()
         out["agenda_row"] = page.locator(".row", has_text="Due soon").count() > 0
         page.get_by_role("button", name="Week").click()
@@ -360,7 +361,7 @@ def _calendar(seeded: Seeded) -> dict[str, object]:
 async def test_upcoming_calendar_shows_tasks_overdue_banner_and_modes(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _calendar(seeded))
     assert out["empty_banner"] == 0
-    assert "Overdue" in str(out["banner"]) and "Way late" in str(out["banner"])
+    assert "1 overdue" in str(out["banner"]) and "Today" in str(out["banner"])
     assert out["chip"] is True and out["agenda_has_grid"] == 0 and out["agenda_row"] is True
     assert out["week_cells"] == 7
 
@@ -385,9 +386,10 @@ def _notes_pane(seeded: Seeded) -> dict[str, object]:
         page.locator(".note-title", has_text="Kickoff").wait_for()
         out["rendered_heading"] = page.locator("#note-pane .body h3").inner_text()
         out["url"] = page.url
-        page.get_by_label("Filter notes").fill("zzz")
+        page.get_by_label("Search notes").fill("zzz")
         out["no_match"] = page.locator("#note-list .empty").inner_text()
-        page.get_by_label("Filter notes").fill("deep")
+        out["still_open"] = page.locator(".note-title").inner_text()
+        page.get_by_label("Search notes").fill("deep")
         page.locator(".note-row").first.wait_for()  # the list redraws a moment after the last key
         out["filtered"] = page.locator(".note-row").count()
         browser.close()
@@ -399,6 +401,7 @@ async def test_notes_page_lists_reads_and_filters_in_place(seeded: Seeded) -> No
     assert out["empty_list"] == "No notes yet. Press C to write one."
     assert out["rendered_heading"] == "Decisions" and "note=" in str(out["url"])
     assert out["no_match"] == "No matches." and out["filtered"] == 1
+    assert out["still_open"] == "Kickoff"
 
 
 _PIXEL = base64.b64decode(
@@ -616,7 +619,7 @@ def _reschedule(seeded: Seeded) -> dict[str, object]:
         page.request.patch(
             f"{seeded.base_url}/api/v1/items/{made}", data={"due": today.isoformat()}, headers=hdr
         )
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         chip = page.locator(f'.cal-chip[data-id="{made}"]')
         chip.wait_for()
         out["draggable"] = chip.get_attribute("draggable")
@@ -657,13 +660,13 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
         page.request.patch(
             f"{seeded.base_url}/api/v1/items/{made}", data={"due": today.isoformat()}, headers=hdr
         )
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view=month")
         chip = page.locator(f'.cal-chip[data-id="{made}"]')
         chip.wait_for()
         chip.focus()
         page.keyboard.press("d")
         later = today + timedelta(days=2)
-        # D opens the same picker as the agenda's Reschedule.
+        # D opens the same picker as the agenda's menu.
         picker = page.get_by_role("dialog", name="Due date")
         picker.get_by_role("textbox", name="Type a date").fill(later.strftime("%Y-%m-%d"))
         expect(picker.locator("#dp-preview")).not_to_be_empty()
@@ -875,8 +878,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         ]
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        box = page.locator(f'.task[data-id="{ids[0]}"] input[type=checkbox]')
-        box.check()
+        pick(page.locator(f'.task[data-id="{ids[0]}"]'))
         page.locator("[data-bulk=snooze]").click()
         menu = page.get_by_role("menu", name="Snooze until")
         menu.wait_for()
@@ -1260,6 +1262,7 @@ def _hover_card(seeded: Seeded) -> dict[str, object]:
         card = page.locator("#hover-card")
         card.wait_for()
         out["card"] = card.inner_text()
+        out["meta"] = card.locator(".meta").first.inner_text()
         page.mouse.move(5, 5)
         card.wait_for(state="detached")
         out["gone"] = True
@@ -1280,6 +1283,8 @@ async def test_hovering_a_linked_item_previews_it_after_a_short_delay(seeded: Se
     out = await asyncio.to_thread(_in_browser_thread, lambda: _hover_card(seeded))
     assert out["too_early"] == 0
     assert "Feature flag rollout" in str(out["card"]) and "Due" in str(out["card"])
+    # One source and no project: the line is the id alone, with no separator left hanging.
+    assert re.fullmatch(r"#\d+", str(out["meta"]).strip()), out["meta"]
     assert out["gone"] is True and out["unresolved_card"] == 0 and out["via_keyboard"] is True
 
 
@@ -1332,7 +1337,16 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
 
 async def test_right_clicking_a_task_offers_its_actions(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _row_menu(seeded))
-    assert out["items"] == ["Open", "Complete", "Snooze…", "Copy link", "Archive"]
+    assert out["items"] == [
+        "Open",
+        "Complete",
+        "Tomorrow",
+        "Pick a date…",
+        "Snooze…",
+        "Select",
+        "Copy link",
+        "Archive",
+    ]
     assert out["still_open"] is False and out["no_menu_off_row"] == 0
     assert "/item/" in str(out["clipboard"]) and out["done"] is True
     assert out["snooze_menu"] is True
@@ -1888,23 +1902,6 @@ async def test_agents_page_shows_the_thread_and_reports_when_nobody_can_receive(
     )
 
 
-def _sync_rules_card(seeded: Seeded) -> str:
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/sources")
-        card = page.locator("section[aria-labelledby='h-rules']")
-        card.wait_for()
-        text = card.inner_text()
-        browser.close()
-    return text
-
-
-async def test_sources_page_shows_the_sync_rules_card(seeded: Seeded) -> None:
-    text = await asyncio.to_thread(_in_browser_thread, lambda: _sync_rules_card(seeded))
-    assert "Sync every" in text and "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS" in text
-
-
 def _todays_note(seeded: Seeded) -> dict[str, object]:
     out: dict[str, object] = {}
     base = seeded.base_url
@@ -2294,10 +2291,10 @@ def _overdue_banner_contrast(seeded: Seeded) -> dict[str, float]:
                 data={"due": (datetime.now(UTC) - timedelta(days=3)).isoformat()},
                 headers=hdr,
             )
-            page.goto(f"{base}/upcoming")
-            banner = page.locator(".agent-note", has_text="Overdue")
+            page.goto(f"{base}/upcoming?view=month")
+            banner = page.locator(".od-line")
             banner.wait_for()
-            chip = banner.locator("a", has_text="Late item").first
+            chip = banner.locator(".due-over")
             chip.wait_for()
             fg = chip.evaluate("e => getComputedStyle(e).color")
             bg = banner.evaluate("e => getComputedStyle(e).backgroundColor")
@@ -2406,14 +2403,14 @@ def _mobile_today(seeded: Seeded) -> dict[str, object]:
         phone.goto(f"{base}/today")
         phone.locator("#act .row").first.wait_for()
         out["capture_hidden"] = phone.locator("#capture").is_hidden()
-        out["row_buttons_hidden"] = phone.locator("#act [data-act=snooze]").first.is_hidden()
+        out["row_menu"] = phone.locator("#act [data-menu]").first.is_visible()
         out["circle_visible"] = phone.locator("#act [data-act=done]").first.is_visible()
         out["tabbar"] = phone.locator(".tabbar").is_visible()
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{base}/today")
         desktop.locator("#act .row").first.wait_for()
         out["desktop_capture"] = desktop.locator("#capture").is_visible()
-        out["desktop_buttons"] = desktop.locator("#act [data-act]").first.is_visible()
+        out["desktop_buttons"] = desktop.locator("#act [data-menu]").first.is_visible()
         browser.close()
     return out
 
@@ -2422,7 +2419,7 @@ async def test_mobile_today_has_a_compact_header_and_plain_rows(seeded: Seeded) 
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_today(seeded))
     assert out == {
         "capture_hidden": True,
-        "row_buttons_hidden": True,
+        "row_menu": True,
         "circle_visible": True,
         "tabbar": True,
         "desktop_capture": True,
@@ -2481,7 +2478,7 @@ def _checkbox_style(seeded: Seeded) -> dict[str, object]:
         box.check()
         page.wait_for_timeout(300)
         out["checked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
-        out["hints"] = page.locator(".hints").inner_text()
+        out["hints"] = page.locator("#task-keys").inner_text()
         browser.close()
     return out
 
@@ -2490,7 +2487,7 @@ async def test_checkboxes_are_themed_not_native_white(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _checkbox_style(seeded))
     assert out["appearance"] == "none"
     assert out["unchecked_bg"] != "rgb(255, 255, 255)" and out["checked_bg"] != out["unchecked_bg"]
-    assert "move" in str(out["hints"]) and "snooze" in str(out["hints"])
+    assert "move" in str(out["hints"]) and "complete" in str(out["hints"])
 
 
 def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
@@ -2506,8 +2503,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
         # The kept rows fade out first; the empty state takes their place after the fade.
-        page.locator(".empty", has_text="Nothing to review").wait_for()
-        out["after"] = page.locator(".empty", has_text="Nothing to review").count()
+        page.locator(".empty", has_text="All caught up").wait_for()
+        out["after"] = page.locator(".empty", has_text="All caught up").count()
         out["sub"] = page.locator("#sub").inner_text()
         browser.close()
     return out
@@ -2617,6 +2614,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
+        dialog.wait_for(state="hidden")
         found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
@@ -2855,7 +2853,10 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         desktop.goto(f"{base}/tasks")
         desktop.wait_for_selector(".task[data-id]")
         out["desktop_inline"] = open_filter(desktop).get_by_label("Show done").is_visible()
-        out["desktop_checkbox"] = desktop.locator(".task input[type=checkbox]").first.is_visible()
+        first_box = desktop.locator(".task input[type=checkbox]").first
+        out["desktop_checkbox_at_rest"] = first_box.is_visible()
+        pick(desktop.locator(".task[data-id]").first)
+        out["desktop_checkbox_once_picking"] = first_box.is_visible()
         browser.close()
     return out
 
@@ -2870,7 +2871,8 @@ async def test_mobile_tasks_moves_the_extra_controls_into_the_sheet(seeded: Seed
         "save_button": True,
         "save_dialog": True,
         "desktop_inline": True,
-        "desktop_checkbox": True,
+        "desktop_checkbox_at_rest": False,
+        "desktop_checkbox_once_picking": True,
     }
 
 

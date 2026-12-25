@@ -20,16 +20,16 @@
     var res = results || {};
     if (name) {
       var r = res[name] || {}, n = r.items_upserted || 0;
-      return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
+      return { ok: "Synced " + n + (n === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Not connected: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || String(r.outcome);
     }
-    var names = Object.keys(res);
-    if (!names.length) return "Nothing to sync";
+    // A source nobody connected had nothing to sync, so it is not an outcome to report.
+    var names = Object.keys(res).filter(function (k) { return res[k] && res[k].outcome !== "not_configured"; });
+    if (!names.length) return "Nothing to sync: no source is connected";
     var count = function (o) { return names.filter(function (k) { return res[k] && res[k].outcome === o; }).length; };
     if (count("running")) return "Sync running in the background";
     var parts = [count("ok") + " synced"];
     if (count("partial")) parts.push(count("partial") + " partly synced");
     if (count("failed")) parts.push(count("failed") + " failed");
-    if (count("not_configured")) parts.push(count("not_configured") + " need setup");
     return parts.join(", ");
   };
 
@@ -203,7 +203,7 @@
       var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
       var waits = (r.waits_on || []).length ? '<div class="s-132aa5b">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
-      card.innerHTML = '<div class="hstack center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta s-557d84c">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
+      card.innerHTML = '<div class="hstack center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta s-557d84c">' + bits.filter(Boolean).join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
       var rect = a.getBoundingClientRect();
       card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, rect.left)) + "px";
       card.style.top = Math.min(window.innerHeight - card.offsetHeight - 8, rect.bottom + 6) + "px";

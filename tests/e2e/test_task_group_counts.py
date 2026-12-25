@@ -40,7 +40,7 @@ async def test_a_group_header_counts_every_task_in_the_group(seeded: Seeded) -> 
     out = await asyncio.to_thread(_in_browser_thread, lambda: _heads(seeded))
     # The page shows the first 100 rows; the header still names the whole group.
     assert out["rows_on_screen"] == 100
-    assert out["head"].split("\n")[-1].strip() == f"{out['no_project']} open"
+    assert out["head"].split("\n")[-1].strip() == str(out["no_project"])
 
 
 def _tabs_with_done(seeded: Seeded) -> dict[str, Any]:

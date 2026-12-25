@@ -64,6 +64,7 @@ class ReviewedChangeResponse(WireModel):
 
 
 class AcceptedResponse(WireModel):
-    """How many pending changes ``accept-all`` accepted."""
+    """How many pending changes ``accept-all`` accepted, and which, newest first."""
 
     accepted: int
+    change_ids: list[int]

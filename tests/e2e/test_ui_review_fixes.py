@@ -149,14 +149,14 @@ def _surfaces(base: str) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{base}/upcoming")
+        page.goto(f"{base}/upcoming?view=month")
         late = page.locator(".cal-chip", has_text="Late contract").first
         late.wait_for()
-        page.locator(".cal-chip.over .st-overdue").first.wait_for()
+        page.locator(".cal-chip.over", has_text="Overdue: ").first.wait_for()
         out["chip_overdue"] = "over" in (late.get_attribute("class") or "")
         waiting = page.locator(".cal-chip", has_text="Waiting rollout").first
         waiting.wait_for()
-        page.locator(".cal-chip.wait .st-waiting").first.wait_for()
+        page.locator(".cal-chip.wait", has_text="Waiting: ").first.wait_for()
         out["chip_waiting"] = "wait" in (waiting.get_attribute("class") or "")
 
         page.goto(f"{base}/search?q=rollout")

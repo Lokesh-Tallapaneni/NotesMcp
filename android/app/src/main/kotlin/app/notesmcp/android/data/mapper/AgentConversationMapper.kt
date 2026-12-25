@@ -59,7 +59,7 @@ fun AgentsViewDto.toAgentsView() = AgentsView(
 )
 
 fun AgentPageDto.toAgentPage() =
-    AgentPage(agent.toCard(), conversations.map { it.toRow() }, archived.map { it.toChat() })
+    AgentPage(agent.toCard(), conversations.map { it.toRow() }, archived.map { it.toChat() }, rememberFrom)
 
 fun AgentGroupRowDto.toGroupCard() = GroupCard(
     id = id,

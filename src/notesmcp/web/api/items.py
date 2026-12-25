@@ -31,7 +31,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
+from notesmcp.web.deps import Agg, Flag, RequiredFlag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemResponse,
@@ -212,7 +212,7 @@ async def toggle_body_task(
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
-    checked: Annotated[Flag, Body(embed=True)],
+    checked: Annotated[RequiredFlag, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line of the note as it was read.
@@ -228,9 +228,7 @@ async def toggle_body_task(
             reason="required: the note's updated_at as read, or an If-Match header",
         )
     async with version_checked(from_header):
-        saved = await toggle_body_task_line(
-            svc, as_item_id(item_id), line, read_flag(checked, "checked"), expected
-        )
+        saved = await toggle_body_task_line(svc, as_item_id(item_id), line, checked, expected)
     [row] = await serialize_rows(svc, [saved])
     _send_etag(row)
     return row

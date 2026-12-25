@@ -287,12 +287,17 @@ class AgentSessionsMixin(CacheHost):
         async with self._db.query(f"{sql} ORDER BY id DESC LIMIT ?", (*params, limit)) as cur:
             return [_turn(r) async for r in cur]
 
-    async def find_agent_turn_at(self, agent_id: str, moment: str) -> StoredTurn | None:
-        """The agent's turn that was running at ``moment``, if any."""
+    async def find_agent_turn_at(
+        self, agent_id: str, moment: str, *, chat_id: str
+    ) -> StoredTurn | None:
+        """The agent's turn on a message in ``chat_id`` that was running at ``moment``, if any;
+        its turns in other chats run at the same time and are never it."""
         async with self._db.query(
-            "SELECT * FROM agent_turns WHERE agent_id = ? AND started_at <= ? "
-            "AND (ended_at IS NULL OR ended_at >= ?) ORDER BY started_at DESC LIMIT 1",
-            (agent_id, moment, moment),
+            "SELECT t.* FROM agent_turns t "
+            "JOIN agent_message_chat c ON c.message_id = t.message_id "
+            "WHERE t.agent_id = ? AND c.chat_id = ? AND t.started_at <= ? "
+            "AND (t.ended_at IS NULL OR t.ended_at >= ?) ORDER BY t.started_at DESC LIMIT 1",
+            (agent_id, chat_id, moment, moment),
         ) as cur:
             row = await cur.fetchone()
         return _turn(row) if row is not None else None

@@ -257,6 +257,15 @@ def test_a_turn_the_agent_ran_on_its_own_is_kept_apart_from_the_answer(tmp_path:
     assert (result.earlier, result.text) == (("Helper says: alpha-done",), "Your answer")
 
 
+def test_a_message_sent_in_a_turn_the_agent_ran_on_its_own_is_not_this_answers(
+    tmp_path: Path,
+) -> None:
+    result, _ = _streamed(tmp_path, "LATESEND:nmcp_owner")
+    # Else the worker reads the prompted answer as already sent and never posts it.
+    assert (result.earlier, result.text) == (("Helper says: done",), "Your answer")
+    assert result.sent_to == frozenset()
+
+
 @pytest.mark.parametrize(
     ("prompt", "answer"),
     [("STEPS", "Checking. It printed x."), ("TITLED", "Half and the rest")],

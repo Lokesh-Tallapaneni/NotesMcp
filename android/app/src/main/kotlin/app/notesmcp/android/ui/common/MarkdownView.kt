@@ -149,8 +149,11 @@ private fun AnnotatedString.Builder.appendInApp(
         target != null && wiki != null ->
             withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
         target != null -> append(span.text)
+        // A ref in bold or italic keeps that style inside its link.
         refItem != null && openRef != null ->
-            withLink(LinkAnnotation.Clickable("ref", linkStyle) { openRef(refItem) }) { append(span.text) }
+            withLink(LinkAnnotation.Clickable("ref", linkStyle) { openRef(refItem) }) {
+                withStyle(style) { append(span.text) }
+            }
         else -> return false
     }
     return true

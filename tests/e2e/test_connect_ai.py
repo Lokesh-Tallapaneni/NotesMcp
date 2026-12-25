@@ -26,14 +26,20 @@ def _flow(server: Server) -> dict[str, Any]:
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
         page.wait_for_url("**/settings?tab=mcp")
+        # This computer a tool needs no key: its text shows as soon as it is picked.
+        page.get_by_role("group", name="AI tool").get_by_role("button", name="Claude Code").click()
+        local = page.locator("[data-ai-text]").inner_text()
+        out["local_without_key"] = "/mcp" in local and "Bearer" not in local
         # The tools come from the server's list, the same panel as in the first-run steps.
-        remote = page.get_by_role("group", name="AI tool on another computer")
-        out["local_offered"] = page.get_by_role("group", name="AI tool on this computer").count()
+        page.get_by_role("button", name="Another computer").click()
+        remote = page.get_by_role("group", name="AI tool")
         remote.get_by_role("button", name="Claude Code").click()
+        page.get_by_role("button", name="Make a key for Claude Code").click()
         text = page.locator("[data-ai-text]")
         expect(text).to_contain_text("claude mcp add --transport http notesmcp")
         out["has_url_and_key"] = "/mcp" in text.inner_text() and "Bearer nmcp_" in text.inner_text()
         remote.get_by_role("button", name="Cursor").click()
+        page.get_by_role("button", name="Make a key for Cursor").click()
         expect(page.locator("[data-ai-text]")).to_contain_text('"headers"')
         out["cursor_json"] = '"mcpServers"' in page.locator("[data-ai-text]").inner_text()
         page.locator("[data-ai-copy]").click()
@@ -53,7 +59,7 @@ def _flow(server: Server) -> dict[str, Any]:
 async def test_s06_connect_an_ai_tool_end_to_end(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
     assert out == {
-        "local_offered": 1,
+        "local_without_key": True,
         "has_url_and_key": True,
         "cursor_json": True,
         "json_hidden": True,
@@ -76,7 +82,7 @@ def _phone_flow(server: Server) -> dict[str, Any]:
         out["address_line"] = page.locator("#phone-out").inner_text()
         page.get_by_role("tab", name="API keys").click()
         expect(page.locator("#pane")).to_contain_text("Phone (connected from Settings)")
-        out["person_kind"] = "person" in page.locator("#pane").inner_text().lower()
+        out["person_kind"] = "Your app" in page.locator("#pane").inner_text()
         browser.close()
     return out
 
@@ -149,15 +155,16 @@ def _limited(server: Server) -> dict[str, Any]:
         ops = made.json()["id"]
         page.reload()
         more = page.locator("[data-ai-limits]")
+        page.get_by_role("button", name="Another computer").click()
         # A key acting as you cannot be limited, so the choice hides while that is ticked.
-        page.get_by_label("Apply its changes directly").check()
+        page.get_by_label("Apply its changes without review").check()
         out["hidden_when_direct"] = more.is_hidden()
-        page.get_by_label("Apply its changes directly").uncheck()
+        page.get_by_label("Apply its changes without review").uncheck()
         more.locator("summary").click()
         more.get_by_role("button", name="Add a project").click()
         more.get_by_role("button", name="Read", exact=True).click()
-        remote = page.get_by_role("group", name="AI tool on another computer")
-        remote.get_by_role("button", name="Cursor").click()
+        page.get_by_role("group", name="AI tool").get_by_role("button", name="Cursor").click()
+        page.get_by_role("button", name="Make a key for Cursor").click()
         out_box = page.locator("[data-ai-out]")
         expect(out_box).to_contain_text("Bearer nmcp_")
         out["said"] = out_box.inner_text()

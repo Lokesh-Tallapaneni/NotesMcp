@@ -1,6 +1,8 @@
 package app.notesmcp.android.core.lock
 
+import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.core.time.AppClock
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
@@ -28,6 +30,7 @@ data class PinRecord(val hash: String, val salt: String, val wrongTries: Int = 0
 interface PinStore {
     fun read(): PinRecord?
 
+    /** Throws [java.io.IOException] when the record could not be kept. */
     fun write(record: PinRecord?)
 }
 
@@ -67,14 +70,23 @@ class AppPin(private val store: PinStore, private val clock: AppClock) {
         val expected = record.hash.toByteArray()
         val given = hash(pin, Base64.getDecoder().decode(record.salt)).toByteArray()
         if (MessageDigest.isEqual(expected, given)) {
-            store.write(record.copy(wrongTries = 0, waitUntil = null))
+            keepTries(record.copy(wrongTries = 0, waitUntil = null))
             return PinCheck.Right
         }
         val tries = record.wrongTries + 1
         val over = tries - PIN_FREE_TRIES
         val wait = if (over > 0) waitAfter(over) else null
-        store.write(record.copy(wrongTries = tries, waitUntil = wait?.let { clock.now().plus(it) }))
+        keepTries(record.copy(wrongTries = tries, waitUntil = wait?.let { clock.now().plus(it) }))
         return if (wait != null) PinCheck.Wait(clock.now().plus(wait)) else PinCheck.Wrong(PIN_FREE_TRIES - tries)
+    }
+
+    /** Keeps the try count; one that cannot be saved is logged, and this try's answer still stands. */
+    private fun keepTries(record: PinRecord) {
+        try {
+            store.write(record)
+        } catch (e: IOException) {
+            AppLog.error("the app PIN's try count could not be saved", e)
+        }
     }
 
     private fun waitAfter(over: Int): Duration {

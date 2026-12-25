@@ -244,7 +244,8 @@
    "response": [
     "agent",
     "archived",
-    "conversations"
+    "conversations",
+    "remember_from"
    ]
   },
   "GET /api/ui/dates/parse": {
@@ -671,6 +672,7 @@
     "query:cursor",
     "query:days",
     "query:item_id",
+    "query:kind",
     "query:limit",
     "query:op",
     "query:review",
@@ -1641,7 +1643,7 @@
     "path:rule*"
    ],
    "body": [
-    "enabled"
+    "enabled*"
    ],
    "response": [
     "rules"
@@ -1797,6 +1799,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -1830,6 +1833,8 @@
    ],
    "body": [
     "archived",
+    "confirm_breaking",
+    "definition",
     "mode"
    ],
    "response": [
@@ -1860,6 +1865,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -1975,7 +1981,7 @@
     "path:chat_id*"
    ],
    "body": [
-    "allow"
+    "allow*"
    ],
    "response": [
     "allow"
@@ -2343,7 +2349,8 @@
     "up_to_id"
    ],
    "response": [
-    "accepted"
+    "accepted",
+    "change_ids"
    ]
   },
   "POST /api/v1/changes/{change_id}/accept": {
@@ -2361,7 +2368,9 @@
    "params": [
     "path:change_id*"
    ],
-   "body": [],
+   "body": [
+    "was"
+   ],
    "response": [
     "id",
     "item_id",
@@ -2382,8 +2391,9 @@
   "POST /api/v1/comments": {
    "params": [],
    "body": [
-    "body*",
+    "body",
     "comment_id",
+    "deleted",
     "expected_updated_at",
     "idempotency_key",
     "item_id",
@@ -2394,6 +2404,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -2546,7 +2557,7 @@
     "path:item_id*"
    ],
    "body": [
-    "checked",
+    "checked*",
     "expected_updated_at",
     "line*"
    ],
@@ -2594,6 +2605,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -2869,6 +2881,7 @@
     "author_kind",
     "body",
     "created_at",
+    "deleted",
     "editable",
     "edited",
     "id"
@@ -3050,34 +3063,11 @@
     "path:project_id*"
    ],
    "body": [
-    "starred"
+    "starred*"
    ],
    "response": [
     "id",
     "starred"
-   ]
-  },
-  "PUT /api/v1/record-types/{type_id}": {
-   "params": [
-    "path:type_id*"
-   ],
-   "body": [
-    "confirm_breaking",
-    "definition*"
-   ],
-   "response": [
-    "archived",
-    "created_at",
-    "created_by",
-    "id",
-    "key_fields",
-    "mode",
-    "name",
-    "project_id",
-    "purpose",
-    "summary_fields",
-    "updated_at",
-    "version"
    ]
   },
   "PUT /api/v1/settings/appearance": {
@@ -3134,8 +3124,8 @@
    "body": [
     "allowed_ips*",
     "allowed_origins*",
-    "require_master_key_for_dashboard",
-    "trust_proxy_headers"
+    "require_master_key_for_dashboard*",
+    "trust_proxy_headers*"
    ],
    "response": [
     "allowed_ips",
@@ -3168,7 +3158,7 @@
   "PUT /api/v1/settings/start-at-sign-in": {
    "params": [],
    "body": [
-    "enabled"
+    "enabled*"
    ],
    "response": [
     "enabled"
@@ -3199,7 +3189,9 @@
   "create_item",
   "create_link",
   "create_project",
+  "create_record_type",
   "create_tag",
+  "delete_attachment",
   "delete_link",
   "delete_tag",
   "duplicate_item",
@@ -3214,13 +3206,17 @@
   "list_activity",
   "list_agents",
   "list_comments",
+  "list_item_attachments",
   "list_links",
   "list_messages",
   "list_project_people",
+  "list_project_updates",
   "list_projects",
+  "list_record_comments",
   "list_record_types",
   "list_sources",
   "list_tags",
+  "post_project_update",
   "receive_messages",
   "register_agent",
   "search_items",
@@ -3229,6 +3225,7 @@
   "sync_sources",
   "update_item",
   "update_project",
+  "update_record_type",
   "update_tag",
   "write_comment",
   "write_record"

@@ -243,7 +243,9 @@ def test_record_types_and_records_are_resources() -> None:
         "/api/v1/record-types", None, {"project_id": "p1", "definition": {"name": "Job"}}
     )
     assert one("NM.server.records.editType('t1', { name: 'Job' }, true)") == _call(
-        "/api/v1/record-types/t1", "PUT", {"definition": {"name": "Job"}, "confirm_breaking": True}
+        "/api/v1/record-types/t1",
+        "PATCH",
+        {"definition": {"name": "Job"}, "confirm_breaking": True},
     )
     assert (
         one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]

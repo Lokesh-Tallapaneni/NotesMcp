@@ -51,13 +51,13 @@ def _flow(base: str, token: str) -> dict[str, Any]:
         # an empty workspace is one Get started card, not nine empty blocks
         page.goto(f"{base}/today")
         expect(page.locator("#getstarted")).to_be_visible()
-        out["cols_hidden"] = page.locator("#today-cols").is_hidden()
+        out["cols_hidden"] = page.locator("#today-lists").is_hidden()
         out["steps"] = page.locator("#getstarted li").count()
         # the first task makes the card go away
         page.fill("#capture-input", "My first task")
         page.keyboard.press("Enter")
         expect(page.locator("#getstarted")).to_be_hidden()
-        out["cols_after"] = page.locator("#today-cols").is_visible()
+        out["cols_after"] = page.locator("#today-lists").is_visible()
         browser.close()
     return out
 

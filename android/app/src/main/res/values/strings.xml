@@ -27,7 +27,8 @@
 
     <!-- Today -->
     <string name="today_title">Today</string>
-    <string name="today_act_now">Act now</string>
+    <string name="today_due">Due today</string>
+    <string name="today_overdue">Overdue</string>
     <string name="today_holding">Holding things up</string>
     <plurals name="today_see_upcoming">
         <item quantity="one">See upcoming: %1$d due in the next 7 days</item>
@@ -429,7 +430,7 @@
     <string name="sources_local">Live</string>
     <string name="sources_stale">Stale</string>
     <string name="sources_failing">Sync failing</string>
-    <string name="sources_needs_setup">Needs setup</string>
+    <string name="sources_needs_setup">Not connected</string>
     <string name="sources_not_synced_yet">Not synced yet</string>
     <string name="archive_title">Archive</string>
     <string name="archive_empty">Nothing archived</string>
@@ -775,7 +776,7 @@
     <string name="settings_agents_title">Agent conversations</string>
     <string name="settings_agents_note">Limits for every agent, here and on the web. Each conversation runs its own copy of the agent.</string>
     <string name="settings_agents_at_once">Conversations at once</string>
-    <string name="settings_agents_at_once_note">Per agent, 1 to 10. A message in another conversation waits until one finishes.</string>
+    <string name="settings_agents_at_once_note">For each agent, 1 to 10. Others wait their turn.</string>
     <string name="settings_agents_idle">Stop an idle conversation after (minutes)</string>
     <string name="settings_agents_idle_note">1 to 1440. It picks up where it left off on its next message.</string>
     <string name="settings_agents_saved">Saved: %1$d conversations at once, idle ones stop after %2$d min</string>
@@ -943,8 +944,8 @@
     <string name="queue_problem_read_only">This belongs to a source that can\'t be changed from here, so it can\'t be sent.</string>
     <string name="queue_problem_server">The server failed on this (error %1$d). The actions after it were still sent. Try again later or discard it.</string>
     <plurals name="queue_problem_blocked">
-        <item quantity="one">It still waits on %1$d unfinished item. Complete it anyway, or discard it.</item>
-        <item quantity="other">It still waits on %1$d unfinished items. Complete it anyway, or discard it.</item>
+        <item quantity="one">It waits on %1$d task that is not done. Complete it anyway, or discard it.</item>
+        <item quantity="other">It waits on %1$d tasks that are not done. Complete it anyway, or discard it.</item>
     </plurals>
     <string name="queue_problem_unexpected">The server could not take this (%1$s). The actions after it were still sent. Try again or discard it.</string>
     <string name="queue_problem_maybe_exists">This may already exist on the server. It was sent a while ago and the answer never arrived.</string>
@@ -970,8 +971,8 @@
     <string name="notice_stale_tick">This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to.</string>
     <string name="error_conflict">This changed somewhere else. Your edit was not saved; the latest version is shown.</string>
     <plurals name="error_blocked">
-        <item quantity="one">It still waits on %1$d unfinished item.</item>
-        <item quantity="other">It still waits on %1$d unfinished items.</item>
+        <item quantity="one">It waits on %1$d task that is not done.</item>
+        <item quantity="other">It waits on %1$d tasks that are not done.</item>
     </plurals>
     <string name="error_cycle">That would make the items wait on each other. Remove one of the waits first.</string>
     <string name="item_read_only_source">This item comes from %1$s, which doesn\'t let it be changed from here. Change it in %1$s.</string>
@@ -1032,6 +1033,8 @@
     <string name="notice_done_comment">Comment added</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
+    <string name="review_keep">Keep</string>
+    <string name="review_keep_item">Keep: %1$s</string>
     <string name="review_revert">Revert</string>
     <string name="review_revert_item">Revert: %1$s</string>
     <string name="review_notice_accepted">Kept.</string>
@@ -1378,7 +1381,7 @@
     <string name="notice_done_synced">Sync finished</string>
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
-    <string name="sources_not_set_up">Not set up</string>
+    <string name="sources_not_set_up">Sources you can connect</string>
     <string name="sources_state">State</string>
     <string name="sources_account">Connected as</string>
     <string name="sources_items_label">Items</string>
@@ -1524,7 +1527,7 @@
     <string name="connect_error_code_empty">Type the code your authenticator app shows.</string>
     <string name="connect_run_agents">Let this phone run agents</string>
     <string name="connect_run_agents_help">The app then always asks for your screen lock or an app PIN.</string>
-    <string name="connect_password_help">Your web sign-in password. Needs sign-in codes on (web: Settings › Profile). A recovery code also works.</string>
+    <string name="connect_password_help">Your web sign-in password. Needs sign-in codes on (web: Settings › Sign-in). A recovery code also works.</string>
     <string name="connect_error_sign_in_refused">Wrong password or code. A code changes every 30 seconds, so type the one showing now.</string>
-    <string name="connect_error_sign_in_not_set_up">This server cannot sign a phone in with a password yet. On the web, set a sign-in password and turn on sign-in codes in Settings › Profile, or connect with a key.</string>
+    <string name="connect_error_sign_in_not_set_up">This server cannot sign a phone in with a password yet. On the web, set a sign-in password and turn on sign-in codes in Settings › Sign-in, or connect with a key.</string>
 </resources>

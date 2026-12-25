@@ -256,6 +256,15 @@ def test_a_helper_keeps_whose_steps_are_whose_as_they_end() -> None:
     ]
 
 
+def test_a_helper_started_past_the_step_cap_still_counts_as_run() -> None:
+    p = _turn()
+    for n in range(MAX_STEPS):
+        p.add(Progress("step", step_id=f"s{n}", label=f"Read {n}.txt", outcome="done"))
+    p.add(Progress("step", step_id="h1", label="Helper: Check the app", helper=True))
+    assert len(p.snapshot().steps) == MAX_STEPS
+    assert p.ran_helpers()
+
+
 def test_steps_still_running_when_the_turn_ends_read_stopped() -> None:
     p = _turn()
     p.add(Progress("step", step_id="s1", label="Read a.txt", outcome="done"))

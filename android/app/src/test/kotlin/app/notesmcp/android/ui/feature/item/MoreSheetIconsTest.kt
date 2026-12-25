@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoreSheetIconsTest {
-    private val source = File("src/main/kotlin/app/notesmcp/android/ui/feature/item/ItemActionBar.kt").readText()
+    // The More sheet's actions live in ItemMoreSheet.kt since it was split out of ItemActionBar.kt.
+    private val source = File("src/main/kotlin/app/notesmcp/android/ui/feature/item/ItemMoreSheet.kt").readText()
 
     /** The icon of each action in the More sheet, from its MenuItem line. */
     private val pattern = Regex("""MenuItem\([\s\S]*?R\.drawable\.(ic_\w+)""")
