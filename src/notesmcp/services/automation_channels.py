@@ -213,10 +213,11 @@ def folded_context(agg: AggregatorService, message: str, count: int) -> Template
 
 
 def channel_digest(channel: StoredChannel) -> str:
-    """A digest of where and how the channel sends: a run queued before the channel's address,
-    headers or body changed is not sent with its (maybe replaced) secrets to the old request."""
+    """A digest of where and how the channel sends, its generation included (bumped by every
+    save, a replaced secret too: a preset's whole address may be one). A run queued for another
+    generation is not sent, and a send that read secrets across a save is refused."""
     parts = [channel.method, channel.url, channel.headers, channel.content_type, channel.body,
-             list(channel.secret_names), channel.sign]  # fmt: skip
+             list(channel.secret_names), channel.sign, channel.generation]  # fmt: skip
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
 
 

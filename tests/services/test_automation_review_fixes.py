@@ -548,3 +548,36 @@ async def test_a_read_key_sees_no_channel_details_in_a_preview_error(
     with acting_as(READER):
         rendered, _ = await automations.preview(svc, draft)
     assert rendered.error == "the channel's request could not be built for this event"
+
+
+async def test_a_write_key_cannot_erase_the_history_of_an_automation_that_ran(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    ran = await _automation(svc, channel.id)
+    await _done(svc, "Sent once")
+    await delivery.deliver_due(svc, svc.clock())
+    await automations.set_enabled(svc, ran.id, False)
+    with acting_as(WRITER), pytest.raises(ValidationError):
+        await automations.delete_automation(svc, ran.id)
+    assert len(await automations.list_runs(svc, ran.id)) == 1
+    with acting_as(WRITER):
+        never = await _automation(svc, channel.id, enabled=False, name="Never ran")
+        await automations.delete_automation(svc, never.id)  # a draft that never ran is theirs
+
+
+async def test_a_run_queued_before_a_secret_address_was_replaced_is_not_sent(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    old = {"webhook_url": URL + "/old"}
+    channel, _ = await channels.save_channel(svc, channel_id=None, name="Chat", preset="slack",
+                                             secret_values_given=old)  # fmt: skip
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Queued for the old receiver")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    assert stored is not None
+    await delivery.queue_runs(svc, stored, svc.clock())
+    await channels.save_channel(svc, channel_id=channel.id, name="Chat", preset="slack",
+                                secret_values_given={"webhook_url": URL + "/new"})  # fmt: skip
+    await delivery.deliver_due(svc, svc.clock())
+    assert receiver.requests == []

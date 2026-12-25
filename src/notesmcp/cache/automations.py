@@ -44,6 +44,7 @@ class StoredChannel:
     last_delivered_at: str | None
     created_at: str
     updated_at: str
+    generation: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +115,7 @@ def _channel(row: Any) -> StoredChannel:
         last_delivered_at=row["last_delivered_at"],
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        generation=int(row["generation"]),
     )
 
 
@@ -161,7 +163,8 @@ class AutomationStore(CacheRepository):
 
     @writes
     async def save_channel(self, channel: StoredChannel) -> None:
-        """Insert ``channel`` or replace its settings; health (failures, delivery) is kept."""
+        """Insert ``channel`` or replace it, keeping its health; a replace bumps its generation
+        (its secrets are saved in the same block), so earlier runs are not sent to it."""
         await self._db.execute(
             "INSERT INTO automation_channels (id, name, preset, method, url, headers, "
             "content_type, body, sign, secret_names, enabled, created_at, updated_at) "
@@ -169,7 +172,8 @@ class AutomationStore(CacheRepository):
             "ON CONFLICT (id) DO UPDATE SET name = excluded.name, preset = excluded.preset, "
             "method = excluded.method, url = excluded.url, headers = excluded.headers, "
             "content_type = excluded.content_type, body = excluded.body, sign = excluded.sign, "
-            "secret_names = excluded.secret_names, updated_at = excluded.updated_at",
+            "secret_names = excluded.secret_names, updated_at = excluded.updated_at, "
+            "generation = automation_channels.generation + 1",
             (channel.id, channel.name, channel.preset, channel.method, channel.url,
              json.dumps(channel.headers), channel.content_type, channel.body, int(channel.sign),
              json.dumps(list(channel.secret_names)), int(channel.enabled), channel.created_at,
@@ -261,8 +265,8 @@ class AutomationStore(CacheRepository):
             "cursor = CASE WHEN ? = 1 AND enabled = 0 "
             "THEN (SELECT COALESCE(MAX(id), 0) FROM item_changes) ELSE cursor END, "
             "disabled_reason = CASE WHEN ? = 1 THEN NULL ELSE disabled_reason END "
-            "WHERE id = ? AND (? IS NULL OR updated_at = ?)",
-            (int(enabled), by, at, int(enabled), int(enabled), automation_id, seen, seen),
+            "WHERE id = ? AND (? = '' OR updated_at = ?)",  # '' not NULL: Postgres types it
+            (int(enabled), by, at, int(enabled), int(enabled), automation_id, seen or "", seen),
         ) > 0  # fmt: skip
 
     @writes
@@ -276,9 +280,11 @@ class AutomationStore(CacheRepository):
 
     @writes
     async def delete_automation(self, automation_id: str, *, only_draft: bool = False) -> bool:
-        """Remove it (with ``only_draft``, only while it is off); False when nothing was."""
+        """Remove it and its history; with ``only_draft`` only a draft that is off and never ran
+        (its history is not erased by someone who may not read it)."""
         return await self._db.execute(
-            "DELETE FROM automations WHERE id = ? AND (? = 0 OR enabled = 0)",
+            "DELETE FROM automations WHERE id = ? AND (? = 0 OR (enabled = 0 AND NOT EXISTS ("
+            "SELECT 1 FROM automation_runs r WHERE r.automation_id = automations.id)))",
             (automation_id, int(only_draft)),
         ) > 0  # fmt: skip
 
@@ -321,14 +327,12 @@ class AutomationStore(CacheRepository):
         return True
 
     async def get_latest_fold(self, automation_id: str, since: datetime) -> StoredRun | None:
-        """The automation's newest "and N more" run queued since ``since``, if any."""
         async with self._db.query(
             "SELECT * FROM automation_runs WHERE automation_id = ? AND event = 'folded' "
             "AND queued_at >= ? ORDER BY id DESC LIMIT 1",
             (automation_id, since.isoformat()),
         ) as cur:
-            row = await cur.fetchone()
-        return _run(row) if row is not None else None
+            return _run(row) if (row := await cur.fetchone()) is not None else None
 
     async def count_runs_since(self, automation_id: str, since: datetime) -> int:
         """Runs queued for ``automation_id`` since ``since``: its burst so far."""
@@ -357,8 +361,7 @@ class AutomationStore(CacheRepository):
 
     async def get_run(self, run_id: int) -> StoredRun | None:
         async with self._db.query("SELECT * FROM automation_runs WHERE id = ?", (run_id,)) as cur:
-            row = await cur.fetchone()
-        return _run(row) if row is not None else None
+            return _run(row) if (row := await cur.fetchone()) is not None else None
 
     async def list_runs(self, automation_id: str, *, limit: int) -> list[StoredRun]:
         """The newest runs of one automation, newest first: its history."""

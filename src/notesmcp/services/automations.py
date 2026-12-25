@@ -474,7 +474,10 @@ async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
         require_scope("admin")
     draft_only = not _may_change_live()
     if not await agg.cache.automations.delete_automation(automation_id, only_draft=draft_only):
-        raise ValidationError(field="enabled", reason=_ON_NOW)
+        raise ValidationError(
+            field="enabled",
+            reason="only a person's admin key removes an automation that is on or has run",
+        )
 
 
 async def list_runs(agg: AggregatorService, automation_id: str) -> list[StoredRun]:
