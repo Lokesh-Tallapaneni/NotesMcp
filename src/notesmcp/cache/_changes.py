@@ -141,9 +141,9 @@ class ChangesMixin(CacheHost):
 
     @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
-        """Drop change entries older than 90 days (at startup and as a scheduled job), but keep a
-        change waiting in Review, a kept agent change newer than one (Undo's guard), each item's
-        ``add_item`` (its "created by") and every entry a webhook has not read yet."""
+        """Drop entries older than 90 days (at startup and as a job), keeping a change waiting in
+        Review, a kept agent change newer than one (Undo's guard), each ``add_item`` (its "created
+        by") and what a webhook (on or off) or an enabled automation has not read yet."""
         cutoff = (now or datetime.now(UTC)) - timedelta(days=90)
         await self._db.execute(
             "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
@@ -151,8 +151,9 @@ class ChangesMixin(CacheHost):
             "AND NOT (COALESCE(review_state, '') = 'accepted' AND by_agent = 1 AND EXISTS ("
             "SELECT 1 FROM item_changes p WHERE p.item_id = item_changes.item_id AND p.id < "
             "item_changes.id AND p.reviewed_at IS NULL AND p.diff IS NOT NULL AND p.by_agent = 1)) "
-            # A webhook, on or off, has not read past its cursor yet: keep what it will send.
-            "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
+            "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id) AND NOT "
+            "EXISTS (SELECT 1 FROM automations a WHERE a.enabled = 1 AND a.cursor < "
+            "item_changes.id)",
             (utc_iso(cutoff),),
         )
 
