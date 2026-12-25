@@ -114,12 +114,17 @@ private fun Shell(
     val opening = remember { ListOpening() }
     val unsaved = rememberSaveable(saver = UnsavedForms.Saver) { UnsavedForms() }
 
-    /** Moves to the pages [next], asking first when that would close a form with typed values. */
-    fun go(next: List<DetailRoute>, also: () -> Unit = {}) = unsaved.leave(BackStack.decode(stackText), next) {
-        stackText = BackStack.encode(next)
-        also()
-    }
     var pendingText by remember { mutableStateOf<String?>(null) }
+
+    fun make(move: PageMove) {
+        stackText = BackStack.encode(move.pages)
+        move.destination?.let { destination = it }
+        move.opened?.let { openedText = it }
+        move.text?.let { pendingText = it }
+    }
+
+    /** Makes [move], asking first when that would close a form with typed values. */
+    fun go(move: PageMove) = unsaved.leave(BackStack.decode(stackText), move, ::make)
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
@@ -139,27 +144,21 @@ private fun Shell(
     // A launcher shortcut or the widget opens a main screen directly.
     LaunchedEffect(screenToOpen) {
         val screen = screenToOpen ?: return@LaunchedEffect
-        go(emptyList()) { destination = destinationNamed(screen) }
+        go(PageMove(emptyList(), destinationNamed(screen)))
         container.openScreen.value = null
     }
     val itemToOpen by container.openItem.collectAsStateWithLifecycle()
     // A link or a reminder opens its item over Today, so Back lands on Today.
     LaunchedEffect(itemToOpen) {
         val id = itemToOpen ?: return@LaunchedEffect
-        go(listOf(DetailRoute.Item(id))) {
-            destination = Destination.TODAY
-            openedText = ""
-        }
+        go(PageMove(listOf(DetailRoute.Item(id)), Destination.TODAY, opened = ""))
         container.openItem.value = null
     }
     val chatToOpen by container.openChat.collectAsStateWithLifecycle()
     // A chat's notification opens it over Agents, so Back lands on the chat list.
     LaunchedEffect(chatToOpen) {
         val id = chatToOpen ?: return@LaunchedEffect
-        go(listOf(DetailRoute.AgentChat(id))) {
-            destination = Destination.AGENTS
-            openedText = ""
-        }
+        go(PageMove(listOf(DetailRoute.AgentChat(id)), Destination.AGENTS, opened = ""))
         container.openChat.value = null
     }
     val stack = BackStack.decode(stackText)
@@ -198,7 +197,7 @@ private fun Shell(
     /** Opened from the list pane: the page replaces the one beside it, and the list becomes the one to step through. */
     fun openBeside(depth: Int, route: DetailRoute) {
         val named = opening.take()?.let { OpenedList.of(it).encode() }.orEmpty()
-        go(BackStack.openBeside(stack, depth, route)) { openedText = named }
+        go(PageMove(BackStack.openBeside(stack, depth, route), opened = named))
     }
 
     fun step(id: String) {
@@ -212,10 +211,8 @@ private fun Shell(
     }
 
     /** Opens a main screen, handing it [text] (a tag filter, a query) when there is some. */
-    fun select(target: Destination, text: String? = null) = go(emptyList()) {
-        if (text != null) pendingText = text
-        destination = target
-    }
+    fun select(target: Destination, text: String? = null) =
+        go(PageMove(emptyList(), target, text = text))
 
     fun jump(target: JumpTarget) = when (target) {
         is JumpTarget.Item -> open(DetailRoute.Item(target.id))
@@ -302,7 +299,7 @@ private fun Shell(
                                         container,
                                         scope,
                                         route,
-                                        onBack = if (inList) ({ go(emptyList()) }) else ::back,
+                                        onBack = if (inList) ({ go(PageMove(emptyList())) }) else ::back,
                                         onOpen = if (inList) besideList else ::open,
                                         onAdded = { item -> added = item },
                                         onUnsaved = { unsaved.mark(route, it) },
@@ -397,7 +394,7 @@ private fun Shell(
             }
             UndoFailedToast(undoError) { undoError = null }
             RecordSavedToast(container.recordsModule.notice) { open(DetailRoute.Record(it)) }
-            if (unsaved.waiting != null) DiscardDialog(onDiscard = unsaved::discard, onKeep = unsaved::stay)
+            if (unsaved.waiting != null) DiscardDialog(onDiscard = { unsaved.discard(::make) }, onKeep = unsaved::stay)
         }
     }
 }

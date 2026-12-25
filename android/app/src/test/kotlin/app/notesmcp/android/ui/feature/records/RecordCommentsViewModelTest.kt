@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.RecordCommentChange
 import app.notesmcp.android.data.repository.RecordComments
 import app.notesmcp.android.domain.model.ItemComment
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +33,14 @@ class RecordCommentsViewModelTest {
         var answer: AppResult<Unit> = AppResult.Success(Unit)
         val applied = mutableListOf<RecordCommentChange>()
 
-        override suspend fun list(recordId: String): AppResult<List<ItemComment>> =
-            problem?.let { AppResult.Failure(it) } ?: AppResult.Success(thread)
+        /** Holds back the answer to the next read, which still answers what was stored when it was asked. */
+        var slow: CompletableDeferred<Unit>? = null
+
+        override suspend fun list(recordId: String): AppResult<List<ItemComment>> {
+            val answer = problem?.let { AppResult.Failure(it) } ?: AppResult.Success(thread)
+            slow?.also { slow = null }?.await()
+            return answer
+        }
 
         override fun unavailable(): AppError? = refusal
 
@@ -69,6 +76,20 @@ class RecordCommentsViewModelTest {
         val vm = model()
         assertEquals(listOf("Called"), vm.state.value.comments.map { it.body })
         assertTrue(vm.state.value.canWrite)
+    }
+
+    @Test
+    fun `a slow read never replaces what a newer one showed`() = runTest {
+        val vm = model()
+        val held = CompletableDeferred<Unit>()
+        fake.slow = held
+        vm.reload()
+        fake.thread = fake.thread.map { it.copy(body = "Called twice") }
+        vm.reload()
+        runCurrent()
+        held.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("Called twice"), vm.state.value.comments.map { it.body })
     }
 
     @Test

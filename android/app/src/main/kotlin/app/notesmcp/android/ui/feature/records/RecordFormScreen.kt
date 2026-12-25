@@ -123,7 +123,7 @@ fun RecordFormRoute(
             when {
                 loadError != null -> ErrorState(loadError, viewModel::load)
                 definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
-                else -> RecordFormBody(state, definition.fields, viewModel, leave)
+                else -> RecordFormBody(state, definition.fields, viewModel, leave, onUnsaved)
             }
         }
     }
@@ -135,9 +135,15 @@ private fun RecordFormBody(
     state: RecordFormState,
     fields: List<RecordFieldDef>,
     viewModel: RecordFormViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUnsaved: (Boolean) -> Unit
 ) {
-    val form = FormHandle(state.matches, viewModel::edit, viewModel::search, state.zone)
+    // Told with the edit itself: a link that arrives before the next frame must already find the form unsaved.
+    val edit = { path: List<String>, input: FieldInput ->
+        viewModel.edit(path, input)
+        onUnsaved(viewModel.state.value.changed)
+    }
+    val form = FormHandle(state.matches, edit, viewModel::search, state.zone)
     // A refused save brings the first field in error into view, as the web's form scrolls to it.
     val goTo = remember(fields) { fields.associate { it.name to BringIntoViewRequester() } }
     LaunchedEffect(state.refusals) {

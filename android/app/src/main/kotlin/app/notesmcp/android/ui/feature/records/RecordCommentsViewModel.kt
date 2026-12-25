@@ -7,6 +7,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.RecordCommentChange
 import app.notesmcp.android.data.repository.RecordComments
 import app.notesmcp.android.domain.model.ItemComment
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +48,7 @@ class RecordCommentsViewModel(
 ) : ViewModel() {
     private val local = MutableStateFlow(RecordCommentsState())
     private var nextNotice = 1L
+    private var reading: Job? = null
 
     val state: StateFlow<RecordCommentsState> = combine(local, canWrite, online) { current, write, up ->
         current.copy(canWrite = write && up)
@@ -56,8 +58,10 @@ class RecordCommentsViewModel(
         reload()
     }
 
+    /** Reads the thread again; a read still under way is dropped, so it cannot put back what it saw before. */
     fun reload() {
-        viewModelScope.launch {
+        reading?.cancel()
+        reading = viewModelScope.launch {
             when (val read = comments.list(recordId)) {
                 is AppResult.Success -> local.update { it.copy(comments = read.value, error = null) }
                 is AppResult.Failure -> local.update { it.copy(error = read.error) }
