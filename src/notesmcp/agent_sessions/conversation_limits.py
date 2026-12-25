@@ -59,7 +59,8 @@ async def save_limits(
 
 def _check(field: str, value: int, bounds: tuple[int, int]) -> None:
     low, high = bounds
-    if not low <= value <= high:
+    # bool is an int: true would read as 1.
+    if isinstance(value, bool) or not low <= value <= high:
         raise ValidationError(field=field, reason=f"must be from {low} to {high}")
 
 

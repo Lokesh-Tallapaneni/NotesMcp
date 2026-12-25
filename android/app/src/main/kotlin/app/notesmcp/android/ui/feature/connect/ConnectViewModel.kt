@@ -27,11 +27,15 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
                 it.copy(address = event.value, addressMissing = false, failure = null, signedInKey = null)
             }
             is ConnectUiEvent.UsePassword -> mutableState.update { it.copy(usePassword = event.value, failure = null) }
-            is ConnectUiEvent.PasswordChanged ->
-                mutableState.update { it.copy(password = event.value, passwordMissing = false, failure = null) }
-            is ConnectUiEvent.CodeChanged ->
-                mutableState.update { it.copy(code = event.value, codeMissing = false, failure = null) }
-            is ConnectUiEvent.RunAgentsChanged -> mutableState.update { it.copy(runAgents = event.value) }
+            // A key the server made is kept only for a retry of the same sign-in; a changed one signs in again.
+            is ConnectUiEvent.PasswordChanged -> mutableState.update {
+                it.copy(password = event.value, passwordMissing = false, failure = null, signedInKey = null)
+            }
+            is ConnectUiEvent.CodeChanged -> mutableState.update {
+                it.copy(code = event.value, codeMissing = false, failure = null, signedInKey = null)
+            }
+            is ConnectUiEvent.RunAgentsChanged ->
+                mutableState.update { it.copy(runAgents = event.value, signedInKey = null) }
             is ConnectUiEvent.KeyChanged ->
                 mutableState.update { it.copy(key = event.value, keyMissing = false, failure = null) }
             ConnectUiEvent.ToggleKeyVisible -> mutableState.update { it.copy(keyVisible = !it.keyVisible) }
@@ -49,11 +53,14 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
     private fun prefill(event: ConnectUiEvent.Prefill) {
         if (mutableState.value.working) return
         mutableState.update {
+            val address = event.address ?: it.address
             it.copy(
-                address = event.address ?: it.address,
+                address = address,
                 key = event.key ?: it.key,
                 failure = null,
-                usePassword = false
+                usePassword = false,
+                // A key this server made never goes to another one.
+                signedInKey = if (address == it.address) it.signedInKey else null
             )
         }
         if (event.connectNow && event.address != null && event.key != null) submit(discardUnsent = false)

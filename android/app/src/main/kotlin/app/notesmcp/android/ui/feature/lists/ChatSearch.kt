@@ -61,8 +61,36 @@ internal class ChatSearchState(text: MutableState<String>) {
     var busy by mutableStateOf(false)
     var attempt by mutableIntStateOf(0)
 
+    /** Where the shown [hits] and [error] were searched; another scope's are never left to tap. */
+    private var searchedWithin: String? = null
+
     val text: String get() = query.trim()
     val active: Boolean get() = text.length >= SEARCH_MIN
+
+    /** One search of the current text [within] a tab or page, after a short pause in typing. */
+    suspend fun run(within: String?, search: suspend (String, String?) -> AppResult<List<ChatSearchHit>>) {
+        if (!active) {
+            hits = null
+            error = null
+            busy = false
+            return
+        }
+        if (within != searchedWithin) {
+            hits = null
+            error = null
+            searchedWithin = within
+        }
+        busy = true
+        delay(SEARCH_PAUSE_MS)
+        when (val result = search(text, within)) {
+            is AppResult.Success -> {
+                hits = result.value
+                error = null
+            }
+            is AppResult.Failure -> error = result.error
+        }
+        busy = false
+    }
 }
 
 /** Searches after a short pause in typing, and again when [within] changes; a shorter text shows the list again. */
@@ -70,24 +98,7 @@ internal class ChatSearchState(text: MutableState<String>) {
 internal fun rememberChatSearch(input: ChatSearchInput, within: String?): ChatSearchState {
     val text = rememberSaveable { mutableStateOf("") }
     val state = remember { ChatSearchState(text) }
-    LaunchedEffect(state.text, state.attempt, within) {
-        if (!state.active) {
-            state.hits = null
-            state.error = null
-            state.busy = false
-            return@LaunchedEffect
-        }
-        state.busy = true
-        delay(SEARCH_PAUSE_MS)
-        when (val result = input.search(state.text, within)) {
-            is AppResult.Success -> {
-                state.hits = result.value
-                state.error = null
-            }
-            is AppResult.Failure -> state.error = result.error
-        }
-        state.busy = false
-    }
+    LaunchedEffect(state.text, state.attempt, within) { state.run(within, input.search) }
     return state
 }
 

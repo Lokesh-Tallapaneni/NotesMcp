@@ -8,6 +8,7 @@ import json
 import os
 import re
 import threading
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -2280,6 +2281,13 @@ async def test_conversation_limits_outside_their_range_are_refused(env: Env) -> 
     assert (limits.idle_minutes, limits.at_once) == (15, 3)
 
 
+@pytest.mark.parametrize("field", ["idle_minutes", "at_once"])
+async def test_a_conversation_limit_given_as_true_or_false_is_refused(env: Env, field: str) -> None:
+    values: dict[str, Any] = {"idle_minutes": None, "at_once": None, field: True}
+    with pytest.raises(ValidationError):
+        await conversation_limits.save_limits(env.cache, **values)
+
+
 async def test_running_conversations_publish_their_cpu_and_memory(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2544,3 +2552,242 @@ async def test_a_failed_relaunch_keeps_the_refusal_as_the_error(
     monkeypatch.setattr(sup, "_launch", launch_fails)
     with pytest.raises(ValueError, match="name taken"):
         await sup.restart_agent(agent, before_start=refused)
+
+
+async def test_a_lowered_limit_holds_a_conversation_whose_session_still_runs(env: Env) -> None:
+    release = threading.Event()
+
+    def hold_first(text: str, n: int) -> str:
+        if n == 3:
+            release.wait(10)
+        return f"re:{n}"
+
+    script = Script(behaviour=hold_first)
+    agent = await env.add_agent("Planner", script)
+    await env.cache.agents.ensure_direct_chat("nmcp_planner", now=NOW)
+    sup = env.make_supervisor()
+    await sup.start()
+    second = await _second_conversation(env, "nmcp_planner")
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "one")
+    await _to(env, "nmcp_planner", second, "two")
+    await until(lambda: _done(env, agent, 2))
+    assert script.running == 2
+    await conversation_limits.save_limits(env.cache, idle_minutes=None, at_once=1)
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "three")
+    await until(lambda: len(script.texts) == 3)
+    await _to(env, "nmcp_planner", second, "four")
+    # Its session is still running, yet starting a turn there would run two at once.
+    await until(lambda: second in sup.held_back(agent))
+    assert len(script.texts) == 3 and script.running == 1
+    release.set()
+    await until(lambda: _done(env, agent, 4))
+
+
+async def test_a_usage_limit_hit_while_picking_the_next_chat_starts_no_more(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def limited_first(text: str, n: int) -> str:
+        if "alpha" in text:
+            raise TurnError("limited", "You've hit your limit")
+        return f"re:{text}"
+
+    script = Script(behaviour=limited_first)
+    agent = await env.add_agent("Planner", script)
+    await env.cache.agents.ensure_direct_chat("nmcp_planner", now=NOW)
+    second = await _second_conversation(env, "nmcp_planner")
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "alpha")
+    await _to(env, "nmcp_planner", second, "bravo")
+    real = managed.ManagedAgent._next_batch
+    calls: list[int] = []
+
+    async def slow_second_pick(self: managed.ManagedAgent, skip: Any = ()) -> Any:
+        calls.append(1)
+        if len(calls) == 2:
+            # The first chat's turn hits the limit while this pass picks the next chat.
+            await until(lambda: self._limit_until is not None)
+        return await real(self, skip)
+
+    monkeypatch.setattr(managed.ManagedAgent, "_next_batch", slow_second_pick)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "limited")
+    await asyncio.sleep(0.3)
+    assert not any("bravo" in t for t in script.texts)
+
+
+async def test_a_forced_stop_does_not_run_the_stopped_message_again(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor_module, "SOFT_STOP_S", 0.3)
+    agent, script = await _stoppable(env, "Stuck", progress=[])
+    script.honour_interrupt = False
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_stuck", "hello")
+    await until(lambda: script.texts)
+    stops = 0
+
+    def slow_first_stop() -> None:
+        # The old process takes a moment to end; a second session must not start meanwhile.
+        nonlocal stops
+        stops += 1
+        if stops == 1:
+            deadline = time.monotonic() + 2
+            while len(script.configs) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+
+    script.on_stop = slow_first_stop
+    await sup.stop_answer(agent)
+    script.interrupted.set()
+    await until(lambda: sup.state_of(agent) == "idle")
+    await asyncio.sleep(0.3)
+    assert len(script.texts) == 1
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error) for t in turns] == [("failed", "stopped by you")]
+
+
+async def test_stopping_every_answer_leaves_a_later_message_alone(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor_module, "SOFT_STOP_S", 1.5)
+    release = threading.Event()
+    second = ""
+
+    class PerChat(InterruptibleRuntime):
+        # The direct chat honours a stop at once; the second chat ignores it until the deadline.
+        def __init__(self, config: RuntimeConfig, script: Script) -> None:
+            super().__init__(config, script)
+            self._folder = config.state_dir.name
+
+        def interrupt(self) -> None:
+            if self._folder != second.replace(":", "_"):
+                script.interrupted.set()
+
+    def behaviour(text: str, n: int) -> str:
+        if "alpha" in text:
+            script.interrupted.wait(20)
+            raise TurnError("stopped", "stopped by you")
+        release.wait(20)
+        return f"re:{n}"
+
+    script = Script(behaviour=behaviour)
+    agent = await env.add_agent("Writer", script, runtime="per-chat")
+    await env.cache.agents.ensure_direct_chat("nmcp_writer", now=NOW)
+    sup = env.make_supervisor(
+        runtimes={"per-chat": lambda cfg: PerChat(cfg, env.scripts[cfg.workdir.name])}
+    )
+    await sup.start()
+    second = await _second_conversation(env, "nmcp_writer")
+    await _to(env, "nmcp_writer", "direct:nmcp_writer", "alpha")
+    await _to(env, "nmcp_writer", second, "bravo")
+    await until(lambda: len(script.texts) == 2)
+    await _to(env, "nmcp_writer", "direct:nmcp_writer", "charlie")
+    stopping = asyncio.create_task(sup.stop_answer(agent))
+    # The first chat's queued message starts while the second chat's stop waits out its time.
+    await until(lambda: any("charlie" in t for t in script.texts))
+    assert not stopping.done()
+    await stopping
+    turns = await _turns(env, agent)
+    later = [t for t in turns if t.outcome == "working"]
+    assert len(later) == 1
+    release.set()
+    await until(lambda: _done(env, agent, 3))
+
+
+@pytest.mark.parametrize("runtime", ["fake", "switching"])
+async def test_a_permission_change_reaches_a_session_still_starting(env: Env, runtime: str) -> None:
+    gate = threading.Event()
+    script = Script(start_gate=gate)
+    agent = await env.add_agent("Planner", script, runtime=runtime)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: script.configs)
+    await env.cache.agents.update_managed_agent(agent, permission_mode="edit")
+    assert await sup.switch(agent)
+    gate.set()
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "hello")
+    await until(lambda: _done(env, agent, 1))
+    if runtime == "switching":
+        assert script.switches == [("edit", None)]
+    else:
+        # A runtime that cannot switch live starts again with the saved mode.
+        assert script.configs[-1].permission_mode == "edit"
+        assert script.running == 1
+
+
+async def test_stopping_the_agent_stops_a_session_that_finishes_starting_later(
+    env: Env,
+) -> None:
+    script = Script()
+    agent = await env.add_agent("Planner", script)
+    await env.cache.agents.ensure_direct_chat("nmcp_planner", now=NOW)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: script.starts == 1)
+    script.start_gate = threading.Event()
+    second = await _second_conversation(env, "nmcp_planner")
+    await _to(env, "nmcp_planner", second, "hello")
+    await until(lambda: len(script.configs) == 2)
+    worker = sup._workers[agent][0]
+    stopping = asyncio.create_task(sup.stop_agent(agent))
+    # The start is still held when the stop cancels the conversation's task.
+    await until(lambda: all(t.cancelling() for t in worker._serving.values()))
+    script.start_gate.set()
+    await stopping
+    await until(lambda: script.starts == 2)
+    assert script.running == 0
+
+
+@pytest.mark.parametrize(("reported", "saved"), [(True, ("copy-1", False)),
+                                                  (False, ("parent-1", True))])  # fmt: skip
+async def test_a_stopped_first_answer_of_a_copy_keeps_the_copys_own_session(
+    env: Env, reported: bool, saved: tuple[str, bool]
+) -> None:
+    script = Script()
+
+    class Copying(InterruptibleRuntime):
+        def run_turn(
+            self, text: str, *, idle_s: float, cap_s: float, on_progress: Any = None
+        ) -> TurnResult:
+            if reported:
+                self._ref = "copy-1"
+            script.interrupted.wait(20)
+            raise TurnError("stopped", "stopped by you")
+
+    agent = await env.add_agent("Writer", script, runtime="copying")
+    await env.cache.agents.ensure_direct_chat("nmcp_writer", now=NOW)
+    await env.cache.agents.save_chat_session(
+        agent, "direct:nmcp_writer", "parent-1", now=NOW, fork=True
+    )
+    sup = env.make_supervisor(
+        runtimes={"copying": lambda cfg: Copying(cfg, env.scripts[cfg.workdir.name])}
+    )
+    await sup.start()
+    await _to(env, "nmcp_writer", "direct:nmcp_writer", "hello")
+    await until(lambda: _working(env, agent))
+    await sup.stop_answer(agent)
+    await until(lambda: _done(env, agent, 1))
+    row = await env.cache.agents.get_chat_session(agent, "direct:nmcp_writer")
+    assert row is not None and (row.session_ref, row.fork) == saved
+
+
+async def _working(env: Env, agent_id: str) -> bool:
+    return any(t.outcome == "working" for t in await _turns(env, agent_id))
+
+
+async def test_the_latest_session_is_the_conversation_answered_last(env: Env) -> None:
+    script = Script()
+    agent = await env.add_agent("Planner", script)
+    await env.cache.agents.ensure_direct_chat("nmcp_planner", now=NOW)
+    sup = env.make_supervisor()
+    await sup.start()
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "alpha")
+    await until(lambda: _done(env, agent, 1))
+    second = await _second_conversation(env, "nmcp_planner")
+    await _to(env, "nmcp_planner", second, "bravo")
+    await until(lambda: _done(env, agent, 2))
+    await _to(env, "nmcp_planner", "direct:nmcp_planner", "charlie")
+    await until(lambda: _done(env, agent, 3))
+    # A remembering conversation copies this one, so it must be the one used last.
+    latest = await env.cache.agents.get_latest_chat_session(agent)
+    assert latest is not None and latest.chat_id == "direct:nmcp_planner"

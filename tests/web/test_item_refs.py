@@ -89,3 +89,26 @@ def test_the_item_view_maps_only_quoted_numbers_that_are_items(client: TestClien
     note = client.post("/api/v1/items", json={"title": "Plan", "body": body}).json()
     view = client.get(f"/api/ui/items/{note['id']}/view").json()
     assert view["item_refs"] == {target["ref"]: target["id"]}
+
+
+@pytest.mark.parametrize("digits", ["9223372036854775808", "9" * 5000])
+def test_a_number_too_long_for_an_item_is_refused_not_a_server_error(
+    client: TestClient, digits: str
+) -> None:
+    r = client.get("/api/v1/queries/search", params={"q": f"#{digits}"})
+    assert (r.status_code, r.json()["details"]["field"]) == (422, "query")
+
+
+def test_a_zero_padded_number_is_still_that_item() -> None:
+    """The size guard counted leading zeros, so #0…01 (item 1) was refused (CodeRabbit on #247)."""
+    from notesmcp.core.search_query import parse_search_query
+
+    assert parse_search_query("#" + "0" * 30 + "1").number == 1
+
+
+def test_many_leading_zeros_or_another_scripts_digits_still_name_the_item() -> None:
+    """Past 4,300 digits int() raised (a 500), and Arabic-Indic zeros were counted as digits."""
+    from notesmcp.core.search_query import parse_search_query
+
+    assert parse_search_query("#" + "0" * 5000 + "1").number == 1
+    assert parse_search_query("#" + "\u0660" * 19 + "\u0661").number == 1

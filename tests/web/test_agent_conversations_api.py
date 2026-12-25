@@ -240,3 +240,38 @@ def test_the_chat_list_pages_through_every_chat_once(server: Server) -> None:
         if cursor is None:
             break
     assert len(seen) == len(set(seen)) == 5
+
+
+def test_a_deleted_agent_is_not_copied_into_its_groups_next_conversation(server: Server) -> None:
+    server.agent("nmcp_amy", "Builder", managed=True)
+    server.agent("nmcp_bo", "Planner", managed=True)
+    group = _group(server, "Team", ["nmcp_amy", "nmcp_bo"])
+    server.run(server.cache.agents.remove_chat_member("nmcp_bo"))
+    assert server.run(server.cache.agents.get_agent_group(group)).members == ("nmcp_amy",)
+    r = server.client.post(f"{GROUPS}/{group}/conversations", json={}, headers=H)
+    assert r.status_code == 201, r.text
+    members = server.run(server.cache.agents.list_chat_members(r.json()["chat"]["id"]))
+    assert [m.prefix for m in members] == ["nmcp_amy"]
+
+
+def test_the_agents_page_names_the_conversation_remembering_copies(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    now = datetime.now(UTC).isoformat()
+    taxes = server.client.post(
+        f"{V1}/agents/{agent}/conversations", json={"title": "Taxes"}, headers=H
+    ).json()["chat"]["id"]
+    server.run(server.cache.agents.save_chat_session(agent, taxes, "sess-1", now=now))
+    server.client.post(f"{V1}/agents/{agent}/conversations", json={"title": "Budget"}, headers=H)
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert page["conversations"][0]["title"] == "Budget"
+    assert page["remember_from"] == "Taxes"
+    server.client.patch(f"{V1}/agent-chats/{taxes}", json={"archived": True}, headers=H)
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert page["remember_from"] == "Taxes"
+
+
+def test_an_agent_without_a_saved_session_has_nothing_to_remember(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.client.post(f"{V1}/agents/{agent}/conversations", json={"title": "Taxes"}, headers=H)
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert page["remember_from"] is None

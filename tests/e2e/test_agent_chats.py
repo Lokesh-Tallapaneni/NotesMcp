@@ -221,6 +221,22 @@ def _open_chat(page: Any, title: str) -> Any:
     return chat
 
 
+def _count_fetches(page: Any) -> None:
+    """Count the page's requests in flight and note when the last one ended."""
+    page.evaluate(
+        """() => {
+          window.inFlight = 0; window.lastFetched = performance.now();
+          const real = window.fetch;
+          window.fetch = (...args) => {
+            window.inFlight++;
+            return real(...args).finally(() => {
+              window.inFlight--; window.lastFetched = performance.now();
+            });
+          };
+        }"""
+    )
+
+
 def _say(chat: Any, text: str) -> None:
     box = chat.get_by_role("textbox", name="Message")
     box.fill(text)
@@ -261,6 +277,7 @@ async def test_a_running_conversation_shows_its_cpu_and_memory_live(live: Live) 
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
+        _count_fetches(page)
         chat = _open_chat(page, "Planner")
         _say(chat, "hi")
         expect(chat.locator(".ac-agent", has_text="ok")).to_be_visible()
@@ -268,6 +285,11 @@ async def test_a_running_conversation_shows_its_cpu_and_memory_live(live: Live) 
         expect(row).to_contain_text("Running")
         usage = row.locator("[data-usage]")
         expect(usage).to_have_text(re.compile(r"^CPU \d+% · \d+(\.\d)? [MG]B$"), timeout=15000)
+        # The turn's last events (status, idle, read) each reload the list once; under load that
+        # reload can land after the mark, so wait until it has.
+        page.wait_for_function(
+            "() => window.inFlight === 0 && performance.now() - window.lastFetched > 500"
+        )
         # Readings come every two seconds and change the number in place: the row stays the same.
         page.evaluate("() => { window.heard = 0; NM.onLive('agent_usage', () => window.heard++); }")
         row.evaluate("el => { el.dataset.kept = '1'; }")
@@ -1692,3 +1714,109 @@ async def test_a_chat_change_rereads_only_the_lists_on_screen(live: Live) -> Non
     # One chat list and the Agents list on screen; no Groups list, no full directory.
     assert out["event"] == ["/api/ui/agent-chats/list", "/api/ui/agents/view"], out
     assert "/api/ui/agent-groups/view" in out["groups_tab"], out
+
+
+async def test_a_slow_page_never_replaces_the_one_picked_after_it(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        alpha = _agent(page, live, "Alpha")
+        _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        held: list[Any] = []
+        page.route(f"**/api/ui/agents/{alpha['id']}/view", lambda route: held.append(route))
+        _card(page, "agent", "Alpha").click()
+        while not held:
+            page.wait_for_timeout(50)
+        _card(page, "agent", "Beta").click()
+        heading = page.locator(".ac-list .ac-dir-title")
+        expect(heading).to_have_text("Beta")
+        held[0].continue_()
+        page.wait_for_timeout(600)
+        search = page.locator(".ac-list [data-ac-search]")
+        return {"heading": heading.inner_text(), "search": search.get_attribute("placeholder")}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["heading"], out["search"]) == ("Beta", "Search Beta's conversations")
+
+
+async def test_an_agent_gone_before_its_page_loads_returns_to_the_list(live: Live) -> None:
+    """A 404 sends the directory back to its list; the slow-page guard dropped that recovery,
+    leaving the old rows dimmed (CodeRabbit on #247)."""
+
+    def run(page: Any) -> dict[str, Any]:
+        alpha = _agent(page, live, "Alpha")
+        _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        gone = '{"code": "not_found", "message": "agent not found", "details": {}}'
+        page.route(
+            f"**/api/ui/agents/{alpha['id']}/view",
+            lambda route: route.fulfill(status=404, content_type="application/json", body=gone),
+        )
+        _card(page, "agent", "Alpha").click()
+        page.wait_for_timeout(800)
+        body = page.locator(".ac-list .ac-dir-body")
+        return {
+            "busy": body.get_attribute("aria-busy"),
+            "on_page": page.locator(".ac-list .ac-dir-title").count(),
+            "cards": page.locator(".ac-list [data-dir-agent]").count(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["busy"], out["on_page"], out["cards"]) == (None, 0, 2)
+
+
+async def test_new_conversation_waits_while_another_page_loads(live: Live) -> None:
+    """Leaving a page cleared it at once but left its New conversation button, which then
+    read the missing page and threw (CodeRabbit on #247)."""
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Alpha")
+        beta = _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        _card(page, "agent", "Alpha").click()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Alpha")
+        held: list[Any] = []
+        page.route(f"**/api/ui/agents/{beta['id']}/view", lambda route: held.append(route))
+        # Straight from Alpha's page to Beta's, as its Open line or a link does.
+        page.evaluate(
+            """id => { const a = document.createElement("button");
+                a.setAttribute("data-dir-agent", id);
+                document.querySelector(".ac-list .ac-dir-body").appendChild(a); a.click(); }""",
+            beta["id"],
+        )
+        while not held:
+            page.wait_for_timeout(50)
+        button = page.locator(".ac-list [data-dir-new]")
+        clickable = button.count() > 0 and button.first.is_enabled()
+        if button.count():
+            button.first.click(force=True)
+        held[0].continue_()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Beta")
+        return {"clickable": clickable, "dialog": page.locator("[data-dir-form]").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["clickable"] is False and out["dialog"] == 0
+
+
+async def test_an_agent_found_by_its_name_opens_its_page(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        search = page.locator(".ac-list [data-ac-search]")
+        search.fill("Plann")
+        hit = page.locator(".ac-list nav[aria-label='Search results'] [data-dir-agent]")
+        expect(hit).to_have_count(1)
+        hit.click()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Planner")
+        return {"search": search.input_value()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["search"] == ""

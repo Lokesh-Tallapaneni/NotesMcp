@@ -12,6 +12,7 @@ import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.lock.AppPin
 import app.notesmcp.android.core.lock.EncryptedPinStore
+import app.notesmcp.android.core.lock.followLockRequirement
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
@@ -330,10 +331,8 @@ class AppContainer(context: Context) {
         }
         appScope.launch {
             // A key that runs agents always locks the app; a narrower key or signing out leaves the choice to you.
-            sessionRepository.account
-                .map { it?.canAdmin == true }
-                .distinctUntilChanged()
-                .collect(settings::setLockRequired)
+            val runsAgents = sessionRepository.account.map { it?.canAdmin == true }
+            followLockRequirement(runsAgents, settings::setLockRequired, appLock)
         }
     }
 

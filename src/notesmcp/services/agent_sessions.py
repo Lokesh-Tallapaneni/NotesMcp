@@ -25,7 +25,13 @@ from notesmcp.agent_sessions.managed import (
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES, ModelChoice
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
-from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import (
+    ConfigError,
+    ConflictError,
+    LocalOnlyError,
+    NotFoundError,
+    ValidationError,
+)
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
 
@@ -393,11 +399,19 @@ async def create_agent(
     local: bool,
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents); ``local``
-    is whether the caller is this computer, the only one shown how to attach to its session."""
+    is whether the caller is this computer, the only one shown how to attach to its session.
+
+    Only this computer may add an agent that runs any command: one with full access, or one
+    whose runtime runs commands without asking whatever its mode.
+    """
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
-    folder = _checked_workdir(workdir)
     mode = _checked_mode(permission_mode, runtime)
+    if not local and mode == "full":
+        raise LocalOnlyError("give an agent full access")
+    if not local and not _asks_before_commands(runtime):
+        raise LocalOnlyError("add an agent that runs commands without asking")
+    folder = _checked_workdir(workdir)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache

@@ -472,3 +472,43 @@ async def test_stop_all_shows_while_two_agents_answer_and_stops_both(live: Live)
         "Builder and Planner are answering Stop all",
         "Planner and Builder are answering Stop all",
     )
+
+
+async def test_each_helper_keeps_its_own_fold_while_the_answer_grows(live: Live) -> None:
+    gate = _streaming(
+        live,
+        [
+            Progress("step", step_id="h1", label="Helper: Check the app", helper=True),
+            Progress("step", step_id="c1", label="Read app.kt", outcome="done", parent="h1"),
+            Progress("step", step_id="h2", label="Helper: Check the docs", helper=True),
+            Progress("step", step_id="c2", label="Read README", outcome="done", parent="h2"),
+        ],
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "go")
+        folds = chat.locator("[data-progress] details.ac-helper-steps")
+        expect(folds).to_have_count(2)
+        folds.nth(0).locator("summary").click()
+        expect(folds.nth(0)).to_have_attribute("open", "")
+        chat_id = "direct:" + agent["key_prefix"]
+        view = page.request.get(f"{live.base_url}/api/ui/agent-chats/{chat_id}/view", headers=H)
+        p = view.json()["progress"][0]
+        event = {
+            "type": "agent_progress", "agent": p["agent_id"], "turn": p["turn_id"],
+            "chat": chat_id, "text": "More to say", "thinking": "", "steps": [],
+            "more_steps": 0, "part": p["part"] + 1, "done": False,
+        }  # fmt: skip
+        _hear(page, "live|agent_progress|" + json.dumps(event))
+        expect(chat.locator("[data-progress] .ac-body")).to_contain_text("More to say")
+        page.wait_for_timeout(200)
+        opened = [fold.evaluate("d => d.open") for fold in folds.all()]
+        gate.set()
+        return {"opened": opened}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["opened"] == [True, False]
