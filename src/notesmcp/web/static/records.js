@@ -413,8 +413,11 @@
       tab.total = r.total;
       NM.listContext.remember(tab.rows.map(function (row) { return row.id; }), tab.total,
         { call: "records.find", arg: Object.assign(rowsQuery(true), { fit: true }), cursor: tab.next });
+      var back = values.keepFocus(body, dlg, tab.refocus);
+      tab.refocus = null;
       paintTable(null);
       paintBulk();
+      back();
     }).catch(function (e) {
       if (mine !== tab.seq) return;
       rowsFailed(e);
@@ -558,6 +561,7 @@
      were refused (they stay picked, each with its reason in its row), and Undo for what changed. */
   function reportBulk(out, done, undo) {
     var ok = out.results.filter(function (r) { return r.ok; }), bad = out.results.filter(function (r) { return !r.ok; });
+    tab.refocus = Math.max(0, tab.rows.findIndex(function (row) { return pick.all || pick.ids.has(row.id); }));
     clearPick();
     bad.forEach(function (r) { pick.ids.add(r.id); pick.why[r.id] = rowWhy(r.error); });
     loadRows(true, true);
@@ -611,7 +615,9 @@
     $("bulk-value").innerHTML = wrap + inputHtml(f, undefined, form.ctx, "");
   }
   function bulkSet() {
-    var f = fieldOf(tab.def, $("bulk-field").value), value = read(f, $("bulk-set-form"), "", undefined);
+    var f = fieldOf(tab.def, $("bulk-field").value), wrong = unreadable([f], $("bulk-set-form"));
+    if (wrong.length) { $("record-form-error").textContent = say(wrong[0]); return; }
+    var value = read(f, $("bulk-set-form"), "", undefined);
     if (value === undefined) value = f.kind === "boolean" ? false : null;
     var shown = value === null ? "" : cell(value, f, true).replace(/<[^>]*>/g, "");
     runBulk({ action: "set_field", field: f.name, value: value }, $("bulk-set-go")).then(function (out) {
@@ -654,10 +660,15 @@
   function inputHtml(f, value, ctx, prefix) {
     var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
     var v = value === undefined || value === null ? "" : value;
+    // A stored value its own control cannot show (text in a number field) gets a plain one that can.
+    var odd = v !== "" && ((["number", "percent"].indexOf(f.kind) >= 0 && typeof v !== "number") || (f.kind === "date" && !values.isDay(v)));
     if (f.kind === "boolean") return '<label class="hstack"><input type="checkbox" name="' + esc(name) + '" id="' + id + '"' + (value === true ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
     var input;
     if (f.kind === "enum") {
-      input = '<select class="field" name="' + esc(name) + '" id="' + id + '"><option value=""></option>' + (f.options || []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+      input = '<select class="field" name="' + esc(name) + '" id="' + id + '"><option value=""></option>' + (f.options || []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") +
+        (v !== "" && (f.options || []).indexOf(v) < 0 ? '<option value="' + esc(String(v)) + '" selected>' + esc(String(v)) + " (not an option any more)</option>" : "") + "</select>";
+    } else if (odd) {
+      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(typeof v === "object" ? JSON.stringify(v) : String(v)) + '" autocomplete="off">';
     } else if (f.kind === "number") {
       input = '<input class="field" type="number" step="any" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
     } else if (f.kind === "date") {
@@ -697,6 +708,8 @@
         return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
       }).join("") + '<p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="record-save">Save</button></div></form>';
     dlg.showModal();
+    form.start = {};
+    (def.fields || []).forEach(function (f) { form.start[f.name] = typed(f.name); });
     // A record that already breaks rules opens with each one at its field.
     showErrors(ctx.violations || []);
   }
@@ -737,7 +750,7 @@
     }
     if (f.kind === "object") {
       var out = {}, any = false;
-      (f.fields || []).forEach(function (sub) { var v = read(sub, scope, name, undefined); if (v !== undefined) { out[sub.name] = v; any = true; } });
+      (f.fields || []).forEach(function (sub) { var was = (original || {})[sub.name], kept = was !== undefined && was !== null && values.leftAlone(name + "." + sub.name, scope), v = kept ? was : read(sub, scope, name, undefined); if (v !== undefined) { out[sub.name] = v; any = true; } });
       return any ? out : undefined;
     }
     if (!el) return undefined;
@@ -746,13 +759,13 @@
     if (f.kind === "list") {
       var items = raw.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
       if (!items.length) return undefined;
-      return f.item && f.item.kind === "number" ? items.map(function (s) { return isNaN(Number(s)) ? s : Number(s); }) : items;
+      return f.item && f.item.kind === "number" ? items.map(function (s) { return isFinite(s) ? Number(s) : s; }) : items;
     }
     if (raw === "") return undefined;
-    if (f.kind === "number") return isNaN(Number(raw)) ? raw : Number(raw);
+    if (f.kind === "number") return isFinite(raw) ? Number(raw) : raw;
     if (f.kind === "percent") {
       var n = Number(raw.replace(",", ".").replace("%", "").trim());
-      return isNaN(n) ? raw : Number((n / 100).toFixed(10));
+      return !isFinite(n) ? raw : Number((n / 100).toFixed(10));
     }
     if (f.kind === "money") {
       // The form takes "12,50" as typed in many locales; the API itself stays strict.
@@ -766,9 +779,36 @@
     return ["datetime", "url", "email"].indexOf(f.kind) >= 0 ? raw.trim() : raw;
   }
 
+  // What a field's controls hold now, to tell a field the person changed from one they left alone.
+  function typed(name) {
+    var wrap = dlg.querySelector('[data-wrap="' + name + '"]');
+    return JSON.stringify([].map.call(wrap.querySelectorAll("input:not([data-ref]), select, textarea, [data-ref-chosen] [data-id]"), function (c) {
+      return c.hasAttribute("data-id") ? c.getAttribute("data-id") : c.type === "checkbox" ? c.checked : c.validity.badInput ? null : c.value;
+    }));
+  }
+  function touched(name) { return typed(name) !== form.start[name]; }
+  function formDirty() { return !!form.start && !!$("record-form") && dlg.open && !dlg.classList.contains("closing") && form.def.fields.some(function (f) { return touched(f.name); }); }
+  // Numbers and dates that cannot be read: an error at the field, never saved as empty.
+  // Inside a group, a value left as it was stored (``was``) is not the person's to fix now.
+  function wrongKind(f, v, was) {
+    if (v === undefined || v === was) return false;
+    if (f.kind === "object") return (f.fields || []).some(function (sub) { return wrongKind(sub, v[sub.name], (was || {})[sub.name]); });
+    return ["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !values.isDay(v);
+  }
+  function unreadable(fields, scope, stored) {
+    return fields.filter(function (f) {
+      var name = CSS.escape(f.name), controls = scope.querySelectorAll('[name="' + name + '"], [name^="' + name + '\\."]');
+      if ([].some.call(controls, function (c) { return c.validity.badInput; })) return true;
+      var was = (stored || {})[f.name];
+      return wrongKind(f, read(f, scope, "", was), f.kind === "object" ? was : undefined);
+    }).map(function (f) { return { path: f.name, rule: "type", expected: f.kind === "date" ? "date" : f.kind === "object" ? "group of readable values" : "number" }; });
+  }
+
+  // A new record sends every filled field; an edit sends only the fields the person changed.
   function collect() {
     var values = {}, original = form.record || {};
     form.def.fields.forEach(function (f) {
+      if (form.record && !touched(f.name)) return;
       var v = read(f, $("record-form"), "", original[f.name]);
       if (v !== undefined) values[f.name] = v;
       else if (original[f.name] !== undefined && original[f.name] !== null) values[f.name] = null;
@@ -785,9 +825,12 @@
   var MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is.";
   function saveForm() {
     clearErrors();
+    var wrong = unreadable(form.def.fields.filter(function (f) { return touched(f.name); }), $("record-form"), form.record);
+    if (wrong.length) { showErrors(wrong, true); return; }
     var def = form.def, req = { project_id: form.ctx.project, type_name: def.name, values: collect() };
     // Empty required fields are pointed out once; a second Save sends the record as it is (report mode keeps it).
-    var missing = def.fields.filter(function (f) { return f.required && (req.values[f.name] === undefined || req.values[f.name] === null); });
+    var after = Object.assign({}, form.record, req.values);
+    var missing = def.fields.filter(function (f) { return f.required && (after[f.name] === undefined || after[f.name] === null); });
     if (missing.length && !form.warnedMissing) {
       form.warnedMissing = true;
       showErrors(missing.map(function (f) { return { path: f.name, rule: "required" }; }), true);
@@ -801,6 +844,7 @@
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
       wrote(r.record.id);
+      form.start = null;
       dlg.close();
       var said = (form.record ? "Saved " : "Added ") + human(def.name) + ": " + titleOf(def, r.record);
       // A record stored with broken rules (report mode) says so, and offers the page that shows them.
@@ -812,7 +856,7 @@
       var errs = errorsOf(err);
       if (errs.length) { showErrors(errs, true); return; }
       var existing = err.details && err.details.existing_id;
-      if (err.code === "stale_write") { $("record-form-error").textContent = STALE_FORM; return; }
+      if (err.code === "stale_write") { form.stale = true; $("record-form-error").textContent = STALE_FORM; return; }
       $("record-form-error").innerHTML = esc(err.message || "Could not save.") + (existing ? ' <a href="' + recordUrl(existing) + '">Open it</a>' : "");
     });
   }
@@ -890,11 +934,18 @@
     }
   });
 
+  var leaveForm = NM.askBeforeLeaving(dlg, formDirty, function () {
+    // After a conflict the page behind the form is out of date too: it reads the record again.
+    if (form.stale) form.ctx.after();
+    form.start = null;
+  });
+  NM.unsaved = formDirty;
+
   dlg.addEventListener("input", NM.debounce(function (e) { var input = e.target.closest && e.target.closest("[data-ref]"); if (input) refSearch(input); }, 150));
   dlg.addEventListener("submit", function (e) { e.preventDefault(); if (e.target.id === "record-form") saveForm(); });
   dlg.addEventListener("click", function (e) {
     var t = e.target, opt = t.closest("[data-ref-option]"), rm = t.closest("[data-ref-remove]");
-    if (t.id === "record-cancel") { dlg.close(); return; }
+    if (t.id === "record-cancel") { if ($("record-form")) leaveForm(); else dlg.close(); return; }
     if (opt) pickRef(opt);
     else if (rm) {
       // Focus goes back to the search, not to the page, once its chip is gone.
@@ -1003,7 +1054,7 @@
   // The record's comments; @ suggests the people of its project.
   function recordThread() {
     var people = null, api = NM.server.records;
-    NM.unsaved = function () { var text = $("cm-text"); return !!text && text.value.trim() !== ""; };
+    NM.unsaved = function () { var text = $("cm-text"); return formDirty() || (!!text && text.value.trim() !== ""); };
     NM.comments.mount({
       title: function () { return rec.page.title; },
       list: function () { return api.comments(recordId); },

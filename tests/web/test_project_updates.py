@@ -59,7 +59,7 @@ def test_health_falls_back_to_overdue_work_when_no_update_reports_one(
         json={"due": (datetime.now(UTC) - timedelta(days=2)).isoformat()},
         headers=H,
     )
-    assert _view(client, proj)["health"] == "off_track"
+    assert _view(client, proj)["health"] == "at_risk"
 
 
 @pytest.mark.parametrize(

@@ -100,7 +100,7 @@
 
     <!-- Errors on screens -->
     <string name="error_load_title">Could not load this</string>
-    <string name="error_offline_no_data">You\'re offline and nothing has been saved yet.</string>
+    <string name="error_offline_no_data">You\'re offline. Connect and try again.</string>
     <string name="error_server">The server had a problem. Try again in a moment.</string>
     <string name="error_server_not_answering">The server is taking too long to answer. Pull to try again in a moment.</string>
     <string name="error_unauthorized">The server no longer accepts your key. Open Settings and sign in with a new one.</string>
@@ -388,6 +388,7 @@
     <string name="record_add_type">Add %1$s</string>
     <string name="record_find">Find %1$s</string>
     <string name="record_remove">Remove %1$s</string>
+    <string name="record_choice_gone">%1$s (not an option any more)</string>
     <string name="record_one_per_line">One per line</string>
     <string name="record_date_hint">YYYY-MM-DD</string>
     <string name="record_datetime_hint">YYYY-MM-DD HH:MM, or fri 3pm</string>
@@ -478,14 +479,19 @@
     <string name="change_unticked">Unticked “%1$s”</string>
     <string name="change_marked_done">Marked done</string>
     <string name="change_reopened">Reopened</string>
+    <string name="change_due_set">Due set to %1$s</string>
+    <string name="change_due_changed_from_to">Due changed from %1$s to %2$s</string>
     <string name="change_due_changed_to">Due changed to %1$s</string>
     <string name="change_due_changed">Due date changed</string>
+    <string name="change_due_removed_was">Due date removed, was %1$s</string>
     <string name="change_due_removed">Due date removed</string>
     <string name="change_snoozed_until">Snoozed until %1$s</string>
     <string name="change_snoozed">Snoozed</string>
     <string name="change_woken">Back from snooze</string>
     <string name="change_priority_set">Priority set to %1$s</string>
+    <string name="change_priority_changed_from_to">Priority changed from %1$s to %2$s</string>
     <string name="change_priority_changed">Priority changed</string>
+    <string name="change_priority_removed_was">Priority removed, was %1$s</string>
     <string name="change_priority_removed">Priority removed</string>
     <string name="change_tagged_with">Tagged %1$s</string>
     <string name="change_tagged">Tags added</string>

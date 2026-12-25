@@ -2663,7 +2663,8 @@ a.title {
   }
 }
 @media (hover: hover) {
-  .rec-table:not(.selecting) .sel-col input:not(:checked) {
+  /* No specificity of its own, so the rules that show the box win over it. */
+  :where(.rec-table:not(.selecting) .sel-col input:not(:checked)) {
     opacity: 0;
   }
   .rec-table tr:hover .sel-col input,
@@ -5904,7 +5905,7 @@ table.key-grid td b {
     flex-wrap: nowrap;
   }
 }
-/* The schema editor: a table on a wide screen, one card per field on a phone. */
+/* The schema editor: a table on a wide screen, one card per field on a tablet or phone. */
 table.schema-grid td {
   vertical-align: middle;
 }
@@ -5939,11 +5940,23 @@ table.schema-grid .opt-chips .opt-new {
 table.schema-grid input[type="checkbox"]:disabled + .cell-label {
   color: var(--ink-3);
 }
+table.schema-grid th:last-child {
+  position: relative;
+}
+table.schema-grid [data-stored-as]:empty {
+  display: none;
+}
 @media (max-width: 599.98px) {
   #rec-q,
   #new-type-project {
     flex: 1 1 100%;
     max-width: none;
+  }
+}
+@media (max-width: 1199.98px) {
+  table.schema-grid .cell-label {
+    display: inline;
+    color: var(--ink-3);
   }
   table.schema-grid,
   table.schema-grid tbody {

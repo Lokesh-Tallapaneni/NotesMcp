@@ -76,15 +76,16 @@ fun Divider(modifier: Modifier = Modifier) {
 }
 
 /**
- * Pill-shaped chip. When [onClick] is set it is tappable; [selected] fills it with ink. With [onRemove] it ends in
- * an x that is a second button of its own (an input chip): the x is drawn 16 dp but takes a 48 dp target, so the
- * chip's layout is 48 dp tall around its 32 dp pill.
+ * Pill-shaped chip. When [onClick] is set it is tappable; [selected] fills it with ink and is said by a screen reader
+ * (null, the default, for a chip that is not a choice, which says nothing about being selected). With [onRemove] it
+ * ends in an x that is a second button of its own (an input chip): the x is drawn 16 dp but takes a 48 dp target, so
+ * the chip's layout is 48 dp tall around its 32 dp pill.
  */
 @Composable
 fun Chip(
     label: String,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     onClick: (() -> Unit)? = null,
     trailing: String? = null,
     /** What TalkBack reads instead of the label, for a chip whose tap does something else ("Remove tag #x"). */
@@ -95,15 +96,15 @@ fun Chip(
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
-    val pressed = source.pressed()
+    val filled = source.pressed() || selected == true
     val fill by animateColorAsState(
-        if (selected || pressed) colors.ink else colors.surface,
+        if (filled) colors.ink else colors.surface,
         Motion.feedback(),
         label = "chipFill"
     )
-    val text = if (selected || pressed) colors.onInk else colors.ink
+    val text = if (filled) colors.onInk else colors.ink
     // The count sits on ink when selected, where the quiet grey would be unreadable.
-    val trailingColor = if (selected || pressed) colors.onInk else colors.ink3
+    val trailingColor = if (filled) colors.onInk else colors.ink3
     val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -137,6 +138,7 @@ fun Chip(
                 at,
                 role = Role.Button,
                 interactionSource = source,
+                selected = selected,
                 description = description,
                 pressFeedback = false
             ) {

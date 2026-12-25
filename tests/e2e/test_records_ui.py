@@ -273,7 +273,7 @@ def _schema_editor(world: World) -> dict[str, Any]:
         out["versions"] = page.locator("#schema-history li").count()
         # a bad field name is explained next to the form, nothing is saved
         page.locator("#schema-add-field").click()
-        page.locator("[data-field-row]").last.locator('[name="name"]').fill("Not Valid")
+        page.locator("[data-field-row]").last.locator('[name="name"]').fill("名前")
         page.locator("#schema-save").click()
         expect(page.locator("#schema-msg")).to_contain_text("name")
         out["bad_name"] = page.locator("#schema-msg").inner_text()

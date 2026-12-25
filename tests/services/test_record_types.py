@@ -329,10 +329,6 @@ def _with(base: RecordTypeDef, *fields: FieldDef, **changes: Any) -> RecordTypeD
     ("new_fields", "extra"),
     [
         (
-            (FieldDef("b", FieldKind.ENUM, options=("x", "y")), FieldDef("n", FieldKind.NUMBER)),
-            "removed",
-        ),
-        (
             (
                 FieldDef("a", FieldKind.TEXT, required=True, max_length=10),
                 FieldDef("b", FieldKind.ENUM, options=("x", "y")),
@@ -366,7 +362,7 @@ def _with(base: RecordTypeDef, *fields: FieldDef, **changes: Any) -> RecordTypeD
             "kind",
         ),
     ],
-    ids=["removed field", "new required field", "narrowed enum", "tightened constraint", "kind"],
+    ids=["new required field", "narrowed enum", "tightened constraint", "kind"],
 )
 def test_breaking_changes_lists_each_kind(new_fields: tuple[FieldDef, ...], extra: str) -> None:
     base = _base()
@@ -386,6 +382,8 @@ def test_breaking_changes_flags_a_changed_key_and_ignores_additive_edits() -> No
         key_fields=("a",),
     )
     assert record_types.breaking_changes(base, wider) == []
+    # A removed field's values are hidden or deleted, so removing one breaks no record.
+    assert record_types.breaking_changes(base, replace(base, fields=base.fields[:2])) == []
 
 
 async def test_two_concurrent_edits_each_compare_against_the_version_before_them(

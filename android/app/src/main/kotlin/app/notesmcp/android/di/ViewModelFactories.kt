@@ -111,6 +111,7 @@ fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId
                 typeName,
                 recordId,
                 ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone),
+                createSavedStateHandle(),
                 records::detail
             )
         }
@@ -118,7 +119,14 @@ fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId
 
 /** Picking a type's records and changing them together. */
 fun AppContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Factory = viewModelFactory {
-    initializer { RecordCommentsViewModel(recordsModule.comments, recordId) }
+    initializer {
+        RecordCommentsViewModel(
+            recordsModule.comments,
+            recordId,
+            canWrite = sessionRepository.account.map { it?.canWrite == true },
+            online = connectivity.state.map { it == ConnectionState.ONLINE }
+        )
+    }
 }
 
 fun AppContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factory = viewModelFactory {

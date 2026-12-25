@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -303,11 +303,20 @@ class RecordsMixin(CacheHost):
         )
 
     @writes
-    async def update_record_data(self, data: Mapping[str, str]) -> None:
-        """Store record values a type edit completed (new defaults); not an edit by anyone."""
+    async def update_record_data(self, data: Mapping[str, str], moved: Collection[str]) -> None:
+        """Store record values a type edit completed (new defaults); not an edit by anyone.
+
+        The records in ``moved`` had a value change its field: their time moves too, so a write
+        prepared under the old names is refused as stale.
+        """
         await self._db.executemany(
             "UPDATE records SET data_json = ? WHERE id = ?",
             [(data_json, record_id) for record_id, data_json in data.items()],
+        )
+        now = _now()
+        await self._db.executemany(
+            "UPDATE records SET updated_at = ? WHERE id = ?",
+            [(now, record_id) for record_id in moved],
         )
 
     @writes

@@ -51,7 +51,7 @@ async def _found(cache: UnifiedCache, type_id: str, words: str, names: list[str]
 async def test_search_text_holds_the_text_values_and_follows_edits(cache: UnifiedCache) -> None:
     type_id, record_id = await _record(cache, {"name": "Acme Ltd", "size": 12, "note": "Brick"})
     assert await _search_text(cache, record_id) == {"Acme Ltd", "Brick"}
-    await cache.records.update_record_data({record_id: json.dumps({"name": "Globex"})})
+    await cache.records.update_record_data({record_id: json.dumps({"name": "Globex"})}, ())
     assert await _search_text(cache, record_id) == {"Globex"}
     assert await _found(cache, type_id, "globex", ["name"]) == 1
     assert await _found(cache, type_id, "acme", ["name"]) == 0

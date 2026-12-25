@@ -18,6 +18,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.format.Linkify
 import app.notesmcp.android.domain.format.Mentions
 import app.notesmcp.android.domain.model.ItemComment
@@ -37,8 +38,16 @@ class CommentThreadActions(
     val onExplain: () -> Unit
 )
 
+/** Why a thread could not be read, and the Retry that reads it again. */
+class ThreadProblem(val error: AppError, val onRetry: () -> Unit)
+
 /** An item's or a record's comments, oldest first; one this key wrote can be edited or deleted (Undo restores it). */
-fun LazyListScope.commentThread(key: String, comments: List<ItemComment>, actions: CommentThreadActions) {
+fun LazyListScope.commentThread(
+    key: String,
+    comments: List<ItemComment>,
+    actions: CommentThreadActions,
+    problem: ThreadProblem? = null
+) {
     // A heading only over comments: "Comments 0" was a section with nothing in it.
     if (comments.isNotEmpty()) {
         item(key = "$key-title", contentType = "section") {
@@ -48,6 +57,7 @@ fun LazyListScope.commentThread(key: String, comments: List<ItemComment>, action
     items(comments.size, key = { "$key-${comments[it].id ?: it}" }, contentType = { "comment" }) { index ->
         CommentRow(comments[index], actions)
     }
+    problem?.let { refreshErrorBanner(it.error, "$key-error", it.onRetry) }
     item(key = "$key-add", contentType = "actions") {
         Guarded(actions.canWrite, actions.onExplain) {
             AppButton(

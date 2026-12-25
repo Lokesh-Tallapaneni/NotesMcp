@@ -32,6 +32,20 @@ class RecordLinksMixin(CacheHost):
             [(record_id, field, target) for field, target in refs],
         )
 
+    @writes
+    async def replace_type_refs(self, type_id: str, refs: Sequence[tuple[str, str, str]]) -> None:
+        """Every reference of a type's records at once, as (record, field, target)."""
+        db = self._db
+        await db.execute(
+            "DELETE FROM record_refs WHERE record_id IN (SELECT id FROM records WHERE type_id = ?)",
+            (type_id,),
+        )
+        await db.executemany(
+            "INSERT INTO record_refs (record_id, field, target_id) VALUES (?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
+            list(refs),
+        )
+
     async def list_referrers(
         self,
         record_id: str,

@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.feature.review
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.ChangeReviewer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,9 +25,16 @@ class ReviewActionsViewModelTest {
     private class FakeReviewer(var result: AppResult<Unit> = AppResult.Success(Unit)) : ChangeReviewer {
         val calls = mutableListOf<String>()
 
+        /** Set to hold a revert until it completes, as a slow server does. */
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun accept(changeId: Long): AppResult<Unit> = result.also { calls += "accept $changeId" }
 
-        override suspend fun revert(changeId: Long): AppResult<Unit> = result.also { calls += "revert $changeId" }
+        override suspend fun revert(changeId: Long): AppResult<Unit> {
+            calls += "revert $changeId"
+            gate?.await()
+            return result
+        }
 
         override suspend fun restore(changeId: Long, kept: Boolean): AppResult<Unit> =
             result.also { calls += "restore $changeId kept=$kept" }
@@ -147,5 +155,29 @@ class ReviewActionsViewModelTest {
     @Test
     fun `the own key label is exposed so its changes are not offered for review`() = runTest {
         assertEquals("Android app", model().state.value.ownLabel)
+    }
+
+    @Test
+    fun `a dimmed choice tapped while one is being sent says so, not that the key can only view`() = runTest {
+        reviewer.gate = CompletableDeferred()
+        val model = model()
+        model.onEvent(ReviewActionsEvent.Revert(1, "Pay rent"))
+        assertTrue(model.state.value.busy)
+        model.onEvent(ReviewActionsEvent.TappedUnavailable)
+        assertTrue(model.state.value.notice is ReviewNotice.Busy)
+    }
+
+    @Test
+    fun `a second choice made while one is being sent is not sent and says so`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        reviewer.gate = gate
+        val model = model()
+        model.onEvent(ReviewActionsEvent.Revert(1, "Pay rent"))
+        model.onEvent(ReviewActionsEvent.Accept(2, "Buy milk"))
+        assertEquals(listOf("revert 1"), reviewer.calls)
+        assertTrue(model.state.value.notice is ReviewNotice.Busy)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("Pay rent", (model.state.value.notice as ReviewNotice.Reverted).title)
     }
 }

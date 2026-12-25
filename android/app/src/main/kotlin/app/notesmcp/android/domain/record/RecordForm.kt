@@ -28,7 +28,8 @@ object RecordForm {
 
     /**
      * The `values` of a write: only what was filled in, with a field that was emptied sent as null so the
-     * server clears it. [original] is the stored record being edited, or null for a new one.
+     * server clears it. [original] is the stored record being edited, or null for a new one; an edit leaves out the
+     * fields [inputs] does not name ([changed]), and the server keeps what they hold.
      */
     fun collect(
         fields: List<RecordFieldDef>,
@@ -36,13 +37,37 @@ object RecordForm {
         original: Map<String, Any?>?
     ): Map<String, Any?> = buildMap {
         for (field in fields) {
-            val had = original?.get(field.name) != null
-            when (val value = read(field, inputs[field.name], had)) {
+            if (original != null && field.name !in inputs) continue
+            val stored = original?.get(field.name)
+            val had = stored != null
+            when (val value = read(field, inputs[field.name], stored)) {
                 Absent -> if (had) put(field.name, null)
                 else -> put(field.name, value)
             }
         }
     }
+
+    /**
+     * The inputs an edit sends: the ones that differ from how the form opened, inside a group too. A stored value the
+     * form cannot show (another kind of value, a time with seconds) is then never rewritten by an edit beside it.
+     */
+    fun changed(
+        fields: List<RecordFieldDef>,
+        inputs: Map<String, FieldInput>,
+        openedWith: Map<String, FieldInput>
+    ): Map<String, FieldInput> = buildMap {
+        for (field in fields) {
+            val input = inputs[field.name]
+            val opened = openedWith[field.name]
+            if (input == null || input == opened) continue
+            val inGroup = field.kind == RecordFieldKind.OBJECT && input is FieldInput.Group
+            put(field.name, if (inGroup) changedGroup(field, input as FieldInput.Group, opened) else input)
+        }
+    }
+
+    private fun changedGroup(field: RecordFieldDef, input: FieldInput.Group, opened: FieldInput?) = FieldInput.Group(
+        changed(field.fields, input.fields, (opened as? FieldInput.Group)?.fields.orEmpty())
+    )
 
     /** The required fields [inputs] leaves empty, in the type's order. */
     fun missingRequired(
@@ -50,7 +75,7 @@ object RecordForm {
         inputs: Map<String, FieldInput>,
         original: Map<String, Any?>?
     ): List<String> {
-        val values = collect(fields, inputs, original)
+        val values = original.orEmpty() + collect(fields, inputs, original)
         return fields.filter { it.required && values[it.name] == null }.map { it.name }
     }
 
@@ -72,10 +97,10 @@ object RecordForm {
         return inputs + (head to FieldInput.Group(set(group, path.drop(1), input)))
     }
 
-    private fun read(field: RecordFieldDef, input: FieldInput?, had: Boolean): Any = when {
+    private fun read(field: RecordFieldDef, input: FieldInput?, stored: Any?): Any = when {
         field.picksRecords -> readPicked(field, input)
-        field.kind == RecordFieldKind.OBJECT -> readGroup(field, input)
-        field.kind == RecordFieldKind.BOOLEAN -> readFlag(field, input, had)
+        field.kind == RecordFieldKind.OBJECT -> readGroup(field, input, stored as? Map<*, *>)
+        field.kind == RecordFieldKind.BOOLEAN -> readFlag(field, input, had = stored != null)
         field.kind == RecordFieldKind.LIST -> readList(field, input)
         field.kind == RecordFieldKind.MONEY -> readMoney(input)
         else -> readScalar(field, input)
@@ -90,12 +115,15 @@ object RecordForm {
         }
     }
 
-    private fun readGroup(field: RecordFieldDef, input: FieldInput?): Any {
+    /** The server replaces a group whole, so what [stored] holds in the fields [input] does not name goes with it. */
+    private fun readGroup(field: RecordFieldDef, input: FieldInput?, stored: Map<*, *>?): Any {
         val inner = (input as? FieldInput.Group)?.fields.orEmpty()
-        val values = buildMap {
+        val values = buildMap<Any?, Any?> {
+            stored?.let(::putAll)
             for (sub in field.fields) {
-                val value = read(sub, inner[sub.name], had = false)
-                if (value != Absent) put(sub.name, value)
+                if (stored != null && sub.name !in inner) continue
+                val value = read(sub, inner[sub.name], (stored?.get(sub.name) as? Map<*, *>))
+                if (value == Absent) remove(sub.name) else put(sub.name, value)
             }
         }
         return if (values.isEmpty()) Absent else values
@@ -138,7 +166,8 @@ object RecordForm {
     }
 
     /** A number when it reads as one; otherwise the text, so the server's own refusal reaches the person. */
-    private fun numberOrText(text: String): Any = text.toLongOrNull() ?: text.toDoubleOrNull() ?: text
+    private fun numberOrText(text: String): Any =
+        text.toLongOrNull() ?: text.toBigDecimalOrNull()?.toDouble()?.takeIf(Double::isFinite) ?: text
 
     private fun inputFor(field: RecordFieldDef, value: Any?, picked: List<RecordRef>, zone: ZoneId): FieldInput = when {
         field.picksRecords -> FieldInput.Picked(picked)

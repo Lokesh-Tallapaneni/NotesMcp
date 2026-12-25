@@ -267,6 +267,64 @@ def _filled(field: FieldDef | None, value: Any) -> Any:
     return value
 
 
+def split_hidden(
+    fields: tuple[FieldDef, ...], values: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``values`` as (shown, hidden): hidden is what a removed field left behind, in a group too."""
+    by_name = {f.name: f for f in fields}
+    shown: dict[str, Any] = {}
+    hidden: dict[str, Any] = {}
+    for name, value in values.items():
+        field = by_name.get(name)
+        if field is None:
+            hidden[name] = value
+        elif field.kind is FieldKind.OBJECT and isinstance(value, Mapping):
+            shown[name], inner = split_hidden(field.fields, value)
+            if inner:
+                hidden[name] = inner
+        else:
+            shown[name] = value
+    return shown, hidden
+
+
+def with_hidden(
+    fields: tuple[FieldDef, ...], values: Mapping[str, Any], hidden: Mapping[str, Any]
+) -> dict[str, Any]:
+    """``values`` with what :func:`split_hidden` set aside put back; a cleared group
+    drops its own."""
+    groups = {f.name: f.fields for f in fields}
+    out = dict(values)
+    for name, value in hidden.items():
+        if name not in groups:
+            out[name] = value
+        elif isinstance(out.get(name), Mapping):
+            out[name] = with_hidden(groups[name], out[name], value)
+    return out
+
+
+def without_hidden(
+    fields: tuple[FieldDef, ...], values: Mapping[str, Any], gone: Mapping[str, Any]
+) -> dict[str, Any]:
+    """``values`` without the ones in ``gone``, a hidden part of :func:`split_hidden`."""
+    groups = {f.name: f.fields for f in fields}
+    out = {name: value for name, value in values.items() if name in groups or name not in gone}
+    for name in gone.keys() & groups.keys():
+        out[name] = without_hidden(groups[name], out[name], gone[name])
+    return out
+
+
+def hidden_paths(fields: tuple[FieldDef, ...], hidden: Mapping[str, Any]) -> list[str]:
+    """The dotted name of each field in a hidden part ("pay.high")."""
+    groups = {f.name: f.fields for f in fields}
+    paths: list[str] = []
+    for name, value in hidden.items():
+        if name in groups:
+            paths.extend(f"{name}.{inner}" for inner in hidden_paths(groups[name], value))
+        else:
+            paths.append(name)
+    return paths
+
+
 def resolve_datetimes(
     fields: tuple[FieldDef, ...],
     values: Mapping[str, Any],

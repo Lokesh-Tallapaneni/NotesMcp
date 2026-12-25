@@ -174,3 +174,18 @@ def test_a_tool_shows_to_a_key_holding_any_action_it_can_need() -> None:
     assert tool_actions("create_link") == {"create_link", LINK_RECORD}
     assert tool_actions("update_item") == {"update_item", COMPLETE_ITEM, ARCHIVE_ITEM}
     assert tool_actions("list_tags") == {"list_tags"}
+
+
+@pytest.mark.parametrize(
+    ("choice", "needed"),
+    [
+        ({}, {"update_record_type"}),
+        ({"removed_values": "keep"}, {"update_record_type"}),
+        ({"removed_values": "delete"}, {"update_record_type", "write_record"}),
+    ],
+)
+def test_deleting_a_removed_fields_values_needs_the_records_action_too(
+    choice: dict[str, str], needed: set[str]
+) -> None:
+    arguments = {"type_id": "t1", "definition": {"name": "Deal"}, **choice}
+    assert actions_for("update_record_type", arguments) == needed

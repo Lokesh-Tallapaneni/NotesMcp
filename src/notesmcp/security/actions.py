@@ -350,6 +350,8 @@ def actions_for(name: str, arguments: Mapping[str, Any]) -> frozenset[str]:
         needed = {own[f] for f in fields if f in own}
         if fields - own.keys() or not fields:
             needed.add(name)
+        if name == "update_record_type" and arguments.get("removed_values") == "delete":
+            needed.add("write_record")
         return frozenset(needed)
     if name in _TARGET_ACTIONS:
         argument, action = _TARGET_ACTIONS[name]

@@ -1948,7 +1948,11 @@
     "archived",
     "confirm_breaking",
     "definition",
-    "mode"
+    "expected_version",
+    "mode",
+    "removed_values",
+    "renames",
+    "reviewed_removal"
    ],
    "response": [
     "archived",
