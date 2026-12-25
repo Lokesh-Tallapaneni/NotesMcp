@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.core.record_model import split_hidden
+from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef
 
 # Not a field: named in ``fields``, a compact row carries the version a write checks against.
 VERSION_FIELD = "updated_at"
@@ -122,6 +123,7 @@ class RecordReader:
                 continue
             if field is None or value is None:
                 continue
+            value = split_hidden((field,), {name: value})[0][name]
             if is_reference(field):
                 row[name] = await self.reference(field, value)
             elif isinstance(value, str) and len(value) > CLIP_CHARS:
@@ -198,3 +200,35 @@ __all__ = [
     "is_reference",
     "record_titles",
 ]
+
+
+async def reference_errors(
+    agg: AggregatorService, project_id: str, refs: Sequence[tuple[FieldDef, str, str]]
+) -> list[RecordError]:
+    """Each reference (field, path, id) whose record is gone or of another type."""
+    errors: list[RecordError] = []
+    # Every target and its type in one read each, however many references there are; a
+    # reference repeated in a list is read once.
+    wanted = list(dict.fromkeys(target_id for _, _, target_id in refs))
+    targets = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
+    types = {
+        str(t["id"]): t
+        for t in await agg.cache.records.get_record_types_by_ids(
+            [str(r["type_id"]) for r in targets.values()]
+        )
+    }
+    for ref, path, target_id in refs:
+        target = targets.get(target_id)
+        target_type = types.get(str(target["type_id"])) if target else None
+        # A record of an archived type is not of the live type that now has its name.
+        name = target_type["name"] if target_type else ""
+        if target_type and target_type["archived"]:
+            name = f"{name} (archived type)"
+        if target is None or target["project_id"] != project_id:
+            errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
+            continue
+        declared = ref.item.target_type if ref.kind is FieldKind.LIST and ref.item else None
+        declared = declared or ref.target_type
+        if declared is not None and name.lower() != declared.lower():
+            errors.append(RecordError(path, "reference_wrong_type", declared, name))
+    return errors

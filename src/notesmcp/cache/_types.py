@@ -291,6 +291,8 @@ class ProjectTaskFigures:
     done: int
     overdue: int
     waiting: int
+    # When the task overdue longest was due.
+    oldest_due: str | None
     # Per week end: tasks created at or after it, and done tasks finished at or after it.
     created_after: tuple[int, ...]
     done_after: tuple[int, ...]

@@ -154,12 +154,9 @@ async def _figures_one_row_at_a_time(agg: AggregatorService) -> dict[str, Any]:
         sources[pid][str(row["source"])] += 1
     for pid, entry in figures.items():
         entry["source"] = sources[pid].most_common(1)[0][0]
-    # No updates are posted here, so health follows the figures: overdue first, then waiting.
-    health = {
-        pid: "off_track" if f["overdue"] else "at_risk"
-        for pid, f in figures.items()
-        if f["overdue"] or f["waiting"]
-    }
+    # No updates are posted here and no project has two overdue tasks, so any trouble is at risk.
+    assert all(f["overdue"] < 2 for f in figures.values())
+    health = {pid: "at_risk" for pid, f in figures.items() if f["overdue"] or f["waiting"]}
     return {"open_tasks": len(rows), "projects": figures, "health": health}
 
 

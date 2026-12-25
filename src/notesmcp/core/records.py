@@ -536,3 +536,24 @@ def normalize_key(type_def: RecordTypeDef, values: Mapping[str, Any]) -> str | N
             return None
         parts.append(part)
     return KEY_SEPARATOR.join(parts)
+
+
+def reference_ids(
+    definition: RecordTypeDef, data: Mapping[str, Any]
+) -> list[tuple[FieldDef, str, str]]:
+    """Each reference value as (field, path, id); non-string values are left to the validator."""
+    found: list[tuple[FieldDef, str, str]] = []
+    for field in definition.fields:
+        value = data.get(field.name)
+        if field.kind is FieldKind.REFERENCE:
+            values = value if field.many and isinstance(value, list) else [value]
+            many = field.many and isinstance(value, list)
+        elif field.kind is FieldKind.LIST and field.item and field.item.kind is FieldKind.REFERENCE:
+            values, many = (value if isinstance(value, list) else []), True
+        else:
+            continue
+        for index, target in enumerate(values):
+            if isinstance(target, str) and target:
+                path = f"{field.name}[{index}]" if many else field.name
+                found.append((field, path, target))
+    return found

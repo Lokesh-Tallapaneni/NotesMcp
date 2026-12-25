@@ -154,15 +154,15 @@ internal fun <D> LazyListScope.resourceRows(
 ) {
     item(key = "header", contentType = "header") { header() }
     above?.let { item(key = "above", contentType = "above") { it() } }
-    refreshErrorBanner(state.refreshError, onRefresh)
+    refreshErrorBanner(state.refreshError, onRetry = onRefresh)
     content(state.value)
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
 /** A refresh that failed over rows already shown: the rows stay, this says why and offers Retry. */
-fun LazyListScope.refreshErrorBanner(error: AppError?, onRetry: () -> Unit) {
+fun LazyListScope.refreshErrorBanner(error: AppError?, key: String = "refresh-error", onRetry: () -> Unit) {
     if (error == null) return
-    item(key = "refresh-error", contentType = "banner") {
+    item(key = key, contentType = "banner") {
         Banner(
             message = error.message(),
             tone = BannerTone.ERROR,
@@ -185,6 +185,8 @@ fun <D> ResourceRoute(
     headerEnd: (@Composable () -> Unit)? = null,
     headerFrame: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     titleStyle: TextStyle = AppTheme.type.pageTitle,
+    /** What else the page shows and reads again on a pull or a Retry (a record's comments). */
+    alsoRefresh: () -> Unit = {},
     content: LazyListScope.(D) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -192,7 +194,10 @@ fun <D> ResourceRoute(
     ResourceScreen(
         state,
         title,
-        viewModel::refreshNow,
+        {
+            viewModel.refreshNow()
+            alsoRefresh()
+        },
         modifier,
         onBack,
         subtitle,

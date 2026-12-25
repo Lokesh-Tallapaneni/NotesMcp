@@ -316,7 +316,14 @@ async def _health(agg: AggregatorService, figures: dict[str, dict[str, Any]]) ->
     """Each project's health by the project page's rule; a project left out is on track."""
     reported = await agg.cache.get_reported_health()
     health = {
-        pid: project_health(None, overdue=f["overdue"], waiting=f["waiting"])
+        pid: project_health(
+            None,
+            overdue=f["overdue"],
+            waiting=f["waiting"],
+            open_tasks=f["open"],
+            # The next task due is the one overdue longest.
+            oldest_overdue_days=f["next_due"]["days_overdue"] if f["next_due"] else 0,
+        )
         for pid, f in figures.items()
     }
     health.update(reported)

@@ -242,14 +242,12 @@ def test_record_types_and_records_are_resources() -> None:
     assert one("NM.server.records.defineType('p1', { name: 'Job' })") == _call(
         "/api/v1/record-types", None, {"project_id": "p1", "definition": {"name": "Job"}}
     )
-    assert one("NM.server.records.editType('t1', { name: 'Job' }, true)") == _call(
+    assert one(
+        "NM.server.records.editType('t1', { name: 'Job' }, { confirm_breaking: true })"
+    ) == _call(
         "/api/v1/record-types/t1",
         "PATCH",
         {"definition": {"name": "Job"}, "confirm_breaking": True},
-    )
-    assert (
-        one("NM.server.records.editType('t1', { name: 'Job' })")["body"]["confirm_breaking"]
-        is False
     )
     # Archiving one record is write_record with archived; a type's is its update.
     assert one("NM.server.records.archive('r1', true, 'p1', 'Job')") == _call(

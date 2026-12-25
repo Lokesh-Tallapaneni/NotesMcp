@@ -86,6 +86,33 @@ def test_a_breaking_edit_still_needs_confirmation(client: TestClient) -> None:  
     assert ok.status_code == 200 and ok.json()["version"] == 2
 
 
+def test_a_rename_a_removal_and_a_stale_version_over_http(client: TestClient) -> None:  # noqa: F811
+    project = _project(client)
+    row = _define(client, project)
+    _company(client, project)
+    url = f"/api/v1/record-types/{row['id']}"
+    renamed = job_types("enforce")["Company"].to_json()
+    for field in renamed["fields"]:
+        if field["name"] == "name":
+            field["name"] = "legal_name"
+    for part in ("key_fields", "summary_fields"):
+        renamed[part] = ["legal_name" if n == "name" else n for n in renamed.get(part, [])]
+    body = {"definition": renamed, "renames": {"name": "legal_name"}, "expected_version": 1}
+    ok = client.patch(url, json=body, headers=H)
+    assert ok.status_code == 200 and ok.json()["version"] == 2
+    stale = client.patch(url, json=body, headers=H)
+    assert stale.status_code == 409 and stale.json()["code"] == "stale_write"
+    renamed["fields"] = [{"name": "note", "kind": "text"}]
+    renamed["key_fields"] = renamed["summary_fields"] = []
+    asked = client.patch(url, json={"definition": renamed}, headers=H)
+    assert asked.status_code == 409 and asked.json()["code"] == "confirm_required"
+    assert {"field": "legal_name", "records": 1} in asked.json()["details"]["removed"]
+    kept = client.patch(url, json={"definition": renamed, "removed_values": "keep"}, headers=H)
+    assert kept.status_code == 200 and kept.json()["version"] == 3
+    wrong = client.patch(url, json={"mode": "report", "removed_values": "keep"}, headers=H)
+    assert wrong.status_code == 422
+
+
 @pytest.mark.parametrize(
     ("method", "path", "body", "field"),
     [

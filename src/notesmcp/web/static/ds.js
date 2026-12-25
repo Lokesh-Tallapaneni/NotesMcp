@@ -339,7 +339,7 @@
     var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
     if (hasUnsaved()) {
       // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
-      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
+      if (document.querySelector("dialog[open]")) NM.signInBeside(to); else NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
       return;
     }
     try {
@@ -883,9 +883,9 @@
   var DIFF = {
     __created__: function () { return ["Created"]; },
     due_at: function (b, a) {
-      if (empty(a)) return ["Due date removed"];
-      var day = dayWords(a);
-      return [day ? (empty(b) ? "Due set to " : "Due changed to ") + day : "Due date changed"];
+      var day = dayWords(a), was = empty(b) ? "" : dayWords(b);
+      if (empty(a)) return ["Due date removed" + (was ? ", was " + was : "")];
+      return [!day ? "Due date changed" : empty(b) ? "Due set to " + day : was && was !== day ? "Due changed from " + was + " to " + day : "Due changed to " + day];
     },
     snoozed_until: function (b, a) { var day = dayWords(a); return [empty(a) ? "Woken from snooze" : day ? "Snoozed until " + day : "Snoozed"]; },
     done: function (b, a) { return [a ? "Marked done" : "Reopened"]; },
@@ -896,7 +896,7 @@
       return [tick ? (tick.checked ? "Ticked “" : "Unticked “") + NM.clip(NM.plainTitle(tick.text), 80) + "”" : "Edited the note"];
     },
     title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
-    priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
+    priority: function (b, a) { return [empty(a) ? "Priority removed" + (empty(b) ? "" : ", was " + NM.humanName(b)) : empty(b) ? "Priority set to " + NM.humanName(a) : "Priority changed from " + NM.humanName(b) + " to " + NM.humanName(a)]; },
     is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
     pinned: function (b, a) { return [a ? "Pinned" : "Unpinned"]; },
     repeat: function (b, a) { return [empty(a) ? "No longer repeats" : "Set to repeat"]; },

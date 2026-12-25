@@ -215,7 +215,7 @@
       return;
     }
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
-    if (e.target.id === "ud-cancel") { dlg.close(); return; }
+    if (e.target.id === "ud-cancel") { leaveUpdate(); return; }
     if (e.target.id === "restore-project") {
       var btn = e.target, name = view ? view.project.name : "";
       btn.disabled = true;
@@ -235,6 +235,9 @@
       });
     }
   });
+  function updateTyped() { return dlg.open && !dlg.classList.contains("closing") && ($("ud-body").value.trim() !== "" || $("ud-health").value !== ""); }
+  var leaveUpdate = NM.askBeforeLeaving(dlg, updateTyped);
+  NM.unsaved = updateTyped;
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "update-form") return;
     e.preventDefault();

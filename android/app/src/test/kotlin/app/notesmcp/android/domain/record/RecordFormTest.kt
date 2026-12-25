@@ -237,4 +237,85 @@ class RecordFormTest {
             RecordForm.collect(fields, inputs, stored)
         )
     }
+
+    /** What an edit of [stored] writes once [edits] were typed into the form. */
+    private fun edited(
+        fields: List<RecordFieldDef>,
+        stored: Map<String, Any?>,
+        vararg edits: Pair<List<String>, FieldInput>
+    ): Map<String, Any?> {
+        val opened = RecordForm.initial(fields, stored, emptyMap())
+        val typed = edits.fold(opened) { inputs, (path, input) -> RecordForm.set(inputs, path, input) }
+        return RecordForm.collect(fields, RecordForm.changed(fields, typed, opened), stored)
+    }
+
+    @Test
+    fun `an edit never sends a stored value the form cannot show`() {
+        val fields = listOf(
+            field("title", RecordFieldKind.TEXT),
+            field("stage", RecordFieldKind.ENUM) { copy(options = listOf("open", "won")) },
+            field("size", RecordFieldKind.NUMBER),
+            field("remote", RecordFieldKind.BOOLEAN),
+            field("price", RecordFieldKind.MONEY),
+            field("tags", RecordFieldKind.LIST) { copy(item = field("i", RecordFieldKind.TEXT)) },
+            field("company", RecordFieldKind.REFERENCE),
+            field("closes", RecordFieldKind.DATETIME)
+        )
+        val stored = mapOf<String, Any?>(
+            "title" to "Backend",
+            "stage" to "lost",
+            "size" to "about ten",
+            "remote" to "yes",
+            "price" to "12 euros",
+            "tags" to "one tag",
+            "company" to "c1",
+            "closes" to "2026-12-09T09:30:45Z"
+        )
+        assertEquals(mapOf<String, Any?>("title" to "Lead"), edited(fields, stored, listOf("title") to text("Lead")))
+    }
+
+    @Test
+    fun `a field that was emptied is still cleared by an edit`() {
+        val fields = listOf(field("notes", RecordFieldKind.TEXT), field("title", RecordFieldKind.TEXT))
+        val stored = mapOf<String, Any?>("notes" to "old", "title" to "Kept")
+        assertEquals(mapOf<String, Any?>("notes" to null), edited(fields, stored, listOf("notes") to text("")))
+    }
+
+    @Test
+    fun `changing one field of a group keeps what is stored in the others`() {
+        val office = field("office", RecordFieldKind.OBJECT) {
+            copy(
+                fields = listOf(
+                    field("city", RecordFieldKind.TEXT),
+                    field("opened", RecordFieldKind.DATETIME),
+                    field("zip", RecordFieldKind.TEXT)
+                )
+            )
+        }
+        val stored = mapOf<String, Any?>(
+            "office" to mapOf("city" to "Paris", "opened" to "2026-12-09T09:30:45Z", "zip" to "75001")
+        )
+        val sent = edited(
+            listOf(office),
+            stored,
+            listOf("office", "city") to text("Lyon"),
+            listOf("office", "zip") to text("")
+        )
+        val kept = mapOf("city" to "Lyon", "opened" to "2026-12-09T09:30:45Z")
+        assertEquals(mapOf<String, Any?>("office" to kept), sent)
+    }
+
+    @Test
+    fun `an unreadable date or number is sent as typed for the server to refuse, never as empty`() {
+        val fields = listOf(
+            field("day", RecordFieldKind.DATE),
+            field("a", RecordFieldKind.NUMBER),
+            field("b", RecordFieldKind.NUMBER)
+        )
+        val inputs = mapOf("day" to text("31/12"), "a" to text("NaN"), "b" to text("5d"))
+        assertEquals(
+            mapOf<String, Any?>("day" to "31/12", "a" to "NaN", "b" to "5d"),
+            RecordForm.collect(fields, inputs, null)
+        )
+    }
 }

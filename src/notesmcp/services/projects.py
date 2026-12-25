@@ -15,6 +15,7 @@ from notesmcp.services import project_updates
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
+    days_overdue,
     parse_time,
     project_chain,
     require_project,
@@ -192,13 +193,17 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         for r in rows
     ]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
-    counts, burnup = await _figures(agg, project_id, now)
+    counts, burnup, oldest_due = await _figures(agg, project_id, now)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
     target_at = found.target_at
     target = parse_time(target_at)
     reported = (await agg.cache.get_reported_health()).get(project_id)
     health = project_updates.project_health(
-        reported, overdue=counts["overdue"], waiting=counts["waiting"]
+        reported,
+        overdue=counts["overdue"],
+        waiting=counts["waiting"],
+        open_tasks=counts["total"] - counts["done"],
+        oldest_overdue_days=days_overdue({"due_at": oldest_due}, now),
     )
     return {
         "project": {
@@ -243,9 +248,10 @@ def _ancestors(project_id: str, known: dict[str, Any]) -> list[dict[str, str]]:
 
 async def _figures(
     agg: AggregatorService, project_id: str, now: datetime, weeks: int = 4
-) -> tuple[dict[str, int], list[dict[str, Any]]]:
-    """The task counts and the weekly burnup (scope: tasks created by then; done: finished by
-    then), from one SQL read so they hold past the row cap and agree with each other.
+) -> tuple[dict[str, int], list[dict[str, Any]], str | None]:
+    """The task counts, the weekly burnup (scope: tasks created by then; done: finished by
+    then) and the longest overdue due date, from one SQL read so they hold past the row cap and
+    agree with each other.
 
     Same precedence as a row's status: an overdue task that also waits on a blocker is overdue.
     ``now`` is ``LocalDay.now()``, so each point's date is a local date.
@@ -262,7 +268,7 @@ async def _figures(
         }
         for i, end in enumerate(ends)
     ]
-    return counts, burnup
+    return counts, burnup, f.oldest_due
 
 
 async def page_projects(

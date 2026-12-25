@@ -21,13 +21,25 @@ from notesmcp.services.pagination import (
 HEALTHS = ("on_track", "at_risk", "off_track")
 MAX_UPDATE_CHARS = limits.MAX_PROJECT_UPDATE_CHARS
 MAX_LIST = 200
+# Off track from one open task in this many overdue, or one overdue for more than this many days.
+_OFF_TRACK_SHARE = 4
+_OFF_TRACK_DAYS = 7
 
 
-def project_health(reported: str | None, *, overdue: int, waiting: int) -> str:
-    """A posted health wins; otherwise overdue work is off track and blocked work at risk."""
+def project_health(
+    reported: str | None, *, overdue: int, waiting: int, open_tasks: int, oldest_overdue_days: int
+) -> str:
+    """A posted health wins; otherwise overdue work is graded by how much and how late.
+
+    Off track: two or more overdue tasks that are a quarter of the open work, or one of them over
+    a week late. Any other overdue or blocked work is at risk.
+    """
     if reported is not None:
         return reported
-    return "off_track" if overdue else "at_risk" if waiting else "on_track"
+    much = overdue * _OFF_TRACK_SHARE >= open_tasks
+    if overdue >= 2 and (much or oldest_overdue_days > _OFF_TRACK_DAYS):
+        return "off_track"
+    return "at_risk" if overdue or waiting else "on_track"
 
 
 async def list_updates(

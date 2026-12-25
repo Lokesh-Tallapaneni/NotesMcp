@@ -107,7 +107,7 @@ async def test_a_record_write_keeps_its_wire_format(world: World) -> None:
     stored = await world.agg.cache.records.get_record(answer["record"]["id"])
     assert stored is not None
     raw = {
-        "record": record_reads.record_view(stored),
+        "record": record_reads.record_view(stored, job_types()["Job"]),
         "created": True,
         "violations": await world.agg.cache.records.get_record_violations(stored["id"]),
     }

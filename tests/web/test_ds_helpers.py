@@ -511,10 +511,11 @@ DUE = "2026-11-27T17:00:00+05:30"
         ({"body": ["- [ ] a\n- [ ] b", "- [x] a\n- [x] b"]}, ["Edited the note"]),
         ({"body": ["- [ ] a", "- [x] a, done"]}, ["Edited the note"]),
         ({"priority": [None, "high"]}, ["Priority set to High"]),
-        ({"priority": ["high", None]}, ["Priority removed"]),
+        ({"priority": ["low", "high"]}, ["Priority changed from Low to High"]),
+        ({"priority": ["high", None]}, ["Priority removed, was High"]),
         ({"tags": [["a"], ["a", "b"]]}, ["Tagged #b"]),
         ({"tags": [["a", "b"], ["b"]]}, ["Untagged #a"]),
-        ({"due_at": [DUE, None]}, ["Due date removed"]),
+        ({"due_at": ["old", None]}, ["Due date removed"]),
         ({"snoozed_until": [DUE, None]}, ["Woken from snooze"]),
         ({"title": ["Old", "New [x](http://y)"]}, ["Renamed to “New x”"]),
         ({"archived": [False, True]}, ["Archived"]),
@@ -550,6 +551,17 @@ def test_a_date_change_is_a_day_never_a_timestamp() -> None:
     assert out[2].startswith("Due changed to ")
     for line in out:
         assert not re.search(r"\d{4}-\d{2}-\d{2}|T\d{2}:|_", line), line
+
+
+def test_a_moved_or_removed_due_date_names_the_day_it_had() -> None:
+    days = ["2024-03-06T12:00:00+00:00", "2024-03-20T12:00:00+00:00"]
+    pairs = json.dumps([[days[0], days[1]], [days[0], None], [days[0], days[0]]])
+    was, now = (run_ds(f'NM.day("{d}")') for d in days)
+    assert run_ds(f"{pairs}.map(function (p) {{ return NM.diff({{ due_at: p }})[0]; }})") == [
+        f"Due changed from {was} to {now}",
+        f"Due date removed, was {was}",
+        f"Due changed to {was}",
+    ]
 
 
 def test_an_unknown_field_is_named_in_words_not_as_a_key() -> None:

@@ -37,6 +37,7 @@ import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.ui.common.DiscardDialog
 import app.notesmcp.android.ui.common.ListSteps
 import app.notesmcp.android.ui.common.LocalListSteps
 import app.notesmcp.android.ui.common.OpenedList
@@ -111,7 +112,19 @@ private fun Shell(
     // The rows of the list the open item or record came from, one id per line.
     var openedText by rememberSaveable { mutableStateOf("") }
     val opening = remember { ListOpening() }
+    val unsaved = rememberSaveable(saver = UnsavedForms.Saver) { UnsavedForms() }
+
     var pendingText by remember { mutableStateOf<String?>(null) }
+
+    fun make(move: PageMove) {
+        stackText = BackStack.encode(move.pages)
+        move.destination?.let { destination = it }
+        move.opened?.let { openedText = it }
+        move.text?.let { pendingText = it }
+    }
+
+    /** Makes [move], asking first when that would close a form with typed values. */
+    fun go(move: PageMove) = unsaved.leave(BackStack.decode(stackText), move, ::make)
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
@@ -131,26 +144,21 @@ private fun Shell(
     // A launcher shortcut or the widget opens a main screen directly.
     LaunchedEffect(screenToOpen) {
         val screen = screenToOpen ?: return@LaunchedEffect
-        stackText = ""
-        destination = destinationNamed(screen)
+        go(PageMove(emptyList(), destinationNamed(screen)))
         container.openScreen.value = null
     }
     val itemToOpen by container.openItem.collectAsStateWithLifecycle()
     // A link or a reminder opens its item over Today, so Back lands on Today.
     LaunchedEffect(itemToOpen) {
         val id = itemToOpen ?: return@LaunchedEffect
-        destination = Destination.TODAY
-        stackText = DetailRoute.Item(id).encode()
-        openedText = ""
+        go(PageMove(listOf(DetailRoute.Item(id)), Destination.TODAY, opened = ""))
         container.openItem.value = null
     }
     val chatToOpen by container.openChat.collectAsStateWithLifecycle()
     // A chat's notification opens it over Agents, so Back lands on the chat list.
     LaunchedEffect(chatToOpen) {
         val id = chatToOpen ?: return@LaunchedEffect
-        destination = Destination.AGENTS
-        stackText = DetailRoute.AgentChat(id).encode()
-        openedText = ""
+        go(PageMove(listOf(DetailRoute.AgentChat(id)), Destination.AGENTS, opened = ""))
         container.openChat.value = null
     }
     val stack = BackStack.decode(stackText)
@@ -188,8 +196,8 @@ private fun Shell(
 
     /** Opened from the list pane: the page replaces the one beside it, and the list becomes the one to step through. */
     fun openBeside(depth: Int, route: DetailRoute) {
-        openedText = opening.take()?.let { OpenedList.of(it).encode() }.orEmpty()
-        stackText = BackStack.encode(BackStack.openBeside(stack, depth, route))
+        val named = opening.take()?.let { OpenedList.of(it).encode() }.orEmpty()
+        go(PageMove(BackStack.openBeside(stack, depth, route), opened = named))
     }
 
     fun step(id: String) {
@@ -202,26 +210,22 @@ private fun Shell(
         stackText = BackStack.encode(BackStack.pop(stack))
     }
 
-    fun select(target: Destination) {
-        stackText = ""
-        destination = target
-    }
+    /** Opens a main screen, handing it [text] (a tag filter, a query) when there is some. */
+    fun select(target: Destination, text: String? = null) =
+        go(PageMove(emptyList(), target, text = text))
 
     fun jump(target: JumpTarget) = when (target) {
         is JumpTarget.Item -> open(DetailRoute.Item(target.id))
         is JumpTarget.Project -> open(DetailRoute.Project(target.id))
         is JumpTarget.Record -> open(DetailRoute.Record(target.id))
-        is JumpTarget.Tag -> {
-            pendingText = "#${target.name}"
-            select(Destination.TASKS)
-        }
-        is JumpTarget.Screen -> destinationAt(target.path)?.let(::select) ?: Unit
+        is JumpTarget.Tag -> select(Destination.TASKS, "#${target.name}")
+        is JumpTarget.Screen -> destinationAt(target.path)?.let { select(it) } ?: Unit
     }
 
     // With no page open, Back on any screen but Today goes to Today; a screen's own Back (a selection, an open
     // filter) is registered later and so runs first.
     val backTo = Destination.backFrom(destination).takeIf { stack.isEmpty() }
-    BackHandler(enabled = backTo != null) { backTo?.let(::select) }
+    BackHandler(enabled = backTo != null) { backTo?.let { select(it) } }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = stack.isNotEmpty()) { gesture ->
         try {
@@ -250,10 +254,7 @@ private fun Shell(
         openQuickAdd = openQuickAdd,
         openSearch = { select(Destination.SEARCH) }.takeIf { destination != Destination.SEARCH },
         onOpen = ::open,
-        onSearchFor = { text ->
-            pendingText = text
-            select(Destination.SEARCH)
-        }
+        onSearchFor = { text -> select(Destination.SEARCH, text) }
     ) {
         AppShell(
             state = ShellState(
@@ -267,7 +268,7 @@ private fun Shell(
             ),
             // Offline or with a view-only key the bar cannot change, so holding it does nothing.
             chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
-            onSelect = ::select,
+            onSelect = { select(it) },
             onOpenProject = { open(DetailRoute.Project(it)) },
             onSignIn = onSignIn,
             modifier = modifier,
@@ -298,9 +299,10 @@ private fun Shell(
                                         container,
                                         scope,
                                         route,
-                                        onBack = if (inList) ({ stackText = "" }) else ::back,
+                                        onBack = if (inList) ({ go(PageMove(emptyList())) }) else ::back,
                                         onOpen = if (inList) besideList else ::open,
                                         onAdded = { item -> added = item },
+                                        onUnsaved = { unsaved.mark(route, it) },
                                         onJump = ::jump
                                     )
                                 }
@@ -346,6 +348,7 @@ private fun Shell(
                                         onBack = ::back,
                                         onOpen = ::open,
                                         onAdded = { item -> added = item },
+                                        onUnsaved = { unsaved.mark(detail, it) },
                                         onJump = ::jump
                                     )
                                 }
@@ -391,6 +394,7 @@ private fun Shell(
             }
             UndoFailedToast(undoError) { undoError = null }
             RecordSavedToast(container.recordsModule.notice) { open(DetailRoute.Record(it)) }
+            if (unsaved.waiting != null) DiscardDialog(onDiscard = { unsaved.discard(::make) }, onKeep = unsaved::stay)
         }
     }
 }

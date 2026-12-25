@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -178,6 +180,64 @@ class RecordFormScreenTest {
         assertEquals(FieldInput.Text("Backend"), editor.sent.single()["title"])
         assertEquals(FieldInput.Text("offer"), editor.sent.single()["status"])
         assertEquals(listOf(RecordSaved("r1", "Backend", true)), saved)
+    }
+
+    @Test
+    fun theChosenOptionSaysItIsSelected() {
+        show()
+        rule.onNodeWithText("offer").performScrollTo().assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("offer").assertIsSelected()
+        rule.onNodeWithText("applied").assertIsNotSelected()
+    }
+
+    @Test
+    fun anEditCountsAsUnsavedBeforeTheNextFrame() {
+        val told = mutableListOf<Boolean>()
+        val model = RecordFormViewModel(editor, "p1", "Job", null) { AppResult.Failure(AppError.Offline) }
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                RecordFormRoute(
+                    viewModel = model,
+                    typeName = "Job",
+                    onBack = {},
+                    onSaved = { _, _ -> },
+                    onUnsaved = { told += it }
+                )
+            }
+        }
+        val offer = rule.onNodeWithText("offer")
+        offer.performScrollTo()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        offer.performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(true, rule.runOnUiThread { told.lastOrNull() })
+    }
+
+    @Test
+    fun aStoredChoiceThatLeftTheListIsShownAndCanBeChosenBack() {
+        val stored = RecordDetail(
+            id = "r1", title = "Backend", projectId = "p1", projectName = "Jobs", typeName = "Job",
+            fields = emptyList(), references = emptyList(), referencedBy = emptyList(), links = emptyList(),
+            violations = emptyList(), definition = job,
+            values = mapOf("title" to "Backend", "status" to "legacy"), picked = emptyMap()
+        )
+        val model = RecordFormViewModel(editor, "p1", "Job", "r1") { AppResult.Success(stored) }
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                RecordFormRoute(viewModel = model, typeName = "Job", onBack = {}, onSaved = { _, _ -> })
+            }
+        }
+        val old = rule.onNodeWithText("legacy (not an option any more)")
+        old.performScrollTo().assertIsSelected()
+        rule.onNodeWithText("offer").performClick()
+        rule.waitForIdle()
+        old.assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        old.assertIsSelected()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(emptyMap<String, FieldInput>(), editor.sent.single())
     }
 
     @Test

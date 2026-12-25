@@ -107,7 +107,7 @@
 
     function write(row, value, expected) {
       var values = {};
-      values[ctx.field] = value === "" ? null : value;
+      values[ctx.field] = isEmpty(value) ? null : value;
       return NM.server.records.create({ project_id: ctx.project, type_name: def.name, record_id: row.id, values: values, expected_updated_at: expected });
     }
     function refused(err, row) {
@@ -118,12 +118,14 @@
     function move(row, fromKey, toKey) {
       // Marked before the write: the server may announce it before its answer arrives.
       if (ctx.wrote) ctx.wrote(row.id);
+      // Undo puts back the value itself: "Other values" is a column, not a value.
+      var before = row[ctx.field];
       return write(row, toKey, row.updated_at).then(function (r) {
         NM.noteOwnWrite && NM.noteOwnWrite();
         row.updated_at = r.record.updated_at;
         row[ctx.field] = toKey || undefined;
         NM.toast("Moved to " + labels[toKey] + ": " + ctx.titleOf(row), function () {
-          write(row, fromKey, row.updated_at).then(load).catch(function (e) { NM.toast(refused(e, row)); return load(); });
+          write(row, before, row.updated_at).then(load).catch(function (e) { NM.toast(refused(e, row)); return load(); });
         });
       }).catch(function (err) {
         NM.toast(refused(err, row));

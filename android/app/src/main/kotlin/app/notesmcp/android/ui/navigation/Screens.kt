@@ -143,6 +143,8 @@ internal fun DetailScreen(
     onBack: () -> Unit,
     onOpen: (DetailRoute) -> Unit,
     onAdded: (AddedItem) -> Unit = {},
+    /** The page holds typed values that leaving it would lose, or no longer does. */
+    onUnsaved: (Boolean) -> Unit = {},
     /** Leaves the page for another screen, as a tag opening Tasks filtered to it. */
     onJump: (JumpTarget) -> Unit = {}
 ) {
@@ -308,6 +310,7 @@ internal fun DetailScreen(
             ),
             typeName = route.typeName,
             onBack = onBack,
+            onUnsaved = onUnsaved,
             onSaved = { saved, edited ->
                 container.recordsModule.notice.value =
                     RecordNotice(route.typeName, saved.title, edited, saved.id, saved.breaks)

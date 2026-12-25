@@ -42,6 +42,7 @@ import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.ThreadProblem
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.openingFrom
@@ -221,6 +222,8 @@ fun RecordRoute(
             viewModel,
             RecordPageActions(actions, thread.canWrite, onBack, onOpenRecord, onOpenItem, onEdit),
             thread.comments,
+            thread.error?.let { ThreadProblem(it, comments::reload) },
+            comments::reload,
             shown?.title,
             headerEnd
         )
@@ -249,6 +252,8 @@ private fun RecordPage(
     viewModel: ResourceViewModel<RecordDetail>,
     actions: RecordPageActions,
     comments: List<ItemComment>,
+    commentsProblem: ThreadProblem?,
+    reloadComments: () -> Unit,
     title: String?,
     headerEnd: (@Composable () -> Unit)?
 ) {
@@ -259,7 +264,8 @@ private fun RecordPage(
         Modifier,
         actions.onBack,
         subtitle = { "${Names.human(it.typeName)} · ${it.projectName}" },
-        headerEnd = headerEnd
+        headerEnd = headerEnd,
+        alsoRefresh = reloadComments
     ) { detail ->
         item(key = "edit") {
             Guarded(actions.canEdit, actions.comments.onExplain) {
@@ -273,7 +279,7 @@ private fun RecordPage(
         }
         recordFields(detail)
         recordLinks(detail, actions.onOpenRecord, actions.onOpenItem)
-        commentThread("record-comments", comments, actions.comments)
+        commentThread("record-comments", comments, actions.comments, commentsProblem)
     }
 }
 
