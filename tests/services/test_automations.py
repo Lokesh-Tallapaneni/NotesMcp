@@ -85,10 +85,22 @@ async def test_a_completion_is_sent_with_its_secret_filled_in_only_on_the_wire(
     assert await delivery.deliver_due(svc, svc.clock()) == 1
     (request,) = receiver.requests
     assert request.url.params["k"] == TOKEN
-    assert json.loads(request.content)["text"].startswith("✅ Pay rent by")
+    # The owner is "You" in a message, as on every page, not the loopback key's label.
+    assert json.loads(request.content)["text"] == "✅ Pay rent by You"
     assert request.headers["X-NotesMCP-Delivery"]
     (run,) = await automations.list_runs(svc, automation.id)
     assert run.status == "sent" and TOKEN not in run.request
+
+
+async def test_an_agents_change_is_signed_with_the_agents_name(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id)
+    with acting_as(AGENT):
+        await _done(svc, "File taxes")
+    assert await delivery.deliver_due(svc, svc.clock()) == 1
+    assert json.loads(receiver.requests[0].content)["text"] == "✅ File taxes by bot"
 
 
 async def test_the_channel_view_never_shows_a_secret(svc: AggregatorService) -> None:

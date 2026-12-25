@@ -8,7 +8,7 @@
   {# Beside the page on a wide screen; on a phone a list of its own, where each row also says what it is set to. #}
   {% for group, tabs in [
     ("Account", [("profile", "Profile"), ("appearance", "Appearance"), ("reminders", "Reminders")]),
-    ("Connections", [("sources", "Sources"), ("mcp", "MCP server"), ("webhooks", "Webhooks")]),
+    ("Connections", [("sources", "Sources"), ("mcp", "MCP server"), ("automations", "Automations"), ("webhooks", "Webhooks")]),
     ("Security", [("signin", "Sign-in"), ("network", "Network"), ("keys", "API keys"), ("master", "Master key")]),
     ("System", [("agents", "Agents"), ("data", "Data")]),
   ] %}
@@ -25,10 +25,11 @@
 <dialog id="limits-dialog" class="panel dialog-box" aria-labelledby="limits-dialog-h" style="--dialog-w:520px"></dialog>
 <dialog id="uninstall-dialog" class="panel dialog-box" aria-labelledby="uninstall-dialog-h" style="--dialog-w:460px"></dialog>
 <dialog id="webhook-dialog" class="panel dialog-box" aria-labelledby="webhook-dialog-h" style="--dialog-w:520px"></dialog>
+<dialog id="automation-dialog" class="panel dialog-box" aria-labelledby="automation-dialog-h" style="--dialog-w:600px"></dialog>
 <div id="err" class="due-over s-d870e82" role="alert"></div>
 <div id="ok" class="meta s-afff922" role="status"></div>
 <section class="s-78ae078" id="pane" role="tabpanel" aria-labelledby="tab-profile"></section>
 </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script><script src="/static/webhooks.js?v={{ asset_v }}"></script><script src="/static/updates.js?v={{ asset_v }}"></script><script src="/static/sourceactions.js?v={{ asset_v }}"></script><script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script><script src="/static/webhooks.js?v={{ asset_v }}"></script><script src="/static/automations.js?v={{ asset_v }}"></script><script src="/static/updates.js?v={{ asset_v }}"></script><script src="/static/sourceactions.js?v={{ asset_v }}"></script><script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}

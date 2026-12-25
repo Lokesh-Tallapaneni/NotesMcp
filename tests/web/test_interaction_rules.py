@@ -428,6 +428,7 @@ def test_motion_helpers_load_with_ds_js_for_pages_without_the_shell() -> None:
         ("static/reach.js", "NM.fillIn(el);"),
         ("static/settings.js", "NM.fillIn(more);"),
         ("static/webhooks.js", 'NM.fillIn(card.querySelector(".wh-log"));'),
+        ("static/automations.js", 'NM.fillIn(card.querySelector(".wh-log"));'),
     ],
 )
 def test_a_switch_or_reveal_moves_through_the_shared_helpers(path: str, call: str) -> None:
@@ -440,6 +441,7 @@ def test_a_switch_or_reveal_moves_through_the_shared_helpers(path: str, call: st
         ("static/comments.js", 'NM.reconcile(host, shown.map(row).join(""));'),
         ("static/settings.js", 'NM.reconcile(pane.querySelector("tbody[data-key-rows]"), rows);'),
         ("static/webhooks.js", "NM.reconcile(pane, html);"),
+        ("static/automations.js", "NM.reconcile(pane, html);"),
         ("static/item.js", 'NM.reconcile($("tags"), v.tag_names.map('),
         ("static/item.js", 'NM.reconcile(host, rows.join(""));'),
         ("static/attachments.js", "NM.reconcile(grid, cards);"),

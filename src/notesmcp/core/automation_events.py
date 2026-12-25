@@ -67,12 +67,12 @@ _CHANGE_FIELDS: Final[tuple[TemplateField, ...]] = (
 )
 _COMMON_FIELDS: Final[tuple[TemplateField, ...]] = (
     TemplateField("event.name", "the trigger's name", "item.completed"),
-    TemplateField("event.label", "the trigger in words", "Item completed"),
+    TemplateField("event.label", "the trigger in words", "Task completed"),
     TemplateField("event.at", "when it happened (ISO time)", "2026-12-25T10:02:11+00:00"),
     TemplateField(
         "event.at_text", "when it happened, in words, in the server's zone", "Fri 25 Dec 15:32"
     ),
-    TemplateField("who.name", "who made the change", "Sam"),
+    TemplateField("who.name", 'who made the change: "You", an agent or a source', "You"),
     TemplateField("who.kind", '"person", "agent", "source" (a sync) or "system"', "agent"),
     TemplateField("server.url", "this server's address", "https://notes.example"),
 )

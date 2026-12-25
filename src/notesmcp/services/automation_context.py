@@ -137,7 +137,7 @@ async def contexts_for(
                 "at": change["at"],
                 "at_text": _text(change["at"], agg),
             },
-            "who": {"name": change["actor_label"], "kind": actor_kind(change)},
+            "who": _who(change),
             "item": item,
             "change": _change(diff),
             "server": {"url": base},
@@ -146,6 +146,14 @@ async def contexts_for(
             values["comment"] = {"body": comments.get(item_id, "")}
         out.append(EventContext(int(change["id"]), event, item_id, item.get("project_id"), values))
     return out
+
+
+def _who(change: Mapping[str, Any]) -> dict[str, str]:
+    """Who made the change, named as the web names them (``NM.actorName``): the owner is "You",
+    the server's housekeeping "NotesMCP", an agent or a sync keeps its label."""
+    kind = actor_kind(change)
+    name = {"person": "You", "system": "NotesMCP"}.get(kind) or str(change["actor_label"])
+    return {"name": name, "kind": kind}
 
 
 __all__ = ["EventContext", "contexts_for", "server_url"]
