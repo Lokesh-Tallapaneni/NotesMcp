@@ -22,7 +22,13 @@ from notesmcp.cache.automations import StoredChannel
 from notesmcp.core.automation_events import TemplateValues
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
+from notesmcp.security.public_url import (
+    NOT_PUBLIC,
+    check_url,
+    is_public,
+    resolve_addresses,
+    resolve_public,
+)
 from notesmcp.security.scope import require_person
 from notesmcp.services.automation_templates import (
     SECRET_NAME,
@@ -49,6 +55,8 @@ _RESERVED: Final = frozenset({
     "user-agent", "transfer-encoding", "connection", "te", "trailer", "upgrade", "keep-alive",
     "proxy-authorization", "proxy-connection",
 })  # fmt: skip
+# A secret this long is hidden wherever it appears; a shorter one only as a whole word.
+_SCRUB_ANYWHERE: Final[int] = 8
 _TLS_REASON: Final[str] = (
     "use an https address: this channel sends secrets, and plain http would show them to "
     "anyone on the way"
@@ -213,29 +221,36 @@ async def check_tls(agg: AggregatorService, channel: StoredChannel, url: str) ->
     if agg.settings.webhooks_allow_private:
         _, host, port = check_url(url)
         try:
-            await resolve_public(host, port, allow_private=False)
-        except ValidationError as exc:
-            if exc.reason == NOT_PUBLIC:
-                return  # a receiver on this computer or its network
-            raise
+            addresses = await resolve_addresses(host, port)
         except NotFoundError:
             return  # the send itself reports an address that cannot be found
+        # Every address, not just some: a send goes to the first, which may be the public one.
+        if addresses and not any(is_public(a) for a in addresses):
+            return  # a receiver on this computer or its network
     raise ValidationError(field="url", reason=_TLS_REASON)
 
 
 def scrubbed(text: str | None, values: Mapping[str, str]) -> str | None:
     """A receiver's answer as it is stored and shown: a secret it echoed back is hidden, as sent
-    raw, inside a JSON string or in a URL."""
+    raw, inside a JSON string or in a URL, a short one as a whole word, and the start of one cut
+    off where the answer was clipped."""
     if not text:
         return text
     forms = {
         form
         for value in values.values()
-        if len(value) >= 4
+        if value
         for form in (value, json.dumps(value)[1:-1], quote(value, safe=""), quote_plus(value))
     }
     for form in sorted(forms, key=len, reverse=True):
-        text = text.replace(form, "[secret]")
+        if len(form) >= _SCRUB_ANYWHERE:
+            text = text.replace(form, "[secret]")
+        else:  # "4242" inside a longer number is not the secret: only a whole word is
+            text = re.sub(rf"(?<![\w-]){re.escape(form)}(?![\w-])", "[secret]", text)
+    for form in forms:
+        for cut in range(len(form) - 1, _SCRUB_ANYWHERE - 1, -1):
+            if text.endswith(form[:cut]):
+                return text[: len(text) - cut] + "[secret]"
     return text
 
 

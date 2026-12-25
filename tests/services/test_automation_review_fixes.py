@@ -400,3 +400,42 @@ async def test_editing_a_channel_without_naming_signing_keeps_it(svc: Aggregator
     edited, _ = await channels.save_channel(svc, channel_id=channel.id, name="Renamed",
                                             preset="generic")  # fmt: skip
     assert edited.sign
+
+
+async def test_plain_http_to_a_name_with_any_public_address_is_refused(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def mixed(host: str, port: int) -> list[str]:
+        return ["93.184.216.34", "127.0.0.1"]  # personal-scan: allow
+
+    monkeypatch.setattr(channels, "resolve_addresses", mixed)
+    with pytest.raises(ValidationError) as err:
+        await _channel(svc, url="http://mixed.example/hook?k={{ secrets.token }}")
+    assert err.value.field == "url" and "https" in err.value.reason
+
+
+@pytest.mark.parametrize(
+    ("reply", "shown"),
+    [
+        ("chat 4242 not found", "chat [secret] not found"),
+        ("order 142420 ok", "order 142420 ok"),  # a short secret only as a whole word
+        ("bad token s3cr3t-to", "bad token [secret]"),  # cut off where the reply was clipped
+    ],
+)
+def test_receiver_replies_hide_short_and_clipped_secrets(reply: str, shown: str) -> None:
+    assert channels.scrubbed(reply, {"chat_id": "4242", "token": TOKEN}) == shown
+
+
+async def test_a_stale_copy_of_a_run_already_handled_is_not_sent_again(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Once")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    assert stored is not None
+    await delivery.queue_runs(svc, stored, svc.clock())
+    stale = await svc.cache.automations.list_due_runs(svc.clock(), limit=10)
+    assert await delivery.deliver_due(svc, svc.clock()) == 1
+    assert await delivery._send_due(svc, stale, deadline=float("inf")) == 0
+    assert len(receiver.requests) == 1

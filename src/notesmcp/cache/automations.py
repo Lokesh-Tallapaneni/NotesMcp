@@ -355,6 +355,11 @@ class AutomationStore(CacheRepository):
         ) as cur:
             return [_run(r) async for r in cur]
 
+    async def get_run(self, run_id: int) -> StoredRun | None:
+        async with self._db.query("SELECT * FROM automation_runs WHERE id = ?", (run_id,)) as cur:
+            row = await cur.fetchone()
+        return _run(row) if row is not None else None
+
     async def list_runs(self, automation_id: str, *, limit: int) -> list[StoredRun]:
         """The newest runs of one automation, newest first: its history."""
         async with self._db.query(

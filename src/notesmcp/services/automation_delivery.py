@@ -172,7 +172,12 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
 
 
 async def _still_on(agg: AggregatorService, run: StoredRun) -> bool:
+    """Whether ``run`` may still go: it is still pending as read (a purge may have removed it with
+    its item, another pass may have sent it) and its automation and channel are on."""
     store = agg.cache.automations
+    now = await store.get_run(run.id)
+    if now is None or now.status != "pending" or now.attempt != run.attempt:
+        return False
     automation = await store.get_automation(run.automation_id)
     channel = await store.get_channel(run.channel_id)
     return bool(automation and automation.enabled and channel and channel.enabled)
