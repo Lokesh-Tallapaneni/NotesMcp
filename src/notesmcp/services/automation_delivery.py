@@ -72,7 +72,8 @@ async def _fold(
     minute grown, or a new one, which waits for the end of the minute after a fold already sent."""
     latest = await agg.cache.automations.get_latest_fold(automation.id, now - _MINUTE)
     digest = channels.channel_digest(channel)
-    if latest is not None and latest.status == "pending" and latest.attempt == 0:
+    open_fold = latest is not None and latest.status == "pending" and latest.attempt == 0
+    if latest is not None and open_fold and json.loads(latest.request)["channel"] == digest:
         stored = json.loads(latest.request)
         fold = stored["fold"]
         # It keeps the channel it was first queued for: a changed channel refuses it at send.

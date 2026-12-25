@@ -25,7 +25,7 @@ from notesmcp.aggregator.outbound_webhooks import (
 )
 from notesmcp.cache.automations import StoredChannel
 from notesmcp.core.automation_events import TemplateValues
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import (
     NOT_PUBLIC,
@@ -498,7 +498,17 @@ async def save_channel(
     async with agg.cache.transaction():
         if not old and len(await agg.cache.automations.list_channels()) >= MAX_CHANNELS:
             raise ValidationError(field="name", reason=f"at most {MAX_CHANNELS} channels")
-        await agg.cache.automations.save_channel(channel)
+        # Only a change to where or how it sends (or to a secret) moves its generation: a rename
+        # keeps the messages already queued for it.
+        request_parts = ("method", "url", "headers", "content_type", "body", "secret_names", "sign")
+        bump = (
+            old is None
+            or bool(given)
+            or any(getattr(old, part) != getattr(channel, part) for part in request_parts)
+        )
+        read = old.generation if old else -1
+        if not await agg.cache.automations.save_channel(channel, read=read, bump=bump):
+            raise StaleWriteError(resource_id=channel.id, current_updated_at=None, kind="channel")
         source = secret_source(channel.id)
         for key, value in given.items():
             if value:

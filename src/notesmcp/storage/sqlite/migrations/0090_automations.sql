@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS automations (
     channel_id  TEXT NOT NULL REFERENCES automation_channels(id) ON DELETE CASCADE,
     per_minute  INTEGER NOT NULL DEFAULT 20,
     cursor      INTEGER NOT NULL DEFAULT 0,
+    -- Set once it is first turned on: only a person's admin key removes it (and its history) then.
+    ever_enabled INTEGER NOT NULL DEFAULT 0 CHECK (ever_enabled IN (0, 1)),
     disabled_reason TEXT,
     created_by  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,

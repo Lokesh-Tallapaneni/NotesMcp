@@ -83,7 +83,7 @@ async def _change(cache: UnifiedCache, item_id: str = "i1") -> int:
 
 async def test_a_new_automation_starts_at_the_end_of_the_change_log(cache: UnifiedCache) -> None:
     last = await _change(cache)
-    await cache.automations.save_channel(_channel())
+    await cache.automations.save_channel(_channel(), bump=True)
     await cache.automations.save_automation(_automation())
     stored = await cache.automations.get_automation("a1")
     assert stored is not None and stored.cursor == last
@@ -92,7 +92,7 @@ async def test_a_new_automation_starts_at_the_end_of_the_change_log(cache: Unifi
 async def test_turning_an_automation_on_skips_what_happened_while_it_was_off(
     cache: UnifiedCache,
 ) -> None:
-    await cache.automations.save_channel(_channel())
+    await cache.automations.save_channel(_channel(), bump=True)
     await cache.automations.save_automation(_automation(enabled=False))
     off = await cache.automations.get_automation("a1")
     assert off is not None
@@ -107,7 +107,7 @@ async def test_turning_an_automation_on_skips_what_happened_while_it_was_off(
 
 
 async def test_runs_are_queued_once_with_the_cursor(cache: UnifiedCache) -> None:
-    await cache.automations.save_channel(_channel())
+    await cache.automations.save_channel(_channel(), bump=True)
     await cache.automations.save_automation(_automation())
     start = (await cache.automations.get_automation("a1")).cursor  # type: ignore[union-attr]
     run = NewRun(delivery_id="d1", event="item.completed", item_id="i1", request="{}")
@@ -125,7 +125,7 @@ async def test_runs_are_queued_once_with_the_cursor(cache: UnifiedCache) -> None
 
 async def test_only_enabled_automations_and_channels_have_due_runs(cache: UnifiedCache) -> None:
     store = cache.automations
-    await store.save_channel(_channel())
+    await store.save_channel(_channel(), bump=True)
     await store.save_automation(_automation())
     start = (await store.get_automation("a1")).cursor  # type: ignore[union-attr]
     run = NewRun(delivery_id="d1", event="item.completed", item_id="i1", request="{}")
@@ -138,7 +138,7 @@ async def test_only_enabled_automations_and_channels_have_due_runs(cache: Unifie
 
 async def test_a_channel_turns_off_after_failures_in_a_row(cache: UnifiedCache) -> None:
     store = cache.automations
-    await store.save_channel(_channel())
+    await store.save_channel(_channel(), bump=True)
     await store.save_automation(_automation())
     start = (await store.get_automation("a1")).cursor  # type: ignore[union-attr]
     runs = [
@@ -161,7 +161,7 @@ async def test_a_channel_turns_off_after_failures_in_a_row(cache: UnifiedCache) 
 async def test_the_change_log_keeps_what_an_enabled_automation_has_not_read(
     cache: UnifiedCache,
 ) -> None:
-    await cache.automations.save_channel(_channel())
+    await cache.automations.save_channel(_channel(), bump=True)
     await cache.automations.save_automation(_automation())
     kept = await _change(cache)
     await cache.prune_change_log(now=datetime.now(UTC) + timedelta(days=200))
@@ -176,7 +176,7 @@ async def test_the_change_log_keeps_what_an_enabled_automation_has_not_read(
 
 async def test_old_sent_runs_are_pruned(cache: UnifiedCache) -> None:
     store = cache.automations
-    await store.save_channel(_channel())
+    await store.save_channel(_channel(), bump=True)
     await store.save_automation(_automation())
     start = (await store.get_automation("a1")).cursor  # type: ignore[union-attr]
     run = NewRun(delivery_id="d1", event="item.completed", item_id="i1", request="{}")

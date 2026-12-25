@@ -9,10 +9,18 @@ sending live in ``services.automations`` and ``services.automation_delivery``.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
+from notesmcp.cache._automation_rows import (
+    NewRun,
+    StoredAutomation,
+    StoredChannel,
+    StoredRun,
+)
+from notesmcp.cache._automation_rows import automation_row as _automation
+from notesmcp.cache._automation_rows import channel_row as _channel
+from notesmcp.cache._automation_rows import run_row as _run
 from notesmcp.cache._host import CacheRepository
 from notesmcp.cache._protocols import writes
 
@@ -24,122 +32,6 @@ DISABLE_AFTER_FAILURES: Final[int] = 10
 # Sent runs are kept this long; failed ones up to this many per automation.
 _SENT_KEPT: Final = timedelta(days=7)
 _FAILED_KEPT: Final[int] = 100
-
-
-@dataclass(frozen=True, slots=True)
-class StoredChannel:
-    id: str
-    name: str
-    preset: str
-    method: str
-    url: str
-    headers: dict[str, str]
-    content_type: str
-    body: str
-    sign: bool
-    secret_names: tuple[str, ...]
-    enabled: bool
-    disabled_reason: str | None
-    consecutive_failures: int
-    last_delivered_at: str | None
-    created_at: str
-    updated_at: str
-    generation: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class StoredAutomation:
-    id: str
-    name: str
-    enabled: bool
-    events: tuple[str, ...]
-    conditions: dict[str, Any]
-    message: str
-    channel_id: str
-    per_minute: int
-    cursor: int
-    created_by: str
-    updated_by: str
-    created_at: str
-    updated_at: str
-    disabled_reason: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class StoredRun:
-    id: int
-    automation_id: str
-    channel_id: str
-    delivery_id: str
-    event: str
-    item_id: str | None
-    request: str
-    attempt: int
-    next_at: str
-    status: str
-    response_code: int | None
-    response_excerpt: str | None
-    failure: str | None
-    duration_ms: int | None
-    queued_at: str
-    at: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class NewRun:
-    """A run to queue: its event, the item it is about and the rendered request (as JSON)."""
-
-    delivery_id: str
-    event: str
-    item_id: str | None
-    request: str
-    # When it may first be sent (default: now); a fold waits for the end of its minute.
-    next_at: datetime | None = None
-
-
-def _channel(row: Any) -> StoredChannel:
-    return StoredChannel(
-        id=str(row["id"]),
-        name=str(row["name"]),
-        preset=str(row["preset"]),
-        method=str(row["method"]),
-        url=str(row["url"]),
-        headers=dict(json.loads(row["headers"])),
-        content_type=str(row["content_type"]),
-        body=str(row["body"]),
-        sign=bool(row["sign"]),
-        secret_names=tuple(json.loads(row["secret_names"])),
-        enabled=bool(row["enabled"]),
-        disabled_reason=row["disabled_reason"],
-        consecutive_failures=int(row["consecutive_failures"]),
-        last_delivered_at=row["last_delivered_at"],
-        created_at=str(row["created_at"]),
-        updated_at=str(row["updated_at"]),
-        generation=int(row["generation"]),
-    )
-
-
-def _automation(row: Any) -> StoredAutomation:
-    return StoredAutomation(
-        id=str(row["id"]),
-        name=str(row["name"]),
-        enabled=bool(row["enabled"]),
-        events=tuple(json.loads(row["events"])),
-        conditions=dict(json.loads(row["conditions"])),
-        message=str(row["message"]),
-        channel_id=str(row["channel_id"]),
-        per_minute=int(row["per_minute"]),
-        cursor=int(row["cursor"]),
-        created_by=str(row["created_by"]),
-        updated_by=str(row["updated_by"]),
-        created_at=str(row["created_at"]),
-        updated_at=str(row["updated_at"]),
-        disabled_reason=row["disabled_reason"],
-    )
-
-
-def _run(row: Any) -> StoredRun:
-    return StoredRun(**{name: row[name] for name in StoredRun.__slots__})
 
 
 class AutomationStore(CacheRepository):
@@ -162,10 +54,12 @@ class AutomationStore(CacheRepository):
         return _channel(row) if row is not None else None
 
     @writes
-    async def save_channel(self, channel: StoredChannel) -> None:
-        """Insert ``channel`` or replace it, keeping its health; a replace bumps its generation
-        (its secrets are saved in the same block), so earlier runs are not sent to it."""
-        await self._db.execute(
+    async def save_channel(self, channel: StoredChannel, *, read: int = -1, bump: bool) -> bool:
+        """Insert ``channel`` or replace it (only while its generation is still ``read``, the one
+        its editor started from: a concurrent edit is never half undone), keeping its health.
+        ``bump`` (its request or secrets changed; they are saved in the same block) moves its
+        generation, so runs queued earlier are not sent to it. False when it changed meanwhile."""
+        return await self._db.execute(
             "INSERT INTO automation_channels (id, name, preset, method, url, headers, "
             "content_type, body, sign, secret_names, enabled, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -173,12 +67,13 @@ class AutomationStore(CacheRepository):
             "method = excluded.method, url = excluded.url, headers = excluded.headers, "
             "content_type = excluded.content_type, body = excluded.body, sign = excluded.sign, "
             "secret_names = excluded.secret_names, updated_at = excluded.updated_at, "
-            "generation = automation_channels.generation + 1",
+            "generation = automation_channels.generation + ? "
+            "WHERE ? < 0 OR automation_channels.generation = ?",
             (channel.id, channel.name, channel.preset, channel.method, channel.url,
              json.dumps(channel.headers), channel.content_type, channel.body, int(channel.sign),
              json.dumps(list(channel.secret_names)), int(channel.enabled), channel.created_at,
-             channel.updated_at),
-        )  # fmt: skip
+             channel.updated_at, int(bump), read, read),
+        ) > 0  # fmt: skip
 
     @writes
     async def set_channel_enabled(self, channel_id: str, enabled: bool, *, at: datetime) -> None:
@@ -234,9 +129,9 @@ class AutomationStore(CacheRepository):
         in the same statement that writes it); False when it was not."""
         return await self._db.execute(
             "INSERT INTO automations (id, name, enabled, events, conditions, message, channel_id, "
-            "per_minute, cursor, created_by, updated_by, created_at, updated_at) "
+            "per_minute, cursor, created_by, updated_by, created_at, updated_at, ever_enabled) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), "
-            "?, ?, ?, ?) "
+            "?, ?, ?, ?, ?) "
             "ON CONFLICT (id) DO UPDATE SET name = excluded.name, events = excluded.events, "
             "conditions = excluded.conditions, message = excluded.message, "
             "channel_id = excluded.channel_id, per_minute = excluded.per_minute, "
@@ -244,13 +139,15 @@ class AutomationStore(CacheRepository):
             "cursor = CASE WHEN excluded.enabled = 1 AND automations.enabled = 0 "
             "THEN excluded.cursor ELSE automations.cursor END, enabled = excluded.enabled, "
             "disabled_reason = CASE WHEN excluded.enabled = 1 THEN NULL "
-            "ELSE automations.disabled_reason END "
+            "ELSE automations.disabled_reason END, "
+            "ever_enabled = CASE WHEN excluded.enabled = 1 THEN 1 "
+            "ELSE automations.ever_enabled END "
             "WHERE ? = 0 OR automations.enabled = 0",
             (automation.id, automation.name, int(automation.enabled),
              json.dumps(list(automation.events)), json.dumps(automation.conditions),
              automation.message, automation.channel_id, automation.per_minute,
              automation.created_by, automation.updated_by, automation.created_at,
-             automation.updated_at, int(only_draft)),
+             automation.updated_at, int(automation.enabled), int(only_draft)),
         ) > 0  # fmt: skip
 
     @writes
@@ -264,9 +161,11 @@ class AutomationStore(CacheRepository):
             "UPDATE automations SET enabled = ?, updated_by = ?, updated_at = ?, "
             "cursor = CASE WHEN ? = 1 AND enabled = 0 "
             "THEN (SELECT COALESCE(MAX(id), 0) FROM item_changes) ELSE cursor END, "
-            "disabled_reason = CASE WHEN ? = 1 THEN NULL ELSE disabled_reason END "
+            "disabled_reason = CASE WHEN ? = 1 THEN NULL ELSE disabled_reason END, "
+            "ever_enabled = CASE WHEN ? = 1 THEN 1 ELSE ever_enabled END "
             "WHERE id = ? AND (? = '' OR updated_at = ?)",  # '' not NULL: Postgres types it
-            (int(enabled), by, at, int(enabled), int(enabled), automation_id, seen or "", seen),
+            (int(enabled), by, at, int(enabled), int(enabled), int(enabled), automation_id,
+             seen or "", seen),
         ) > 0  # fmt: skip
 
     @writes
@@ -280,11 +179,11 @@ class AutomationStore(CacheRepository):
 
     @writes
     async def delete_automation(self, automation_id: str, *, only_draft: bool = False) -> bool:
-        """Remove it and its history; with ``only_draft`` only a draft that is off and never ran
-        (its history is not erased by someone who may not read it)."""
+        """Remove it and its history; with ``only_draft`` only a draft never turned on (its history,
+        pruned or not, is not erased by someone who may not read it)."""
         return await self._db.execute(
-            "DELETE FROM automations WHERE id = ? AND (? = 0 OR (enabled = 0 AND NOT EXISTS ("
-            "SELECT 1 FROM automation_runs r WHERE r.automation_id = automations.id)))",
+            "DELETE FROM automations WHERE id = ? "
+            "AND (? = 0 OR (enabled = 0 AND ever_enabled = 0))",
             (automation_id, int(only_draft)),
         ) > 0  # fmt: skip
 

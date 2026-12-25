@@ -581,3 +581,39 @@ async def test_a_run_queued_before_a_secret_address_was_replaced_is_not_sent(
                                 secret_values_given={"webhook_url": URL + "/new"})  # fmt: skip
     await delivery.deliver_due(svc, svc.clock())
     assert receiver.requests == []
+
+
+async def test_an_edit_started_from_an_older_channel_is_refused(svc: AggregatorService) -> None:
+    channel = await _channel(svc)
+    stored = await svc.cache.automations.get_channel(channel.id)
+    assert stored is not None
+    await channels.save_channel(svc, channel_id=channel.id, name="Hook", preset="generic",
+                                secret_values_given={"token": "replacement-token"})  # fmt: skip
+    # An edit that read the channel before that save lands on nothing.
+    assert not await svc.cache.automations.save_channel(
+        replace(stored, url=URL + "/old"), read=stored.generation, bump=True
+    )
+
+
+async def test_renaming_a_channel_keeps_the_messages_queued_for_it(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Still sent")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    assert stored is not None
+    await delivery.queue_runs(svc, stored, svc.clock())
+    await channels.save_channel(svc, channel_id=channel.id, name="Renamed", preset="generic")
+    assert await delivery.deliver_due(svc, svc.clock()) == 1
+
+
+async def test_a_rule_that_was_live_stays_an_admins_to_remove_after_its_history_is_pruned(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    was_live = await _automation(svc, channel.id)
+    await automations.set_enabled(svc, was_live.id, False)
+    assert await automations.list_runs(svc, was_live.id) == []  # nothing left to protect
+    with acting_as(WRITER), pytest.raises(ValidationError):
+        await automations.delete_automation(svc, was_live.id)
