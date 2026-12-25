@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -99,6 +99,26 @@ async def test_the_page_grades_lateness_past_the_rows_it_shows(
         await agg.add_item(
             title="late", is_task=True, project_id=project.id, due_at=now - timedelta(days=days)
         )
+    for _ in range(12):
+        await agg.add_item(title="open", is_task=True, project_id=project.id)
+    assert await _health_both_ways(agg, str(project.id)) == ("off_track", "off_track")
+
+
+async def test_the_longest_overdue_task_is_found_by_instant_not_by_text(
+    agg: AggregatorService,
+) -> None:
+    project = await agg.create_project("Launch")
+    midnight = agg.local_day.start_of(agg.local_day.today())
+    week_ago = midnight - timedelta(days=7)
+    # An hour apart, with offsets that sort their text the other way round.
+    ahead, behind = timezone(timedelta(hours=9)), timezone(timedelta(hours=-9))
+    dues: list[datetime] = [
+        (week_ago - timedelta(minutes=30)).astimezone(ahead),
+        (week_ago + timedelta(minutes=30)).astimezone(behind),
+    ]
+    assert dues[0].isoformat() > dues[1].isoformat()
+    for due in dues:
+        await agg.add_item(title="late", is_task=True, project_id=project.id, due_at=due)
     for _ in range(12):
         await agg.add_item(title="open", is_task=True, project_id=project.id)
     assert await _health_both_ways(agg, str(project.id)) == ("off_track", "off_track")

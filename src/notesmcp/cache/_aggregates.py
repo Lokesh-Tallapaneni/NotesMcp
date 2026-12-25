@@ -104,26 +104,28 @@ class AggregatesMixin(CacheHost):
         blocked and not overdue: an overdue task that also waits on a blocker is overdue."""
         overdue, overdue_params = search_filters_sql(ItemQuery(overdue_before=overdue_before))
         blocked, _ = search_filters_sql(ItemQuery(blocked=True))
+        visible, visible_params = visible_items_sql(include_snoozed=True, fence=self._fence)
+        where = " AND ".join(["is_placeholder = 0", *visible, "project_id = ?", "is_task = 1"])
+        where_params = [*visible_params, project_id]
         sums = [
+            f"(SELECT due_at FROM items WHERE {where} AND {overdue[0]} "
+            f"ORDER BY {instant('due_at')}, id LIMIT 1) AS oldest_due",
             "COUNT(*) AS total",
             "COALESCE(SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END), 0) AS done",
             f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 1 ELSE 0 END), 0) AS overdue",
             f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 0 "
             f"WHEN done = 0 AND {blocked[0]} THEN 1 ELSE 0 END), 0) AS waiting",
         ]
-        sums.append(f"MIN(CASE WHEN {overdue[0]} THEN due_at END) AS oldest_due")
-        params: list[Any] = [*overdue_params, *overdue_params, *overdue_params]
+        params: list[Any] = [*where_params, *overdue_params, *overdue_params, *overdue_params]
         for n, end in enumerate(week_ends):
             sums.append(f"COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS c{n}")
             sums.append(
                 f"COALESCE(SUM(CASE WHEN done = 1 AND done_at >= ? THEN 1 ELSE 0 END), 0) AS d{n}"
             )
             params.extend([utc_iso(end), utc_iso(end)])
-        visible, visible_params = visible_items_sql(include_snoozed=True, fence=self._fence)
-        wheres = ["is_placeholder = 0", *visible, "project_id = ?", "is_task = 1"]
-        params.extend([*visible_params, project_id])
+        params.extend(where_params)
         async with self._db.query(
-            f"SELECT {', '.join(sums)} FROM items WHERE {' AND '.join(wheres)}", params
+            f"SELECT {', '.join(sums)} FROM items WHERE {where}", params
         ) as cur:
             row = await cur.fetchone()
         if row is None:  # an aggregate without GROUP BY always answers one row

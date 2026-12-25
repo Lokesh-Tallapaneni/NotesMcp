@@ -266,8 +266,9 @@
         NM.toast("Saved type: " + human(def.name));
         if (!schema.typeId) { schema.saved = null; location.href = ctx.tableUrl(ctx.projectId, def.name); return; }
         settleRows(sent.rows, def);
-        schema.def.version = row.version;
-        return NM.server.records.type(ctx.projectId, def.name).then(function (d) { button.disabled = false; if (document.activeElement === document.body) button.focus(); schema.def = d; $("schema-msg").textContent = ""; ctx.sub.innerHTML = '<a href="' + ctx.tableUrl(ctx.projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
+        // The rows show what was sent, so they keep its version: a newer one read below is somebody else's edit.
+        schema.def = Object.assign({}, schema.def, def, { version: row.version });
+        return NM.server.records.type(ctx.projectId, def.name).then(function (d) { button.disabled = false; if (document.activeElement === document.body) button.focus(); if (d.version === row.version) schema.def = d; $("schema-msg").textContent = ""; ctx.sub.innerHTML = '<a href="' + ctx.tableUrl(ctx.projectId, d.name) + '">Back to records</a> · version ' + row.version; loadHistory(); });
       }).catch(function (err) {
         // A disabled button drops the focus to the page; the keyboard goes back to where it was.
         button.disabled = false;

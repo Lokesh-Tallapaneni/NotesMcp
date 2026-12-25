@@ -370,7 +370,7 @@ async def _refuse_lost_references(
 ) -> None:
     """A field cannot return with references no write would accept: its records could not be
     saved again."""
-    errors = await reference_errors(agg, project_id, refs)
+    errors = await reference_errors(agg, project_id, refs) if refs else []
     if errors:
         names = ", ".join(sorted({e.path.split("[")[0] for e in errors}))
         raise ConflictError(
@@ -455,6 +455,8 @@ async def edit_type(
         async with agg.cache.transaction():
             if await agg.cache.records.get_type_edit_stamp(type_id) != plan.stamp:
                 continue
+            # The stamp covers this type's records only; a target may have been deleted since.
+            await _refuse_lost_references(agg, plan.project_id, plan.returned)
             updated = await _apply_edit(agg, type_id, type_def, plan, author)
         agg.announce_record_change(plan.project_id)
         return updated
@@ -474,6 +476,7 @@ class _EditPlan:
     broken: dict[str, list[dict[str, Any]]] | None
     # None: the type's reference fields stayed as they were.
     refs: list[tuple[str, str, str]] | None
+    returned: list[tuple[FieldDef, str, str]]
 
 
 def _reference_paths(type_def: RecordTypeDef) -> set[str]:
@@ -512,7 +515,7 @@ async def _plan_edit(
     summary = "; ".join([*moved, *(sentence for _, sentence in changes)]) or "No changes"
     if not moved and old.fields == type_def.fields and not rekey and old.mode == type_def.mode:
         # A purpose or summary edit changes no record's data, key or validity: nothing to read.
-        return _EditPlan(stamp, str(row["project_id"]), summary, {}, None, None, None)
+        return _EditPlan(stamp, str(row["project_id"]), summary, {}, None, None, None, [])
     checked = await _check_records(
         agg,
         type_id,
@@ -537,6 +540,7 @@ async def _plan_edit(
             if moved or _reference_paths(before) != _reference_paths(type_def)
             else None
         ),
+        returned=checked.returned,
     )
 
 

@@ -791,14 +791,19 @@
     }));
   }
   function touched(name) { return typed(name) !== form.start[name]; }
-  function formDirty() { return !!form.start && !!$("record-form") && dlg.open && form.def.fields.some(function (f) { return touched(f.name); }); }
+  function formDirty() { return !!form.start && !!$("record-form") && dlg.open && !dlg.classList.contains("closing") && form.def.fields.some(function (f) { return touched(f.name); }); }
   // Numbers and dates that cannot be read: an error at the field, never saved as empty.
-  function unreadable(fields, scope) {
+  // Inside a group, a value left as it was stored (``was``) is not the person's to fix now.
+  function wrongKind(f, v, was) {
+    if (v === undefined || v === (was !== null && typeof was === "object" ? JSON.stringify(was) : String(was))) return false;
+    if (f.kind === "object") return (f.fields || []).some(function (sub) { return wrongKind(sub, v[sub.name], (was || {})[sub.name]); });
+    return ["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !isDay(v);
+  }
+  function unreadable(fields, scope, stored) {
     return fields.filter(function (f) {
       var name = CSS.escape(f.name), controls = scope.querySelectorAll('[name="' + name + '"], [name^="' + name + '\\."]');
       if ([].some.call(controls, function (c) { return c.validity.badInput; })) return true;
-      var v = read(f, scope, "", undefined);
-      return v !== undefined && (["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !isDay(v));
+      return wrongKind(f, read(f, scope, "", undefined), (stored || {})[f.name]);
     }).map(function (f) { return { path: f.name, rule: "type", expected: f.kind === "date" ? "date" : f.kind === "object" ? "group of readable values" : "number" }; });
   }
 
@@ -823,7 +828,7 @@
   var MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is.";
   function saveForm() {
     clearErrors();
-    var wrong = unreadable(form.def.fields.filter(function (f) { return touched(f.name); }), $("record-form"));
+    var wrong = unreadable(form.def.fields.filter(function (f) { return touched(f.name); }), $("record-form"), form.record);
     if (wrong.length) { showErrors(wrong, true); return; }
     var def = form.def, req = { project_id: form.ctx.project, type_name: def.name, values: collect() };
     // Empty required fields are pointed out once; a second Save sends the record as it is (report mode keeps it).

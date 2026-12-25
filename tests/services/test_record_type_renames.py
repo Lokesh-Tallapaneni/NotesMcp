@@ -267,3 +267,30 @@ async def test_a_field_cannot_return_to_a_refusing_type_with_values_it_refuses(
         await record_types.edit_type(agg, type_id, narrower, author=AUTHOR)
     await _write(agg, project, {"title": "A2"}, rid)
     assert await _data(agg, rid) == {"title": "A2", "stage": "won"}
+
+
+async def test_a_target_deleted_while_its_field_returns_refuses_the_edit(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = replace(OWNER, kind=FieldKind.REFERENCE, target_type="Person")
+    project = str((await agg.create_project("Sales")).id)
+    person = RecordTypeDef(name="Person", purpose="", fields=(TITLE,))
+    await record_types.define_type(agg, project, person, author=AUTHOR)
+    ann = await records.write_record(agg, project, "Person", {"title": "Ann"}, author=AUTHOR)
+    target = str(ann.record["id"])
+    old = _deal(TITLE, owner)
+    type_id = str((await record_types.define_type(agg, project, old, author=AUTHOR))["id"])
+    await _write(agg, project, {"title": "A", "owner": target})
+    await record_types.edit_type(agg, type_id, _deal(TITLE), author=AUTHOR, removed_values="keep")
+    plan_edit = record_types._plan_edit
+
+    async def plan_then_lose_the_target(*args: Any, **kwargs: Any) -> Any:
+        plan = await plan_edit(*args, **kwargs)
+        await records.delete_record(agg, target)
+        return plan
+
+    monkeypatch.setattr(record_types, "_plan_edit", plan_then_lose_the_target)
+    with pytest.raises(ConflictError, match="owner"):
+        await record_types.edit_type(agg, type_id, old, author=AUTHOR)
+    row = await agg.cache.records.get_record_type(type_id)
+    assert row is not None and row["version"] == 2

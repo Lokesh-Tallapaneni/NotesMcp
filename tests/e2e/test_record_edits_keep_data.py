@@ -493,3 +493,107 @@ async def test_a_health_chosen_for_an_update_is_not_dropped_unasked(world: World
         return str(page.locator("#ud-health").input_value())
 
     assert await _run(world, go) == "at_risk"
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"), [("2026-02-30", True), ("2026-02-28", False)], ids=["no such day", "a day"]
+)
+async def test_a_date_inside_a_group_is_checked_like_any_other(
+    world: World, typed: str, said: bool
+) -> None:
+    term = FieldDef(
+        "term",
+        FieldKind.OBJECT,
+        fields=(
+            FieldDef("start", FieldKind.DATE),
+            FieldDef("end", FieldKind.DATE),
+            FieldDef("fee", FieldKind.NUMBER),
+        ),
+    )
+    lease = RecordTypeDef(
+        name="Lease",
+        purpose="leases",
+        fields=(FieldDef("title", FieldKind.TEXT, required=True), term),
+    )
+    await record_types.define_type(world.svc, world.project, lease, author="seed")
+    stored = {"title": "Flat", "term": {"start": "soon", "end": "later", "fee": "lots"}}
+    made = await records.write_record(world.svc, world.project, "Lease", stored, author="seed")
+    rid = str(made.record["id"])
+
+    def go(page: Any) -> None:
+        _open_form(page, world, rid)
+        page.locator('[name="term.start"]').fill(typed)
+        page.locator("#record-save").click()
+        if said:
+            expect(page.locator('[data-error-for="term"]')).not_to_have_text("")
+        else:
+            expect(page.locator("#record-dialog")).to_be_hidden()
+
+    await _run(world, go)
+    start = "soon" if said else typed
+    assert (await _data(world, rid))["term"] == {"start": start, "end": "later", "fee": "lots"}
+
+
+async def test_a_dialog_on_its_way_out_no_longer_counts_as_unsaved(world: World) -> None:
+    _, rid = await _deal(world, {"title": "Acme"})
+    close = """(id) => {
+      const dlg = document.getElementById(id), before = NM.unsaved();
+      dlg.close();
+      return [before, dlg.open, NM.unsaved()];
+    }"""
+
+    def go(page: Any) -> list[list[bool]]:
+        page.goto(f"{world.base_url}/projects/{world.project}#overview")
+        page.locator("#post-update").click()
+        page.fill("#ud-body", "Two deals slipped")
+        out = [page.evaluate(close, "update-dialog")]
+        expect(page.locator("#update-dialog")).to_be_hidden()
+        _open_form(page, world, rid)
+        page.locator("#f-title").fill("Half done")
+        return [*out, page.evaluate(close, "record-dialog")]
+
+    assert await _run(world, go) == [[True, True, False]] * 2
+
+
+async def test_a_newer_version_seen_after_a_save_is_not_taken_for_the_one_shown(
+    world: World,
+) -> None:
+    type_id, _ = await _deal(world, {"title": "Acme"})
+    agent = RecordTypeDef(
+        name="Deal", purpose="First", fields=(*DEAL.fields, FieldDef("owner", FieldKind.TEXT))
+    )
+    loop = asyncio.get_running_loop()
+
+    async def agent_edits() -> None:
+        with acting_as(AGENT):
+            await record_types.edit_type(world.svc, type_id, agent, author="agent")
+
+    def go(page: Any) -> None:
+        page.route("**/api/v1/events**", lambda route: route.abort())
+        _open_schema(page, world)
+        held: list[Any] = []
+
+        def hold_reads(route: Any) -> None:
+            if route.request.method == "GET" and route.request.url.endswith("/record-types/Deal"):
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/record-types/**", hold_reads)
+        page.locator("#schema-purpose").fill("First")
+        page.locator("#schema-save").click()
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        asyncio.run_coroutine_threadsafe(agent_edits(), loop).result(10)
+        held[0].continue_()
+        expect(page.locator("#schema-save")).to_be_enabled()
+        page.unroute("**/record-types/**")
+        page.locator("#schema-purpose").fill("Second")
+        page.locator("#schema-save").click()
+        expect(page.locator("#schema-msg")).to_contain_text("changed somewhere else")
+
+    await _run(world, go)
+    row = await world.svc.cache.records.get_record_type(type_id)
+    assert row["version"] == 3 and "owner" in {f["name"] for f in row["schema"]["fields"]}
