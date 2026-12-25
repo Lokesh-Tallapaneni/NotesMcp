@@ -73,3 +73,45 @@ async def test_body_edits_in_place_saves_as_you_type_and_undo_takes_it_back(
     assert out["saved_while_typing"] == "First line and more"
     assert out["after_undo"] == "First line"
     assert out["no_toast_without_change"] == 0
+
+
+def _restore_while_saving(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        view = page.locator("#body-view")
+        expect(view).to_contain_text("Original")
+        view.get_by_text("Original").click()
+        box = page.locator("#body-text")
+        expect(box).to_be_focused()
+        held: list[Any] = []
+
+        def hold_first_save(route: Any) -> None:
+            if route.request.method == "PATCH" and not held:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route(f"**/api/v1/items/{item_id}", hold_first_save)
+        box.press("End")
+        box.type(" plus")  # its autosave is held at the server
+        while not held:
+            page.wait_for_timeout(50)
+        box.fill("Original")  # back to what is stored, while that save waits
+        page.wait_for_timeout(1500)  # the restore's own autosave comes due
+        held[0].continue_()
+        page.wait_for_timeout(2500)
+        out = {"server": _server_body(page, item_id), "box": box.input_value()}
+        browser.close()
+        return out
+
+
+async def test_putting_the_text_back_while_a_save_waits_is_saved_too(seeded: Seeded) -> None:
+    """The restore read as unchanged (the stored body was still the original) and was dropped,
+    so the server kept the edit the person had undone (CodeRabbit on #248)."""
+    item = await seeded.svc.add_item(title="Restore me", body="Original")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _restore_while_saving(seeded, str(item.id))
+    )
+    assert (out["box"], out["server"]) == ("Original", "Original"), out

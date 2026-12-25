@@ -380,7 +380,9 @@
   NM.bodyEditor.attach($("cm-text"), { people: people });
   /* Autosave runs on the shared engine (NM.bodyEditor.autosave), as on the Notes page. */
   var saver = NM.bodyEditor.autosave({
-    read: function () { return NM.unsaved() ? { id: id, body: $("body-text").value } : null; },
+    // Whenever the editor is open: text put back while a save waits must still be saved; skip
+    // (run in the queue, after that save) drops it when it matches what is stored by then.
+    read: function () { return $("body-edit").hidden ? null : { id: id, body: $("body-text").value }; },
     skip: function (text) { return conflicted || text.body === v.item.body; },
     fields: function (text) { return { body: text.body }; },
     base: function () { return bodyBase; },
