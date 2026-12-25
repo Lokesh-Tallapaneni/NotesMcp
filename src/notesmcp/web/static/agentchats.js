@@ -119,8 +119,7 @@
       // An agent or group the search found by name sits in the results, outside the directory's rows: it opens like a card.
       listHost.querySelector("[data-ac-body]").addEventListener("click", function (e) {
         if (dirHost.contains(e.target) || !e.target.closest("[data-dir-agent],[data-dir-group]")) return;
-        directory.click(e);
-        clearSearch();
+        directory.click(e); clearSearch();
       });
       var row = listHost.querySelector("[data-ac-box]");
       row.replaceWith(searchBox);
@@ -541,9 +540,8 @@
       var log = chatHost.querySelector(".ac-log");
       if (!log || !view) return;
       var atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < AT_BOTTOM;
-      // Redrawing keeps each fold the way the person left it.
+      // Redrawing keeps each fold the way the person left it, each helper's under its own key.
       var folds = {};
-      // Each helper's fold has its own key, so one helper open and another closed stay that way.
       function key(d) { return d.closest("[data-progress]").getAttribute("data-progress") + " " + d.className + " " + (d.getAttribute("data-ac-helper") || ""); }
       log.querySelectorAll("[data-progress] details").forEach(function (d) { folds[key(d)] = d.open; });
       // Another agent's progress redraws this too; a focused Allow or Deny keeps the focus.

@@ -71,4 +71,17 @@ class AppPinTest {
         pin.clear()
         assertFalse(pin.isSet)
     }
+
+    @Test
+    fun `a try count that cannot be saved never crashes the check`() {
+        pin.set("4821")
+        val failing = object : PinStore {
+            override fun read(): PinRecord? = store.record
+
+            override fun write(record: PinRecord?): Unit = throw java.io.IOException("disk full")
+        }
+        val checking = AppPin(failing, clock)
+        assertEquals(PinCheck.Right, checking.check("4821"))
+        assertTrue(checking.check("0000") is PinCheck.Wrong)
+    }
 }

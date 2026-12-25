@@ -332,10 +332,8 @@ class CatalogMixin(CacheHost):
         if not numbers:
             return {}
         fence, fence_params = fenced_items_sql(self._fence, "id")
-        wanted = sorted(set(numbers))
-        found: dict[int, str] = {}
-        for start in range(0, len(wanted), 500):
-            part = wanted[start : start + 500]
+        wanted, found = sorted(set(numbers)), {}
+        for part in (wanted[i : i + 500] for i in range(0, len(wanted), 500)):
             async with self._db.query(
                 "SELECT n.number, n.item_id FROM item_numbers n JOIN items ON items.id = n.item_id "
                 f"WHERE items.archived = 0 AND n.number IN ({','.join('?' * len(part))}){fence}",

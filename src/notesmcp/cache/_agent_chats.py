@@ -246,15 +246,14 @@ class AgentChatsMixin(AgentMessagesMixin):
 
     @writes
     async def remove_chat_member(self, prefix: str) -> list[str]:
-        """A deleted agent leaves its groups; messages to or from it waiting for approval are
-        declined. Returns the chats that changed."""
+        """A deleted agent leaves its groups, and their member lists for the next conversation;
+        messages to or from it waiting for approval are declined. Returns the chats that changed."""
         changed = set(await self.list_member_chats(prefix))
         await self._db.execute(
             "DELETE FROM agent_chat_members WHERE prefix = ? "
             "AND chat_id IN (SELECT id FROM agent_chats WHERE kind = 'group')",
             (prefix,),
         )
-        # The group keeps its members for its next conversation, so it forgets this one too.
         await self._db.execute("DELETE FROM agent_group_members WHERE prefix = ?", (prefix,))
         async with self._db.query(
             "SELECT c.message_id, c.chat_id FROM agent_message_chat c "
@@ -263,13 +262,11 @@ class AgentChatsMixin(AgentMessagesMixin):
             (prefix, prefix),
         ) as cur:
             held = [(str(r["message_id"]), str(r["chat_id"])) async for r in cur]
-        for message_id, chat_id in held:
-            await self._db.execute(
-                "UPDATE agent_message_chat SET held = 'declined' WHERE message_id = ?",
-                (message_id,),
-            )
-            changed.add(chat_id)
-        return sorted(changed)
+        await self._db.executemany(
+            "UPDATE agent_message_chat SET held = 'declined' WHERE message_id = ?",
+            [(message_id,) for message_id, _ in held],
+        )
+        return sorted(changed | {chat_id for _, chat_id in held})
 
     async def list_member_chats(self, prefix: str) -> list[str]:
         async with self._db.query(
@@ -327,11 +324,8 @@ class AgentChatsMixin(AgentMessagesMixin):
     async def list_unread_chat_rows(
         self, prefix: str, *, limit: int, skip: Sequence[str] = ()
     ) -> list[StoredChatMessage]:
-        """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.
-
-        Rows in a paused chat or one of the ``skip`` chats are left out here, not after the
-        limit, so one chat's backlog cannot fill the page and hide every other chat.
-        """
+        """Unread rows to ``prefix`` its agent may answer now, in inbox order; paused and ``skip``
+        chats are left out before the limit, so one chat's backlog never hides the others."""
         skipped = list(dict.fromkeys(skip))
         not_in = f"AND c.chat_id NOT IN ({', '.join('?' * len(skipped))}) " if skipped else ""
         async with self._db.query(

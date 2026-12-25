@@ -13,7 +13,8 @@ import org.junit.Test
 
 /**
  * A key that runs agents makes the lock required. Adopting one closes the app at once when the lock was off, so the
- * key is never used before the first unlock or PIN; losing it opens an app nothing else keeps locked.
+ * key is never used before the first unlock or PIN. Losing it never opens a locked app: a revoked key (a lost phone)
+ * must not show the cached notes.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LockRequirementTest {
@@ -36,13 +37,28 @@ class LockRequirementTest {
     }
 
     @Test
-    fun `a key that stops running agents opens an app only it kept locked`() = runTest {
+    fun `a key that stops running agents leaves a locked app locked until it is unlocked`() = runTest {
         required = true
         runsAgents.value = true
         val lock = AppLock(FixedClock()) { chosen || required }
         follow(lock)
         runsAgents.value = false
         runCurrent()
+        assertTrue(lock.locked.value)
+        lock.unlock()
+        assertFalse(lock.locked.value)
+    }
+
+    @Test
+    fun `after the key stops running agents, an unlocked app is not asked again`() = runTest {
+        required = true
+        runsAgents.value = true
+        val lock = AppLock(FixedClock()) { chosen || required }.also { it.unlock() }
+        follow(lock)
+        runsAgents.value = false
+        runCurrent()
+        lock.onBackground()
+        lock.onForeground()
         assertFalse(lock.locked.value)
     }
 

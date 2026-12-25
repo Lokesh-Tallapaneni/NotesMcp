@@ -46,11 +46,13 @@ class AppLock(private val clock: AppClock, private val enabled: () -> Boolean) {
 
     /**
      * The signed-in key started or stopped requiring the lock. One that starts while the lock was off closes the app
-     * at once, so a key that runs agents is never used before the first unlock or PIN; otherwise as [onSettingChanged].
+     * at once, so a key that runs agents is never used before the first unlock or PIN. One that stops never opens it:
+     * the key may have been narrowed or revoked (a lost phone), and only [unlock] opens a locked app.
      */
     fun onRequirementChanged() {
-        if (enabled() && !wasEnabled) mutableLocked.value = true
-        onSettingChanged()
+        val now = enabled()
+        if (now && !wasEnabled) mutableLocked.value = true
+        wasEnabled = now
     }
 }
 
