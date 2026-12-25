@@ -8,6 +8,8 @@ NotesMCP reads one database. Each page in it becomes a task in one NotesMCP proj
 
 NotesMCP finds the right columns (properties) by type. Where a database has several of one type, the one with the usual name wins; otherwise the first of that type is used.
 
+Relations are the exception: a Relation property is read only under its usual name (exactly `Parent item`, `Blocked by` or `Blocking`) or the name set in its setting (see [Relation columns with other names](#relation-columns-with-other-names)). A lone relation named `Parent` is ignored unless `NOTESMCP_NOTION_PARENT_PROPERTY` names it.
+
 | NotesMCP field | Notion property it reads | Preferred name |
 |---|---|---|
 | Title | The title property | `Name` |
@@ -93,7 +95,7 @@ If a write targets a column the database does not have, the error names it and s
 
 === "As settings"
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,notion
     NOTESMCP_NOTION_TOKEN=YOUR_TOKEN
     NOTESMCP_NOTION_DATABASE_ID=0123456789abcdef0123456789abcdef

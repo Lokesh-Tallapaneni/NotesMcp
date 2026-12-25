@@ -114,7 +114,7 @@ Run it under a tool that wakes the session on each new line, such as Claude Code
 
 A stdio MCP server for Claude Code's channels: each message arrives in the running session as a `<channel source="notesmcp-inbox" ...>` event carrying `from`, `from_name` and `message_id`, and the session answers with the server's `reply` tool (`message_id` and `text`), which also marks the message read. A `reply` that was cut off can be called again with the same `message_id` and text; it is never sent twice.
 
-1. Add the server to your project's `.mcp.json`:
+1. Add the server to your project's `.mcp.json`. Claude Code fills in `${NOTESMCP_API_KEY}` from its own environment, so the key never sits in the file:
 
     ```json
     {
@@ -122,15 +122,16 @@ A stdio MCP server for Claude Code's channels: each message arrives in the runni
         "notesmcp-inbox": {
           "command": "notesmcp",
           "args": ["agent", "channel"],
-          "env": { "NOTESMCP_API_KEY": "YOUR_TOKEN" }
+          "env": { "NOTESMCP_API_KEY": "${NOTESMCP_API_KEY}" }
         }
       }
     }
     ```
 
-2. Start Claude Code with the channel loaded:
+2. Set the agent's key in the shell, then start Claude Code there with the channel loaded:
 
     ```bash
+    export NOTESMCP_API_KEY=YOUR_TOKEN
     claude --dangerously-load-development-channels server:notesmcp-inbox
     ```
 

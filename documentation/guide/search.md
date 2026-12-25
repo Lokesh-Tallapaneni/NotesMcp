@@ -1,6 +1,6 @@
 # Search and saved views
 
-NotesMCP has one search syntax, used by the Search page, the command palette (++ctrl+k++) and the `search_items` MCP tool, so the same query finds the same items everywhere. This page lists the syntax, explains how results are ranked and what the Search page shows, and covers saved views on the Tasks page.
+NotesMCP has one search syntax, used by the Search page and the `search_items` MCP tool, so the same query finds the same items in both. The command palette (++ctrl+k++) is for jumping: it lists up to 15 items matching plain words, but for `#urgent` it lists matching tags and for `project:Billing` matching projects, not the items. Its last entry, **See all results for “…”**, opens the Search page with every match. This page lists the syntax, explains how results are ranked and what the Search page shows, and covers saved views on the Tasks page.
 
 ## Search
 
@@ -52,7 +52,7 @@ The index covers each item's title, text, ids (`1117`, `#501`, `acme/web#501`), 
 - An exact id or title match comes first.
 - Open and recently changed items rank higher.
 - Each result shows a snippet with the matching words marked.
-- Archived items, items in archived projects and snoozed items are left out unless the query asks for them (`is:archived`, `is:snoozed`). When a search finds nothing, it says how many such hidden matches exist.
+- Archived items, items in archived projects and snoozed items are left out. `is:archived` finds archived items and `is:snoozed` snoozed ones; no filter finds an item that is not archived itself but sits in an archived project, so restore the project to search it. When a search finds nothing, it says how many such hidden matches exist.
 - When nothing matches and a word looks misspelled, the page offers **Did you mean …?** with the number of results that spelling finds.
 
 ### Searching your sources directly

@@ -117,7 +117,7 @@ Every reference (an item's `project_id` and `tag_ids`, a project's `parent_id`, 
 3. Get a refresh token by running the OAuth authorization flow for your app with `token_access_type=offline`, then exchanging the code for tokens. Copy the `refresh_token`.
 4. Enter the four values, or set them:
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,dropbox
     NOTESMCP_DROPBOX_APP_KEY=YOUR_APP_KEY
     NOTESMCP_DROPBOX_APP_SECRET=YOUR_APP_SECRET
@@ -142,7 +142,7 @@ NotesMCP trades the refresh token for short-lived access tokens itself and renew
 2. Create an access key for it.
 3. Enter the values, or set them:
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,s3
     NOTESMCP_S3_BUCKET=example-notes
     NOTESMCP_S3_REGION=eu-west-1
@@ -167,7 +167,7 @@ Requests are signed with AWS Signature Version 4. The bucket name must be a vali
 3. Copy the file's ID from its URL.
 4. Enter the four values, or set them:
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,gdrive
     NOTESMCP_GDRIVE_CLIENT_ID=YOUR_CLIENT_ID
     NOTESMCP_GDRIVE_CLIENT_SECRET=YOUR_CLIENT_SECRET

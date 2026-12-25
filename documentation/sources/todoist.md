@@ -19,14 +19,14 @@ The Todoist source syncs your Todoist projects and tasks into NotesMCP and write
 | Comments | Read live from Todoist |
 | Project collaborators | The people you can assign and `@`-mention |
 
-Every task in your account is synced, not only the ones assigned to you. A task deleted in Todoist is removed from NotesMCP.
+Every open task in your account is synced, not only the ones assigned to you. Tasks already completed before the first sync are not imported; a synced task you complete later stays, marked done. A task deleted in Todoist is removed from NotesMCP.
 
 ### What you can change from NotesMCP
 
 | Change | What happens in Todoist |
 |---|---|
 | Mark done / reopen | The task is completed / reopened |
-| Due date | The due date is changed or cleared. A recurring task keeps its recurrence. |
+| Due date | The due date is changed or cleared. Changing the date of a recurring task keeps its recurrence; clearing it removes the recurrence too, since Todoist keeps the recurrence in the due date. |
 | Repeat | Sets the recurrence with a phrase Todoist reads, such as "every week" or "every weekday". Stopping the repeat keeps the current date. |
 | Assignee | Sets the responsible person. Todoist allows this only in shared projects. |
 | Labels | Added or removed; other labels stay |
@@ -65,7 +65,7 @@ Not supported: the body (task description), a status (Todoist has only open and 
 
 === "As settings"
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,todoist
     NOTESMCP_TODOIST_TOKEN=YOUR_TOKEN
     NOTESMCP_TODOIST_USER_ID=12345678

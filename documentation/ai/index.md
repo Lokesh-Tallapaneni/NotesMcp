@@ -81,7 +81,7 @@ Set it in the environment or in `config.toml` (`mcp_toolset = "core"`) and resta
 
 ### The instructions every session starts with
 
-On `initialize` the server sends instructions (`serverInfo.instructions`). Clients that honour the field, such as Claude Code, add them to the model's context, so every session starts knowing how to use NotesMCP without you explaining it. They tell the agent to:
+On `initialize` the server sends instructions (the `instructions` field of the result). Clients that honour the field, such as Claude Code, add them to the model's context, so every session starts knowing how to use NotesMCP without you explaining it. They tell the agent to:
 
 - start with `get_agent_context` for "what is on my plate", use `find_items` for lists and `search_items` for words, and fetch several known items with `find_items(ids=[...])`;
 - page lists by calling again with `cursor=next_cursor` until it is null;

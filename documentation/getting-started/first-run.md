@@ -52,7 +52,7 @@ NotesMCP looks for the key in this order:
 4. Select **Set password and continue**.
 
 ??? note "The setup page says the link has expired, or asks for the link"
-    If you open `http://127.0.0.1:8765` instead of the setup address, NotesMCP shows **Finish setting up NotesMCP** and asks for the link it printed. Every restart prints a new link and the old one stops working, so copy the line that starts with "First time? Choose a sign-in password" from the latest start.
+    If you open `http://127.0.0.1:8765` instead of the setup address, NotesMCP shows **Finish setting up NotesMCP** and asks for the link it printed. Every restart prints a new link and the old one stops working, so copy the whole `/setup?token=...` address printed under the line "First time? Choose a sign-in password" at the latest start.
 
     - Started in a terminal: the link is in that window.
     - Running in Docker: `docker logs` with the container's name shows it.

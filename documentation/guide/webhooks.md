@@ -124,11 +124,11 @@ Compute the HMAC-SHA256 of the **raw request body** (the bytes as received, befo
                 self.send_response(401)
                 self.end_headers()
                 return
-            delivery = self.headers["X-NotesMCP-Delivery"]
+            event = json.loads(body)
+            delivery = event["delivery_id"]  # signed, unlike the header
             if delivery not in seen:  # a retry repeats the same id
                 seen.add(delivery)
-                event = json.loads(body)
-                print(event["event"], event["item_id"])
+                print(event["event"], event.get("item_id"))  # a ping has no item_id
             self.send_response(204)
             self.end_headers()
 
@@ -161,11 +161,11 @@ Compute the HMAC-SHA256 of the **raw request body** (the bytes as received, befo
           res.writeHead(401).end();
           return;
         }
-        const delivery = req.headers["x-notesmcp-delivery"];
+        const event = JSON.parse(body);
+        const delivery = event.delivery_id; // signed, unlike the header
         if (!seen.has(delivery)) { // a retry repeats the same id
           seen.add(delivery);
-          const event = JSON.parse(body);
-          console.log(event.event, event.item_id);
+          console.log(event.event, event.item_id); // a ping has no item_id
         }
         res.writeHead(204).end();
       });
@@ -180,11 +180,11 @@ Answer with any `2xx` status within 10 seconds. Do slow work after answering.
 - **Success.** Any `2xx` answer within 10 seconds (15 seconds for the whole answer). Redirects are not followed and count as a failure.
 - **Retries.** A failed delivery is retried after 1, 5, 15 and 30 minutes, then given up.
 - **Turned off after 10 failures.** Ten failed deliveries in a row turn the webhook off, and Settings shows the reason ("Off after 10 failed deliveries: …"). **Turn on** resumes from where it stopped, so it sends what happened in the meantime.
-- **At least once.** A delivery can arrive more than once (for example after a restart mid-send). A retry keeps the same `X-NotesMCP-Delivery` id, so store the ids you have handled and skip repeats.
+- **At least once.** A delivery can arrive more than once (for example after a restart mid-send). A retry keeps the same `X-NotesMCP-Delivery` id, so store the ids you have handled and skip repeats. Read the id from the body's `delivery_id` after checking the signature: the signature covers the body, not the header, so a replayed request could carry a changed header.
 - **Order.** One webhook gets its new events in the order they happened, but a retried delivery can arrive after later ones. Use `occurred_at` if order matters.
 
 !!! note "Two servers on one Postgres database"
-    During a Postgres handoff (`NOTESMCP_DATABASE_HANDOFF_WAIT_S`), the old and the new server can both send a delivery that was in flight. Deduplicating on `X-NotesMCP-Delivery` covers this too.
+    During a Postgres handoff (`NOTESMCP_DATABASE_HANDOFF_WAIT_S`), the old and the new server can both send a delivery that was in flight. Deduplicating on the delivery id covers this too.
 
 ## Manage a webhook
 

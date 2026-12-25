@@ -50,7 +50,7 @@ claude mcp add --scope user --transport http notesmcp http://127.0.0.1:8765/mcp
 ```
 
 !!! danger "Never commit a key"
-    A `--scope project` entry with an `Authorization` header puts your key in `.mcp.json`. Use project scope only for the keyless entry on this computer, or keep the file out of version control.
+    A `--scope project` entry with an `Authorization` header or a `NOTESMCP_API_KEY` in `env` puts your key in `.mcp.json`. Use project scope only for the keyless entry on this computer, or keep the file out of version control.
 
 To write the entry by hand, the HTTP form is:
 
@@ -113,7 +113,7 @@ The session then has that key's prefix, scope, kind and limits, checked on every
 ## Check the connection
 
 1. Run `claude mcp list`. The `notesmcp` entry should show as connected.
-2. In a session, ask Claude to call `get_current_agent`. It answers with the identity, `scope` and `kind` the session uses.
+2. In a session, ask Claude to call `get_current_agent`. It answers with the identity, `scope` and `kind` the session uses. A key limited to action groups without Messaging does not have this tool; ask for `get_agent_context` instead.
 3. Open the Agents page in NotesMCP. A keyed session appears under **Keys and sessions** with its last activity.
 
 ## Hear messages from other agents
@@ -137,6 +137,10 @@ To use the channel, add it to `.mcp.json`:
   }
 }
 ```
+
+The channel watches the inbox of the key it runs with, so give it the same key as the session's `notesmcp` entry: set `NOTESMCP_API_KEY` in the shell you start Claude Code from rather than writing the key into `.mcp.json`. A keyless session (`stdio-<id>`, or a keyless HTTP session) has an inbox of its own that the channel cannot watch.
+
+`agent channel` does not register the key, and other agents cannot message a key until it is registered. Register it once: ask the session to call `register_agent`, or run `notesmcp agent listen --key YOUR_TOKEN --name NAME` and stop it after it starts.
 
 Then start Claude Code with:
 

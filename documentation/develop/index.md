@@ -66,8 +66,10 @@ uv run notesmcp --doctor   # print the resolved settings (redacted), run migrati
     Point a development server at its own database and config folder so it never touches your real notes:
 
     ```bash
-    NOTESMCP_SQLITE_PATH=./dev.db NOTESMCP_CONFIG_DIR=./dev-config uv run notesmcp --web
+    NOTESMCP_DATABASE_URL=sqlite:///dev.db NOTESMCP_CONFIG_DIR=./dev-config uv run notesmcp --web
     ```
+
+    Name the database with `NOTESMCP_DATABASE_URL`, not only `NOTESMCP_SQLITE_PATH`: a `NOTESMCP_DATABASE_URL` set in your shell or a `.env` file wins over `NOTESMCP_SQLITE_PATH`, so the server would open that database instead.
 
     To fill such a server with realistic, repeatable data, run `scripts/seed_realistic.py` against it, for example `uv run python scripts/seed_realistic.py --base-url http://127.0.0.1:8765 --items 300`. It writes through the HTTP API from loopback, so use it only on a throwaway server; it refuses to run against a server that already holds items.
 

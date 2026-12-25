@@ -56,7 +56,7 @@ When you turn signing on, NotesMCP shows the channel's signing secret once; copy
 | Body types | `application/json`, `text/plain` or `application/x-www-form-urlencoded`. A JSON body must still be valid JSON after the message is filled in |
 | Headers | Up to 10. NotesMCP sets `Host`, `Content-Length`, `User-Agent`, `X-NotesMCP-Signature`, `X-NotesMCP-Delivery` and the connection headers itself, so a channel cannot |
 | Address | May use secrets and fixed text only, never an item's fields, so nobody who can edit an item can choose where your secrets go |
-| HTTPS | A channel that carries secrets or a signature must use `https://`. Plain `http://` is allowed only to an address on this computer or its network, and only with `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1` |
+| HTTPS | A channel that carries secrets or a signature must use `https://`; for such a channel, plain `http://` is allowed only to an address on this computer or its network, and only with `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1`. A channel with neither may use a public `http://` address, but its messages then travel unencrypted, so prefer `https://` |
 | Count | Up to 20 channels |
 
 Deleting a channel also deletes its secrets and every automation that sends through it; the dialog says how many.
@@ -194,7 +194,7 @@ If an agent changed a draft after you opened it, turning it on is refused (`409`
 Delivery runs on the `deliver_automations` job, at once after a change and every minute.
 
 - **Retries.** A failed send (no `2xx` answer) is retried after 1, 5, 15 and 30 minutes. While one message waits for a retry, that automation's later messages wait behind it, so they arrive in order.
-- **Channel off after 10 failures.** Ten failed sends in a row turn the channel off, with the reason shown on it. Nothing is queued while a channel is off, so turning it back on sends no backlog.
+- **Channel off after 10 failures.** Ten failed sends in a row turn the channel off, with the reason shown on it. Events that happen while a channel is off are not queued, so they are never sent. Messages already waiting to be sent or retried when it turned off stay waiting, and turning the channel back on sends them at once.
 - **Problems with the automation itself** never count against the channel, which other automations share. A message that cannot be rendered for an event is recorded in the automation's history and not retried. A condition that cannot be evaluated turns the automation off, with the reason.
 - **Bursts.** More events than **At most per minute** in one minute become one message, "…and N more (…) in the last minute, not sent one by one.", at most one a minute. In that message `event.name` is `folded`.
 - **Repeats.** Delivery is at least once. Each send carries `X-NotesMCP-Delivery`; a receiver can drop a repeated id.

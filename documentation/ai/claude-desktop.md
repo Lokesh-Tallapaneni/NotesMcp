@@ -165,7 +165,7 @@ Setting up HTTPS (a tunnel, your own domain, or a reverse proxy) is covered in [
 ## Check the connection
 
 1. Restart Claude Desktop and open Settings › Developer, which lists `notesmcp` and whether it started.
-2. In a chat, ask Claude to call `get_current_agent`. It answers with the identity, `scope` and `kind` the session uses.
+2. In a chat, ask Claude to call `get_current_agent`. It answers with the identity, `scope` and `kind` the session uses. A key limited to action groups without Messaging does not have this tool; ask for `get_agent_context` instead.
 3. With a key, the Agents page in NotesMCP lists it under **Keys and sessions** with its last activity.
 
 If a call is refused, the error code says why; see [Claude Code › Troubleshooting](claude-code.md#troubleshooting) for the common ones and the [error reference](../reference/errors.md) for all of them.

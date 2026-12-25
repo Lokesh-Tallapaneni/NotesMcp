@@ -157,3 +157,25 @@ def test_the_site_builds_strict_with_the_generated_pages(
         page = tmp_path / "site" / uri.removesuffix(".md") / "index.html"
         assert page.is_file(), uri
     assert "find_items" in (tmp_path / "site/reference/mcp-tools/index.html").read_text("utf-8")
+
+
+def test_generating_a_page_leaves_the_callers_provider_registry_in_place(
+    hook: ModuleType,
+) -> None:
+    """The registry is process-wide: a docs build inside another process (a test run, a plugin
+    host) must get back the registry it had, plugins included, even when a page fails."""
+    from types import MappingProxyType
+
+    from notesmcp.registry import lookup
+
+    saved = lookup._SPECS
+    marker = MappingProxyType({})
+    lookup._SPECS = marker
+    try:
+        hook.settings_page()
+        assert lookup._SPECS is marker
+        with pytest.raises(RuntimeError), hook.clean_environment():
+            raise RuntimeError("a page failed")
+        assert lookup._SPECS is marker
+    finally:
+        lookup._SPECS = saved

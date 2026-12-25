@@ -124,6 +124,14 @@ docker compose up -d                                    # after changing .env (r
 
 `--doctor` prints the resolved settings with secrets redacted, runs migrations, checks that the database takes a write, and makes a live call to each source that has credentials. On SQLite it can run while the server runs.
 
+On Postgres the running server holds the database, so both `exec` commands above are refused. Create the key under Settings › API keys instead, or stop the server and run the command in a one-off container:
+
+```bash
+docker compose stop notesmcp
+docker compose run --rm notesmcp notesmcp --doctor
+docker compose up -d
+```
+
 For backups, see [Backups and upgrades](backups-upgrades.md#docker). For upgrading, see [Upgrading with Docker](backups-upgrades.md#upgrading-with-docker).
 
 ## Using Postgres

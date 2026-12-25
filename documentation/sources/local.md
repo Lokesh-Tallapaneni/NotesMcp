@@ -34,7 +34,7 @@ Dropbox, Amazon S3 and Google Drive are read-only. Items you create in NotesMCP 
 
 `local` is enabled whenever `NOTESMCP_SOURCES` is unset. When you set the list, include `local`, as every example in these pages does:
 
-```bash
+```ini title=".env"
 NOTESMCP_SOURCES=local,github
 ```
 

@@ -26,14 +26,14 @@ The master key is one secret. NotesMCP looks for it in this order:
 **If the key is lost:**
 
 1. Create a new one: delete `master.key` and start the server (a new one is generated), or set `NOTESMCP_MASTER_KEY`.
-2. Sign in again. Sources whose credentials can no longer be decrypted show as not connected; the log names each affected source and field, never the value. If sign-in codes were on, they stop working too: run `notesmcp --reset-password`, sign in, and set them up again.
+2. Sign in again. Sources whose credentials can no longer be decrypted show as not connected; the log names each affected source and field, never the value. If sign-in codes were on, they stop working too: run `notesmcp --reset-password` (on Postgres, with the server stopped), sign in, and set them up again.
 3. Under Settings › Sources, enter each affected source's credentials again. Saving replaces the unreadable values.
 4. Run `notesmcp --doctor`: it reports "FAIL: its saved credentials cannot be read with this master key" for each source you have not re-entered yet.
 
-**Changing the key on purpose:** under Settings › Master key, choose **Change key…**, enter the current key and the new one twice, and confirm with **Change key and sign everyone out**. Every saved credential is re-encrypted under the new key in one transaction, so a mistake cannot half-change the store, and every browser has to sign in again. Then run `notesmcp --doctor` to confirm the credentials decrypt.
+**Changing the key on purpose:** under Settings › Master key, choose **Change key…**, enter the current key and the new one twice, and confirm with **Change key and sign everyone out**. Every saved credential is re-encrypted under the new key in one transaction, so a mistake cannot half-change the store, and every browser has to sign in again. Then run `notesmcp --doctor` to confirm the credentials decrypt. Replace the copy of the key you keep off the server with the new one. Keep the old key beside any backup taken before the change: restoring such a backup needs it to read that backup's saved credentials.
 
 !!! warning "Turn sign-in codes off before changing the key"
-    Changing the key re-encrypts the saved credentials but not the sign-in code secret, so with sign-in codes on, neither app codes nor recovery codes are accepted afterwards. Turn sign-in codes off under Settings › Sign-in first, change the key, then set the codes up again. If you are already locked out this way, run `notesmcp --reset-password` on the computer that runs NotesMCP: it clears the password and the codes, and the new master key signs in.
+    Changing the key re-encrypts the saved credentials but not the sign-in code secret, so with sign-in codes on, neither app codes nor recovery codes are accepted afterwards. Turn sign-in codes off under Settings › Sign-in first, change the key, then set the codes up again. If you are already locked out this way, run `notesmcp --reset-password` on the computer that runs NotesMCP (on Postgres, stop the server first and start it again afterwards): it clears the password and the codes, and the new master key signs in.
 
 If the key comes from `NOTESMCP_MASTER_KEY`, Settings › Master key is information only: the variable wins at every start. To change it, change the variable, restart, and enter your source credentials again.
 
@@ -74,7 +74,7 @@ Under Settings › Sign-in:
 
 Failed sign-ins back off and are rate limited per client.
 
-**Locked out?** Run `notesmcp --reset-password` on the computer that runs NotesMCP. It clears the password and the sign-in codes, so the master key signs in again.
+**Locked out?** Run `notesmcp --reset-password` on the computer that runs NotesMCP. It clears the password and the sign-in codes, so the master key signs in again. On Postgres the running server holds the database, so stop the server, run the command, then start the server again.
 
 ### Limit by website or address
 

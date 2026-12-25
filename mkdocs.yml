@@ -20,7 +20,8 @@ theme:
   # No Google Fonts: the app's own Inter and JetBrains Mono are self-hosted in assets/brand.css.
   font: false
   features:
-    - navigation.instant
+    # navigation.instant needs site_url (the hosted address); add both together when the site
+    # is published. Without site_url it does nothing, so it is left out.
     - navigation.tracking
     - navigation.sections
     - navigation.top

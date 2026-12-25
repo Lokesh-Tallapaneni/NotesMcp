@@ -192,12 +192,16 @@ def clean_environment() -> Iterator[Path]:
         from notesmcp.registry import lookup
 
         saved_toml, saved_zone = config.config_toml_path, config.detect_local_zone
+        # The registry is process-wide: the built-in one is swapped in for the pages and the
+        # caller's (plugins included) is put back afterwards, even when generation fails.
+        saved_specs = lookup._SPECS
         config.config_toml_path = lambda: root / "config" / "absent-config.toml"
         config.detect_local_zone = lambda: "UTC"
         try:
             lookup.load(plugins=False)
             yield root
         finally:
+            lookup._SPECS = saved_specs
             config.config_toml_path, config.detect_local_zone = saved_toml, saved_zone
             os.chdir(saved_cwd)
             os.environ.clear()

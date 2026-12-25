@@ -115,7 +115,7 @@ On startup the server takes a Postgres advisory lock. A second NotesMCP on the s
     ```
 
 3. Read the report. It lists the row count of each table on both sides and exits with status 1 if any count differs.
-4. Set the URL from the line that starts `Next, point NotesMCP at the copy: NOTESMCP_DATABASE_URL=...` (it shows `<password>` in place of the password), and start the server.
+4. Set the URL from the line that starts `Next, point NotesMCP at the copy: NOTESMCP_DATABASE_URL=...` (it shows `<password>` in place of the password), and start the server. When the target is another SQLite file, also remove `NOTESMCP_SQLITE_PATH` or set it to that same file: the Docker image sets it to `/data/notes.db`, and startup stops when the two settings name different files. In Docker, keep the target file on the `/data` volume.
 5. Move the attachments folder too. The report names it and its size; attachments are files, not database rows.
 
 What the copy does:

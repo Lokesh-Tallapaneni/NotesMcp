@@ -117,8 +117,8 @@ Every tool schema is loaded into each session. For a client with a small context
 
 ## Check the connection
 
-1. Call `tools/list`. You should see `find_items`, `create_item` and the other tools of the published set.
-2. Call `get_current_agent`. It answers with the identity, `scope` and `kind` the client uses.
+1. Call `tools/list`. You should see `find_items`, `create_item` and the other tools of the published set. With `NOTESMCP_MCP_TOOLSET=search` you see only `search_tools`, `describe_tools` and `run_tools`; make the next two calls through `run_tools`.
+2. Call `get_current_agent`. It answers with the identity, `scope` and `kind` the client uses. A key limited to action groups without Messaging does not have this tool; skip to the next step.
 3. Call `get_agent_context`. It returns what is overdue, due and planned today, assigned and in the inbox, and, for a limited key, what it can reach.
 
 If a call is refused, the error has a `code`, a `message` and `details`; the common codes are in [Claude Code › Troubleshooting](claude-code.md#troubleshooting) and all of them in the [error reference](../reference/errors.md).

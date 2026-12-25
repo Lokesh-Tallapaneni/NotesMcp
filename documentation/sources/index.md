@@ -50,7 +50,7 @@ Only one sync of a source runs at a time, and at most four sources sync at the s
 
 ### Stale times
 
-Each source has a default stale time. Change it with a setting; `0` turns background syncing off for that source (it then syncs only when you ask).
+Each source has a default stale time. Change it with a setting; `0` turns timed syncing off for that source: it no longer syncs because it is out of date, but it still syncs when you ask, when you connect it, and, for GitHub, from a webhook.
 
 | Source | Default stale time | Setting |
 |---|---|---|
@@ -64,7 +64,7 @@ A source shows as **stale** on its card once it has missed two stale times in a 
 
 ### Rate-limit reserve
 
-GitHub, Todoist, Notion and Azure DevOps keep 50 requests of their rate limit in reserve. When fewer remain, background syncs of that source are skipped until the provider's limit resets, so your own requests to the service keep working. Change the reserve with `NOTESMCP_GITHUB_RATELIMIT_FLOOR`, `NOTESMCP_TODOIST_RATELIMIT_FLOOR`, `NOTESMCP_NOTION_RATELIMIT_FLOOR` or `NOTESMCP_AZURE_RATELIMIT_FLOOR`.
+GitHub, Todoist, Notion and Azure DevOps keep a reserve of 50 requests of their rate limit. Before each sync of that source starts, timed or asked for, NotesMCP checks how many remain; when fewer than the reserve remain, the sync is skipped until the provider's limit resets, so your own requests to the service keep working. The check is made only before a sync starts, so a sync that starts above the reserve can still use those requests. Change the reserve with `NOTESMCP_GITHUB_RATELIMIT_FLOOR`, `NOTESMCP_TODOIST_RATELIMIT_FLOOR`, `NOTESMCP_NOTION_RATELIMIT_FLOOR` or `NOTESMCP_AZURE_RATELIMIT_FLOOR`.
 
 ### Sync limits
 
@@ -88,7 +88,7 @@ The Sources page and the `list_sources` tool report one state per source:
 
 `NOTESMCP_SOURCES` is a comma-separated list of source names. When it is not set, every source is enabled, and the ones without a sign-in appear as cards you can connect.
 
-```bash
+```ini title=".env"
 NOTESMCP_SOURCES=local,github,todoist
 ```
 
@@ -128,13 +128,13 @@ You can give a source its sign-in in two ways: in the web dashboard, where it is
 
     Set the source's variables in the environment, in `.env`, or in `config.toml` (lower case, without the `NOTESMCP_` prefix, for example `todoist_token = "YOUR_TOKEN"`). Each provider page lists the variable names.
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,todoist
     NOTESMCP_TODOIST_TOKEN=YOUR_TOKEN
     NOTESMCP_TODOIST_USER_ID=12345678
     ```
 
-    Restart NotesMCP to apply them.
+    NotesMCP reads `.env` from the folder it starts in. To set them in a shell instead, `export` each one in the shell that starts NotesMCP. Restart NotesMCP to apply them.
 
 !!! tip "Settings win over the web dashboard"
     A value set in the environment, `.env` or `config.toml` overrides the one saved in the web dashboard. The form shows such a field as "set by environment" and does not let you edit it.

@@ -36,7 +36,7 @@ Every key has a **scope**, a **kind**, an optional **expiry** and, for agent key
 
 | Scope | Shown in Settings as | May |
 |---|---|---|
-| `read` | Read only | Find and read notes and tasks. Changes nothing. |
+| `read` | Read only | Find and read notes and tasks. Changes no notes or tasks; it may read its own messages and mark them read with `ack_messages`. |
 | `write` | Read and change | Also add, edit and complete items, comment, and message other agents. |
 | `admin` | Everything | Also sync sources, manage sources, keys and settings, and, as a person key, manage the agents NotesMCP runs. An admin key cannot be limited to projects. |
 
@@ -51,7 +51,7 @@ A call that needs more than the key's scope is refused with `403 insufficient_sc
 
 Only a person makes a person key. An agent key, even an `admin` one, gets `403 person_key_required` when it tries to make a person key, make a phone key, disconnect a source, sign out the browsers, change a key's limits, change who can reach NotesMCP (Settings › Network), manage outbound webhooks, turn automations on or off, or manage the agents NotesMCP runs. An `admin` agent key may make agent keys, and revoke agent keys but not person keys. No agent key can change the Review rules.
 
-A key asks `get_current_agent` for its own `scope` and `kind`.
+A key asks `get_current_agent` for its own `scope` and `kind`. That tool is in the Messaging action group, so a key limited to groups without Messaging does not see it.
 
 ## Create a key
 
@@ -142,7 +142,10 @@ Any key can end itself with `DELETE /api/v1/api-keys/current`; the phone app doe
 
 ## Rotate a key
 
-Rotate a key when it may have leaked, when a device is lost, or before it expires.
+Rotate a key before it expires, or when you want to replace it. The steps below keep the tool connected while you switch.
+
+!!! warning "A leaked key or a lost device"
+    Do not use the steps below: they leave the old key working until the new one is in place. [Revoke](#revoke-a-key) the old key first, then make a new one and put it in the tool. With the old key revoked, **Make a key for ...** makes a new key instead of offering to replace it.
 
 === "A key made with Connect an AI tool"
 

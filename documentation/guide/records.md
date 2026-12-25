@@ -18,13 +18,13 @@ A record can be linked to items (for example, a contact to the tasks about them)
 1. Open **Records**.
 2. Under **Project for a new type**, pick the project the type belongs to.
 3. Press **New record type**.
-4. Optional: under **Start from**, pick a template (**Contacts**, **Deals** or **Items**) or **Import CSV…** to make one field per column of a CSV file. Only the columns are read; the rows are not imported. You can change everything before saving.
+4. Optional: under **Start from**, pick a template (**Contacts**, **Deals** or **Items**) or **Import CSV…** to make one field per column of a CSV file. The rows are not imported as records: NotesMCP reads up to 200 of them to guess each field's kind (a column of numbers becomes a **Number** field, of `YYYY-MM-DD` dates a **Date** field, of a few repeated words a **One of a list** field). Check the kinds it picked before saving; you can change everything.
 5. Fill in:
-    - **Name**: lower-case letters, digits and `_`, starting with a letter, up to 64 characters. It cannot be changed after the type is created.
+    - **Name**: 1 to 100 characters, not counting spaces at the start and end. It cannot be changed after the type is created.
     - **What it is**: a sentence on what the records are for. Agents read it.
     - **When a record breaks the rules**: **Save it and report the problem** (report mode) or **Refuse it** (enforce mode). See [Records that break a rule](#records-that-break-a-rule).
 6. Add fields with **Add field**. For each one set:
-    - **Field**: its name (same rules as the type name).
+    - **Field**: its name: lower-case letters, digits and `_`, starting with a letter, up to 64 characters. A name typed with spaces or capitals, such as "Renewal date", is stored as `renewal_date`.
     - **Kind**: see the table below.
     - **Required**: a record must have a value for it.
     - **In lists**: shown in the table's compact rows (up to 5 fields).

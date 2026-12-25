@@ -85,13 +85,14 @@ Settings › Data › **Download JSON** (or `GET /api/v1/export`) gives one JSON
 
 Do this once on a SQLite install before you need it:
 
-1. Stop the server.
+1. Stop the server and every MCP client session that uses this database. A stdio session opens the same `notes.db` file and keeps writing to it after the web server stops.
 2. Move `notes.db`, `notes.db-wal` and `notes.db-shm` aside (do not delete them yet).
 3. Copy the backup to `notes.db` in the same folder.
 4. Put the attachments folder back if you are restoring it too.
 5. Make sure the server will use the same master key as before (the same `master.key` file or `NOTESMCP_MASTER_KEY`).
 6. Start the server, open the web dashboard, and check a few items.
 7. Run `notesmcp --doctor`. It checks the database takes a write, reports search index coverage, and reports any source whose credentials cannot be read with this master key. If the search index is out of sync, run `notesmcp --reindex`.
+8. If this was only a drill, stop the server again, move the files from step 2 back in place of the restored ones, and start the server and your MCP clients. Anything written while the backup was in use is lost, so do not keep working on it.
 
 ## Upgrading
 

@@ -66,7 +66,7 @@ The completed states are read from the **Task** work item type of the project. I
 
 === "As settings"
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,azure
     NOTESMCP_AZURE_ORG=example-org
     NOTESMCP_AZURE_PROJECT=Website

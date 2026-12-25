@@ -92,7 +92,7 @@ How an owner entry expands:
 
 === "As settings"
 
-    ```bash
+    ```ini title=".env"
     NOTESMCP_SOURCES=local,github
     NOTESMCP_GITHUB_TOKEN=YOUR_TOKEN
     NOTESMCP_GITHUB_LOGIN=your-username

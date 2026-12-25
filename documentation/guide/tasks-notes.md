@@ -38,7 +38,7 @@ Open an item (click its title) to see its page. Click the title or the text to e
 
 | Property | What it holds |
 |---|---|
-| Type | Task or Note. A note has **Make it a task**. When you create an item, a due date or a repeat in it makes it a task |
+| Type | Task or Note. A note has **Make it a task**. Only a task has a due date or a repeat: if you create a **Note** with a date typed in its title, it is refused, and a repeat phrase is taken out of the title but not kept. Pick **Task** for those. Over the API, a create that does not say which it is becomes a task when it has a due date or a repeat |
 | Project | The project it belongs to, picked by path ("Data › API") |
 | Due date | A day, and optionally a time. The picker accepts typed words such as "next thu" |
 | Priority | Urgent, High, Medium or Low |
@@ -87,13 +87,13 @@ Over the API, completing a note is refused, and so is completing a task that sti
 
 ## Repeat a task
 
-Set **Repeat** on a task, or write a repeat phrase in the capture box. When you complete a repeating task, NotesMCP keeps the done task and creates the next copy with the same title, text, project, tags and priority, due at the next occurrence:
+Set **Repeat** on a task, or write a repeat phrase in the capture box. When you complete a repeating local task, NotesMCP keeps the done task and creates the next copy with the same title, text, project, tags and priority, due at the next occurrence:
 
 - The next date steps from the old due date, so "the 1st of every month" stays on the 1st even when you finish late. A task finished several periods late jumps to the next future date.
 - "Every weekday" skips Saturday and Sunday in the server's time zone, and weekly repeats keep the same weekday and hour across daylight-saving changes.
 - Reopening the completed task archives the copy it created, while that copy is still open.
 
-Only tasks repeat. Local tasks keep their repeat on this server; Todoist tasks keep it in Todoist, and NotesMCP sends the rule there. Other synced sources cannot repeat.
+Only tasks repeat. Local tasks keep their repeat on this server; Todoist tasks keep it in Todoist, and NotesMCP sends the rule there. Completing a repeating Todoist task makes no copy: Todoist moves the task to its next date, and the next sync brings that date. Other synced sources cannot repeat.
 
 ## Priority
 

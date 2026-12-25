@@ -165,9 +165,11 @@ class AcmeClient(HttpClientBase):
     async def list_tasks(self) -> list[dict[str, Any]]:
         body = await self._json("GET", "/v1/tasks", what="the task list")
         tasks = body.get("tasks") if isinstance(body, dict) else None
-        if not isinstance(tasks, list):
-            raise AdapterError(backend=self._BACKEND, message="task list is not a list")
-        return [t for t in tasks if isinstance(t, dict)]
+        # Fail on a bad entry instead of dropping it: the sync removes every item missing
+        # from this list, so a list that lost entries would delete them from the cache.
+        if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
+            raise AdapterError(backend=self._BACKEND, message="task list is not a list of objects")
+        return tasks
 
     async def post(self, path: str) -> None:
         resp = await self._request("POST", path)

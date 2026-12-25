@@ -1,6 +1,6 @@
 # Export and your data
 
-This page shows how to download everything you keep in NotesMCP as one JSON file, what that file holds, how it differs from a full backup, and how long NotesMCP keeps archived items, history and logs. It is for anyone who wants a copy of their data or needs to know what is deleted and when.
+This page shows how to download your items, projects, records and their details as one JSON file, what that file holds, how it differs from a full backup, and how long NotesMCP keeps archived items, history and logs. It is for anyone who wants a copy of their data or needs to know what is deleted and when.
 
 ## Download an export
 
@@ -75,6 +75,7 @@ New sections are added at the end in later versions, and `export_version` goes u
 - Change history (Activity and each item's History).
 - The raw data each source sent, and your source credentials and API keys.
 - Comments on synced items, which their source keeps.
+- Automations and their channels, outbound webhooks, and agents with their conversations and messages.
 
 !!! note "Export is a copy, not a restore point"
     NotesMCP has no button that reads an export back in. To be able to restore the server, take a backup as below.
