@@ -91,7 +91,8 @@ Whatever proxy you use, it must:
 - allow responses to take longer than 60 seconds: agents long-poll for messages for up to 60 seconds (the examples use 120 s),
 - not buffer `/api/v1/events`, the live update stream (it stays open),
 - pass the original `Host` header,
-- accept request bodies up to 8 MiB, the server's own limit.
+- accept request bodies up to 8 MiB, the server's own limit,
+- pass WebSocket upgrades on `/api/v1/messages/ws` and keep that connection open: `notesmcp agent listen` and `agent channel` use it (Caddy does both by default; the nginx example has a block for it).
 
 === "Caddy"
 
