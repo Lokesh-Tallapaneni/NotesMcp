@@ -1,6 +1,7 @@
 package app.notesmcp.android.core.lock
 
 import android.content.SharedPreferences
+import java.io.IOException
 import java.time.Instant
 
 private const val KEY_HASH = "pin_hash"
@@ -8,7 +9,7 @@ private const val KEY_SALT = "pin_salt"
 private const val KEY_WRONG = "pin_wrong_tries"
 private const val KEY_WAIT = "pin_wait_until"
 
-/** Keeps the app PIN's hash and wrong-try count in this phone's private preferences. */
+/** Keeps the app PIN's hash and wrong-try count in private preferences; a write the disk refuses throws. */
 class SharedPrefsPinStore(private val prefs: SharedPreferences) : PinStore {
     override fun read(): PinRecord? {
         val hash = prefs.getString(KEY_HASH, null) ?: return null
@@ -27,6 +28,7 @@ class SharedPrefsPinStore(private val prefs: SharedPreferences) : PinStore {
                 .putInt(KEY_WRONG, record.wrongTries)
                 .putLong(KEY_WAIT, record.waitUntil?.toEpochMilli() ?: 0L)
         }
-        edit.commit()
+        // A change only in memory would read back as the old PIN after a restart, so it is never taken as saved.
+        if (!edit.commit()) throw IOException("the app PIN could not be saved")
     }
 }

@@ -4,22 +4,34 @@
 {% call page_head(view_title) %}
   <div class="s-06307df" id="head-actions">
     {% if nav == 'projects' %}
-    <div class="seg" id="proj-group" role="group" aria-label="Grouping"><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
-    <div class="tabs ink s-1169661" id="proj-seg" role="tablist" aria-label="Show"></div>
-    <input class="field s-0fac918" id="proj-filter" type="search" placeholder="Filter projects" aria-label="Filter projects" autocomplete="off">
-    <form id="create" class="hstack wrap phone-hide"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field s-27af898" name="parent" aria-label="Inside project"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
+    {#- On a phone the + button is New project. #}
+    <button type="button" class="btn primary phone-hide" data-new-project aria-haspopup="dialog">New project</button>
     {% elif nav == 'tags' %}
     <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="Tag name" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>
     {% elif nav == 'sources' %}
-    <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect a source</a>
+    <button class="btn" id="sync-all" type="button" hidden>Sync all</button>
     {% endif %}
   </div>
 {% endcall %}
-{% if nav == 'activity' %}{# Drawn with the page (the action list fills in later), so the list below never moves. #}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who">{% for key, label in [("all", "Everyone"), ("people", "People"), ("agents", "Agents")] %}<button type="button" role="tab" class="tab" data-act-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div><div class="filter-row" id="act-filters"><select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option></select><select class="field" id="act-kind" aria-label="Kind of change"><option value="all">All changes</option><option value="refused">Refused writes</option></select><button class="btn filter-end" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export shown as CSV</button></div>{% endif %}
-{% if nav == 'projects' %}{# On a phone the header form is hidden and the + button opens this sheet instead. #}<dialog id="new-project-dialog" class="panel dialog-box phone-sheet" aria-labelledby="np-h" style="--dialog-w:420px"><h2 class="h2 u-dialog-title" id="np-h">New project</h2><form id="create-sheet" class="sheet-form"><input class="field" name="name" placeholder="Name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field" name="parent" aria-label="Inside project"><option value="">Top level</option></select><div class="dialog-actions"><button class="btn" type="button" data-sheet-cancel>Cancel</button><button class="btn primary" type="submit">Create</button></div></form></dialog>{% endif %}
+{% if nav == 'activity' %}
+<div class="tab-bar">
+  <div class="tabs ink" role="tablist" id="tabs" aria-label="Who">{% for key, label in [("all", "Everyone"), ("people", "People"), ("agents", "Agents")] %}<button type="button" role="tab" class="tab" data-act-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div>
+  <div class="tab-bar-end"><select class="field" id="act-kind" aria-label="Kind of change">{% for key, label in [("all", "All changes"), ("created", "Created"), ("edited", "Edited"), ("moved", "Moved"), ("completed", "Completed or reopened"), ("linked", "Linked"), ("deleted", "Archived or deleted"), ("refused", "Refused")] %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select><button class="btn" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export CSV</button></div>
+</div>
+<div class="panel hold-line act-wait" id="act-wait" hidden></div>
+{% endif %}
+{% if nav == 'projects' %}
+<div class="tab-bar">
+  <div class="tabs ink" id="proj-seg" role="tablist" aria-label="Show"></div>
+  <div class="tab-bar-end">
+    <div class="seg" id="proj-group" role="group" aria-label="Grouping" hidden><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
+    <input class="field" id="proj-filter" type="search" placeholder="Filter projects" aria-label="Filter projects" autocomplete="off">
+  </div>
+</div>
+{% endif %}
 <section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x">
   <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
 </section>
 <div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}
-{% block scripts %}{% if nav == "sources" %}<script src="/static/sourceactions.js?v={{ asset_v }}"></script>{% endif %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}{% if nav == "sources" %}<script src="/static/sourceactions.js?v={{ asset_v }}"></script>{% endif %}{% if nav == "projects" %}<script src="/static/projectactions.js?v={{ asset_v }}"></script>{% endif %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}

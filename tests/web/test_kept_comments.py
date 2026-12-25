@@ -218,3 +218,31 @@ def test_a_cursor_from_another_thread_is_refused(client: TestClient) -> None:  #
     ]
     r = client.get(f"/api/v1/items/{other}/comments", params={"cursor": cursor}, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == "cursor"
+
+
+def test_an_upper_case_json_content_type_still_meets_the_action_gate(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """The gate read the body only for a lowercase "json" Content-Type, so application/JSON
+    passed a write_comment-only key through to deleting its own comment (CodeRabbit on #243)."""
+    item = client.post("/api/v1/items", json={"title": "kept"}, headers=H).json()["id"]
+    token = asyncio.run(
+        ak.mint(
+            client.app.state.service.cache,
+            label="limited",
+            actions=["write_comment"],
+            known_actions=frozenset({"write_comment"}),
+        )
+    ).token
+    limited = {**H, "Authorization": f"Bearer {token}"}
+    posted = client.post(
+        "/api/v1/comments", json={"item_id": item, "body": "note"}, headers=limited
+    ).json()
+    r = client.post(
+        "/api/v1/comments",
+        content=json.dumps({"item_id": item, "comment_id": posted["id"], "deleted": True}),
+        headers={**limited, "Content-Type": "application/JSON"},
+    )
+    assert r.status_code == 403 and "action_not_allowed" in r.text
+    thread = client.get(f"/api/v1/items/{item}/comments", headers=H).json()["items"]
+    assert [c["body"] for c in thread] == ["note"]

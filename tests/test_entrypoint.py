@@ -93,7 +93,7 @@ def test_web_shutdown_closes_both_cache_connections(
     service = _RealCacheService(tmp_path / "u.db")
     connections: list[Any] = []
 
-    async def build_service(_: Any) -> tuple[_RealCacheService, None]:
+    async def build_service(_: Any, **__: Any) -> tuple[_RealCacheService, None]:
         await service.cache.open()
         connections.extend(_connections(service.cache))
         return service, None

@@ -97,7 +97,7 @@ def _flow(server: Server) -> dict[str, Any]:
         ).click()
         expect(page.locator(".toast.show", has_text="Disconnected: Todoist")).to_be_visible()
         expect(page.get_by_role("button", name="Actions for Todoist")).to_have_count(0)
-        out["row"] = page.locator("tr", has_text="Todoist").inner_text()
+        out["row"] = page.locator(".source-offer", has_text="Todoist").inner_text()
         # Settings, Sources: the same Disconnect sits beside the card's Test and save.
         page.evaluate(
             "NM.server.settings.connectSource('todoist', { token: 'test-token', user_id: '12345' })"
@@ -123,7 +123,7 @@ async def test_a_connected_source_can_be_edited_and_disconnected(
     assert "The 2 items already here stay" in out["dialog"]
     assert out["purge_label"] == "Disconnect and delete 2 items"
     assert out["keep_label"] == "Disconnect"
-    assert "Not connected" in out["row"] or "Finish setup" in out["row"] or "Connect" in out["row"]
+    assert "2 items kept here" in out["row"] and "Connect" in out["row"]
     assert await svc.cache.count_items(source="todoist") == 2, "items stay unless you ask"
 
 

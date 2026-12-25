@@ -16,6 +16,16 @@ data class ConversationRow(
     val usage: Usage?
 )
 
+/**
+ * Whether it runs now. A live reading lists every running conversation, so once one came it decides: one it leaves
+ * out has stopped (an idle conversation closed) although the page read before still says it runs.
+ */
+fun ConversationRow.isRunning(readings: UsageReadings?): Boolean = readings?.byChat?.containsKey(chat.id) ?: running
+
+/** Its CPU and memory while it runs: from the live [readings] once one came, else the page's own. */
+fun ConversationRow.usageNow(readings: UsageReadings?): Usage? =
+    (readings?.byChat?.get(chat.id) ?: usage.takeIf { readings == null })?.takeIf { isRunning(readings) }
+
 /** An agent's card: its state, how many conversations it has and runs, and the latest one. */
 data class AgentCard(
     val agent: ChatMember,
@@ -42,7 +52,19 @@ data class AgentsView(
     val others: List<Chat>
 )
 
-data class AgentPage(val card: AgentCard, val conversations: List<ConversationRow>, val archived: List<Chat>)
+data class AgentPage(
+    val card: AgentCard,
+    val conversations: List<ConversationRow>,
+    val archived: List<Chat>,
+    /** The conversation a remembering start copies, by its name (it may be archived); null when there is none. */
+    val rememberFrom: String?
+) {
+    /** What a remembering start copies, named in the New conversation dialog: the server's [rememberFrom]. */
+    val rememberSource: String? get() = rememberFrom
+
+    /** Remembering can be chosen: the runtime can copy a session and there is a saved one to copy. */
+    val canStartRemembering: Boolean get() = card.canRemember && rememberFrom != null
+}
 
 data class GroupCard(
     val id: String,

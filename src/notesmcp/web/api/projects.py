@@ -21,7 +21,7 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
+from notesmcp.web.deps import Agg, Flag, RequiredFlag, needs_scope
 from notesmcp.web.schemas import (
     PersonResponse,
     ProjectEditResponse,
@@ -164,12 +164,11 @@ async def update_project(
 async def star_project(
     svc: Agg,
     project_id: str,
-    starred: Annotated[Flag, Body(None, embed=True)] = None,
+    starred: Annotated[RequiredFlag, Body(embed=True)],
 ) -> ProjectStarResponse:
     """Star or unstar a project; starred projects are the sidebar list, in the order starred."""
-    on = read_flag(starred, "starred")
     return ProjectStarResponse.model_validate(
-        await projects_service.star_project(svc, project_id, on)
+        await projects_service.star_project(svc, project_id, starred)
     )
 
 

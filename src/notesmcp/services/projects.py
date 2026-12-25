@@ -184,11 +184,11 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         order="desc",
     )
     graph = await agg.relationship_graph()
-    names = {project_id: project.name}
+    known = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
     open_tasks = [
-        task_row(r, graph=graph, projects=names, tags=tags, now=now, priorities=priorities)
+        task_row(r, graph=graph, projects=known, tags=tags, now=now, priorities=priorities)
         for r in rows
     ]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
@@ -197,7 +197,6 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     target_at = found.target_at
     target = parse_time(target_at)
     reported = (await agg.cache.get_reported_health()).get(project_id)
-    known = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
     health = project_updates.project_health(
         reported, overdue=counts["overdue"], waiting=counts["waiting"]
     )

@@ -35,11 +35,20 @@ class SourcesScreenTest {
         }
         rule.onNodeWithTag(sourceMarkTag("GH"), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Overdue").assertDoesNotExist()
-        rule.onNodeWithText("Needs setup", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Not connected", substring = true).assertIsDisplayed()
         val github = rule.onNodeWithText("GitHub").fetchSemanticsNode().boundsInRoot.top
-        val heading = rule.onNodeWithText("Not set up").fetchSemanticsNode().boundsInRoot.top
+        val heading = rule.onNodeWithText("Sources you can connect").fetchSemanticsNode().boundsInRoot.top
         val notion = rule.onNodeWithText("Notion").fetchSemanticsNode().boundsInRoot.top
         assertTrue("$github < $heading < $notion", github < heading && heading < notion)
+    }
+
+    @Test
+    fun syncAllWaitsForAConnectedSource() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { LazyColumn { sourceRows(listOf(notion), admin, {}) } }
+        }
+        rule.onNodeWithText("Notion").assertIsDisplayed()
+        rule.onNodeWithText("Sync all sources").assertDoesNotExist()
     }
 
     @Test

@@ -1,4 +1,4 @@
--- Migration 0086: the search triggers re-index an item only when a column they hold really
+-- Migration 0088: the search triggers re-index an item only when a column they hold really
 -- changed. A sync that only completes, snoozes or re-dates an item still names title, body and
 -- raw_payload in its upsert, and each such write rebuilt the whole search document (porter
 -- tokens, tags, project, meta) and its title trigrams. 0076 fixed the same for the graph stamp.

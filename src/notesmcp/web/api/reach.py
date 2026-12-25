@@ -19,7 +19,7 @@ from notesmcp.desktop.caddy import install_caddy
 from notesmcp.services import reach as service
 from notesmcp.services.reach import ReachView
 from notesmcp.web import state as app_state
-from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
+from notesmcp.web.deps import Agg, RequiredFlag, needs_person, needs_scope
 from notesmcp.web.schemas import ReachResponse, StartAtSignInResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -108,13 +108,13 @@ async def settings_restart(request: Request) -> None:
     dependencies=[needs_scope("admin"), needs_person("change start at sign-in")],
 )
 async def settings_start_at_sign_in(
-    request: Request, enabled: Annotated[Flag, Body(embed=True)]
+    request: Request, enabled: Annotated[RequiredFlag, Body(embed=True)]
 ) -> StartAtSignInResponse:
     """Start the desktop app (in the tray) when you sign in to this computer."""
     set_autostart = _desktop(request, "desktop_set_autostart")
     if set_autostart is None:
         raise NotFoundError("starting at sign-in is part of the NotesMCP desktop app")
-    on = read_flag(enabled, "enabled")
+    on = enabled
     await asyncio.to_thread(set_autostart, on)
     return StartAtSignInResponse(enabled=on)
 

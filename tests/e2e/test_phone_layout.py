@@ -44,9 +44,9 @@ def _page(pw: Any, base: str, path: str) -> Any:
 def _activity(base: str) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser, page = _page(pw, base, "/activity")
-        page.wait_for_selector("#act-op")
+        page.wait_for_selector("#act-kind")
         out = {
-            "controls": page.evaluate(OFF_SCREEN_OR_TINY, "#act-op, #act-kind, #act-export"),
+            "controls": page.evaluate(OFF_SCREEN_OR_TINY, "#act-kind, #act-export"),
             "page_scrolls": page.evaluate("document.documentElement.scrollWidth > innerWidth"),
         }
         browser.close()
@@ -55,7 +55,7 @@ def _activity(base: str) -> dict[str, Any]:
 
 async def test_a01_activity_filters_are_usable_and_on_screen_on_a_phone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity(seeded.base_url))
-    assert {c["id"] for c in out["controls"]} == {"act-op", "act-kind", "act-export"}
+    assert {c["id"] for c in out["controls"]} == {"act-kind", "act-export"}
     for control in out["controls"]:
         assert control["w"] >= 80, control
         assert control["left"] >= 0 and control["right"] <= PHONE["width"], control
@@ -248,9 +248,7 @@ async def test_p07_projects_desktop_row_does_not_repeat_the_columns(with_open_wo
 async def test_p07b_projects_laptop_row_carries_the_figures_its_hidden_columns_held(
     with_open_work: str,
 ) -> None:
-    out = await asyncio.to_thread(
-        _in_browser_thread, lambda: _project_figures(with_open_work, 1280)
-    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _project_figures(with_open_work, 800))
     assert "2 open" in out["Data"] and "1 overdue" in out["Data"]
 
 
@@ -259,7 +257,6 @@ VISIBLE_HEADERS = """() => [...document.querySelectorAll('#main thead')]
 
 # A page, its table, and the words a row shows without a header.
 STACKED_TABLES = [
-    ("/sources", "#list", "State"),
     ("/insights", "#pivot", "Overdue"),
     ("/map", "#view", "Waits on"),
 ]

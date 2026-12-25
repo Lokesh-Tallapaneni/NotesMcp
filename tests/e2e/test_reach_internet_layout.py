@@ -25,12 +25,11 @@ def _flow(server: Server) -> dict[str, Any]:
         page.locator("input[name=mode][value=internet]").check()
         url = page.locator("#reach-url")
         expect(url).to_be_visible()
-        subs = page.locator("[data-internet] label:has(input[name=via])")
         out = {
             "url_width": url.evaluate("(el) => el.getBoundingClientRect().width"),
-            "borders": [
-                s.evaluate("(l) => getComputedStyle(l).borderTopWidth") for s in subs.all()
-            ],
+            "box": page.locator("#pane .choices").evaluate(
+                "(l) => getComputedStyle(l).borderTopWidth"
+            ),
             "page_fits": page.evaluate(
                 "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
             ),
@@ -41,5 +40,5 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_internet_choices_do_not_nest_cards(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    assert out["borders"] and all(b == "0px" for b in out["borders"]), out
+    assert out["box"] == "0px", out
     assert out["url_width"] >= 240 and out["page_fits"] is True, out

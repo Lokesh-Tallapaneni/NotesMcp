@@ -90,6 +90,28 @@ def test_a_bulk_record_action_needs_the_single_action_it_repeats(action: str, ne
     assert actions_for("bulk_records", {"action": action, "ids": []}) == {needed}
 
 
+@pytest.mark.parametrize(
+    ("arguments", "needed"),
+    [
+        ({"item_id": "i", "body": "x"}, "write_comment"),
+        ({"record_id": "r", "body": "x"}, "write_comment"),
+        ({"item_id": "i", "comment_id": "c", "body": "x"}, "write_comment"),
+        ({"record_id": "r", "comment_id": "c", "body": "x"}, "update_record_comment"),
+        ({"item_id": "i", "comment_id": "c", "deleted": True}, "delete_comment"),
+        ({"item_id": "i", "comment_id": "c", "deleted": False}, "restore_comment"),
+        ({"record_id": "r", "comment_id": "c", "deleted": "true"}, "delete_record_comment"),
+        ({"record_id": "r", "comment_id": "c", "deleted": False}, "restore_record_comment"),
+    ],
+    ids=lambda v: str(v),
+)
+def test_write_comment_needs_the_action_of_what_it_does(
+    arguments: dict[str, object], needed: str
+) -> None:
+    """A key granted write_comment alone could delete, restore and edit record comments,
+    which each needed their own action (CodeRabbit on #243)."""
+    assert actions_for("write_comment", arguments) == {needed}
+
+
 ONE_RECORD = {"project_id": "p", "type_name": "Job", "record_id": "r"}
 
 

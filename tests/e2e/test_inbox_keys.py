@@ -66,7 +66,7 @@ def _place_rows(seeded: Seeded) -> dict[str, Any]:
         out["long_snooze_toast"] = toasts.last.inner_text()
         sync_api.expect(row("Later me")).to_have_count(0)
         row("Date me").hover()
-        row("Date me").get_by_role("button", name="Date", exact=True).click()
+        row("Date me").get_by_role("button", name="Date: Date me").click()
         picker = page.get_by_role("dialog", name="Due date")
         out["snooze_menu"] = page.locator("#snooze-menu").count()
         picker.get_by_role("textbox", name="Type a date").fill("tomorrow")
@@ -85,7 +85,7 @@ async def test_today_a_long_snooze_and_a_typed_date_each_empty_an_inbox_row(seed
     dated = await seeded.svc.add_item(title="Date me", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _place_rows(seeded))
     assert out["errors"] == [], out
-    assert "T today" in out["keys"] and "S snooze 3 months" in out["keys"], out
+    assert "T today" in out["keys"] and "S not now (3 months)" in out["keys"], out
     assert out["snooze_menu"] == 0, out
     assert (await seeded.svc.get_item(today.id)).item.due_at is not None
     later = (await seeded.svc.get_item(later_task.id)).item

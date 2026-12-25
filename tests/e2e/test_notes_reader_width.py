@@ -42,4 +42,4 @@ async def test_the_reader_keeps_a_readable_measure_at_1024(seeded: Seeded) -> No
 async def test_the_list_keeps_its_width_on_a_desktop(seeded: Seeded) -> None:
     await seeded.svc.add_item(title="Platform handbook", body="On call. " * 80, is_task=False)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _widths(seeded, 1440))
-    assert 290 <= out["list"] <= 340
+    assert 340 <= out["list"] <= 460

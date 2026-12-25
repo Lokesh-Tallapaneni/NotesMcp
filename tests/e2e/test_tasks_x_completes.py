@@ -21,7 +21,7 @@ def _focus(page: Any, title: str) -> Any:
     expect(row).to_be_visible()
     box = row.bounding_box()
     assert box
-    row.click(position={"x": box["width"] - 12, "y": box["height"] / 2})
+    row.click(position={"x": box["width"] * 0.7, "y": box["height"] / 2})
     expect(row).to_have_attribute("aria-current", "true")
     return row
 
@@ -56,7 +56,6 @@ async def test_x_completes_on_tasks_and_shift_x_selects(seeded: Seeded) -> None:
     await seeded.svc.add_item(title="Pick with Shift X", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keys(seeded))
     assert out["selected_by_x"] is False
-    assert "Shift X select" in " ".join(out["hint"].split())
-    assert "X done" in " ".join(out["hint"].split())
+    assert "X complete" in " ".join(out["hint"].split())
     assert "Complete the focused task\tToday, Inbox, Tasks, a project" in out["keymap"]
     assert "Shift X\tSelect for bulk actions\tTasks" in out["keymap"]

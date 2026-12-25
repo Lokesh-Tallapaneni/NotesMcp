@@ -3,7 +3,7 @@ record's are kept by this server, where their author can edit or delete them."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
@@ -13,7 +13,7 @@ from notesmcp.services import comments
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import CommentResponse, CommentsResponse, RecordCommentsResponse
 
 router = APIRouter(prefix="/items", tags=["comments"])
@@ -73,27 +73,36 @@ async def list_comments(
         "Comment on an item (item_id; a synced one posts to its provider, a local one is kept "
         "here) or a record (record_id): exactly one of them. @[Name](person:id) mentions "
         "someone. idempotency_key: a retry posts once (other body: 409); "
-        "expected_updated_at: 409 if the item or record changed. With comment_id it edits "
-        "that comment on item_id instead (one kept here; its author or the owner only)."
+        "expected_updated_at: 409 if the item or record changed. With comment_id it changes "
+        "that comment on the item or record instead (one kept here; its author or the owner "
+        "only): body edits it, deleted=true deletes it, deleted=false restores it."
     ),
 )
 async def write_comment(
     request: Request,
     agg: Agg,
-    body: Annotated[str, Body(embed=True)],
+    body: Annotated[str | None, Body(None, embed=True)] = None,
     item_id: Annotated[str | None, Body(None, embed=True)] = None,
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
     comment_id: Annotated[str | None, Body(None, embed=True)] = None,
+    deleted: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> CommentResponse:
-    """Add a comment to an item or a record, or with ``comment_id`` edit one on an item."""
-    if comment_id is not None:
-        return await _edit(
-            agg, item_id, comment_id, body, record_id, idempotency_key, expected_updated_at
-        )
+    """Add a comment to an item or a record, or with ``comment_id`` edit, delete or restore
+    one on either."""
     if (item_id is None) == (record_id is None):
         raise ValidationError(field="item_id", reason="send exactly one of item_id and record_id")
+    if comment_id is not None:
+        target: Literal["item", "record"] = "item" if record_id is None else "record"
+        target_id = item_id or record_id or ""
+        return await _change(
+            agg, target, target_id, comment_id, body, deleted, idempotency_key, expected_updated_at
+        )
+    if deleted is not None:
+        raise ValidationError(field="deleted", reason="deleting names the comment: comment_id")
+    if body is None:
+        raise ValidationError(field="body", reason="a new comment needs a body")
     key = request_idempotency_key(request, idempotency_key)
     expected = parse_expected(expected_updated_at)
     if record_id is None:
@@ -123,23 +132,31 @@ async def write_comment(
     return made
 
 
-async def _edit(
+async def _change(
     agg: AggregatorService,
-    item_id: str | None,
+    target: Literal["item", "record"],
+    target_id: str,
     comment_id: str,
-    body: str,
+    body: str | None,
+    deleted: Flag,
     *only_new: str | None,
 ) -> CommentResponse:
-    """An edit names its item; record_id, idempotency_key and expected_updated_at are a new
-    comment's alone, so one sent with comment_id is refused rather than ignored."""
-    for name, value in zip(
-        ("record_id", "idempotency_key", "expected_updated_at"), only_new, strict=True
-    ):
+    """Edit (body), delete (deleted=true) or restore (deleted=false) one comment, exactly one
+    of them; idempotency_key and expected_updated_at are a new comment's alone, so one sent
+    with comment_id is refused rather than ignored."""
+    for name, value in zip(("idempotency_key", "expected_updated_at"), only_new, strict=True):
         if value is not None:
             raise ValidationError(field=name, reason="not taken with comment_id")
-    if item_id is None:
-        raise ValidationError(field="item_id", reason="an edit names the item of the comment")
-    return _response(await comments.edit_comment(agg, "item", item_id, comment_id, body))
+    if deleted is None:
+        if body is None:
+            raise ValidationError(field="body", reason="send body to edit, or deleted")
+        return _response(await comments.edit_comment(agg, target, target_id, comment_id, body))
+    if body is not None:
+        raise ValidationError(field="body", reason="not taken with deleted")
+    if read_flag(deleted, "deleted"):
+        gone = _response(await comments.delete_comment(agg, target, target_id, comment_id))
+        return gone.model_copy(update={"deleted": True})
+    return _response(await comments.restore_comment(agg, target, target_id, comment_id))
 
 
 # HTTP only, for the web and Android: agents edit with write_comment(comment_id=...).
@@ -164,7 +181,15 @@ async def restore_comment(agg: Agg, item_id: str, comment_id: str) -> CommentRes
     return _response(await comments.restore_comment(agg, "item", item_id, comment_id))
 
 
-@record_router.get("/{record_id}/comments")
+@record_router.get(
+    "/{record_id}/comments",
+    expose_as_mcp_tool=True,
+    summary="List record comments",
+    mcp_description=(
+        "A record's newest comments, oldest first; pass next_cursor as cursor for older ones. "
+        "write_comment with record_id adds, edits, deletes or restores one."
+    ),
+)
 async def list_record_comments(
     agg: Agg, record_id: str, limit: int = _DEFAULT_LIMIT, cursor: str | None = None
 ) -> RecordCommentsResponse:

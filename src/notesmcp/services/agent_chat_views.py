@@ -420,7 +420,12 @@ async def list_chats(
     # must not come back as an empty one.
     started.update(c.id for c in stored)
     missing = [f"{DIRECT_PREFIX}{p}" for p in active if f"{DIRECT_PREFIX}{p}" not in started]
-    started.update(await cache.agents.get_chats(missing))
+    existing = await cache.agents.get_chats(missing)
+    started.update(existing)
+    # An open direct chat older than the listed ones is still how its agent is reached.
+    recent.extend(
+        await _summaries(cache, agents, [c for c in existing.values() if not c.archived_at], sup)
+    )
     for prefix, name in active.items():
         if f"{DIRECT_PREFIX}{prefix}" not in started:
             recent.append(_unstarted_direct(prefix, name, agents))

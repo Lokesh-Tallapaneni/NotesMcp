@@ -108,3 +108,40 @@ async def test_the_prefetch_reads_only_the_references_a_row_shows(
     stored = [{"id": "r1", "data": {"name": "A", "members": [f"c{n}" for n in range(50)]}}]
     await reader.prefetch_references(team, stored, ["name", "members"])
     assert asked == [PREVIEW_ITEMS]
+
+
+async def test_an_included_reference_list_is_prefetched_as_far_as_it_is_expanded(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """include expands up to RELATED_SHOWN targets but the prefetch read only the preview's
+    PREVIEW_ITEMS, so the rest were read one query each (code review of #241)."""
+    from notesmcp.services.record_reader import RELATED_SHOWN, RecordReader
+
+    team = RecordTypeDef(
+        name="Team",
+        purpose="teams",
+        fields=(
+            FieldDef("name", FieldKind.TEXT, required=True),
+            FieldDef(
+                "members",
+                FieldKind.LIST,
+                item=FieldDef("member", FieldKind.REFERENCE, target_type="Contact"),
+            ),
+        ),
+        summary_fields=("name", "members"),
+        mode="report",
+    )
+    asked: list[int] = []
+
+    async def counting(ids: Any) -> list[Any]:
+        asked.append(len(ids))
+        return []
+
+    monkeypatch.setattr(agg.cache.records, "get_records_by_ids", counting)
+    reader = RecordReader(agg, {"t": team}, {"t": "Team"})
+    stored = [{"id": "r1", "data": {"name": "A", "members": [f"c{n}" for n in range(50)]}}]
+    await reader.prefetch_references(team, stored, ["name", "members"], expanded=["members"])
+    assert asked == [RELATED_SHOWN]
+    stored_record = {"id": "r1", "type_id": "t", "data": stored[0]["data"]}
+    await reader.related(team, stored_record, ["members"])
+    assert asked == [RELATED_SHOWN], "related() read a target the prefetch left out"

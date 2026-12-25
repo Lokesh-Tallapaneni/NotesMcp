@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import ConfigDict, Field
 
-from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
+from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel, omit_none
 from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.tasks import PlanResponse
 
@@ -73,6 +73,7 @@ class CommentResponse(WireModel):
     author_kind: str = "source"
     edited: bool = False
     editable: bool = False
+    deleted: bool | None = omit_none()  # true in write_comment's answer to deleted=true
 
 
 class CommentsResponse(PageFields):

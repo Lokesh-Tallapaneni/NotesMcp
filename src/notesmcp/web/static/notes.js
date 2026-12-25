@@ -5,10 +5,13 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null };
 
+  function age(iso) { return NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey()); }
   function bucket(iso) {
-    var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
-    return age < 7 ? "This week" : "Older";
+    var days = age(iso);
+    return days < 1 ? "Today" : days < 2 ? "Yesterday" : days < 7 ? "This week" : "Older";
   }
+  // The heading says the day of a recent note, so its row says the time; an older row says the date.
+  function when(i) { return !i.pinned && age(i.updated_at) < 2 ? NM.clockIn(new Date(i.updated_at)) : NM.day(i.updated_at); }
   // A body that opens with its own title as a heading would repeat the title in the row.
   function snippet(i) {
     var body = String(i.body || ""), first = body.match(/^\s*#{1,6}\s+(.*)\n?/);
@@ -33,19 +36,17 @@
       : "";
     if (!list.length) {
       $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer();
-      // The reader never shows a note the list does not; an edit in progress stays.
-      if (q && !state.editing) { $("note-pane").innerHTML = ""; state.hidden = true; }
+      // The open note stays: a search that finds nothing takes nothing away.
       return;
     }
-    if (state.hidden && state.sel && !state.editing) { state.hidden = false; open(state.sel); return; }
     var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
     list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
     NM.listContext.remember(list.map(function (i) { return i.id; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
-      var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
+      var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "", words = snippet(i);
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(madeBy(i.id)) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + '<span class="meta">' + NM.esc(when(i)) + "</span>" + (words ? '<span class="meta clamp">' + NM.esc(words) + "</span>" : "") + NM.authorChip(madeBy(i.id)) + "</button>";
     }).join("") + widen + pager.footer());
   }
 
@@ -58,6 +59,8 @@
     var narrow = NM.below("panes").matches;
     var i = v.item, tags = NM.tagLine(v.tag_names, narrow ? 2 : v.tag_names.length);
     return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.refTag(i.ref), NM.srcTag(v.source), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
+      // Leaving the text finishes an edit, so Done needs no handler of its own.
+      (!v.can.body ? "" : state.editing ? '<button type="button" class="btn">Done</button>' : '<button type="button" class="btn" data-note-edit>Edit</button>') +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? "" : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
@@ -262,7 +265,7 @@
   document.addEventListener("nm:created", function (e) {
     var made = e.detail;
     if (!made || made.is_task || state.editing) return;
-    state.sel = made.id; state.view = null; state.hidden = false;
+    state.sel = made.id; state.view = null;
     history.replaceState(null, "", "/notes?note=" + made.id);
   });
   var load = refresh.load;
@@ -311,6 +314,7 @@
       editor(state.view);
       return;
     }
+    if (e.target.closest("[data-note-edit]") && state.view) { editor(state.view); return; }
     var n = e.target.closest("[data-note]");
     if (n) open(n.getAttribute("data-note"));
   });

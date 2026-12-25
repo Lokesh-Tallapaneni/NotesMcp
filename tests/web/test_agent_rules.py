@@ -41,6 +41,7 @@ def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None
         "hold_synced_edits": True,
         "hold_deletes": False,
         "agents_create_notes": True,
+        "accept_agent_changes": False,
     }
     _set(client, "hold_deletes", True)
     assert _rules(client)["hold_deletes"] is True
@@ -213,3 +214,161 @@ def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClien
     project = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     assert _held(client, svc.delete_tag(tag_id(client, "old", H))) is None
     assert _held(client, svc.archive_project(project)) is None
+
+
+def _agent_token(client: TestClient, scope: str = "write") -> str:  # noqa: F811
+    cache = client.app.state.service.cache
+    return asyncio.run(ak.mint(cache, label="claude", scope=scope, kind="agent")).token
+
+
+def _pending(client: TestClient) -> int:  # noqa: F811
+    return asyncio.run(client.app.state.service.cache.count_unreviewed_changes())
+
+
+def test_an_agents_changes_wait_for_review_until_the_owner_lets_them_through(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """Every agent edit waited in Review; there was no way to keep an agent's work as it goes."""
+    item = client.post("/api/v1/items", json={"title": "Draft"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "Draft 2"}, headers=agent).status_code
+        == 200
+    )
+    assert _pending(client) == 1
+    _set(client, "accept_agent_changes", True)
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "Draft 3"}, headers=agent).status_code
+        == 200
+    )
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"body": "more"}, headers=agent).status_code
+        == 200
+    )
+    assert _pending(client) == 1  # only the change made before the rule
+    history = client.get(f"/api/v1/changes?item_id={item}&limit=20", headers=H).json()["items"]
+    kept = [e for e in history if e["actor"] == "claude" and e["op"] == "update_item"]
+    assert len(kept) == 3  # still in History, with who made them
+
+
+def test_a_hold_rule_still_refuses_what_auto_accept_would_keep(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "Keep", "is_task": True}, headers=H).json()
+    _set(client, "accept_agent_changes", True)
+    _set(client, "hold_deletes", True)
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    r = client.patch(f"/api/v1/items/{item['id']}", json={"archived": True}, headers=agent)
+    assert r.status_code == 403 and "held by your rule" in r.text
+
+
+def test_an_agent_key_cannot_switch_the_rules_even_with_admin(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """An agent with an admin key could let its own changes skip review."""
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client, 'admin')}"}
+    r = client.patch(
+        "/api/v1/agent-rules/accept_agent_changes", json={"enabled": True}, headers=agent
+    )
+    assert r.status_code == 403
+    assert _rules(client)["accept_agent_changes"] is False
+
+
+def test_an_auto_accepted_change_never_rewrites_a_change_already_reviewed(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """The request id is the client's own (X-Request-ID): a later call reusing it folded into
+    the row a person had accepted, rewriting it and hiding the new change from webhooks."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}", "X-Request-ID": "repeat"}
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "B"}, headers=agent).status_code == 200
+    )
+    first = client.get(f"/api/v1/changes?item_id={item}&limit=5", headers=H).json()["items"][0]
+    assert client.post(f"/api/v1/changes/{first['id']}/accept", headers=H).status_code == 200
+    _set(client, "accept_agent_changes", True)
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "C"}, headers=agent).status_code == 200
+    )
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=5", headers=H).json()["items"]
+    edits = [r for r in rows if r["op"] == "update_item"]
+    assert len(edits) == 2  # the reviewed change kept as it was, the new one its own row
+    reviewed = next(r for r in edits if r["id"] == first["id"])
+    assert reviewed["diff"] == {"title": ["A", "B"]} and reviewed["review"] == "accepted"
+    newer = next(r for r in edits if r["id"] != first["id"])
+    assert newer["id"] > first["id"] and newer["diff"] == {"title": ["B", "C"]}
+
+
+def test_a_pending_change_never_folds_across_a_newer_auto_accepted_one(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """A->B pending, B->C auto-accepted, rule off, C->D with the same request id: C->D folded
+    into the first row as A->D, and reverting it overwrote the accepted C (CodeRabbit on #243)."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}", "X-Request-ID": "same"}
+    for title, auto in (("B", False), ("C", True), ("D", False)):
+        _set(client, "accept_agent_changes", auto)
+        r = client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=agent)
+        assert r.status_code == 200
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=10", headers=H).json()["items"]
+    diffs = sorted((r["id"], r["diff"]["title"]) for r in rows if r["op"] == "update_item")
+    assert [d for _, d in diffs] == [["A", "B"], ["B", "C"], ["C", "D"]]
+
+
+def _edit(client: TestClient, item: str, agent: dict[str, str], title: str) -> int:  # noqa: F811
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=agent).status_code
+        == 200
+    )
+    rows = client.get(f"/api/v1/changes?item_id={item}&limit=1", headers=H).json()["items"]
+    return int(rows[0]["id"])
+
+
+def test_undo_never_overwrites_work_the_owner_keeps_automatically(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """A->B pending, then B->C and C->B kept by the rule: Undo of A->B saw B and put back A,
+    losing the kept work (CodeRabbit on #243). It is refused while later kept work exists."""
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "B")
+    r = client.post(f"/api/v1/changes/{pending}/revert", headers=H)
+    assert r.status_code == 409 and "kept" in r.text
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["title"] == "B"
+
+
+def test_restore_never_reapplies_over_work_the_owner_keeps_automatically(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    assert client.post(f"/api/v1/changes/{pending}/revert", headers=H).status_code == 200
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "A")
+    r = client.post(f"/api/v1/changes/{pending}/restore", headers=H)
+    assert r.status_code == 409 and "kept" in r.text
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["title"] == "A"
+
+
+def test_pruning_keeps_kept_work_that_guards_an_older_pending_change(
+    client: TestClient,  # noqa: F811
+) -> None:
+    """After 90 days pruning dropped the kept B->C row but kept the pending A->B one, so Undo
+    lost its guard and could put back A over kept work (CodeRabbit on #243)."""
+    from datetime import UTC, datetime, timedelta
+
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=H).json()["id"]
+    agent = {**H, "Authorization": f"Bearer {_agent_token(client)}"}
+    pending = _edit(client, item, agent, "B")
+    _set(client, "accept_agent_changes", True)
+    _edit(client, item, agent, "C")
+    _edit(client, item, agent, "B")
+    later = datetime.now(UTC) + timedelta(days=120)
+    asyncio.run(client.app.state.service.cache.prune_change_log(now=later))
+    r = client.post(f"/api/v1/changes/{pending}/revert", headers=H)
+    assert r.status_code == 409 and "kept" in r.text

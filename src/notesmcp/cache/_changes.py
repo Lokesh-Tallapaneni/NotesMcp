@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._change_list import LIST_CHANGES_SQL, kind_condition
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, fenced_items_sql, utc_iso
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
@@ -22,17 +23,6 @@ logger = logging.getLogger(__name__)
 # Tag renames, merges and deletes are logged (as item_id "tag:<id>") but are not item edits that
 # can be reverted, so the review queue and its count leave them out.
 _NOT_TAG = "item_id NOT LIKE 'tag:%'"
-
-# The Activity log. Tags are joined on t.id itself, so each row looks its tag up by key; pages
-# continue below an id (keyset), so changes logged between pages never repeat a row.
-LIST_CHANGES_SQL = (
-    "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
-    "i.source AS item_source, i.is_task AS item_is_task, i.id IS NOT NULL AS item_exists "
-    "FROM item_changes c "
-    "LEFT JOIN items i ON i.id = c.item_id "
-    "LEFT JOIN tags t ON c.item_id LIKE 'tag:%' AND t.id = substr(c.item_id, 5) "
-    "{where} ORDER BY c.id DESC LIMIT ?"
-)
 
 
 def _notify(listener: Callable[[dict[str, Any]], None], event: dict[str, Any]) -> None:
@@ -59,22 +49,23 @@ class ChangesMixin(CacheHost):
         request_id: str | None,
         by_agent: bool,
         diff: dict[str, Any] | None = None,
+        accepted: bool = False,
     ) -> int:
         """Append one row to the change log and answer its id (the ``prune_change_log`` job drops
         old ones).
 
-        A reviewable change made in the same request, by the same key, to the same item as an
-        earlier one still awaiting review is folded into that row, so one ``update_item`` that
-        sets several fields is one entry to accept or revert.
+        A reviewable change folds into the item's newest row when that one is still pending and
+        from the same request and key (one ``update_item``, one entry to review). ``accepted``
+        logs it already accepted, always its own row (the request id is the client's).
         """
         db = self._db
         now = datetime.now(UTC)
-        if diff and request_id and not op.startswith("refused:"):
+        if diff and request_id and not accepted and not op.startswith("refused:"):
             async with db.query(
-                "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? "
-                "AND actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL "
-                "ORDER BY id DESC LIMIT 1",
-                (item_id, request_id, actor_prefix),
+                "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? AND "
+                "actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL AND id = "
+                "(SELECT MAX(id) FROM item_changes WHERE item_id = ?)",
+                (item_id, request_id, actor_prefix, item_id),
             ) as cur:
                 earlier = await cur.fetchone()
             if earlier is not None:
@@ -90,8 +81,9 @@ class ChangesMixin(CacheHost):
                 return int(earlier["id"])
         await db.execute(
             "INSERT INTO item_changes "
-            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent, "
+            "reviewed_at, review_state) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 item_id,
                 op,
@@ -101,6 +93,8 @@ class ChangesMixin(CacheHost):
                 now.isoformat(),
                 json.dumps(diff) if diff else None,
                 int(by_agent),
+                now.isoformat() if accepted else None,
+                "accepted" if accepted else None,
             ),
         )
         # Under the write lock, so the newest row for this item is the one just written.
@@ -121,10 +115,8 @@ class ChangesMixin(CacheHost):
         request_id: str | None = None,
         by_agent: bool = False,
     ) -> None:
-        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement.
-
-        No live event per row: the caller tells open pages once, when it has finished.
-        """
+        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement; no live
+        event per row (the caller tells open pages once, when it has finished)."""
         if not changes:
             return
         at = datetime.now(UTC).isoformat()
@@ -149,16 +141,16 @@ class ChangesMixin(CacheHost):
 
     @writes
     async def prune_change_log(self, now: datetime | None = None) -> None:
-        """Drop change entries older than 90 days: at startup and as a scheduled job.
-
-        Kept regardless of age: a change still waiting in Review (same test as the review queue),
-        each item's ``add_item`` entry, which is where "created by" comes from, and every entry a
-        webhook has not read yet, so one turned back on resumes with nothing lost.
-        """
+        """Drop change entries older than 90 days (at startup and as a scheduled job), but keep a
+        change waiting in Review, a kept agent change newer than one (Undo's guard), each item's
+        ``add_item`` (its "created by") and every entry a webhook has not read yet."""
         cutoff = (now or datetime.now(UTC)) - timedelta(days=90)
         await self._db.execute(
             "DELETE FROM item_changes WHERE at < ? AND op <> 'add_item' "
             f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
+            "AND NOT (COALESCE(review_state, '') = 'accepted' AND by_agent = 1 AND EXISTS ("
+            "SELECT 1 FROM item_changes p WHERE p.item_id = item_changes.item_id AND p.id < "
+            "item_changes.id AND p.reviewed_at IS NULL AND p.diff IS NOT NULL AND p.by_agent = 1)) "
             # A webhook, on or off, has not read past its cursor yet: keep what it will send.
             "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
             (utc_iso(cutoff),),
@@ -216,26 +208,32 @@ class ChangesMixin(CacheHost):
         await self.defer_until_commit(lambda: _notify(listener, event))
 
     @writes
-    async def accept_unreviewed_changes(self, *, limit: int, up_to_id: int | None = None) -> int:
+    async def accept_unreviewed_changes(
+        self, *, limit: int, up_to_id: int | None = None
+    ) -> list[int]:
         """Accept the newest ``limit`` unreviewed agent changes at once, none newer than
-        ``up_to_id`` when given; returns how many."""
+        ``up_to_id`` when given; returns their ids, newest first."""
         db = self._db
         upto, upto_params = (" AND id <= ?", [up_to_id]) if up_to_id is not None else ("", [])
-        changed = await db.execute(
-            "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
+        async with db.query(
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?)",
-            (datetime.now(UTC).isoformat(), *upto_params, limit),
-        )
-        return changed
+            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?",
+            (*upto_params, limit),
+        ) as cur:
+            ids = [int(r["id"]) async for r in cur]
+        if ids:
+            await db.execute(
+                "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' "
+                f"WHERE id IN ({','.join('?' * len(ids))})",
+                (datetime.now(UTC).isoformat(), *ids),
+            )
+        return ids
 
     async def has_agent_changes(self) -> bool:
         """Whether an agent ever changed an item, reviewed or not."""
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with self._db.query(
-            f"SELECT 1 FROM item_changes WHERE by_agent = 1 AND diff IS NOT NULL{fence} LIMIT 1",
-            fence_params,
-        ) as cur:
+        sql = f"SELECT 1 FROM item_changes WHERE by_agent = 1 AND diff IS NOT NULL{fence} LIMIT 1"
+        async with self._db.query(sql, fence_params) as cur:
             return await cur.fetchone() is not None
 
     async def count_unreviewed_changes(self) -> int:
@@ -263,10 +261,13 @@ class ChangesMixin(CacheHost):
         return int(row[0]) if row else 0
 
     async def get_change(self, change_id: int) -> dict[str, Any] | None:
-        db = self._db
+        """One change; ``superseded`` when a later agent change on its item was kept."""
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with db.query(
-            f"SELECT * FROM item_changes WHERE id = ?{fence}", (change_id, *fence_params)
+        async with self._db.query(
+            "SELECT *, EXISTS (SELECT 1 FROM item_changes l WHERE l.item_id = c.item_id AND "
+            "l.id > c.id AND l.by_agent = 1 AND l.review_state = 'accepted') AS superseded "
+            f"FROM item_changes c WHERE id = ?{fence}",
+            (change_id, *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return dict(row) if row else None
@@ -283,13 +284,13 @@ class ChangesMixin(CacheHost):
         return changed > 0
 
     @writes
-    async def mark_change_unreviewed(self, change_id: int) -> bool:
-        """Return an undone change to Review (it was put back); False unless it was undone."""
+    async def mark_change_unreviewed(self, change_id: int, state: str) -> bool:
+        """Return a reviewed change to Review; False unless its review still says ``state``."""
         db = self._db
         changed = await db.execute(
             "UPDATE item_changes SET reviewed_at = NULL, review_state = NULL "
-            "WHERE id = ? AND review_state = 'reverted'",
-            (change_id,),
+            "WHERE id = ? AND review_state = ?",
+            (change_id, state),
         )
         return changed > 0
 
@@ -318,11 +319,11 @@ class ChangesMixin(CacheHost):
         pending_review: bool = False,
         by_agent: bool | None = None,
         op: str | None = None,
-        refused: bool = False,
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
         """The change log newest first, joined with item titles: below ``before_id``, at or after
         ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet; narrowed to
-        agents or people (``by_agent``), one ``op``, or refused writes."""
+        agents or people (``by_agent``), one ``op``, or one ``kind`` (``CHANGE_KINDS``)."""
         db = self._db
         conditions: list[str] = []
         params: list[Any] = []
@@ -339,8 +340,10 @@ class ChangesMixin(CacheHost):
         if op is not None:
             conditions.append("c.op = ?")
             params.append(op)
-        if refused:
-            conditions.append("c.op LIKE 'refused:%'")
+        if kind is not None:
+            where, ops = kind_condition(kind)
+            conditions.append(where)
+            params.extend(ops)
         if since is not None:
             conditions.append("c.at >= ?")
             params.append(utc_iso(since))

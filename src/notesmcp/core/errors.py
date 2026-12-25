@@ -194,7 +194,10 @@ class BlockedByDependenciesError(NotesMCPError):
 
     def __init__(self, *, blocker_ids: tuple[str, ...]) -> None:
         self.blocker_ids = blocker_ids
-        super().__init__(f"blocked by {len(blocker_ids)} unresolved dependencies")
+        count = len(blocker_ids)
+        super().__init__(
+            f"It waits on {count} {'task that is' if count == 1 else 'tasks that are'} not done."
+        )
 
     def details(self) -> dict[str, Any]:
         return {"blocker_ids": list(self.blocker_ids)}

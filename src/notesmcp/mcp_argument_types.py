@@ -1,8 +1,11 @@
-"""Type-check MCP tool arguments before Veloce binds them, so a refusal has the app's error shape.
+"""Type-check MCP tool arguments before Veloce binds them, naming every wrong one at once.
 
-Veloce reports a wrong-typed tool argument as plain text. Running its own per-argument
-coercion in ``before_request`` refuses the same values with the same rules, but as a
-``RequestValidationError`` that ``web.errors`` turns into ``{code, message, details}``.
+Since Veloce 0.25 a route tool's binding error goes through the app's
+``RequestValidationError`` handler, so the shape is already ``{code, message, details}``; but
+binding stops at the first wrong argument and its message repeats the name ("Invalid value for
+limit: ..."). Running Veloce's per-argument coercion here, with the same rules, refuses every
+wrong-typed argument in one answer, so an agent fixes them all in one retry (a body flag that is
+not a JSON boolean among them: ``web.deps.Flag`` is a ``StrictBool``).
 """
 
 from __future__ import annotations

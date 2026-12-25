@@ -14,10 +14,10 @@ import functools
 import inspect
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.storage.console import SqlConsole
@@ -29,6 +29,8 @@ from notesmcp.storage.migrations import (
     newest_known,
     pending_migrations,
 )
+
+T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +124,30 @@ class CacheBase(CacheRepository):
     def claim_background_work(self) -> bool:
         """Whether this process runs the timed syncs and jobs for the database (one does)."""
         return self._db.claim_background_work()
+
+    def is_writable(self) -> bool:
+        """Whether this server may change the database (False once it handed it over)."""
+        return self._db.is_writable()
+
+    def ensure_accepts_writes(self) -> None:
+        """Raise ``DatabaseBusyError`` while this server must change nothing (a handoff)."""
+        self._db.ensure_accepts_writes()
+
+    def claim_write(self) -> AbstractAsyncContextManager[None]:
+        """Around a provider write and its record, which a database handoff waits for."""
+        return self._db.claim_write()
+
+    def get_ownership_epoch(self) -> int:
+        """Changes when this server hands its database over (stale caches)."""
+        return self._db.get_ownership_epoch()
+
+    async def wait_until_abandoned(self) -> None:
+        """Return once the replacement this server handed its database to left without it."""
+        await self._db.wait_until_abandoned()
+
+    def claim_write_for(self, work: Awaitable[T]) -> Awaitable[T]:
+        """A follow-up a write starts, counted as a write until it ends (a handoff waits)."""
+        return self._db.claim_write_for(work)
 
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""

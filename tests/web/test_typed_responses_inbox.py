@@ -79,7 +79,7 @@ def test_the_review_actions_name_their_answers(spec: dict[str, Any]) -> None:
             "review_state",
         }
     accepted = response_schema(spec, "/api/v1/changes/accept-all", "post")
-    assert set(fields(spec, accepted)) == {"accepted"}
+    assert set(fields(spec, accepted)) == {"accepted", "change_ids"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -88,4 +88,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(queue["items"][0]) == ENTRY
     feed = client.get("/api/v1/changes", headers=H).json()
     assert feed["items"] and set(feed["items"][0]) >= CHANGE
-    assert client.post("/api/v1/changes/accept-all", json={}, headers=H).json() == {"accepted": 1}
+    kept = client.post("/api/v1/changes/accept-all", json={}, headers=H).json()
+    assert kept["accepted"] == len(kept["change_ids"]) == 1

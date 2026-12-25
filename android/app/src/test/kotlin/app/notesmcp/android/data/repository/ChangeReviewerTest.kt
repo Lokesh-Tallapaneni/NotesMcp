@@ -60,9 +60,19 @@ class ChangeReviewerTest {
     @Test
     fun `putting a change back posts to restore and refreshes the item lists`() = runTest {
         reply(200)
-        assertEquals(AppResult.Success(Unit), reviewer.restore(73))
-        assertEquals("/api/v1/changes/73/restore", server.takeRequest().path)
+        assertEquals(AppResult.Success(Unit), reviewer.restore(73, kept = false))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/changes/73/restore", request.path)
+        assertEquals("{\"was\":\"reverted\"}", request.body.readUtf8())
         assertEquals(listOf(true), refreshes)
+    }
+
+    @Test
+    fun `reopening a kept change names the keep and leaves the item lists alone`() = runTest {
+        reply(200)
+        assertEquals(AppResult.Success(Unit), reviewer.restore(73, kept = true))
+        assertEquals("{\"was\":\"accepted\"}", server.takeRequest().body.readUtf8())
+        assertEquals(listOf(false), refreshes)
     }
 
     @Test

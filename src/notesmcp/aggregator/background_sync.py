@@ -79,6 +79,7 @@ class BackgroundSync:
         interval = max(1, int(self._service.settings.background_sync_interval_secs))
         try:
             while not self._stopping.is_set():
+                started = time.monotonic()
                 try:
                     with with_request_id(f"sync-{new_ulid()[-12:].lower()}"):
                         self._start_tick()
@@ -87,8 +88,10 @@ class BackgroundSync:
                 if self._stopping.is_set():
                     break
                 # Wait only until the next full pass is due: a job-only tick in between does not
-                # push it back by a whole interval.
-                due_in = self._full_tick_at + interval - time.monotonic()
+                # push it back by a whole interval. Without a full pass in the last interval (this
+                # process does not run the background work, or the tick failed) a whole one.
+                recent = self._full_tick_at > started - interval
+                due_in = (self._full_tick_at if recent else started) + interval - time.monotonic()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._woken.wait(), timeout=max(0.0, due_in))
                 self._woken.clear()

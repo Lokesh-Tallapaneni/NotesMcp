@@ -222,16 +222,22 @@ class WebhooksMixin(CacheHost):
     ) -> bool:
         """Store one try's outcome (``failure`` None when it was delivered).
 
-        Returns True when this failure was the one that turned the webhook off.
+        Only over the attempt as it was read: a send that took long enough for another server
+        (a handoff) to retry and record the same attempt is stale, and is dropped rather than
+        put a newer success back to pending. Returns True when this failure was the one that
+        turned the webhook off.
         """
         db = self._db
         status = "sent" if failure is None else ("pending" if retry_at is not None else "failed")
-        await db.execute(
+        stored = await db.execute(
             "UPDATE webhook_attempts SET attempt = attempt + 1, status = ?, response_code = ?, "
-            "response_excerpt = ?, duration_ms = ?, at = ?, next_at = ? WHERE id = ?",
+            "response_excerpt = ?, duration_ms = ?, at = ?, next_at = ? "
+            "WHERE id = ? AND attempt = ?",
             (status, code, excerpt, duration_ms, at.isoformat(),
-             (retry_at or at).isoformat(), attempt.id),
+             (retry_at or at).isoformat(), attempt.id, attempt.attempt),
         )  # fmt: skip
+        if not stored:
+            return False
         if failure is None:
             await db.execute(
                 "UPDATE webhooks SET consecutive_failures = 0, last_delivered_at = ? WHERE id = ?",

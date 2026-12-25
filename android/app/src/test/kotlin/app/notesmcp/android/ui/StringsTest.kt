@@ -14,7 +14,7 @@ class StringsTest {
     @Test
     fun `help text names the API keys tab of the web app`() {
         assertFalse("Settings › Keys is not a place in the web app", strings.contains("Settings › Keys"))
-        assertEquals(3, Regex("Settings › API keys").findAll(strings).count())
+        assertEquals(4, Regex("Settings › API keys").findAll(strings).count())
     }
 
     @Test

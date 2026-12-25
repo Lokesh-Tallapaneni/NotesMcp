@@ -41,6 +41,10 @@ class Script:
     most_running: int = 0
     # How long ``start`` takes (a real CLI takes seconds before it answers).
     start_s: float = 0.0
+    # When set, ``start`` waits for it, so a test can hold a session part way through starting.
+    start_gate: threading.Event | None = None
+    # Starts that have returned (a cancelled caller does not stop the start's thread).
+    starts: int = 0
     turn: int = 0
     on_stop: Callable[[], object] | None = None
     # Set by ``InterruptibleRuntime.interrupt``; a behaviour waits on it to model a long turn.
@@ -78,10 +82,14 @@ class FakeRuntime:
         if self._script.start_error is not None:
             raise self._script.start_error
         time.sleep(self._script.start_s)
+        gate = self._script.start_gate
+        if gate is not None:
+            gate.wait(20)
         self._alive = True
         self._script.running += 1
         self._script.most_running = max(self._script.most_running, self._script.running)
         self._ref = self._ref or f"s-{len(self._script.configs)}"
+        self._script.starts += 1
 
     def run_turn(
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None

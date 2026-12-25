@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 HOLD_SYNCED_EDITS = "hold_synced_edits"
 HOLD_DELETES = "hold_deletes"
 AGENTS_CREATE_NOTES = "agents_create_notes"
+ACCEPT_AGENT_CHANGES = "accept_agent_changes"
 # Operations the "hold deletes and archives" rule covers.
 DELETE_OPS = frozenset(
     {
@@ -30,6 +31,7 @@ RULES: dict[str, tuple[bool, str]] = {
     HOLD_SYNCED_EDITS: (True, "Hold agent edits to synced items"),
     HOLD_DELETES: (False, "Hold deletes and archives by agents"),
     AGENTS_CREATE_NOTES: (True, "Let agents create local notes freely"),
+    ACCEPT_AGENT_CHANGES: (False, "Keep agent changes without review"),
 }
 
 
@@ -44,6 +46,18 @@ def ensure_may_review(change: dict[str, Any]) -> None:
         raise ReviewNotAllowedError(
             "an agent's changes are reviewed by you, a person key or an admin key"
         )
+
+
+def ensure_may_set_rules() -> None:
+    """The rules govern agents, so only a person sets them: an agent key, even an admin one,
+    could otherwise lift a hold or let its own changes skip review."""
+    if is_agent(current_actor()):
+        raise ReviewNotAllowedError("an agent can't change the agent rules; you set them")
+
+
+async def accepts_agent_changes(cache: UnifiedCache) -> bool:
+    """Whether the owner keeps agents' changes without review (the rule is off by default)."""
+    return (await rule_values(cache))[ACCEPT_AGENT_CHANGES]
 
 
 def ensure_may_bulk_review() -> None:

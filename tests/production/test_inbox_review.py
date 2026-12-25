@@ -157,7 +157,8 @@ def test_accept_all_clears_every_pending_change(client: TestClient) -> None:  # 
     for n in range(3):
         client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
     assert len(_changes(client)) == 3
-    assert _as_local(client, "/api/v1/changes/accept-all").json() == {"accepted": 3}
+    kept = _as_local(client, "/api/v1/changes/accept-all").json()
+    assert kept["accepted"] == len(kept["change_ids"]) == 3
     assert _changes(client) == []
 
 

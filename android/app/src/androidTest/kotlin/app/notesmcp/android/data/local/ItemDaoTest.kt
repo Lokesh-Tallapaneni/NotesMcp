@@ -38,7 +38,8 @@ class ItemDaoTest {
         tags: List<String> = emptyList(),
         status: String = "OPEN",
         project: String? = "P",
-        partial: Boolean = false
+        partial: Boolean = false,
+        ref: String? = null
     ) = SyncedItem(
         item = ItemEntity(
             id = id,
@@ -51,7 +52,8 @@ class ItemDaoTest {
             priority = null,
             updatedAt = "2026-11-13T00:00:00+00:00",
             pending = pending,
-            syncedAt = 1L
+            syncedAt = 1L,
+            ref = ref
         ),
         status = if (partial) null else ItemStatusEntity(id, status, 0, 0, 0),
         tags = tags,
@@ -127,6 +129,21 @@ class ItemDaoTest {
         assertEquals("Renamed", shown.item.title)
         assertEquals("Payments", shown.item.projectName)
         assertEquals(listOf("t"), shown.tags.map { it.tagName })
+    }
+
+    @Test
+    fun aPartialRowFillsInTheRefOfAKnownItemThatHadNone() = runBlocking {
+        // An item stored before version 10 has no ref; Today's slim "holding up" row brings it.
+        dao.replaceScopes(mapOf("full" to listOf(row("a", "Full title"))))
+        dao.replaceScopes(mapOf("slim" to listOf(row("a", partial = true, ref = "#12"))))
+        assertEquals("#12", dao.observeScope("slim").first().single().item.ref)
+    }
+
+    @Test
+    fun aPartialRowWithoutARefKeepsTheKnownOne() = runBlocking {
+        dao.replaceScopes(mapOf("full" to listOf(row("a", "Full title", ref = "#12"))))
+        dao.replaceScopes(mapOf("slim" to listOf(row("a", partial = true))))
+        assertEquals("#12", dao.observeScope("slim").first().single().item.ref)
     }
 
     @Test

@@ -487,11 +487,16 @@
   }
   function paintTabPicker(host, note) {
     var on = chosenTabs();
-    host.innerHTML = '<fieldset class="tab-pick"><legend class="meta">Pick up to four. Menu holds the rest.</legend>' + barTabs().map(function (a) {
+    // The box you pressed keeps the focus when the boxes are drawn again.
+    var at = host.contains(document.activeElement) ? document.activeElement.value : null;
+    var full = on.length + " of " + MAX_TABS + " chosen" + (on.length >= MAX_TABS ? ". Clear one to pick another." : ". Menu holds the rest.");
+    host.innerHTML = '<fieldset class="tab-pick"><legend class="meta">Pick up to four. Menu holds the rest.</legend><div class="tab-pick-bar" aria-hidden="true">' + barTabs().filter(function (a) { return on.indexOf(a.getAttribute("data-tab-key")) >= 0; }).map(function (a) { return "<span>" + NM.esc(a.querySelector("span").textContent) + "</span>"; }).join("") + "<span>Menu</span></div>" + barTabs().map(function (a) {
       var key = a.getAttribute("data-tab-key"), checked = on.indexOf(key) >= 0;
       var locked = checked ? on.length === 1 : on.length >= MAX_TABS;
       return '<label class="ac-pick"><input type="checkbox" value="' + key + '"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + "> " + NM.esc(a.querySelector("span").textContent) + "</label>";
-    }).join("") + '</fieldset><p class="meta" role="status" data-tabs-note>' + NM.esc(note || "") + "</p>";
+    }).join("") + '</fieldset><p class="meta" role="status" data-tabs-note>' + NM.esc(note || full) + "</p>";
+    var box = at && host.querySelector('input[value="' + CSS.escape(at) + '"]');
+    if (box) box.focus();
   }
   /* Saves go out one at a time; a failure shows the tabs the server last took, and only the newest
      change repaints, so the bar always ends up showing what is stored. */

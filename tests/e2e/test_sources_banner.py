@@ -1,4 +1,4 @@
-"""The Sources page names each reason once and does not count items from a sync that never ran."""
+"""Sources lists what you have, then what you can connect; one never connected is no problem."""
 
 from __future__ import annotations
 
@@ -22,18 +22,24 @@ def _flow(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         page.goto(f"{server.base_url}/sources")
-        banner = page.locator(".agent-note[role=status]")
-        expect(banner).to_be_visible()
+        offers = page.get_by_role("list", name="Sources you can connect")
+        expect(offers).to_be_visible()
         out = {
-            "banner": banner.inner_text(),
-            "notes": [page.locator(f"#note-{n}").inner_text() for n in ("todoist", "github")],
+            "banner": page.locator(".agent-note[role=status]").count(),
+            "yours": page.get_by_role("list", name="Your sources").inner_text(),
+            "offers": offers.get_by_role("link").all_inner_texts(),
+            "to": offers.get_by_role("link", name="Connect Todoist").get_attribute("href"),
+            "sync_all": page.locator("#sync-all").is_visible(),
         }
         browser.close()
     return out
 
 
-async def test_the_sources_banner_groups_its_reasons(three_sources: Server) -> None:  # noqa: F811
+async def test_sources_never_connected_are_offered_not_reported(
+    three_sources: Server,  # noqa: F811
+) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(three_sources))
-    assert out["banner"].count("never set up") == 1, out["banner"]
-    assert "3 sources need you" in out["banner"]
-    assert all("from last sync" not in n and "Not synced yet" in n for n in out["notes"]), out
+    assert out["banner"] == 0 and out["sync_all"] is False
+    assert "Local notes" in out["yours"] and "Todoist" not in out["yours"]
+    assert set(out["offers"]) == {"Connect"} and len(out["offers"]) == 3
+    assert out["to"] == "/settings/connect?source=todoist"

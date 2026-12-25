@@ -98,30 +98,21 @@ def _inbox_keys(base: str) -> dict[str, Any]:
         page = browser.new_context(viewport=WIDE).new_page()
         page.goto(f"{base}/inbox")
         page.locator(".inbox-row").first.wait_for()
-        toggle = page.locator("#keys-toggle")
-        out: dict[str, Any] = {"expanded_before": toggle.get_attribute("aria-expanded")}
-        toggle.click()
-        out["expanded_after"] = toggle.get_attribute("aria-expanded")
-        page.mouse.move(0, 0)  # away from the list, so only the pin can show the strip
-        page.wait_for_function(
-            "() => getComputedStyle(document.getElementById('inbox-keys')).opacity === '1'"
-        )
-        out["opacity_pinned"] = page.locator("#inbox-keys").evaluate(
-            "e => getComputedStyle(e).opacity"
-        )
+        out: dict[str, Any] = {"shown": page.locator("#inbox-keys").is_visible()}
+        keys = page.locator("#inbox-keys").bounding_box()
+        rows = page.locator("#list").bounding_box()
+        assert keys and rows
+        out["under_the_list"] = keys["y"] >= rows["y"] + rows["height"]
         phone = browser.new_context(
             viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
         ).new_page()
         phone.goto(f"{base}/inbox")
         phone.locator(".inbox-row").first.wait_for()
         out["phone_strip_hidden"] = phone.locator("#inbox-keys").is_hidden()
-        out["phone_toggle_hidden"] = phone.locator("#keys-toggle").is_hidden()
         browser.close()
     return out
 
 
-async def test_the_inbox_key_strip_is_asked_for_and_never_shown_on_touch(seeded: Seeded) -> None:
+async def test_the_inbox_keys_sit_under_the_list_and_never_show_on_touch(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_keys(seeded.base_url))
-    assert out["expanded_before"] == "false" and out["expanded_after"] == "true", out
-    assert out["opacity_pinned"] == "1", out
-    assert out["phone_strip_hidden"] and out["phone_toggle_hidden"], out
+    assert out == {"shown": True, "under_the_list": True, "phone_strip_hidden": True}, out

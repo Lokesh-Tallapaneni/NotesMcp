@@ -110,8 +110,7 @@ class CatalogMixin(CacheHost):
         roots = list(dict.fromkeys(ids))
         found: dict[str, set[str]] = {root: set() for root in roots}
         for part in chunks(roots):
-            # Every root walked in one query, each row carrying the root it came from. UNION
-            # (not UNION ALL) ends the walk on a parent cycle already in the data.
+            # Every root in one walk, each row naming its root; UNION ends a parent cycle's walk.
             async with self._db.query(
                 "WITH RECURSIVE sub(root, id) AS ("
                 f" SELECT id, id FROM projects WHERE id IN ({', '.join('?' for _ in part)}) UNION"
@@ -152,12 +151,11 @@ class CatalogMixin(CacheHost):
         An existing tag keeps its id: rewriting it would orphan every item already linked to the
         old id, and two writers creating the same new tag at once would each link a different id.
         """
-        db = self._db
-        await db.execute(
+        await self._db.execute(
             "INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
             (id, name),
         )
-        async with db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
+        async with self._db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         if row is None:
             raise AdapterError(backend="cache", message=f"tag {name!r} not visible after insert")
@@ -334,13 +332,15 @@ class CatalogMixin(CacheHost):
         if not numbers:
             return {}
         fence, fence_params = fenced_items_sql(self._fence, "id")
-        wanted = sorted(set(numbers))[:500]
-        async with self._db.query(
-            "SELECT n.number, n.item_id FROM item_numbers n JOIN items ON items.id = n.item_id "
-            f"WHERE items.archived = 0 AND n.number IN ({','.join('?' * len(wanted))}){fence}",
-            (*wanted, *fence_params),
-        ) as cur:
-            return {int(row["number"]): str(row["item_id"]) async for row in cur}
+        wanted, found = sorted(set(numbers)), {}
+        for part in (wanted[i : i + 500] for i in range(0, len(wanted), 500)):
+            async with self._db.query(
+                "SELECT n.number, n.item_id FROM item_numbers n JOIN items ON items.id = n.item_id "
+                f"WHERE items.archived = 0 AND n.number IN ({','.join('?' * len(part))}){fence}",
+                (*part, *fence_params),
+            ) as cur:
+                found.update({int(row["number"]): str(row["item_id"]) async for row in cur})
+        return found
 
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.

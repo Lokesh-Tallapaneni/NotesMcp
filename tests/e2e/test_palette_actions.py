@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import pick  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -112,9 +113,9 @@ def _tasks_selection(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
-        rows = page.locator(".task[data-id] input[type=checkbox]")
-        rows.nth(0).check()
-        rows.nth(1).check()
+        rows = page.locator(".task[data-id]")
+        pick(rows.nth(0))
+        pick(rows.nth(1))
         page.keyboard.press("Control+k")
         row = page.locator("#palette-list .pal-row", has_text="2 selected").filter(
             has_text="Archive"

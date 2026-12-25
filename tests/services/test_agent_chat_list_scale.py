@@ -37,8 +37,13 @@ async def test_a_direct_chat_past_the_cap_is_not_shown_as_a_new_empty_one(
         await cache.agents.ensure_direct_chat(prefix, now=f"2026-12-1{n}T10:00:00+00:00")
     monkeypatch.setattr(agent_chat_views, "MAX_CHATS", 2)
     listed = await agent_chat_views.list_chats(agg_for(cache))
-    empty = [c.id for c in [*listed.recent, *listed.older] if c.last_activity_at is None]
+    shown = [*listed.recent, *listed.older]
+    empty = [c.id for c in shown if c.last_activity_at is None]
     assert empty == []
+    # Not empty, and not hidden either: the oldest agent's direct chat is still on the list
+    # (code review of #241: past the cap it was neither listed nor drawn).
+    oldest = f"{agent_chat_views.DIRECT_PREFIX}{AGENTS[0][0]}"
+    assert oldest in [c.id for c in shown]
 
 
 async def test_a_chat_summary_counts_waiting_messages_without_reading_them(

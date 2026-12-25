@@ -231,16 +231,17 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
         due = parse_time(row["due_at"])
         return due is not None and lo <= due < hi
 
-    # A planned task that is overdue belongs to the overdue set: when it is not in the slice
-    # read above it is past the cap, counted in overdue_total and not listed.
     planned_rows = [
         r
         for r in await agg.cache.get_item_rows_by_ids(sorted(set(plans) - seen))
         if r["is_task"]
         and not (r["done"] or r["archived"] or r["is_placeholder"])
         and not _snoozed(r, day.now())
-        and not due_in(r, beginning, tomorrow_start)
     ]
+    # A planned task that is overdue belongs to the overdue set: one not in the slice read above
+    # is past the cap, counted in overdue_total and never listed as slipped; it still shows as
+    # set for tomorrow when that is its plan.
+    past_cap = {str(r["id"]) for r in planned_rows if due_in(r, beginning, tomorrow_start)}
     open_rows = sorted([*due_soon, *planned_rows], key=_due_order)
 
     def brief(row: dict[str, Any]) -> DayEntry:
@@ -259,8 +260,11 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
             "plan": plans.get(str(r["id"])),
         }
         for r in open_rows
-        if due_in(r, beginning, tomorrow_start)
-        or (str(r["id"]) in plans and str(plans[str(r["id"])]["day"]) <= today_iso)
+        if str(r["id"]) not in past_cap
+        and (
+            due_in(r, beginning, tomorrow_start)
+            or (str(r["id"]) in plans and str(plans[str(r["id"])]["day"]) <= today_iso)
+        )
     ]
     coming = [
         brief(r)
@@ -299,7 +303,6 @@ async def today_view(agg: AggregatorService) -> TodayView:
     week_end = day.start_of(today + timedelta(days=8))
     graph = await agg.relationship_graph()
     project_rows = {str(p["id"]): p for p in await agg.cache.list_project_rows()}
-    projects = {pid: str(p["name"]) for pid, p in project_rows.items()}
 
     # The lists come from the same bounded queries as the today API (``agg.today``).
     overdue, due_today, planned_items = await agg.today_to_act_on(
@@ -328,7 +331,7 @@ async def today_view(agg: AggregatorService) -> TodayView:
 
     def shape(row: dict[str, Any]) -> TaskRow:
         return task_row(
-            row, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities
+            row, graph=graph, projects=project_rows, tags=tags, now=now, priorities=priorities
         )
 
     act_now = [shape(rows[i]) for i in act_ids if i in rows]

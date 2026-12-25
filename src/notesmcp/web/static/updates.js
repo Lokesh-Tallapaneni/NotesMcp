@@ -32,13 +32,13 @@
 
   /* The panels for the Data tab; the uninstall one only in the desktop app. */
   function panels(d) {
-    var html = '<section class="panel s-7995b8d" id="updates-panel" aria-labelledby="h-updates"><h2 class="h2 u-mb-8" id="h-updates">Updates</h2><div class="update-body" data-update-body>' + updateBody(d) + "</div></section>";
-    if (d.can_uninstall) html += '<section class="panel s-7995b8d" id="uninstall-panel" aria-labelledby="h-uninstall"><h2 class="h2 u-mb-8" id="h-uninstall">Uninstall NotesMCP</h2>' + uninstallBody(d) + "</section>";
+    var html = '<section class="panel set-card" id="updates-panel" aria-labelledby="h-updates"><div class="set-pad"><h3 class="h2" id="h-updates">Updates</h3><div class="update-body" data-update-body>' + updateBody(d) + "</div></div></section>";
+    if (d.can_uninstall) html += '<section class="panel set-card" id="uninstall-panel" aria-labelledby="h-uninstall"><div class="set-pad"><h3 class="h2" id="h-uninstall">Uninstall NotesMCP</h3><div>' + uninstallBody(d) + "</div></div></section>";
     return html;
   }
 
   function closing(message) {
-    document.getElementById("uninstall-panel").innerHTML = '<h2 class="h2 u-mb-8">Uninstall NotesMCP</h2><p role="status">' + esc(message) + "</p>";
+    document.getElementById("uninstall-panel").innerHTML = '<div class="set-pad"><h3 class="h2">Uninstall NotesMCP</h3><p role="status">' + esc(message) + "</p></div>";
   }
 
   /* Where the files are deleted from, so the person sees a custom folder before agreeing. */

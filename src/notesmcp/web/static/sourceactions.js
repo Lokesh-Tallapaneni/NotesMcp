@@ -10,27 +10,26 @@
        optional saved one can be marked for removal (sent with the next save). */
     fieldsHtml: function (source) {
       return source.fields.map(function (f) {
-        var type = f.kind === "secret" ? "password" : "text";
         var keep = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
         var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
         // An empty box already says "not set", so only a saved or environment value is named.
-        var help = [
-          f.help ? NM.esc(f.help) : "",
-          type === "password" && f.state !== "env" ? "Stored encrypted on the server, never shown again." : "",
-          STATE[f.state] || "",
-        ].filter(Boolean).join(" · ");
-        return '<label class="s-110d163"><span class="u-weight-500">' + NM.esc(f.label) + (f.required ? " *" : "") + "</span>" +
-          '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(keep) + '" autocomplete="off"' +
-          (f.state === "env" ? " disabled" : "") + (f.required && f.state === "unset" ? " required" : "") + ">" + remove +
+        var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
+        return '<label class="s-110d163"><span class="u-weight-500">' + NM.esc(f.label) + (f.required ? "" : ' <span class="set-optional">(optional)</span>') + "</span>" +
+          '<input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" placeholder="' + NM.esc(keep) + '" autocomplete="off"' +
+          (f.required ? ' aria-required="true"' : "") + (f.state === "env" ? " disabled" : "") + ' data-label="' + NM.esc(f.label) + '" data-state="' + f.state + '">' + remove +
           (help ? '<span class="meta">' + help + "</span>" : "") + "</label>";
       }).join("");
     },
-    /* What the form sends: the boxes filled in, and the optional saved values marked for removal. */
+    /* What the form sends: the boxes filled in, and the optional saved values marked for removal;
+       ``missing`` names the first required box with nothing saved and nothing typed (forms are
+       novalidate, so this is the one check, worded the same on every page). */
     read: function (form) {
       var values = {};
       Array.prototype.forEach.call(form.elements, function (el) { if (el.name && el.value && !el.disabled) values[el.name] = el.value; });
       var clear = Array.prototype.map.call(form.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
-      return { values: values, clear: clear };
+      var gap = Array.prototype.filter.call(form.elements, function (el) { return el.getAttribute("aria-required") && el.getAttribute("data-state") === "unset" && !el.value.trim(); })[0];
+      var missing = gap ? { message: gap.getAttribute("data-label") + " is required.", details: { field: gap.name } } : null;
+      return { values: values, clear: clear, missing: missing };
     },
   };
   // Remove marks a saved value for removal (or keeps it again); the form's save sends it.

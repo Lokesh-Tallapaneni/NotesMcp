@@ -22,6 +22,7 @@ import app.notesmcp.android.ui.lock.LockGate
 import app.notesmcp.android.ui.lock.LockMode
 import app.notesmcp.android.ui.lock.LockScreen
 import app.notesmcp.android.ui.navigation.AppRoot
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -125,7 +126,13 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun setPin(pin: String) {
-        container.appPin.set(pin)
+        try {
+            container.appPin.set(pin)
+        } catch (e: IOException) {
+            // Not kept: the lock stays, so the app never opens on a PIN it would not know after a restart.
+            AppLog.error("the app PIN could not be saved", e)
+            return
+        }
         container.appLock.unlock()
     }
 

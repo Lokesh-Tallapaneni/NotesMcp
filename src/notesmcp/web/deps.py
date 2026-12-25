@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
+from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
@@ -95,10 +96,11 @@ def get_aggregator(request: Request) -> AggregatorService:
 # The one spelling a route uses for the service: ``agg: Agg``.
 Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
-# A true/false JSON body field, published as a boolean. Its value is held to a JSON true or false
-# by mcp_surface.install_argument_check, since pydantic alone would read "yes" as true and
-# Veloce publishes StrictBool as a string.
-Flag = bool | None
+# A true/false JSON body field. Veloce (0.25) publishes StrictBool as a boolean and holds a JSON
+# body value and an MCP argument to a real true or false, so "yes", "1" and 1 are refused.
+# Flag is optional (null reads as the route's default through read_flag); RequiredFlag must be sent.
+Flag = StrictBool | None
+RequiredFlag = StrictBool
 
 
 def read_flag(value: bool | None, name: str, default: bool | None = None) -> bool:

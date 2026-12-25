@@ -49,6 +49,9 @@ data class MarkdownSpan(
     val ref: String? = null
 )
 
+// #123 as a word of its own, as the server links it: not in a URL fragment, an entity or a longer word.
+private const val REF_PATTERN = "(?<![\\w&#/])#(\\d{1,9})\\b"
+private val REF = Regex(REF_PATTERN)
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET = Regex("^(\\s*)[-*+]\\s+(.*)$")
 private val TASK = Regex("^(\\s*)[-*+]\\s+\\[([ xX])]\\s+(.*)$")
@@ -62,8 +65,7 @@ private val INLINE = Regex(
         "|(\\[\\^([^\\]\\s]+)])" +
         "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))" +
         "|(@\\[([^\\]\n]+)]\\(person:([^)\n]+)\\))" +
-        // #123 as a word of its own, as the server links it: not in a URL fragment, an entity or a longer word.
-        "|((?<![\\w&#/])#(\\d{1,9})\\b)"
+        "|($REF_PATTERN)"
 )
 private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 
@@ -178,12 +180,31 @@ object Markdown {
         return spans
     }
 
-    private fun spanOf(groups: List<String>): MarkdownSpan = when {
-        groups[BOLD_GROUP].isNotEmpty() -> MarkdownSpan(groups[BOLD_GROUP], bold = true)
+    private fun spanOf(groups: List<String>): List<MarkdownSpan> = when {
+        groups[BOLD_GROUP].isNotEmpty() -> emphasis(MarkdownSpan(groups[BOLD_GROUP], bold = true))
+        groups[STAR_ITALIC_GROUP].isNotEmpty() -> emphasis(MarkdownSpan(groups[STAR_ITALIC_GROUP], italic = true))
+        groups[UNDERSCORE_ITALIC_GROUP].isNotEmpty() ->
+            emphasis(MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true))
+        else -> listOf(plainSpanOf(groups))
+    }
+
+    /** Emphasised text, with each `#123` in it still an item ref in the same style. */
+    private fun emphasis(span: MarkdownSpan): List<MarkdownSpan> {
+        val text = span.text
+        val parts = mutableListOf<MarkdownSpan>()
+        var cursor = 0
+        REF.findAll(text).forEach { match ->
+            if (match.range.first > cursor) parts += span.copy(text = text.substring(cursor, match.range.first))
+            parts += span.copy(text = match.value, ref = match.value)
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) parts += span.copy(text = text.substring(cursor))
+        return parts
+    }
+
+    private fun plainSpanOf(groups: List<String>): MarkdownSpan = when {
         groups[CODE_GROUP].isNotEmpty() -> MarkdownSpan(groups[CODE_GROUP], code = true)
         groups[LINK_TEXT_GROUP].isNotEmpty() -> MarkdownSpan(groups[LINK_TEXT_GROUP], link = groups[LINK_URL_GROUP])
-        groups[STAR_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[STAR_ITALIC_GROUP], italic = true)
-        groups[UNDERSCORE_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true)
         // <https://...>, <mailto:...>, <tel:...> and a bare web address are links to themselves.
         groups[ANGLE_LINK_GROUP].isNotEmpty() -> MarkdownSpan(groups[ANGLE_LINK_GROUP], link = groups[ANGLE_LINK_GROUP])
         groups[BARE_URL_GROUP].isNotEmpty() -> MarkdownSpan(groups[BARE_URL_GROUP], link = groups[BARE_URL_GROUP])

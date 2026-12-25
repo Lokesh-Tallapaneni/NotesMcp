@@ -271,10 +271,13 @@ async def change_chat(
             fields["archived_at"] = cache.agents.clock().isoformat() if archived else None
         if fields:
             await cache.agents.update_chat(chat_id, **fields)
+        changed = [chat_id]
         if members is not None and group_id is not None:
             checked = await check_members(agg, members)
             await cache.agents.update_agent_group(group_id, members=checked)
-        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
+            changed = await cache.agents.list_group_chat_ids(group_id)
+        for each in changed:
+            await messaging.announce_chat(cache, publish_event, chat_id=each, change="details")
 
 
 async def update_chat(

@@ -307,6 +307,30 @@ async def test_a_bulk_delete_holds_the_writer_one_batch_at_a_time(
     assert opened == 3
 
 
+async def test_a_record_that_cannot_be_deleted_is_refused_and_the_run_goes_on(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Batches commit on their own now: a failure in a later batch raised, though earlier
+    batches were already deleted for good, and the caller got an error (code review of #241)."""
+    from notesmcp.core.errors import AdapterError
+
+    project = await _project(agg)
+    ids = await _companies(agg, project, *(f"Co {n}" for n in range(record_bulk.BATCH + 5)))
+    broken = ids[record_bulk.BATCH + 1]
+    real = agg.cache.records.delete_record
+
+    async def failing(record_id: str) -> Any:
+        if record_id == broken:
+            raise AdapterError(backend="sqlite", message="database is locked")
+        return await real(record_id)
+
+    monkeypatch.setattr(agg.cache.records, "delete_record", failing)
+    gone = await _bulk(agg, project, "Company", "delete", ids=ids)
+    refused = [r.item_id for r in gone.results if not r.ok]
+    assert refused == [broken]
+    assert sum(r.ok for r in gone.results) == len(ids) - 1
+
+
 async def test_a_bulk_set_field_reads_the_type_once_per_batch(
     agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

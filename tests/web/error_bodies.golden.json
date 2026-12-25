@@ -47,7 +47,7 @@
     "status": 409,
     "body": {
       "code": "blocked_by_dependencies",
-      "message": "blocked by 2 unresolved dependencies",
+      "message": "It waits on 2 tasks that are not done.",
       "details": {
         "blocker_ids": [
           "a",

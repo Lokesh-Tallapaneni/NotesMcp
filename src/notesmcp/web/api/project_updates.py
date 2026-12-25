@@ -1,4 +1,4 @@
-"""Project target dates and status updates (HTTP-only; the Project page uses them)."""
+"""Project status updates: the Project page shows them, and agents post them over MCP."""
 
 from __future__ import annotations
 
@@ -19,8 +19,16 @@ from notesmcp.web.schemas import ProjectUpdateResponse, ProjectUpdatesResponse
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.get("/{project_id}/updates")
-async def list_updates(
+@router.get(
+    "/{project_id}/updates",
+    expose_as_mcp_tool=True,
+    summary="List project updates",
+    mcp_description=(
+        "A project's status updates, newest first, each with its health (on_track, at_risk, "
+        "off_track or none); pass next_cursor as cursor for older ones."
+    ),
+)
+async def list_project_updates(
     agg: Agg, project_id: str, limit: int = 50, cursor: str | None = None
 ) -> ProjectUpdatesResponse:
     """Status updates on a project, newest first."""
@@ -28,8 +36,17 @@ async def list_updates(
     return ProjectUpdatesResponse.paged(page, items=page.window)
 
 
-@router.post("/{project_id}/updates", dependencies=[needs_scope("write")])
-async def post_update(
+@router.post(
+    "/{project_id}/updates",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Post project update",
+    mcp_description=(
+        "Post a status update on a project (markdown body), optionally with health: "
+        "on_track, at_risk or off_track. idempotency_key: a retry posts once."
+    ),
+)
+async def post_project_update(
     request: Request,
     agg: Agg,
     project_id: str,

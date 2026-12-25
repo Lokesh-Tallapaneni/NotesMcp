@@ -335,3 +335,27 @@ async def test_a_link_to_a_missing_note_says_it_does_not_exist(seeded: Seeded) -
         await seeded.svc.add_item(title=f"Note {n}", is_task=False)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _missing_note(seeded))
     assert out["alert"] == 0 and out["list"] > 0, out
+
+
+def _edit_button(seeded: Seeded, note_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={note_id}")
+        out["heads"] = page.locator("#note-list .group-head").first.inner_text()
+        pane = page.locator("#note-pane")
+        pane.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-body").fill("Changed with the button")
+        pane.get_by_role("button", name="Done", exact=True).click()
+        expect(page.locator(".toast.show", has_text="Saved: Button note")).to_be_visible()
+        expect(pane.get_by_role("button", name="Edit", exact=True)).to_be_visible()
+        out["body"] = pane.locator(".body").inner_text().strip()
+        browser.close()
+    return out
+
+
+async def test_a_note_is_edited_with_a_visible_button(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Button note", body="first", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _edit_button(seeded, str(note.id)))
+    assert out == {"heads": "Today", "body": "Changed with the button"}

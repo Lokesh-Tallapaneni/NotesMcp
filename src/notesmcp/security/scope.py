@@ -9,15 +9,16 @@ with no actor (background sync, tests, in-process use) are trusted.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 from collections.abc import Awaitable, Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, TypeVar
 
-from notesmcp.core.errors import NotesMCPError, NotFoundError
+from notesmcp.core.errors import DatabaseBusyError, NotesMCPError, NotFoundError
 from notesmcp.core.fence import Fence
 
 __all__ = [
@@ -116,6 +117,27 @@ class Actor:
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
 # The call a change belongs to: set by each transport's entry point and by the background loop.
 _REQUEST_ID: ContextVar[str | None] = ContextVar("notesmcp_request_id", default=None)
+# The database ownership epoch this request's API key was checked in; None when none was.
+_KEY_EPOCH: ContextVar[int | None] = ContextVar("notesmcp_key_epoch", default=None)
+
+
+def note_key_checked(epoch: int) -> None:
+    """Record that this request's key was checked while the database's ownership epoch was so."""
+    _KEY_EPOCH.set(epoch)
+
+
+def require_key_checked_in(epoch: int) -> None:
+    """Refuse a write whose key was checked before the database last changed hands here.
+
+    A server that took its Postgres database back may meet a request authenticated before the
+    other server revoked or narrowed the key; checked again, it gets the current answer.
+    """
+    seen = _KEY_EPOCH.get()
+    if seen is not None and seen != epoch:
+        raise DatabaseBusyError(
+            backend="handoff",
+            message="the server changed hands while this request waited; try again",
+        )
 
 
 def current_actor() -> Actor | None:
@@ -270,6 +292,7 @@ def _guarded(
     after: Callable[..., Awaitable[None]] | None,
     before: Callable[..., Awaitable[Any]] | None = None,
     on_refused: Callable[..., Awaitable[None]] | None = None,
+    around: Callable[[Any], AbstractAsyncContextManager[Any]] | None = None,
 ) -> F:
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -279,10 +302,11 @@ def _guarded(
             if on_refused is not None:
                 await on_refused(self, fn.__name__, args, kwargs, refusal)
             raise
-        snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
-        result = await fn(self, *args, **kwargs)
-        if after is not None:
-            await after(self, fn.__name__, args, kwargs, result, snapshot)
+        async with around(self) if around is not None else contextlib.nullcontext():
+            snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
+            result = await fn(self, *args, **kwargs)
+            if after is not None:
+                await after(self, fn.__name__, args, kwargs, result, snapshot)
         return result
 
     setattr(wrapper, _GUARDED_MARK, True)
@@ -297,6 +321,8 @@ def guard_methods(
     after: Callable[..., Awaitable[None]] | None = None,
     before: Callable[..., Awaitable[Any]] | None = None,
     on_refused: Callable[..., Awaitable[None]] | None = None,
+    around: Callable[[Any], AbstractAsyncContextManager[Any]] | None = None,
+    outside_around: frozenset[str] = frozenset(),
 ) -> Callable[[type], type]:
     """Class decorator: every public coroutine method requires ``needed`` unless listed.
 
@@ -304,6 +330,8 @@ def guard_methods(
     helpers called from already-authorised methods). ``before`` runs first and its return value
     is handed to ``after``, which runs after a successful call; ``on_refused`` runs when the
     caller's scope is too low, so a refusal can be logged whichever transport carried the call.
+    ``around(self)`` is a context the whole call runs in, ``before`` and ``after`` included;
+    ``outside_around`` methods keep the scope check but skip it (a read on a write class).
     """
 
     def decorate(cls: type) -> type:
@@ -317,7 +345,15 @@ def guard_methods(
                     continue
                 # A method already wrapped by a guarded base class is not wrapped a second time.
                 if inspect.iscoroutinefunction(fn) and not getattr(fn, _GUARDED_MARK, False):
-                    setattr(cls, name, _guarded(fn, needed, after, before, on_refused))
+                    wrapped = _guarded(
+                        fn,
+                        needed,
+                        after,
+                        before,
+                        on_refused,
+                        None if name in outside_around else around,
+                    )
+                    setattr(cls, name, wrapped)
         return cls
 
     return decorate

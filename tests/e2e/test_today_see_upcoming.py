@@ -36,4 +36,4 @@ async def test_see_upcoming_waits_for_something_due_and_counts_it(seeded: Seeded
         await seeded.svc.add_item(title=f"Soon {n}", is_task=True, due_at=soon)
     some = await asyncio.to_thread(_in_browser_thread, lambda: _link(seeded.base_url))
     assert nothing == {"visible": False, "text": ""}
-    assert some == {"visible": True, "text": "See upcoming: 2 due in the next 7 days"}
+    assert some == {"visible": True, "text": "2 due in the next 7 days"}

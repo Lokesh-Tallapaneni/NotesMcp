@@ -152,7 +152,14 @@ async def _delete_all(
                         outcome[record_id] = _failed(record_id, refusal)
                         still.append(record)
                         continue
-                    await agg.cache.records.delete_record(record_id)
+                    try:
+                        # A savepoint, as _each: batches commit on their own, so one record that
+                        # fails is refused in the results and never turns the run into an error.
+                        async with agg.cache.transaction():
+                            await agg.cache.records.delete_record(record_id)
+                    except NotesMCPError as error:
+                        outcome[record_id] = _failed(record_id, error)
+                        continue
                     outcome[record_id] = BulkItemResult(item_id=record_id, source="", ok=True)
         if len(still) in (0, len(pending)):
             break

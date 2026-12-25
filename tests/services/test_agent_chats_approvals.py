@@ -414,3 +414,21 @@ async def test_the_persons_own_message_and_auto_messages_between_agents_carry_no
     await agent_chats.set_mode(agg_for(cache), wake, held["chat"], "auto", send_waiting=True)  # type: ignore[arg-type]
     between = await _chat_events(cache, wake, "zed", ["amy"], "looks good")
     assert [e.get("notify") for e in mine + between] == [None, None]
+
+
+async def test_changing_a_groups_members_from_one_conversation_announces_every_one(
+    cache: UnifiedCache,
+) -> None:
+    seen: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        seen.append(event)
+
+    first = await agent_chats.create_group(cache, name="Team", members=["amy"])
+    group_id = await cache.agents.get_chat_group(first.id)
+    assert group_id is not None
+    second = await cache.agents.create_group_conversation(group_id, title=None, now=NOW)
+    assert second is not None
+    await agent_chats.change_chat(cache, first.id, members=["amy", "zed"], publish_event=publish)
+    changed = {e["chat"] for e in seen if e["type"] == "agent_chat" and e["change"] == "details"}
+    assert changed == {first.id, second.id}

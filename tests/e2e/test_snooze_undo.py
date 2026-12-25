@@ -15,6 +15,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import pick  # noqa: E402
 from tests.e2e.test_ui_smoke import (  # noqa: E402
     Seeded,
     _in_browser_thread,
@@ -55,7 +56,8 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         )
         page.goto(f"{seeded.base_url}/today")
         row = page.locator(".row", has_text="Overdue S01").first
-        row.get_by_role("button", name="Hide…").click()
+        row.get_by_role("button", name="Actions for Overdue S01").click()
+        page.get_by_role("menuitem", name="Snooze…").click()
         out["menu"] = page.locator("#snooze-menu").get_attribute("aria-label")
         _choose_tomorrow(page)
         page.wait_for_selector(".toast.show")
@@ -75,7 +77,7 @@ async def test_s01_today_undo_brings_the_task_back_at_once(seeded: Seeded) -> No
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today(seeded, str(item.id)))
     assert out["snoozed"] is True and out["after_undo"] is None
-    assert out["menu"] == "Hide until"  # it stays overdue, so the menu says so
+    assert out["menu"] == "Snooze until"
     assert out["calls"] == [f"/items/{item.id}/snooze", f"/items/{item.id}/unsnooze"], out["calls"]
 
 
@@ -88,7 +90,7 @@ def _tasks(seeded: Seeded) -> dict[str, Any]:
         page.wait_for_selector(".task[data-id]")
         ids = [r.get_attribute("data-id") for r in page.locator(".task[data-id]").all()]
         for row in page.locator(".task[data-id]").all()[:2]:
-            row.locator("input[type=checkbox]").check()
+            pick(row)
         page.locator("[data-bulk=snooze]").click()
         _choose_tomorrow(page)
         page.wait_for_selector(".toast.show")

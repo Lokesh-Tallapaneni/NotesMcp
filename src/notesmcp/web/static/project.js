@@ -187,69 +187,22 @@
     });
   }
   var dlg = $("update-dialog");
-  /* --- Rename, Move, Archive: the Projects list's row actions, here for the project in view ---------------- */
-  var manage = $("manage-dialog"), manageForm = $("manage-form"), manageDo = null;
-  function openManage(title, go, danger, body, focus, run) {
-    $("pm-h").textContent = title;
-    $("pm-go").textContent = go;
-    $("pm-go").className = "btn " + (danger ? "danger" : "primary");
-    $("pm-body").innerHTML = body;
-    $("pm-err").textContent = "";
-    manageDo = run;
-    manage.showModal();
-    var first = focus ? manage.querySelector(focus) : null;
-    (first || $("pm-cancel")).focus();
-  }
-  function renameProject() {
-    var p = view.project;
-    openManage("Rename " + p.name, "Save", false, '<label class="meta s-9f45cd8" for="pm-name">Name</label><input class="field" id="pm-name" maxlength="200" value="' + NM.esc(p.name) + '">', "#pm-name", function () {
-      var name = $("pm-name").value.trim();
-      if (!name || name === p.name) return Promise.resolve(null);
-      return NM.server.projects.update(pid, { name: name }).then(function () { return "Renamed to " + name; });
-    });
-  }
+  /* --- Rename, Move, Archive: the Projects list's row actions, here for the project in view (NM.projectActions) --- */
+  var managed = { load: load };
   function moveProject() {
-    var p = view.project;
     NM.server.projects.all().then(function (r) {
-      var active = r.items.filter(function (q) { return !q.archived; });
-      var targets = NM.projectMoveTargets(active, pid);
-      openManage("Move " + p.name, "Move", false, '<label class="meta s-9f45cd8" for="pm-parent">Into</label><select class="field" id="pm-parent"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + "</select>", "#pm-parent", function () {
-        var to = $("pm-parent"), value = to.value || null;
-        if (value === (p.parent_id || null)) return Promise.resolve(null);
-        return NM.server.projects.update(pid, { parent_id: value }).then(function () { return value ? "Moved into " + to.selectedOptions[0].textContent : "Moved to the top level"; });
-      });
+      NM.projectActions.move(view.project, r.items.filter(function (q) { return !q.archived; }), managed);
     }).catch(function (err) { NM.toast(err.message); });
   }
-  function archiveProject() {
-    var p = view.project, c = view.counts, open = Math.max(0, (c.total || 0) - (c.done || 0));
-    openManage("Archive " + p.name + (open ? " with " + open + (open === 1 ? " open task" : " open tasks") : "") + "?", "Archive", true, '<p class="meta">Its tasks and notes are hidden until you restore it.</p>', null, function () {
-      return NM.server.projects.archive(pid).then(function () {
-        NM.toast("Archived: " + p.name, function () { NM.server.projects.restore(pid).then(load).then(NM.refreshNav).catch(function (err) { NM.toast(err.message); }); });
-        return null;
-      });
-    });
-  }
-  manageForm.addEventListener("submit", function (e) {
-    e.preventDefault();
-    if (!manageDo) return;
-    $("pm-go").disabled = true;
-    manageDo().then(function (said) {
-      manage.close();
-      if (said) NM.toast(said);
-      return load();
-    }).then(NM.refreshNav).catch(function (err) { $("pm-err").textContent = err.message; })
-      .then(function () { $("pm-go").disabled = false; });
-  });
 
   document.addEventListener("click", function (e) {
     if (e.target.closest("#project-actions [data-row-more]") && view) {
       NM.rowMenu(e.target.closest("[data-row-more]"), "Project actions", [["proj-rename", "Rename…"], ["proj-move", "Move…"], ["proj-archive", "Archive…"]]);
       return;
     }
-    if (view && e.target.closest("[data-proj-rename]")) { renameProject(); return; }
+    if (view && e.target.closest("[data-proj-rename]")) { NM.projectActions.rename(view.project, managed); return; }
     if (view && e.target.closest("[data-proj-move]")) { moveProject(); return; }
-    if (view && e.target.closest("[data-proj-archive]")) { archiveProject(); return; }
-    if (e.target.id === "pm-cancel") { manage.close(); return; }
+    if (view && e.target.closest("[data-proj-archive]")) { NM.projectActions.archive(view.project, Math.max(0, (view.counts.total || 0) - (view.counts.done || 0)), managed); return; }
     var done = e.target.closest('#main [data-act="done"]');
     if (done) { complete(done.getAttribute("data-id"), done); return; }
     if (e.target.closest("[data-tasks-more]") && view) {

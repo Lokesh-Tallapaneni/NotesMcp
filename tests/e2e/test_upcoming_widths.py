@@ -1,10 +1,10 @@
 # ruff: noqa: E501, F811
-"""Upcoming at 1024 and desktop: calendar chips and the "Next 14 days" titles keep a readable width (review LISTS-10)."""
+"""Upcoming at 1024 and desktop: the calendar fills the page and its titles can be read (review LISTS-10)."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -18,27 +18,21 @@ pytestmark = pytest.mark.e2e
 TITLE = "MOB-1054 Migrate p99 latency alerts to the new store"
 
 
-def _measure(seeded: Seeded, width: int) -> dict[str, Any]:
+def _measure(seeded: Seeded, width: int, view: str) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/upcoming")
+        page.goto(f"{seeded.base_url}/upcoming?view={view}")
         page.wait_for_selector(".cal-chip")
-        page.wait_for_selector("#cal aside .row")
         out: dict[str, Any] = page.evaluate(
             """() => {
-              const chip = document.querySelector('.cal-chip > span').getBoundingClientRect();
+              const text = document.querySelector('.cal-chip > span');
               const grid = document.querySelector('.cal-grid').getBoundingClientRect();
-              const side = document.querySelector('#cal aside');
-              const row = side.querySelector('.row');
-              const title = row.querySelector('.title');
+              const head = document.querySelector('.page-head').getBoundingClientRect();
               return {
-                chip_width: chip.width,
-                side_below_grid: side.getBoundingClientRect().top >= grid.bottom,
-                title_width: title.getBoundingClientRect().width,
-                title_cut: title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1,
-                meta: row.querySelector('.meta').textContent.trim(),
-                nums: row.querySelectorAll('.nums').length,
+                chip_width: text.getBoundingClientRect().width,
+                fills_the_page: Math.abs(grid.width - head.width) < 2,
+                cut: text.scrollHeight > text.clientHeight + 1,
               };
             }"""
         )
@@ -47,24 +41,17 @@ def _measure(seeded: Seeded, width: int) -> dict[str, Any]:
 
 
 async def _seed(seeded: Seeded) -> None:
-    await seeded.svc.add_item(
-        title=TITLE, is_task=True, due_at=datetime.now(UTC) + timedelta(days=2)
-    )
+    await seeded.svc.add_item(title=TITLE, is_task=True, due_at=datetime.now(UTC))
 
 
-async def test_at_1024_the_next_14_days_sit_under_a_full_width_grid(seeded: Seeded) -> None:
+@pytest.mark.parametrize("width", [1024, 1440])
+async def test_the_calendar_has_the_whole_width(seeded: Seeded, width: int) -> None:
     await _seed(seeded)
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _measure(seeded, 1024))
-    assert out["side_below_grid"] is True
-    assert out["chip_width"] >= 55
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _measure(seeded, width, "month"))
+    assert out["fills_the_page"] is True and out["chip_width"] >= 55, out
 
 
-async def test_at_desktop_a_next_14_days_title_uses_the_row_and_the_due_day_sits_under_it(
-    seeded: Seeded,
-) -> None:
+async def test_a_week_shows_whole_titles(seeded: Seeded) -> None:
     await _seed(seeded)
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _measure(seeded, 1440))
-    assert out["side_below_grid"] is False
-    assert out["title_width"] >= 200
-    assert out["title_cut"] is False
-    assert out["nums"] == 0 and out["meta"]
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _measure(seeded, 1280, "week"))
+    assert out["cut"] is False, out

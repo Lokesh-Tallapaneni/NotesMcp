@@ -74,3 +74,11 @@ async def test_rerunning_the_migration_numbers_an_unnumbered_item_after_the_rest
     assert (await _number(cache, "new"), await _number(cache, "old")) == (1, 2)
     await cache.upsert_item(id="next", source="local", external_id=None, title="x")
     assert await _number(cache, "next") == 3
+
+
+async def test_every_number_a_long_note_quotes_is_looked_up(cache: UnifiedCache) -> None:
+    for n in range(501):
+        await cache.upsert_item(id=f"I{n}", source="local", external_id=None, title=f"t{n}")
+    found = await cache.find_item_ids_by_number(list(range(1, 502)))
+    assert len(found) == 501
+    assert found[501] == "I500"

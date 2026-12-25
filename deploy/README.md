@@ -60,6 +60,22 @@ visitors share one rate-limit bucket (a signed-in browser and each API key still
 
 Backups: Render disks have snapshots; also copy the database off the machine with `notesmcp --backup` from a shell.
 
+Render on Postgres instead of a disk (`NOTESMCP_DATABASE_URL`, e.g. the free plan with Supabase): without a disk
+Render starts the new instance while the old one still runs and holds the database, and the new one would be
+refused, so every deploy failed while the old one was awake. Set `NOTESMCP_DATABASE_HANDOFF_WAIT_S=90` on the
+service. The old server then hands the database over: it lets writes already on their way to GitHub, Todoist or
+another source finish and record (up to 30 s), then for the 10 to 30 s the new one takes to start, saves answer
+"try again in a moment" (503 with Retry-After) while reads keep working. The old one never takes the database
+back: what it holds in memory may be older than what the new one saved meanwhile. If the new one goes away without
+the database, the old one exits with an error and Render starts the service again with the current state (a short
+restart, only when a deploy fails during the switch). Keep at least one API key: a database whose last key was revoked while the server
+ran makes the next start mint a placeholder first, which the running server refuses, so create a key in Settings
+on the running server before deploying. The first deploy after adding the setting still meets an old server without it:
+deploy that one while the instance sleeps (about 15 minutes without requests), or it fails as before.
+Without a disk, attachment files stay on the instance (`NOTESMCP_ATTACHMENTS_PATH`) while their records are in
+Postgres, so an upload is lost on the next deploy or restart; such a deployment does not keep attachments.
+`deploy/render-start.sh` checks Postgres for an API key before the first start, so a restart mints nothing; it recognises Postgres only from `NOTESMCP_DATABASE_URL` in the service environment written as `postgresql://` or `postgres://` (not from `.env` or `config.toml`), so set it there in that form.
+
 ## Connecting clients
 
 Use the HTTP MCP endpoint, not stdio, so every device shares one database.

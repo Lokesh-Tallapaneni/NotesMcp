@@ -66,7 +66,7 @@ async def test_accept_all_clears_more_than_one_batch(
             by_agent=True,
             diff={"title": ["a", "b"]},
         )
-    assert await inbox.accept_all(agg) == 5
+    assert len(await inbox.accept_all(agg)) == 5
     assert await agg.cache.count_unreviewed_changes() == 0
 
 
@@ -87,10 +87,23 @@ async def test_accept_all_up_to_a_change_leaves_newer_ones_for_review(
         for n in range(5)
     ]
     # The person saw the first four; the fifth arrived after the list loaded.
-    assert await inbox.accept_all(agg, up_to_id=ids[3]) == 4
+    assert await inbox.accept_all(agg, up_to_id=ids[3]) == ids[3::-1]
     assert await agg.cache.count_unreviewed_changes() == 1
 
 
 async def test_accept_all_refuses_a_cutoff_that_is_not_a_change_id(agg: AggregatorService) -> None:
     with pytest.raises(ValidationError):
         await inbox.accept_all(agg, up_to_id=0)
+
+
+async def test_accept_all_answers_newest_first_when_a_change_arrives_between_batches(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inbox, "MAX_REVIEW_ROWS", 2)
+    batches = iter([[5, 4], [6]])
+
+    async def accept(self: object, *, limit: int, up_to_id: int | None = None) -> list[int]:
+        return next(batches)
+
+    monkeypatch.setattr(type(agg.cache), "accept_unreviewed_changes", accept)
+    assert await inbox.accept_all(agg) == [6, 5, 4]

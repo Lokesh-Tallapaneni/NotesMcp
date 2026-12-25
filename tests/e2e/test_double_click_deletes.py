@@ -98,13 +98,15 @@ def _tag_delete_fails(seeded: Seeded) -> dict[str, Any]:
         page.request.post(f"{seeded.base_url}/api/v1/tags", data={"name": "stuck"}, headers=HDR)
         page.route(
             "**/api/v1/tags/**",
-            lambda route: route.fulfill(
-                status=503,
-                content_type="application/json",
-                body='{"code":"database_busy","message":"busy","details":{}}',
-            )
-            if route.request.method == "DELETE"
-            else route.fallback(),
+            lambda route: (
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body='{"code":"database_busy","message":"busy","details":{}}',
+                )
+                if route.request.method == "DELETE"
+                else route.fallback()
+            ),
         )
         page.goto(f"{seeded.base_url}/tags")
         button = page.locator("aside .row", has_text="#stuck is not used").get_by_role(

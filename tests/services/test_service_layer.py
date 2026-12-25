@@ -469,7 +469,7 @@ async def test_inbox_feed_checks_its_window_and_accept_all_is_zero_when_empty(
     assert isinstance(feed["items"], list) and feed["next_cursor"] is None
     with pytest.raises(ValidationError):
         await inbox.list_changes(agg, limit=10, days=10_000)
-    assert await inbox.accept_all(agg) == 0
+    assert await inbox.accept_all(agg) == []
     assert (await inbox.list_changes(agg, limit=10_000, review="pending"))["total"] == 0
     with pytest.raises(ValidationError):
         await inbox.list_changes(agg, limit=0, review="pending")

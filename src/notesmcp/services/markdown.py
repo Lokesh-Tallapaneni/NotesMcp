@@ -389,12 +389,13 @@ def render_markdown(
     tokens = _MD.parse(marked)
     _show_mentions(tokens, marks)
     _link_internal_refs(tokens)
-    if numbers:
-        _link_item_numbers(tokens, numbers)
     _demote_headings(tokens)
+    # Boxes are named from their line's text, and a [[Title #12]] is one link, before #12 is.
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
         _expand_wikilinks(tokens, wikilinks, create_missing=create_missing)
+    if numbers:
+        _link_item_numbers(tokens, numbers)
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 

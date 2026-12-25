@@ -1,4 +1,4 @@
--- Migration 0086: the search trigger re-indexes an item only when a column it holds really
+-- Migration 0088: the search trigger re-indexes an item only when a column it holds really
 -- changed (as on SQLite). A sync that only completes, snoozes or re-dates an item still names
 -- title, body and raw_payload in its upsert, and each such write rebuilt the search document.
 DROP TRIGGER IF EXISTS items_search_au ON items;

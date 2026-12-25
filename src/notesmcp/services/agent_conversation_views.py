@@ -14,7 +14,12 @@ from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.conversation_limits import ConversationLimits, read_limits
 from notesmcp.services import agent_chat_views as chats
 from notesmcp.services._agent_reads import require_group, require_managed_agent
-from notesmcp.services.agent_chat_access import Agents, MemberView, members_title
+from notesmcp.services.agent_chat_access import (
+    Agents,
+    MemberView,
+    members_title,
+    require_sees_chats,
+)
 from notesmcp.services.agent_chat_search import conversation_title
 from notesmcp.services.agent_chat_views import ChatSummary, HeldView
 from notesmcp.services.agent_conversations import can_remember
@@ -77,6 +82,8 @@ class AgentPage:
     agent: AgentRow
     conversations: list[ConversationRow]
     archived: list[ChatSummary]
+    # The conversation a new one started remembering copies, by its name; None when there is none.
+    remember_from: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +192,7 @@ def _agent_row(
 
 async def agents_view(agg: AggregatorService, sup: Supervisor | None) -> AgentsView:
     """Each agent this server runs, with how many conversations it has and runs."""
+    require_sees_chats()
     cache = agg.cache
     agents = await Agents.load(cache)
     found = await chats.list_chats(agg, sup, agents=agents, with_archived=False)
@@ -216,6 +224,7 @@ async def agents_view(agg: AggregatorService, sup: Supervisor | None) -> AgentsV
 
 async def agent_view(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentPage:
     """One agent: its conversations, the latest activity first, then the archived ones."""
+    require_sees_chats()
     cache = agg.cache
     row = await require_managed_agent(cache, agent_id)
     agents = await Agents.load(cache)
@@ -228,7 +237,24 @@ async def agent_view(agg: AggregatorService, sup: Supervisor | None, agent_id: s
         agent=_agent_row(agents.member(row.key_prefix, row.name), row, mine, live),
         conversations=[live.row(c, row.name) for c in mine],
         archived=archived,
+        remember_from=await _remember_from(agg, row, [*mine, *archived], live),
     )
+
+
+async def _remember_from(
+    agg: AggregatorService, row: StoredManagedAgent, shown: list[ChatSummary], live: _Live
+) -> str | None:
+    """The name of the conversation whose session a remembering start copies (it may be
+    archived, or a group's); None when the agent cannot copy one or has none saved."""
+    if not can_remember(row):
+        return None
+    latest = await agg.cache.agents.get_latest_chat_session(row.id)
+    if latest is None:
+        return None
+    chat = next((c for c in shown if c.id == latest.chat_id), None)
+    if chat is None:
+        chat = await chats.get_chat_summary(agg, latest.chat_id)
+    return live.row(chat, row.name).title
 
 
 def _group_row(
@@ -291,6 +317,7 @@ def _group_rows(
 
 async def groups_view(agg: AggregatorService, sup: Supervisor | None) -> GroupsView:
     """Every group, the latest activity first, then the archived ones."""
+    require_sees_chats()
     cache = agg.cache
     agents = await Agents.load(cache)
     found = await chats.list_chats(agg, sup, agents=agents)
@@ -308,6 +335,7 @@ async def groups_view(agg: AggregatorService, sup: Supervisor | None) -> GroupsV
 
 async def group_view(agg: AggregatorService, sup: Supervisor | None, group_id: str) -> GroupPage:
     """One group: its conversations, the latest activity first, then the archived ones."""
+    require_sees_chats()
     cache = agg.cache
     group = await require_group(cache, group_id)
     agents = await Agents.load(cache)

@@ -179,6 +179,7 @@
     e.preventDefault();
     var sent = NM.sourceForm.read(e.target);
     $("err").textContent = "";
+    if (sent.missing) { fail(sent.missing); return; }
     var goBtn = $("connect-go");
     goBtn.disabled = true; goBtn.textContent = "Testing…";
     NM.server.settings.connectSource(chosen, sent.values, sent.clear).then(function (r) {

@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
-SIGNED_IN = "Only people who are signed in"
+SIGNED_IN = "Everyone"
 WHAT_IT_DOES = (
     "Every page asks for your password, on this computer too. Programs here still reach the API "
     "and MCP without a key."

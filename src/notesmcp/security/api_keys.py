@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.fence import Fence
-from notesmcp.security.scope import KINDS, Actor
+from notesmcp.security.scope import KINDS, Actor, note_key_checked
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -111,24 +111,28 @@ def _now_iso() -> str:
 # for auth, hammering the Postgres pool. Keyed on sha256(secret) bytes so
 # a submitted-wrong-secret request never cache-hits a different key's
 # APIKey. One cache per database; revoke() clears it and bumps its generation, so a
-# verify() that read the row before the revoke cannot put it back afterwards.
+# verify() that read the row before the revoke cannot put it back afterwards. An entry also keeps
+# the database's ownership epoch: after a Postgres handoff and take-back the server that held the
+# database meanwhile may have revoked or narrowed the key, so the row is read again.
 _VERIFY_TTL_SECS: Final[float] = 60.0
 _VERIFY_CACHE_MAX: Final[int] = 4096
 
 
 @dataclass(slots=True)
 class _VerifyCache:
-    entries: dict[bytes, tuple[APIKey, float]] = field(default_factory=dict)
+    entries: dict[bytes, tuple[APIKey, float, int]] = field(default_factory=dict)
     generation: int = 0
 
-    def store(self, secret_hash: bytes, key: APIKey, until: float, *, generation: int) -> None:
+    def store(
+        self, secret_hash: bytes, key: APIKey, until: float, *, generation: int, epoch: int
+    ) -> None:
         if generation != self.generation:
             return
         if len(self.entries) >= _VERIFY_CACHE_MAX:
             # Approximate LRU: dicts keep insertion order, so drop the oldest half.
             for old_key in list(self.entries)[: len(self.entries) - _VERIFY_CACHE_MAX // 2]:
                 self.entries.pop(old_key, None)
-        self.entries[secret_hash] = (key, until)
+        self.entries[secret_hash] = (key, until, epoch)
 
     def clear(self) -> None:
         self.entries.clear()
@@ -259,9 +263,16 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     now_mono = time.monotonic()
     verify_cache = _verify_cache(cache)
     generation = verify_cache.generation
-    cached = verify_cache.entries.get(secret_hash)
-    if cached is not None and cached[1] > now_mono:
-        return None if cached[0].is_expired else cached[0]
+    epoch = cache.get_ownership_epoch()
+    # A server that handed its database over trusts no cached check, old or new: the replacement
+    # may revoke or narrow a key at any moment, and only the database says so.
+    fresh_only = not cache.is_writable()
+    cached = None if fresh_only else verify_cache.entries.get(secret_hash)
+    if cached is not None and cached[1] > now_mono and cached[2] == epoch:
+        if cached[0].is_expired:
+            return None
+        note_key_checked(epoch)
+        return cached[0]
 
     row = await cache.get_active_api_key(prefix)
     if row is None:
@@ -285,7 +296,11 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         # Every project it was fenced to is gone: refuse rather than fall back to no fence.
         return None
     key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
-    verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
+    if not fresh_only:
+        verify_cache.store(
+            secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
+        )
+    note_key_checked(epoch)
     return key
 
 

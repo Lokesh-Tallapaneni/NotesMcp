@@ -40,9 +40,7 @@ def _widen(seeded: Seeded) -> dict[str, Any]:
         page.set_viewport_size({"width": 1280, "height": 800})
         page.wait_for_timeout(300)
         out["peek_open"] = page.evaluate(OPEN)
-        out["side_peek"] = "no-peek" not in (
-            page.locator("#task-cols").get_attribute("class") or ""
-        )
+        out["side_peek"] = page.locator("#peek").is_visible()
         browser.close()
     return out
 

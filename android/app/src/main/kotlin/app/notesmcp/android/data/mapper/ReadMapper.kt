@@ -109,7 +109,8 @@ fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
     priority = Priority.parse(priority),
     waitingOn = waitingOn,
     holdsUp = holdsUp,
-    pending = false
+    pending = false,
+    ref = ref
 )
 
 private fun RelatedDto.toRelated() = RelatedItem(id, Markdown.plainTitle(title), done, source, statusOf(status))

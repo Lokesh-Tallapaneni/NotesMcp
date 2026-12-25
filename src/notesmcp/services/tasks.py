@@ -149,7 +149,7 @@ async def tasks_view(
         tag_names(agg, ids),
         agg.cache.get_priorities(ids),
     )
-    projects = {str(p["id"]): str(p["name"]) for p in project_rows}
+    projects = {str(p["id"]): p for p in project_rows}
     items = [
         task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
         for r in rows

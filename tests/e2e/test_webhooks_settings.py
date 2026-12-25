@@ -103,12 +103,12 @@ def _flow(server: Server, url: str) -> dict[str, object]:
         note = card.locator(".wh-note")
         note.filter(has_text="Test delivered").wait_for()
         out["note"] = note.inner_text()
-        card.get_by_role("button", name="Call log").click()
+        _pick(page, "Call log")
         out["log"] = page.locator(".wh-log").inner_text()
         _pick(page, "Turn off")
         page.locator(".toast-stack", has_text="Turned off: 127.0.0.1").wait_for()
         page.locator("[data-wh] [data-wh-more]").click()
-        out["toggle"] = page.locator("#row-menu [role=menuitem]").nth(1).inner_text()
+        out["toggle"] = page.locator("#row-menu [role=menuitem]").nth(2).inner_text()
         page.get_by_role("menuitem", name="Delete…").click()
         out["confirm"] = dialog.locator("h2").inner_text()
         dialog.get_by_role("button", name="Delete webhook").click()
@@ -178,8 +178,7 @@ def _deliveries(
             got[0][0]["X-NotesMCP-Signature"]
             == "sha256=" + hmac.new(secret.encode(), got[0][1], hashlib.sha256).hexdigest()
         )
-        card = page.locator("[data-wh]")
-        card.get_by_role("button", name="Call log").click()
+        _pick(page, "Call log")
         out["log"] = page.locator(".wh-log").inner_text()
         _pick(page, "Edit")
         for box in dialog.locator("[name=events]").all():
@@ -241,7 +240,7 @@ def _menu(server: Server, url: str) -> dict[str, object]:
         dialog.get_by_role("button", name="Add webhook").click()
         first = page.get_by_label("Signing secret", exact=True).input_value()
         card = page.locator("[data-wh]")
-        out["buttons"] = card.locator(".wh-actions button:visible").all_inner_texts()
+        out["buttons"] = card.locator(".set-ctl button:visible").all_inner_texts()
         card.get_by_role("button", name="Actions for 127.0.0.1").click()
         out["choices"] = page.locator("#row-menu [role=menuitem]").all_inner_texts()
         page.get_by_role("menuitem", name="New secret…").click()
@@ -263,8 +262,8 @@ async def test_webhook_actions_sit_in_a_menu_and_a_new_secret_asks_first(
 ) -> None:
     url, _got = receiver
     out = await asyncio.to_thread(_in_browser_thread, lambda: _menu(server, url))
-    assert out["buttons"] == ["Send test", "Call log", ""]
-    assert out["choices"] == ["Edit", "Turn off", "New secret…", "Delete…"]
+    assert out["buttons"] == ["Send test", ""]
+    assert out["choices"] == ["Call log", "Edit", "Turn off", "New secret…", "Delete…"]
     assert out["question"] == "Make a new signing secret for 127.0.0.1?"
     assert out["kept"] is True
     assert out["changed"] is True
