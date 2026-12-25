@@ -146,6 +146,18 @@ Whatever proxy you use, it must:
             proxy_cache off;
             proxy_read_timeout 3600s;
         }
+        # The agents' message channel (notesmcp agent listen and channel) is a WebSocket: pass the
+        # upgrade through and keep the idle connection open.
+        location /api/v1/messages/ws {
+            proxy_pass http://127.0.0.1:8765;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_read_timeout 3600s;
+        }
     }
     ```
 
