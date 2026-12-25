@@ -8660,7 +8660,7 @@ body[data-page="settings"] .auto-msg {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 8px 12px;
   margin: 4px 0;
   max-height: 160px;

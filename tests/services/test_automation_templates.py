@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -16,7 +17,7 @@ from notesmcp.services.automation_templates import (
     TemplateEngine,
     fill_secrets,
     mask_secrets,
-    secrets_named,
+    new_mark,
 )
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
@@ -83,22 +84,31 @@ def test_output_stops_at_the_cap_while_it_is_produced() -> None:
 
 
 def test_secrets_render_as_markers_and_are_filled_only_at_send_time() -> None:
+    mark = new_mark()
     body = render(
         '{"chat": "{{ secrets.chat_id }}", "t": {{ item.title | tojson }}}',
         secrets=["chat_id"],
+        mark=mark,
     )
-    assert "123" not in body and secrets_named(body) == ["chat_id"]
-    assert mask_secrets(body).startswith('{"chat": "{{ secrets.chat_id }}"')
-    filled = fill_secrets(body, {"chat_id": 'a"b'}, json_string=True)
+    assert "123" not in body and mark in body
+    assert mask_secrets(body, mark=mark).startswith('{"chat": "{{ secrets.chat_id }}"')
+    filled = fill_secrets(body, {"chat_id": 'a"b'}, mark=mark, json_string=True)
     assert json.loads(filled) == {"chat": 'a"b', "t": "Pay *rent*"}
+
+
+def test_only_markers_with_the_renders_own_mark_are_filled() -> None:
+    mark, other = new_mark(), new_mark()
+    spelled = f"__NOTESMCP_SECRET_{other}_token__ __NOTESMCP_SECRET_token__"
+    assert fill_secrets(spelled, {"token": "real"}, mark=mark) == spelled
 
 
 def test_a_secret_the_channel_does_not_keep_is_refused() -> None:
     with pytest.raises(ValidationError) as err:
-        render("{{ secrets.token }}", secrets=["chat_id"])
+        render("{{ secrets.token }}", secrets=["chat_id"], mark=new_mark())
     assert "token" in err.value.reason
+    mark = new_mark()
     with pytest.raises(ValidationError):
-        fill_secrets("__NOTESMCP_SECRET_gone__", {})
+        fill_secrets(f"__NOTESMCP_SECRET_{mark}_gone__", {}, mark=mark)
 
 
 def test_the_filters() -> None:
@@ -112,10 +122,85 @@ def test_the_filters() -> None:
 
 
 def test_an_expression_condition() -> None:
-    assert ENGINE.matches("'money' in item.tags and who.kind == 'agent'", CONTEXT, field="x")
-    assert not ENGINE.matches("item.missing", CONTEXT, field="x")
+    assert ENGINE.matches_now("'money' in item.tags and who.kind == 'agent'", CONTEXT, field="x")
+    assert not ENGINE.matches_now("item.missing", CONTEXT, field="x")
     with pytest.raises(ValidationError):
         ENGINE.check_expression("item.title ==", field="conditions.expression")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{% for a in range(1000) %}{% for b in range(1000) %}{% for c in range(1000) %}"
+        "{% endfor %}{% endfor %}{% endfor %}",
+        "{% set s = 'x' * 1000 %}{% for a in s %}{% for b in s %}{% for c in s %}"
+        "{% endfor %}{% endfor %}{% endfor %}",
+        "{{ ''.ljust(2000000000) }}",
+        "{{ 'x' | center(2000000000) }}",
+        "{{ '{:>999999999}'.format(1) }}",
+        "{{ '{:{w}}'.format(1, w=999999999) }}",
+        "{{ '%999999999d' % 1 }}",
+        "{{ '%*d' % (999999999, 1) }}",
+        "{{ ((9 ** 100) ** 100) ** 100 }}",
+        "{% set a = 'x' * 60000 %}{% set b = a ~ a ~ a ~ a %}{% set c = b ~ b ~ b ~ b %}"
+        "{% set d = c ~ c ~ c ~ c %}{{ d | length }}",
+        "{% set a = 'x' * 60000 %}{% set b %}{{ a }}{{ a }}{{ a }}{{ a }}{% endset %}"
+        "{% set c %}{{ b }}{{ b }}{{ b }}{{ b }}{% endset %}"
+        "{% set d %}{{ c }}{{ c }}{{ c }}{{ c }}{% endset %}{{ d | length }}",
+        "{{ ('x' * 1000) | replace('x', 'y' * 2000) }}",
+        "{{ ('x' * 1000).replace('x', 'y' * 2000) }}",
+        "{{ ['x' * 60000] * 1000 }}",
+        "{{ (('a\\n' * 30000) | indent(1000)) | length }}",
+    ],
+    ids=[
+        "nested range loops",
+        "nested string loops",
+        "ljust width",
+        "center width",
+        "format width",
+        "nested format width",
+        "percent width",
+        "percent star",
+        "huge int",
+        "concat chain",
+        "block set chain",
+        "replace filter",
+        "replace method",
+        "list repeat",
+        "indent",
+    ],
+)
+def test_a_template_cannot_tie_up_the_server(text: str) -> None:
+    started = time.monotonic()
+    with pytest.raises(ValidationError):
+        render(text)
+    assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(
+    "expression", ["((9 ** 100) ** 100) ** 100 > 0", "1 / 0", "item.title.ljust(999999999)"]
+)
+def test_a_condition_that_fails_is_a_validation_error_in_its_budget(expression: str) -> None:
+    started = time.monotonic()
+    with pytest.raises(ValidationError):
+        ENGINE.matches_now(expression, CONTEXT, field="conditions.expression")
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("text", ["[" * 60_000, "*" * 60_000, "*a" * 30_000, "[x](" * 15_000])
+def test_markdown_to_text_stays_fast_on_hostile_text(text: str) -> None:
+    started = time.monotonic()
+    ENGINE.render_now("{{ body | markdown_to_text | length }}", {"body": text}, field="m")
+    assert time.monotonic() - started < 1
+
+
+def test_ordinary_templates_still_render() -> None:
+    text = (
+        "{% for t in item.tags %}#{{ t }} {% endfor %}{{ item.title ~ '!' }} "
+        "{{ '{:>5}'.format('ab') }}|{{ '%03d' % 7 }}|{{ 'a,b' | replace(',', ' & ') }}|"
+        "{{ ['x', 'y'] | join('-') }}|{% set s %}{{ who.name }}{% endset %}{{ s }}"
+    )
+    assert render(text) == "#money Pay *rent*!    ab|007|a & b|x-y|Sam"
 
 
 async def test_rendering_runs_off_the_event_loop() -> None:

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.e2e
 
 GROUPS = {
     "Account": ["Profile", "Appearance", "Reminders"],
-    "Connections": ["Sources", "MCP server", "Webhooks"],
+    "Connections": ["Sources", "MCP server", "Automations", "Webhooks"],
     "Security": ["Sign-in", "Network", "API keys", "Master key"],
     "System": ["Agents", "Data"],
 }

@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS automations (
     channel_id  TEXT NOT NULL REFERENCES automation_channels (id) ON DELETE CASCADE,
     per_minute  INTEGER NOT NULL DEFAULT 20,
     cursor      BIGINT NOT NULL DEFAULT 0,
+    disabled_reason TEXT,
     created_by  TEXT NOT NULL,
     updated_by  TEXT NOT NULL,
     created_at  TEXT NOT NULL,
@@ -61,3 +62,5 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_automation_runs_due ON automation_runs (status, next_at);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_automation ON automation_runs (automation_id, id);
+-- The burst count reads one automation's runs of the last minute.
+CREATE INDEX IF NOT EXISTS idx_automation_runs_queued ON automation_runs (automation_id, queued_at);

@@ -41,6 +41,7 @@
   }
   function stateOf(a) {
     if (a.enabled) return ["done", "On"];
+    if (a.disabled_reason) return ["waiting", "Off: " + a.disabled_reason];
     return a.updated_by.indexOf("agent:") === 0 ? ["waiting", "Draft by " + a.updated_by.slice(6) + " · turn it on to start"] : ["placeholder", "Off"];
   }
 
@@ -128,6 +129,8 @@
      Preview / Backtest that render real events here without sending anything. */
   function openAutomation(a) {
     var dlg = dialog(), c = (a && a.conditions) || {}, chosen = a ? a.events : ["item.completed"];
+    var shown = { projects: (c.projects || []).length <= 1, tags_any: 1, who: (c.who || []).indexOf("system") < 0, kind: 1, assignee: 1, expression: 1 };
+    var kept = Object.keys(c).filter(function (k) { return !shown[k]; });
     var groups = {};
     data.catalog.triggers.forEach(function (t) { (groups[t.group] = groups[t.group] || []).push(t); });
     var events = Object.keys(groups).map(function (g) {
@@ -148,7 +151,9 @@
       '<div class="hstack wrap"><span class="meta">Done by</span>' + who + "</div>" +
       '<div class="hstack wrap"><select class="field" name="kind" aria-label="Kind">' + option("", "Tasks and notes", !c.kind) + option("task", "Tasks only", c.kind === "task") + option("note", "Notes only", c.kind === "note") + "</select>" +
       '<select class="field" name="assignee" aria-label="Assignee">' + option("", "Anyone", !c.assignee) + option("me", "Assigned to me", c.assignee === "me") + option("set", "Assigned", c.assignee === "set") + option("none", "Unassigned", c.assignee === "none") + "</select></div>" +
-      '<label class="s-fae00db"><span>And this is true (optional)</span><input class="field mono" name="expression" value="' + NM.esc(c.expression || "") + '" placeholder="item.priority == &quot;high&quot;"></label></fieldset>' +
+      '<label class="s-fae00db"><span>And this is true (optional)</span><input class="field mono" name="expression" value="' + NM.esc(c.expression || "") + '" placeholder="item.priority == &quot;high&quot;"></label>' +
+      // Conditions an agent set that this form has no control for stay as they are.
+      (kept.length ? '<p class="meta">Also kept as set: ' + NM.esc(kept.map(function (k) { return k.replace(/_/g, " "); }).join(", ")) + ".</p>" : "") + "</fieldset>" +
       '<fieldset><legend class="s-22f4c29">Then send</legend>' +
       '<label class="s-fae00db"><span>Through</span><select class="field" name="channel">' + data.channels.items.map(function (ch) { return option(NM.esc(ch.id), NM.esc(ch.name), a && a.channel_id === ch.id); }).join("") + "</select></label>" +
       '<label class="s-fae00db"><span>Message</span><textarea class="field mono" name="message" rows="4" required>' + NM.esc(a ? a.message : "✅ {{ who.name }} completed {{ item.title }}{% if item.project %} in {{ item.project }}{% endif %}\n{{ item.url }}") + "</textarea></label>" +
@@ -174,12 +179,18 @@
   }
 
   function formBody(form) {
-    var el = form.elements, conditions = {};
+    var el = form.elements, id = form.getAttribute("data-id"), before = id ? automation(id).conditions : {};
+    // Start from what is saved: a condition the form does not show (several projects, tags_all,
+    // changed_fields, sources, "system") is kept, never dropped by a save.
+    var conditions = Object.assign({}, before);
+    ["tags_any", "who", "kind", "assignee", "expression"].forEach(function (k) { delete conditions[k]; });
+    if ((before.projects || []).length <= 1) delete conditions.projects;
+    if ((before.who || []).indexOf("system") >= 0) conditions.who = ["system"];
     var tags = el.tags.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
     var who = Array.prototype.map.call(form.querySelectorAll("[name=who]:checked"), function (i) { return i.value; });
-    if (el.project.value) conditions.projects = [el.project.value];
+    if (el.project.value && !conditions.projects) conditions.projects = [el.project.value];
     if (tags.length) conditions.tags_any = tags;
-    if (who.length) conditions.who = who;
+    if (who.length) conditions.who = (conditions.who || []).concat(who);
     if (el.kind.value) conditions.kind = el.kind.value;
     if (el.assignee.value) conditions.assignee = el.assignee.value;
     if (el.expression.value.trim()) conditions.expression = el.expression.value.trim();
@@ -332,7 +343,7 @@
     }
     if (btn.matches("[data-auto-toggle]")) {
       btn.disabled = true;
-      A().setEnabled(a.id, !a.enabled).then(function (r) {
+      A().setEnabled(a.id, !a.enabled, a.updated_at).then(function (r) {
         return reload().then(function () {
           NM.toast((r.enabled ? "Turned on: " : "Turned off: ") + r.name, function () { return A().setEnabled(a.id, a.enabled).then(reload); });
         });

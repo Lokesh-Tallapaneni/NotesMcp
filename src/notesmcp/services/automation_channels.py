@@ -12,11 +12,12 @@ import re
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.outbound_webhooks import SendResult, send_request, signature
 from notesmcp.cache.automations import StoredChannel
+from notesmcp.core.automation_events import TemplateValues
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
@@ -25,6 +26,7 @@ from notesmcp.services.automation_templates import (
     SECRET_NAME,
     TemplateEngine,
     fill_secrets,
+    new_mark,
 )
 
 MAX_CHANNELS: Final[int] = 20
@@ -38,12 +40,28 @@ CONTENT_TYPES: Final[tuple[str, ...]] = (
     "application/x-www-form-urlencoded",
 )
 _HEADER_NAME: Final = re.compile(r"^[A-Za-z0-9-]{1,64}$")
-# Headers a channel may not set: the sender owns them.
-_RESERVED: Final = frozenset({"host", "content-length", "accept-encoding", "x-notesmcp-signature"})
+# Headers a channel may not set: the sender owns them, and hop-by-hop ones would change how the
+# request itself travels.
+_RESERVED: Final = frozenset({
+    "host", "content-length", "accept-encoding", "x-notesmcp-signature", "x-notesmcp-delivery",
+    "user-agent", "transfer-encoding", "connection", "te", "trailer", "upgrade", "keep-alive",
+    "proxy-authorization", "proxy-connection",
+})  # fmt: skip
 _PRIVATE_HINT: Final[str] = (
     "That address is on this computer or its network. To send to a receiver you run yourself, "
     "start NotesMCP with NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1."
 )
+
+
+class RenderedRequest(TypedDict):
+    """A channel's request as a run stores it: secrets are markers carrying ``mark``."""
+
+    method: str
+    url: str
+    headers: dict[str, str]
+    content_type: str
+    body: str
+    mark: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,30 +152,40 @@ def engine(agg: AggregatorService) -> TemplateEngine:
     return TemplateEngine(agg.local_day.zone, agg.local_day.now)
 
 
-def sample_context(agg: AggregatorService, message: str) -> dict[str, Any]:
-    """What a test or a preview renders a channel with when no real event is at hand."""
+def _values(agg: AggregatorService, message: str, *, event: str, label: str,
+            title: str) -> TemplateValues:  # fmt: skip
     from notesmcp.services.automation_context import server_url
 
     base = server_url(agg)
     now = agg.local_day.now().isoformat()
     return {
         "message": message,
-        "event": {"name": "test", "label": "Test", "at": now, "at_text": now[:16]},
+        "event": {"name": event, "label": label, "at": now, "at_text": now[:16]},
         "who": {"name": "NotesMCP", "kind": "system"},
         # Every field a real item has, so a template valid for events is valid here too.
         "item": {
             **dict.fromkeys(_ITEM_TEXT_FIELDS, ""),
-            "title": "A test from NotesMCP",
-            "url": base,
-            "kind": "task",
+            "title": title,
+            "url": base if title else "",
+            "kind": "task" if title else "",
             "done": False,
             "project_id": None,
             "tags": [],
-            "source": "local",
+            "source": "local" if title else "",
         },
         "change": {"fields": [], "before": {}, "after": {}},
         "server": {"url": base},
     }
+
+
+def sample_context(agg: AggregatorService, message: str) -> TemplateValues:
+    """What a test or a preview renders a channel with when no real event is at hand."""
+    return _values(agg, message, event="test", label="Test", title="A test from NotesMCP")
+
+
+def folded_context(agg: AggregatorService, message: str, count: int) -> TemplateValues:
+    """What an "and N more" run renders a channel with: event ``folded``, no item."""
+    return _values(agg, message, event="folded", label=f"…and {count} more", title="")
 
 
 async def secret_values(agg: AggregatorService, channel: StoredChannel) -> dict[str, str]:
@@ -172,32 +200,32 @@ async def secret_values(agg: AggregatorService, channel: StoredChannel) -> dict[
 
 async def render_request(
     agg: AggregatorService, channel: StoredChannel, values: Mapping[str, Any]
-) -> dict[str, Any]:
-    """The channel's request for ``values`` (which include ``message``), with secret markers:
-    what a run stores and a preview shows."""
+) -> RenderedRequest:
+    """The channel's request for ``values`` (which include ``message``), with secret markers
+    carrying a mark made for this render: what a run stores and a preview shows."""
     eng = engine(agg)
     names = channel.secret_names
+    mark = new_mark()
     headers = {
-        name: await eng.render(text, values, secrets=names, field=f"headers.{name}")
+        name: await eng.render(text, values, secrets=names, mark=mark, field=f"headers.{name}")
         for name, text in channel.headers.items()
     }
-    return {
-        "method": channel.method,
-        "url": (await eng.render(channel.url, values, secrets=names, field="url")).strip(),
-        "headers": headers,
-        "content_type": channel.content_type,
-        "body": await eng.render(channel.body, values, secrets=names, field="body"),
-    }
+    url = await eng.render(channel.url, values, secrets=names, mark=mark, field="url")
+    body = await eng.render(channel.body, values, secrets=names, mark=mark, field="body")
+    return RenderedRequest(method=channel.method, url=url.strip(), headers=headers,
+                           content_type=channel.content_type, body=body, mark=mark)  # fmt: skip
 
 
 def built_request(
     request: Mapping[str, Any], values: Mapping[str, str], *, sign: bool
 ) -> tuple[str, str, dict[str, str], bytes]:
-    """A stored request with its secrets put in, ready to send: method, URL, headers, body."""
+    """A stored request with its secrets put in, ready to send: method, URL, headers, body. Only
+    markers with the request's own mark are filled, never one that arrived in an item's text."""
     json_body = request["content_type"] == "application/json"
-    url = fill_secrets(request["url"], values)
-    headers = {k: fill_secrets(v, values) for k, v in request["headers"].items()}
-    body = fill_secrets(request["body"], values, json_string=json_body).encode()
+    mark = str(request.get("mark") or "")
+    url = fill_secrets(request["url"], values, mark=mark)
+    headers = {k: fill_secrets(v, values, mark=mark) for k, v in request["headers"].items()}
+    body = fill_secrets(request["body"], values, mark=mark, json_string=json_body).encode()
     if json_body and body.strip():
         try:
             json.loads(body)
@@ -362,7 +390,7 @@ async def save_channel(
     stored = await secret_values(agg, channel) if old else {}
     values = {**stored, **{k: v for k, v in given.items() if v}}
     request = await render_request(agg, channel, sample_context(agg, "check"))
-    await _checked_url(agg, fill_secrets(request["url"], values))
+    await _checked_url(agg, fill_secrets(request["url"], values, mark=request["mark"]))
     new_signing = None
     async with agg.cache.transaction():
         if not old and len(await agg.cache.automations.list_channels()) >= MAX_CHANNELS:
@@ -433,10 +461,12 @@ def presets() -> list[dict[str, Any]]:
 __all__ = [
     "PRESETS",
     "ChannelView",
+    "RenderedRequest",
     "built_request",
     "channel_names",
     "delete_channel",
     "engine",
+    "folded_context",
     "list_channels",
     "presets",
     "render_request",

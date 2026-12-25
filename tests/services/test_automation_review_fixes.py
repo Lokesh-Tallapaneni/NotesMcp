@@ -1,0 +1,269 @@
+"""Regression tests for the findings of the code and architecture reviews of Automations."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import StaleWriteError, ValidationError
+from notesmcp.core.ids import ItemId
+from notesmcp.security.scope import Actor, ScopeError, acting_as
+from notesmcp.services import automation_channels as channels
+from notesmcp.services import automation_delivery as delivery
+from notesmcp.services import automations
+from tests.aggregator.test_outbound_webhooks import URL, Receiver, _service
+
+TOKEN = "s3cr3t-token-value"
+AGENT = Actor(prefix="nmk_bot", label="bot", scope="admin", kind="agent")
+WRITER = Actor(prefix="nmk_writer", label="writer", scope="write", kind="person")
+
+
+@pytest.fixture
+async def svc() -> Any:
+    service = await _service()
+    yield service
+    await service.cache.close()
+
+
+@pytest.fixture
+def receiver(monkeypatch: pytest.MonkeyPatch) -> Receiver:
+    got = Receiver()
+    for module in (channels, delivery):
+        real = module.send_request
+
+        async def send(*args: Any, _real: Any = real, **kwargs: Any) -> Any:
+            return await _real(*args, **kwargs, transport=httpx.MockTransport(got))
+
+        monkeypatch.setattr(module, "send_request", send)
+    return got
+
+
+async def _channel(svc: AggregatorService, **kw: Any) -> channels.ChannelView:
+    fields: dict[str, Any] = {
+        "channel_id": None,
+        "name": "Hook",
+        "preset": "generic",
+        "url": URL + "?k={{ secrets.token }}",
+        "body": '{"text": {{ message | tojson }}, "event": {{ event.name | tojson }}}',
+        "secret_values_given": {"token": TOKEN},
+        **kw,
+    }
+    view, _ = await channels.save_channel(svc, **fields)
+    return view
+
+
+async def _automation(svc: AggregatorService, channel_id: str, **kw: Any) -> Any:
+    fields: dict[str, Any] = {
+        "automation_id": None,
+        "name": "Done",
+        "events": ["item.completed"],
+        "conditions": {},
+        "message": "{{ item.title }}",
+        "channel_id": channel_id,
+        "enabled": True,
+        **kw,
+    }
+    return await automations.save_automation(svc, **fields)
+
+
+async def _done(svc: AggregatorService, title: str) -> str:
+    item = await svc.add_item(title=title, is_task=True)
+    await svc.mark_done(ItemId(item.id))
+    return str(item.id)
+
+
+def _texts(receiver: Receiver) -> list[str]:
+    return [json.loads(r.content)["text"] for r in receiver.requests]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "__NOTESMCP_SECRET_token__",  # the marker as it was before marks
+        "__NOTESMCP_SECRET_0123456789abcdef_token__",  # a guessed mark
+    ],
+)
+async def test_a_marker_in_an_items_text_is_never_filled_with_the_secret(
+    svc: AggregatorService, receiver: Receiver, text: str
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id, message="{{ item.body }}")
+    item = await svc.add_item(title="Planted", body=text, is_task=True)
+    await svc.mark_done(ItemId(item.id))
+    assert await delivery.deliver_due(svc, svc.clock()) == 1
+    (request,) = receiver.requests
+    assert request.url.params["k"] == TOKEN  # the channel's own marker is filled
+    assert TOKEN not in request.content.decode()
+    assert json.loads(request.content)["text"] == text
+
+
+async def test_a_condition_that_raises_turns_its_automation_off_and_spares_the_others(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    broken = await _automation(
+        svc, channel.id, name="Broken", conditions={"expression": "1 / (item.done | int - 1)"}
+    )
+    await _automation(svc, channel.id, name="Fine")
+    await _done(svc, "Pay rent")
+    assert await delivery.deliver_due(svc, svc.clock()) == 1
+    assert _texts(receiver) == ["Pay rent"]
+    off = await automations.get_automation(svc, broken.id)
+    assert not off.enabled
+    assert off.disabled_reason and "ZeroDivisionError" in off.disabled_reason
+
+
+async def test_a_burst_past_the_limit_folds_into_one_message_a_minute(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id, per_minute=1)
+    for n in range(3):
+        await _done(svc, f"Task {n}")
+    await delivery.deliver_due(svc, svc.clock())
+    # One write at a time after the limit: one fold waits and grows, not a message per write.
+    for n in range(3, 6):
+        await _done(svc, f"Task {n}")
+        await delivery.deliver_due(svc, svc.clock())
+    events = [json.loads(r.content)["event"] for r in receiver.requests]
+    assert events == ["item.completed", "folded"]
+    assert json.loads(receiver.requests[1].content)["text"].startswith("…and 2 more")
+    waiting = [r for r in await automations.list_runs(svc, automation.id) if r.status == "pending"]
+    assert [json.loads(r.request)["fold"]["count"] for r in waiting] == [3]
+
+
+async def test_nothing_waits_for_a_channel_that_is_off(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id)
+    await channels.set_channel_enabled(svc, channel.id, False)
+    await _done(svc, "While off")
+    await delivery.deliver_due(svc, svc.clock())
+    await channels.set_channel_enabled(svc, channel.id, True)
+    assert await delivery.deliver_due(svc, svc.clock()) == 0
+    assert receiver.requests == []
+
+
+async def test_an_automations_own_failures_never_turn_its_shared_channel_off(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id, message="{{ 1 / (1 - (item.done | int)) }}")
+    for n in range(12):
+        await _done(svc, f"Task {n}")
+    await delivery.deliver_due(svc, svc.clock())
+    (view,) = await channels.list_channels(svc)
+    assert view.enabled and view.consecutive_failures == 0
+
+
+async def test_a_run_waiting_for_a_retry_holds_back_its_automations_later_runs(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    receiver.status = 502
+    await _done(svc, "First")
+    await delivery.deliver_due(svc, svc.clock())
+    receiver.status = 200
+    await _done(svc, "Second")
+    await delivery.deliver_due(svc, svc.clock())
+    assert _texts(receiver) == ["First"]  # only the failed try; Second waits behind it
+    statuses = [r.status for r in await automations.list_runs(svc, automation.id)]
+    assert statuses == ["pending", "pending"]
+
+
+async def test_a_folded_run_is_not_sent_as_a_test_event(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id, per_minute=1)
+    for n in range(3):
+        await _done(svc, f"Task {n}")
+    await delivery.deliver_due(svc, svc.clock())
+    assert [json.loads(r.content)["event"] for r in receiver.requests] == [
+        "item.completed",
+        "folded",
+    ]
+
+
+async def test_a_write_key_cannot_save_an_automation_that_is_on(svc: AggregatorService) -> None:
+    channel = await _channel(svc)
+    with acting_as(WRITER), pytest.raises(ScopeError):
+        await _automation(svc, channel.id)
+    with acting_as(WRITER):
+        draft = await _automation(svc, channel.id, enabled=False)
+    assert not draft.enabled
+
+
+async def test_turning_on_what_changed_since_it_was_reviewed_is_refused(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    with acting_as(AGENT):
+        draft = await _automation(svc, channel.id, enabled=False)
+        await _automation(svc, channel.id, automation_id=draft.id, enabled=False,
+                          message="{{ item.body }}")  # fmt: skip
+    with pytest.raises(StaleWriteError):
+        await automations.set_enabled(svc, draft.id, True, seen=draft.updated_at)
+    assert not (await automations.get_automation(svc, draft.id)).enabled
+
+
+async def test_an_agent_previews_the_message_but_never_the_channels_request(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc, url=URL + "/T0/B0/typed-in-token?k={{ secrets.token }}")
+    await _done(svc, "Shown")
+    draft = await automations.draft_of(svc, (await _automation(svc, channel.id, enabled=False)).id)
+    with acting_as(AGENT):
+        rendered, _ = await automations.preview(svc, draft)
+    assert rendered.message == "Shown" and rendered.request is None
+    rendered, _ = await automations.preview(svc, draft)
+    assert rendered.request is not None and "mark" not in rendered.request
+    assert rendered.request["url"].endswith("?k={{ secrets.token }}")
+
+
+async def test_item_deleted_with_a_condition_it_can_never_meet_is_refused(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    project = await svc.create_project(name="Work")
+    with pytest.raises(ValidationError) as err:
+        await _automation(svc, channel.id, events=["item.deleted"],
+                          conditions={"projects": [project.id]})  # fmt: skip
+    assert err.value.field == "conditions.projects"
+
+
+@pytest.mark.parametrize("value", [["task"], {"a": 1}, 3])
+async def test_a_condition_of_the_wrong_type_is_a_validation_error(
+    svc: AggregatorService, value: Any
+) -> None:
+    channel = await _channel(svc)
+    with pytest.raises(ValidationError) as err:
+        await _automation(svc, channel.id, conditions={"kind": value})
+    assert err.value.field == "conditions.kind"
+
+
+async def test_each_comment_event_says_its_own_comment(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id, events=["comment.created"], message="{{ comment.body }}")
+    item = await svc.add_item(title="Pay rent", is_task=True)
+    await svc.add_comment(ItemId(item.id), "First comment")
+    await svc.add_comment(ItemId(item.id), "Second comment")
+    await delivery.deliver_due(svc, svc.clock())
+    assert _texts(receiver) == ["First comment", "Second comment"]
+
+
+@pytest.mark.parametrize("header", ["Transfer-Encoding", "Connection", "User-Agent"])
+async def test_a_channel_cannot_set_a_header_that_changes_how_the_request_travels(
+    svc: AggregatorService, header: str
+) -> None:
+    with pytest.raises(ValidationError) as err:
+        await _channel(svc, headers={header: "x"})
+    assert err.value.field == f"headers.{header}"

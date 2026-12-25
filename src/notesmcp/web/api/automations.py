@@ -13,12 +13,10 @@ from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.core.automation_events import TRIGGERS, fields_for
 from notesmcp.core.errors import ValidationError
 from notesmcp.services import automation_channels as channels
 from notesmcp.services import automations as service
 from notesmcp.services.automations import AutomationView, Rendered
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import (
@@ -50,27 +48,6 @@ from notesmcp.web.schemas import (
 router = APIRouter(prefix="/automations", tags=["automations"])
 _PERSON = needs_person("manage automations")
 
-_CONDITIONS = {
-    "projects": "project ids; their sub-projects count too",
-    "tags_any": "tag names; the item has at least one",
-    "tags_all": "tag names; the item has every one",
-    "who": 'who made the change: any of "person", "agent", "source", "system"',
-    "sources": "source names: local, github, notion, todoist…",
-    "kind": '"task" or "note"',
-    "assignee": '"set", "none" or "me"',
-    "changed_fields": "for item.updated: any of title, body, due_at, project_id, done…",
-    "expression": "a Jinja expression over the same fields, true to send",
-}
-_FILTERS = {
-    "date(fmt)": "a time in the server's zone, strftime format (default: Fri 25 Dec 15:32)",
-    "ago": "a time as '3 hours ago' or 'in 2 days'",
-    "markdown_to_text": "Markdown as plain text (links as their text)",
-    "escape_html": "text safe inside HTML (Telegram parse_mode HTML)",
-    "escape_markdown": "text safe inside Telegram MarkdownV2",
-    "tojson": "a value as JSON, the way to put text in a JSON body",
-    "truncate(n)": "cut to n characters",
-}
-
 
 def _automation(view: AutomationView) -> AutomationResponse:
     return AutomationResponse(**{**asdict(view), "events": list(view.events)})
@@ -97,18 +74,7 @@ def _channel(view: channels.ChannelView) -> AutomationChannelResponse:
     ),
 )
 async def automation_catalog(agg: Agg) -> AutomationCatalogResponse:
-    triggers = [
-        {**asdict(t), "fields": [asdict(f) for f in fields_for([t.name])]} for t in TRIGGERS
-    ]
-    return AutomationCatalogResponse.model_validate(
-        {
-            "triggers": triggers,
-            "conditions": _CONDITIONS,
-            "channels": await channels.channel_names(agg),
-            "presets": channels.presets(),
-            "filters": _FILTERS,
-        }
-    )
+    return AutomationCatalogResponse.model_validate(asdict(await service.catalog(agg)))
 
 
 @router.get(
@@ -124,19 +90,10 @@ async def automation_catalog(agg: Agg) -> AutomationCatalogResponse:
 async def find_automations(
     agg: Agg, automation_id: str | None = None, limit: int = 20, cursor: str | None = None
 ) -> AutomationsResponse:
-    views = (
-        [await service.get_automation(agg, automation_id)]
-        if automation_id
-        else await service.list_automations(agg)
+    page = await service.page_automations(
+        agg, automation_id=automation_id, limit=limit, cursor=cursor
     )
-    size = clip_limit(limit, service.MAX_AUTOMATIONS)
-    page = paged_window(views, cursor, size, query_fingerprint("automations", automation_id))
-    return AutomationsResponse(
-        items=[_automation(v) for v in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
-    )
+    return AutomationsResponse.paged(page, items=[_automation(v) for v in page.window])
 
 
 @router.post(
@@ -231,10 +188,15 @@ async def try_automation(
 
 @router.patch("/{automation_id}", dependencies=[needs_scope("admin"), _PERSON])
 async def automation_set_enabled(
-    agg: Agg, automation_id: str, enabled: Annotated[RequiredFlag, Body(embed=True)]
+    agg: Agg,
+    automation_id: str,
+    enabled: Annotated[RequiredFlag, Body(embed=True)],
+    updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AutomationResponse:
-    """Turn an automation on (it sends what happens from now on) or off."""
-    return _automation(await service.set_enabled(agg, automation_id, enabled))
+    """Turn an automation on (it sends what happens from now on) or off. ``updated_at`` is the
+    version you reviewed: one changed since (by an agent) answers 409 instead."""
+    view = await service.set_enabled(agg, automation_id, enabled, seen=updated_at)
+    return _automation(view)
 
 
 @router.delete("/{automation_id}", dependencies=[needs_scope("write")], status_code=204)

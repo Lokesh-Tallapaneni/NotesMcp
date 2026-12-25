@@ -22,6 +22,8 @@ CAPPED = {
     "/api/v1/saved-views",
     "/api/v1/webhooks/outbound",
     "/api/v1/webhooks/outbound/{webhook_id}/attempts",
+    "/api/v1/automations/channels",
+    "/api/v1/automations/{automation_id}/runs",
     "/api/v1/projects/{project_id}/people",
     "/api/v1/agents",
     "/api/v1/agents/runtimes",

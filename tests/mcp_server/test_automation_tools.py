@@ -53,7 +53,7 @@ async def test_an_agent_drafts_backtests_and_saves_an_automation_a_person_turns_
     assert live.enabled
 
 
-async def test_a_preview_over_mcp_masks_the_channels_secrets() -> None:
+async def test_an_agents_preview_over_mcp_shows_the_message_but_no_request() -> None:
     svc, server, _ = await _setup()
     channel, _ = await channels.save_channel(
         svc,
@@ -71,6 +71,5 @@ async def test_a_preview_over_mcp_masks_the_channels_secrets() -> None:
             message="{{ item.title }}", channel_id=channel.id,
         )  # fmt: skip
     assert tried["real_event"] is True and tried["preview"]["message"] == "Shown"
-    assert (
-        "hush-hush" not in str(tried) and "{{ secrets.key }}" in tried["preview"]["request"]["url"]
-    )
+    # An agent sees the message, never the channel's request (a person's token may be typed in).
+    assert "hush-hush" not in str(tried) and tried["preview"]["request"] is None

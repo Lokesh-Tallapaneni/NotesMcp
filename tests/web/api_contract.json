@@ -1818,13 +1818,15 @@
     "path:automation_id*"
    ],
    "body": [
-    "enabled*"
+    "enabled*",
+    "updated_at"
    ],
    "response": [
     "channel_id",
     "channel_name",
     "conditions",
     "created_by",
+    "disabled_reason",
     "enabled",
     "events",
     "id",
@@ -2470,6 +2472,7 @@
     "channel_name",
     "conditions",
     "created_by",
+    "disabled_reason",
     "enabled",
     "events",
     "id",

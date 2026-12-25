@@ -66,6 +66,8 @@ class AutomationResponse(WireModel):
     created_by: str
     updated_by: str
     updated_at: str
+    # Why it went off on its own (a condition that cannot be checked); None otherwise.
+    disabled_reason: str | None
 
 
 class AutomationsResponse(PageFields):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -215,10 +215,11 @@ async def test_a_refused_send_is_retried_a_minute_later(
     channel = await _channel(svc)
     automation = await _automation(svc, channel.id)
     await _done(svc, "Retry me")
-    now = svc.clock()
-    await delivery.deliver_due(svc, now)
+    await delivery.deliver_due(svc, svc.clock())
     (run,) = await automations.list_runs(svc, automation.id)
-    assert run.status == "pending" and run.next_at == (now + timedelta(minutes=1)).isoformat()
+    # A minute after the try that failed.
+    tried = datetime.fromisoformat(str(run.at))
+    assert run.status == "pending" and run.next_at == (tried + timedelta(minutes=1)).isoformat()
 
 
 async def test_a_backtest_counts_and_renders_past_events_and_sends_nothing(

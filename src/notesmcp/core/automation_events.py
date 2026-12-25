@@ -9,10 +9,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from notesmcp.core.change_log import webhook_event
 from notesmcp.core.errors import ValidationError
+
+
+class TemplateValues(TypedDict, total=False):
+    """What a message or a channel's request is rendered over; each part is the catalog's fields."""
+
+    event: dict[str, Any]
+    who: dict[str, str]
+    item: dict[str, Any]
+    change: dict[str, Any]
+    server: dict[str, str]
+    comment: dict[str, Any]
+    message: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,9 +63,9 @@ _ITEM_FIELDS: Final[tuple[TemplateField, ...]] = (
     TemplateField(
         "item.body", "the item's text (Markdown); use | truncate(300)", "Due on the 1st…"
     ),
-    TemplateField("item.source", "where the item lives: local, github, notion, todoist…", "local"),
+    TemplateField("item.source", "the source it lives in, as Settings › Sources names it", "local"),  # noqa: RUF001
     TemplateField(
-        "item.source_url", "the item's page at its source, or empty", "https://github.com/…"
+        "item.source_url", "the item's page at its source, or empty", "https://example.com/42"
     ),
 )
 _CHANGE_FIELDS: Final[tuple[TemplateField, ...]] = (
@@ -77,7 +89,11 @@ _COMMON_FIELDS: Final[tuple[TemplateField, ...]] = (
     TemplateField("server.url", "this server's address", "https://notes.example"),
 )
 _COMMENT_FIELDS: Final[tuple[TemplateField, ...]] = (
-    TemplateField("comment.body", "the comment's text", "Done, paid by card."),
+    TemplateField(
+        "comment.body",
+        "the comment's text (empty for a comment on a synced item: its source keeps it)",
+        "Done, paid by card.",
+    ),
 )
 
 TRIGGERS: Final[tuple[Trigger, ...]] = (
@@ -165,7 +181,7 @@ def checked_conditions(raw: Mapping[str, Any]) -> dict[str, Any]:
         value = raw.get(name)
         if value in (None, "", "anyone"):
             continue
-        if value not in allowed:
+        if not isinstance(value, str) or value not in allowed:
             raise ValidationError(field=f"conditions.{name}", reason=f"one of {sorted(allowed)}")
         out[name] = value
     expression = raw.get("expression")
@@ -177,6 +193,18 @@ def checked_conditions(raw: Mapping[str, Any]) -> dict[str, Any]:
             )
         out["expression"] = expression.strip()
     return out
+
+
+# What is left of an item deleted for good is its id: these conditions can never hold for it.
+_NEED_THE_ITEM: Final = ("projects", "tags_any", "tags_all", "sources", "kind", "assignee")
+
+
+def deleted_item_conflict(events: Sequence[str], conditions: Mapping[str, Any]) -> str | None:
+    """The condition that "Item deleted" could never meet, if both are chosen (as webhooks, a
+    deletion reaches only automations that do not narrow by project, tag, source or kind)."""
+    if "item.deleted" not in events:
+        return None
+    return next((name for name in _NEED_THE_ITEM if conditions.get(name)), None)
 
 
 def passes_simple(
@@ -225,8 +253,10 @@ __all__ = [
     "TRIGGERS",
     "TRIGGER_NAMES",
     "TemplateField",
+    "TemplateValues",
     "Trigger",
     "checked_conditions",
+    "deleted_item_conflict",
     "events_of_change",
     "fields_for",
     "passes_simple",

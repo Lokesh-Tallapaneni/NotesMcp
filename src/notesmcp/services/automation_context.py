@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.automation_events import events_of_change, trigger_label
+from notesmcp.core.automation_events import TemplateValues, events_of_change, trigger_label
 from notesmcp.core.change_log import actor_kind
 from notesmcp.core.paths import item_page_url
 from notesmcp.core.wikilinks import plain_title
@@ -29,7 +29,7 @@ class EventContext:
     event: str
     item_id: str | None
     project_id: str | None
-    values: dict[str, Any]
+    values: TemplateValues
 
 
 def server_url(agg: AggregatorService) -> str:
@@ -37,7 +37,9 @@ def server_url(agg: AggregatorService) -> str:
     settings = agg.settings
     if settings.public_url:
         return settings.public_url.rstrip("/")
-    return f"http://{settings.web_host}:{settings.web_port}"
+    # A server listening on every address has no address of its own: name this computer.
+    host = "127.0.0.1" if settings.web_host in {"0.0.0.0", "::", ""} else settings.web_host
+    return f"http://{host}:{settings.web_port}"
 
 
 def _text(when: object, agg: AggregatorService) -> str:
@@ -113,10 +115,14 @@ async def contexts_for(
     tags = await cache.get_tag_names_for_items(ids)
     priorities = await cache.get_priorities(ids)
     projects = {str(p["id"]): p for p in await cache.list_project_rows()}
-    comments: dict[str, str] = {}
-    for item_id in {str(c["item_id"]) for c, e, _ in found if e == "comment.created"}:
-        newest = await cache.list_kept_comments("item", item_id, limit=1)
-        comments[item_id] = newest[0].body if newest else ""
+    # The comment each event is about: the newest at or before its change, not the item's newest
+    # now (a later comment, or a backtest over old events, would show the wrong one). A synced
+    # item's comments are kept by its source, so theirs read empty.
+    comments: dict[tuple[str, str], str] = {}
+    for item_id, at in {(str(c["item_id"]), str(c["at"])) for c, e, _ in found
+                        if e == "comment.created"}:  # fmt: skip
+        then = await cache.list_kept_comments("item", item_id, limit=1, before=(at, "\uffff"))
+        comments[(item_id, at)] = then[0].body if then else ""
     base = server_url(agg)
     out: list[EventContext] = []
     for change, event, diff in found:
@@ -130,7 +136,7 @@ async def contexts_for(
             base=base,
             agg=agg,
         )
-        values: dict[str, Any] = {
+        values: TemplateValues = {
             "event": {
                 "name": event,
                 "label": trigger_label(event),
@@ -143,7 +149,7 @@ async def contexts_for(
             "server": {"url": base},
         }
         if event == "comment.created":
-            values["comment"] = {"body": comments.get(item_id, "")}
+            values["comment"] = {"body": comments.get((item_id, str(change["at"])), "")}
         out.append(EventContext(int(change["id"]), event, item_id, item.get("project_id"), values))
     return out
 

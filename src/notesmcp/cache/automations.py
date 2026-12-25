@@ -2,8 +2,8 @@
 
 A channel is where a message goes (a person's URL, headers and body templates; its secrets are
 credentials). An automation reads the change log after its cursor and queues a run per matching
-event; a run is both the delivery queue and the automation's history. Sending, rendering and
-matching live in ``aggregator.automations`` and ``services.automations``.
+event; a run is both the delivery queue and the automation's history. Matching, rendering and
+sending live in ``services.automations`` and ``services.automation_delivery``.
 """
 
 from __future__ import annotations
@@ -61,6 +61,7 @@ class StoredAutomation:
     updated_by: str
     created_at: str
     updated_at: str
+    disabled_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,8 @@ class NewRun:
     event: str
     item_id: str | None
     request: str
+    # When it may first be sent (default: now); a fold waits for the end of its minute.
+    next_at: datetime | None = None
 
 
 def _channel(row: Any) -> StoredChannel:
@@ -129,6 +132,7 @@ def _automation(row: Any) -> StoredAutomation:
         updated_by=str(row["updated_by"]),
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        disabled_reason=row["disabled_reason"],
     )
 
 
@@ -230,13 +234,40 @@ class AutomationStore(CacheRepository):
             "channel_id = excluded.channel_id, per_minute = excluded.per_minute, "
             "updated_by = excluded.updated_by, updated_at = excluded.updated_at, "
             "cursor = CASE WHEN excluded.enabled = 1 AND automations.enabled = 0 "
-            "THEN excluded.cursor ELSE automations.cursor END, enabled = excluded.enabled",
+            "THEN excluded.cursor ELSE automations.cursor END, enabled = excluded.enabled, "
+            "disabled_reason = CASE WHEN excluded.enabled = 1 THEN NULL "
+            "ELSE automations.disabled_reason END",
             (automation.id, automation.name, int(automation.enabled),
              json.dumps(list(automation.events)), json.dumps(automation.conditions),
              automation.message, automation.channel_id, automation.per_minute,
              automation.created_by, automation.updated_by, automation.created_at,
              automation.updated_at),
         )  # fmt: skip
+
+    @writes
+    async def set_automation_enabled(
+        self, automation_id: str, enabled: bool, *, seen: str | None, by: str, at: str
+    ) -> bool:
+        """Turn one on (from the end of the log; its reason is cleared) or off. With ``seen``, only
+        while its ``updated_at`` is still that: a person turns on what they reviewed, not a draft
+        changed since. False when it changed (or is gone)."""
+        return await self._db.execute(
+            "UPDATE automations SET enabled = ?, updated_by = ?, updated_at = ?, "
+            "cursor = CASE WHEN ? = 1 AND enabled = 0 "
+            "THEN (SELECT COALESCE(MAX(id), 0) FROM item_changes) ELSE cursor END, "
+            "disabled_reason = CASE WHEN ? = 1 THEN NULL ELSE disabled_reason END "
+            "WHERE id = ? AND (? IS NULL OR updated_at = ?)",
+            (int(enabled), by, at, int(enabled), int(enabled), automation_id, seen, seen),
+        ) > 0  # fmt: skip
+
+    @writes
+    async def mark_automation_failed(self, automation_id: str, reason: str, *, at: str) -> None:
+        """Turn an automation off because it cannot run, saying why (Settings shows it)."""
+        await self._db.execute(
+            "UPDATE automations SET enabled = 0, disabled_reason = ?, updated_at = ? "
+            "WHERE id = ? AND enabled = 1",
+            (reason[:500], at, automation_id),
+        )
 
     @writes
     async def delete_automation(self, automation_id: str) -> bool:
@@ -256,9 +287,11 @@ class AutomationStore(CacheRepository):
         read_to: int,
         runs: list[NewRun],
         at: datetime,
+        grow: tuple[int, str] | None = None,
     ) -> bool:
-        """Queue ``runs`` and move the cursor as one step, only while the cursor is still
-        ``read_from``: two passes never queue the same change twice."""
+        """Queue ``runs`` (and give the open fold run ``grow[0]`` the request ``grow[1]``) and move
+        the cursor as one step, only while the cursor is still ``read_from``: two passes never
+        queue the same change twice."""
         db = self._db
         moved = await db.execute(
             "UPDATE automations SET cursor = ? WHERE id = ? AND cursor = ? AND enabled = 1",
@@ -266,13 +299,29 @@ class AutomationStore(CacheRepository):
         )
         if moved == 0:
             return False
+        if grow is not None:
+            await db.execute(
+                "UPDATE automation_runs SET request = ? WHERE id = ? AND status = 'pending' "
+                "AND attempt = 0",
+                (grow[1], grow[0]),
+            )
         await db.executemany(
             "INSERT INTO automation_runs (automation_id, channel_id, delivery_id, event, item_id, "
             "request, next_at, status, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
             [(automation_id, channel_id, r.delivery_id, r.event, r.item_id, r.request,
-              at.isoformat(), at.isoformat()) for r in runs],
+              (r.next_at or at).isoformat(), at.isoformat()) for r in runs],
         )  # fmt: skip
         return True
+
+    async def get_latest_fold(self, automation_id: str, since: datetime) -> StoredRun | None:
+        """The automation's newest "and N more" run queued since ``since``, if any."""
+        async with self._db.query(
+            "SELECT * FROM automation_runs WHERE automation_id = ? AND event = 'folded' "
+            "AND queued_at >= ? ORDER BY id DESC LIMIT 1",
+            (automation_id, since.isoformat()),
+        ) as cur:
+            row = await cur.fetchone()
+        return _run(row) if row is not None else None
 
     async def count_runs_since(self, automation_id: str, since: datetime) -> int:
         """Runs queued for ``automation_id`` since ``since``: its burst so far."""
@@ -284,14 +333,18 @@ class AutomationStore(CacheRepository):
         return int(row[0]) if row else 0
 
     async def list_due_runs(self, now: datetime, *, limit: int) -> list[StoredRun]:
-        """Pending runs whose time has come, of enabled automations and channels, oldest first."""
+        """Pending runs whose time has come, of enabled automations and channels, oldest first.
+        A run waits while an earlier one of its automation waits for a retry, so one
+        automation's messages arrive in the order their events happened."""
         async with self._db.query(
             "SELECT r.* FROM automation_runs r "
             "JOIN automations a ON a.id = r.automation_id "
             "JOIN automation_channels c ON c.id = r.channel_id "
             "WHERE r.status = 'pending' AND r.next_at <= ? AND a.enabled = 1 AND c.enabled = 1 "
+            "AND NOT EXISTS (SELECT 1 FROM automation_runs e WHERE e.automation_id = "
+            "r.automation_id AND e.status = 'pending' AND e.id < r.id AND e.next_at > ?) "
             "ORDER BY r.id LIMIT ?",
-            (now.isoformat(), limit),
+            (now.isoformat(), now.isoformat(), limit),
         ) as cur:
             return [_run(r) async for r in cur]
 
@@ -314,9 +367,11 @@ class AutomationStore(CacheRepository):
         at: datetime,
         retry_at: datetime | None,
         failure: str | None,
+        channel_failed: bool = True,
     ) -> bool:
         """Store one try's outcome over the run as it was read (a stale one is dropped). Returns
-        True when this failure turned the channel off."""
+        True when this failure turned the channel off. ``channel_failed`` False is a failure of
+        the automation itself (its template, a removed secret): the channel is not counted."""
         db = self._db
         status = "sent" if failure is None else ("pending" if retry_at is not None else "failed")
         stored = await db.execute(
@@ -326,7 +381,7 @@ class AutomationStore(CacheRepository):
             (status, code, excerpt, failure, duration_ms, at.isoformat(),
              (retry_at or at).isoformat(), run.id, run.attempt),
         )  # fmt: skip
-        if not stored:
+        if not stored or (failure is not None and not channel_failed):
             return False
         if failure is None:
             await db.execute(

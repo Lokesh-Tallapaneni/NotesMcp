@@ -113,7 +113,7 @@ def _phone_list(server: Server) -> dict[str, Any]:
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
         rows = page.get_by_role("navigation", name="Settings sections").get_by_role("button")
-        expect(rows).to_have_count(12)
+        expect(rows).to_have_count(13)
         expect(page.locator("#tab-network .tab-value")).to_have_text("This computer")
         out["wraps"] = page.evaluate(
             "[...document.querySelectorAll('#tabs .tab')].some(t => t.getBoundingClientRect().height > 60)"

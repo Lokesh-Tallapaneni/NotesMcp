@@ -85,7 +85,7 @@
       list: function () { return allPages("/automations", {}, 50); },
       save: function (body) { return post("/automations", body); },
       tryIt: function (body) { return post("/automations/try", body); },
-      setEnabled: function (id, enabled) { return send("PATCH", "/automations/" + enc(id), { enabled: !!enabled }); },
+      setEnabled: function (id, enabled, updatedAt) { return send("PATCH", "/automations/" + enc(id), { enabled: !!enabled, updated_at: updatedAt || null }); },
       remove: function (id) { return send("DELETE", "/automations/" + enc(id)); },
       runs: function (id) { return get("/automations/" + enc(id) + "/runs"); },
       describe: function (agentId, text) { return post("/automations/describe", { agent_id: agentId, text: text }); },
