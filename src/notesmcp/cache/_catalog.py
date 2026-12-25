@@ -110,8 +110,7 @@ class CatalogMixin(CacheHost):
         roots = list(dict.fromkeys(ids))
         found: dict[str, set[str]] = {root: set() for root in roots}
         for part in chunks(roots):
-            # Every root walked in one query, each row carrying the root it came from. UNION
-            # (not UNION ALL) ends the walk on a parent cycle already in the data.
+            # Every root in one walk, each row naming its root; UNION ends a parent cycle's walk.
             async with self._db.query(
                 "WITH RECURSIVE sub(root, id) AS ("
                 f" SELECT id, id FROM projects WHERE id IN ({', '.join('?' for _ in part)}) UNION"
@@ -152,12 +151,11 @@ class CatalogMixin(CacheHost):
         An existing tag keeps its id: rewriting it would orphan every item already linked to the
         old id, and two writers creating the same new tag at once would each link a different id.
         """
-        db = self._db
-        await db.execute(
+        await self._db.execute(
             "INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
             (id, name),
         )
-        async with db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
+        async with self._db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         if row is None:
             raise AdapterError(backend="cache", message=f"tag {name!r} not visible after insert")
