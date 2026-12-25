@@ -38,9 +38,12 @@ postgres = ["psycopg[binary]>=3.2"]
 desktop = ["pywebview>=6.0", "pystray>=0.19", "Pillow>=10.0", "velopack>=0.0.1"]
 # Freezing the desktop app (scripts/release.py build).
 build = ["notesmcp[desktop]", "pyinstaller>=6.10"]
+# The documentation site (mkdocs.yml, documentation/): `uv run --extra docs mkdocs serve`.
+docs = ["mkdocs-material>=9.5,<10"]
 dev = [
     "notesmcp[postgres]",
     "notesmcp[desktop]",
+    "notesmcp[docs]",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-cov>=5.0",

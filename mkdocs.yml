@@ -1,0 +1,157 @@
+site_name: NotesMCP
+site_description: One place for your tasks and notes from every source, for you and your AI agents.
+docs_dir: documentation
+site_dir: build/site
+strict: true
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+# No repo_url or edit_uri while the repository is private: readers would get a dead link, and
+# Material would call the GitHub API on every page. Add them back if the repository goes public.
+
+theme:
+  name: material
+  language: en
+  # The app's own mark (src/notesmcp/web/static/favicon.svg).
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  # No Google Fonts: the app's own Inter and JetBrains Mono are self-hosted in assets/brand.css.
+  font: false
+  features:
+    # navigation.instant needs site_url (the hosted address); add both together when the site
+    # is published. Without site_url it does nothing, so it is left out.
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+extra_css:
+  - assets/brand.css
+
+# Mermaid is served from this site (Material then skips loading it from unpkg.com).
+extra_javascript:
+  - assets/vendor/mermaid-11.17.2.min.js
+
+hooks:
+  - documentation/_hooks/reference.py
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets:
+      # Includes (CHANGELOG.md) resolve from the repo root wherever mkdocs is run from.
+      base_path: [!relative $config_dir]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+exclude_docs: |
+  _hooks/
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Install: getting-started/install.md
+      - First run: getting-started/first-run.md
+      - Connect an AI client: getting-started/connect-ai.md
+      - The phone app: getting-started/phone.md
+  - Using NotesMCP:
+      - guide/index.md
+      - Tasks and notes: guide/tasks-notes.md
+      - Projects and tags: guide/projects-tags.md
+      - Planning your day: guide/planning.md
+      - Search: guide/search.md
+      - Reviewing agent changes: guide/review.md
+      - Records: guide/records.md
+      - Automations: guide/automations.md
+      - Webhooks: guide/webhooks.md
+      - Export and your data: guide/export.md
+  - Sources:
+      - sources/index.md
+      - Local: sources/local.md
+      - GitHub: sources/github.md
+      - Todoist: sources/todoist.md
+      - Notion: sources/notion.md
+      - Azure DevOps: sources/azure-devops.md
+      - File feeds: sources/file-feeds.md
+  - AI clients:
+      - ai/index.md
+      - Claude Code: ai/claude-code.md
+      - Claude Desktop: ai/claude-desktop.md
+      - Other MCP clients: ai/other-clients.md
+      - API keys and scopes: ai/api-keys.md
+  - Agents:
+      - agents/index.md
+      - Conversations and groups: agents/conversations.md
+      - Permissions and asks: agents/permissions.md
+      - Runtimes: agents/runtimes.md
+  - Deploy:
+      - deploy/index.md
+      - Docker: deploy/docker.md
+      - Render and Supabase: deploy/render-supabase.md
+      - Reaching your server: deploy/network.md
+      - Database: deploy/database.md
+      - Backups and upgrades: deploy/backups-upgrades.md
+      - Security checklist: deploy/security.md
+  - Reference:
+      - reference/index.md
+      - Settings: reference/settings.md
+      - Command line: reference/cli.md
+      - MCP tools: reference/mcp-tools.md
+      - REST API: reference/rest-api.md
+      - Sources: reference/sources.md
+      - Error codes: reference/errors.md
+  - Develop:
+      - develop/index.md
+      - Architecture: develop/architecture.md
+      - Adding a source: develop/adding-a-source.md
+      - Adding an agent runtime: develop/adding-a-runtime.md
+      - Hooks and scheduled jobs: develop/hooks-jobs.md
+      - Testing: develop/testing.md
+  - Release notes: release-notes.md

@@ -1,0 +1,130 @@
+/* NotesMCP brand for the docs: the app's own fonts (self-hosted, copied from
+   src/notesmcp/web/static/fonts with their OFL licences) and its colour tokens
+   (src/notesmcp/web/static/ds.css), so the site reads as NotesMCP and loads nothing
+   from another site. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/inter-latin-v20.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/inter-latin-ext-v20.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("fonts/jetbrainsmono-latin-v24.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("fonts/jetbrainsmono-latin-ext-v24.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --md-text-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+/* Light: the app's ink header on its pale background, links in its accent blue. */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #171717;
+  --md-primary-fg-color--light: #525252;
+  --md-primary-fg-color--dark: #000000;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.7);
+  --md-accent-fg-color: #2850bd;
+  --md-accent-fg-color--transparent: #e8eefb;
+  --md-default-bg-color: #fafafa;
+  --md-default-fg-color: #171717;
+  --md-default-fg-color--light: #525252;
+  --md-default-fg-color--lighter: #a1a1a8;
+  --md-default-fg-color--lightest: #e4e4e7;
+  --md-typeset-color: #171717;
+  --md-typeset-a-color: #2f5bd3;
+  --md-code-bg-color: #f4f4f5;
+  --md-footer-bg-color: #171717;
+}
+
+/* Dark: the app's dark surfaces and its lighter accent. */
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #19191b;
+  --md-primary-fg-color--light: #a4a4a8;
+  --md-primary-fg-color--dark: #141415;
+  --md-primary-bg-color: #ededed;
+  --md-primary-bg-color--light: rgba(237, 237, 237, 0.7);
+  --md-accent-fg-color: #92aff5;
+  --md-accent-fg-color--transparent: #1e2640;
+  --md-default-bg-color: #141415;
+  --md-default-fg-color: #ededed;
+  --md-default-fg-color--light: #a4a4a8;
+  --md-default-fg-color--lighter: #55555c;
+  --md-default-fg-color--lightest: #2a2a2d;
+  --md-typeset-color: #ededed;
+  --md-typeset-a-color: #7a9cf0;
+  --md-code-bg-color: #19191b;
+  --md-footer-bg-color: #19191b;
+}
+[data-md-color-scheme="slate"] .md-header {
+  border-bottom: 1px solid #2a2a2d;
+}
+
+/* Headings in the app's weight and ink, not Material's thin grey. */
+.md-typeset h1 {
+  font-weight: 650;
+  color: var(--md-typeset-color);
+  letter-spacing: -0.01em;
+}
+.md-typeset h2,
+.md-typeset h3 {
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+/* Home page path cards: the whole card is the link target, with a hover lift. */
+.md-typeset .grid.cards > ul > li {
+  position: relative;
+  border-radius: 10px;
+  transition: border-color 125ms, box-shadow 125ms;
+}
+.md-typeset .grid.cards > ul > li:has(a) a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+@media (hover: hover) {
+  .md-typeset .grid.cards > ul > li:hover {
+    border-color: var(--md-typeset-a-color);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset .grid.cards > ul > li {
+    transition: none;
+  }
+}
+
+/* The mark is a dark rounded square: on the dark header a faint ring keeps its shape. */
+.md-header__button.md-logo img {
+  border-radius: 22%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
