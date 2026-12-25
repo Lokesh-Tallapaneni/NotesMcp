@@ -72,3 +72,23 @@ async def test_a_cancelled_caller_does_not_cut_the_body_hooks_of_a_committed_wri
     with pytest.raises(asyncio.CancelledError):
         await creating
     assert finished == [True]
+
+
+async def test_links_parsed_from_an_older_body_never_replace_the_current_ones(
+    svc: AggregatorService,
+) -> None:
+    """Hooks now run after the commit, outside the writer: edit A's slow parse can finish after
+    edit B's hook, and stored A's links over B's. Links are kept only for the current body."""
+    x = await svc.add_item(title="Alpha target")
+    y = await svc.add_item(title="Beta target")
+    note = await svc.add_item(title="Note", body="see [[Alpha target]]")
+    await svc.update_item(note.id, body="see [[Beta target]]")
+
+    async def targets() -> set[str]:
+        return {link["to_item_id"] for link in await svc.cache.list_links_from(str(note.id))}
+
+    assert await targets() == {str(y.id)}
+    # The first edit's hook, finishing late with the body it was given.
+    await svc._writes.refresh_wikilinks(str(note.id), "see [[Alpha target]]")
+    assert await targets() == {str(y.id)}, "a stale body's links replaced the current ones"
+    assert str(x.id) not in await targets()

@@ -424,7 +424,7 @@ async def find_records_of(
         )
         stored, more = fetched[:size], len(fetched) > size
         names = list(fields) if fields else list(definition.shown_fields())
-        await reader.prefetch_references(definition, stored, [*names, *include])
+        await reader.prefetch_references(definition, stored, names, expanded=include)
         rows = []
         for record in stored:
             row = await reader.compact(definition, record, names)

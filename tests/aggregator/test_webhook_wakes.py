@@ -102,3 +102,27 @@ async def test_a_job_wake_does_not_push_back_the_next_full_pass() -> None:
     finally:
         await ticker.stop()
         await service.cache.close()
+
+
+async def test_a_process_without_the_background_work_waits_a_whole_interval() -> None:
+    """A stdio session beside --web never runs a full pass, so its wait came out as zero and the
+    loop spun on a whole core (code review of #241)."""
+    service = await _service(background_sync_interval_secs=1)
+    service.cache.claim_background_work = lambda: False  # type: ignore[method-assign]
+    ticks = 0
+    ticker = BackgroundSync(service=service)
+    real = ticker._start_tick
+
+    def counting() -> Any:
+        nonlocal ticks
+        ticks += 1
+        return real()
+
+    ticker._start_tick = counting  # type: ignore[method-assign]
+    ticker.start()
+    try:
+        await asyncio.sleep(0.5)
+        assert ticks == 1, f"{ticks} ticks in half an interval"
+    finally:
+        await ticker.stop()
+        await service.cache.close()

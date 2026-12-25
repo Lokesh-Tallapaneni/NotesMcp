@@ -197,3 +197,20 @@ async def test_a_planned_overdue_task_past_the_slice_is_counted_once(
     assert str(planned_only.id) in ids
     assert len(ids) == shown + 1
     assert closed["slipped_total"] == shown + 2
+
+
+async def test_an_old_overdue_task_planned_for_tomorrow_is_still_set_for_tomorrow(
+    agg: AggregatorService,
+) -> None:
+    """Keeping it out of slipped also dropped it from tomorrow (code review of #241)."""
+    day = agg.local_day
+    for n in range(today.ACT_NOW_OVERDUE_SHOWN):
+        due = day.start_of(day.today() - timedelta(days=1))
+        await agg.add_item(title=f"Recent {n}", is_task=True, due_at=due)
+    oldest = await agg.add_item(
+        title="Oldest", is_task=True, due_at=day.start_of(day.today() - timedelta(days=90))
+    )
+    await agg.cache.set_plan(str(oldest.id), (day.today() + timedelta(days=1)).isoformat())
+    closed = await today.close_the_day(agg)
+    assert str(oldest.id) in [t["id"] for t in closed["tomorrow"]]
+    assert str(oldest.id) not in [s["id"] for s in closed["slipped"]]
