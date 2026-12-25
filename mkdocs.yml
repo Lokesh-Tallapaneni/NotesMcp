@@ -14,6 +14,9 @@ edit_uri: edit/main/documentation/
 theme:
   name: material
   language: en
+  # The app's own mark (src/notesmcp/web/static/favicon.svg).
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   features:
     - navigation.instant
     - navigation.tracking

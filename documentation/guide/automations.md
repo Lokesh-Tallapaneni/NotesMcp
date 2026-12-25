@@ -14,7 +14,7 @@ flowchart LR
     O -- yes --> M[Render the message]
     M --> R{Over the per-minute limit?}
     R -- no --> S[Send through the channel]
-    R -- yes --> F[Fold into one "…and N more" message]
+    R -- yes --> F["Fold into one …and N more message"]
     F --> S
 ```
 
