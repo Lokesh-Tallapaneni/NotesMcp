@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from collections.abc import AsyncIterator, Mapping
@@ -293,10 +294,12 @@ class _Checked:
     """What reading a type's records under a new definition found, kept without the rows."""
 
     filled: dict[str, str]
+    # Records in which a renamed field held a value.
+    moved: list[str]
     broken: dict[str, list[dict[str, Any]]]
     keys: dict[str, str | None] | None
-    # Records holding a value in each field this edit removes.
-    removed: Counter[str]
+    # The records holding a value in each field this edit removes.
+    removed: dict[str, list[str]]
     refs: list[tuple[str, str, str]]
     # The references a returning field brings back, as (field, path, target).
     returned: list[tuple[FieldDef, str, str]]
@@ -317,7 +320,13 @@ async def _check_records(
     ``old`` is the definition before, already under the new names."""
     model = compile_record_model(type_def)
     checked = _Checked(
-        filled={}, broken={}, keys={} if rekey else None, removed=Counter(), refs=[], returned=[]
+        filled={},
+        moved=[],
+        broken={},
+        keys={} if rekey else None,
+        removed={},
+        refs=[],
+        returned=[],
     )
     known = {f.name for f in old.fields}
     # A renamed field may only take a name of another that moves too, or one no record uses.
@@ -332,8 +341,11 @@ async def _check_records(
                 if name not in renames and record["data"].get(name) is not None
             )
             stored = _rename_values(record["data"], renames)
+            if stored != record["data"]:
+                checked.moved.append(rid)
             _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
-            checked.removed.update(hidden_paths(type_def.fields, removed))
+            for path in hidden_paths(type_def.fields, removed):
+                checked.removed.setdefault(path, []).append(rid)
             if removed_values == "delete":
                 stored = without_hidden(type_def.fields, stored, removed)
             shown, hidden = split_hidden(type_def.fields, stored)
@@ -363,6 +375,12 @@ async def _check_records(
             "name, or add that field back and remove it with its values first",
         )
     return checked
+
+
+def _removal_id(removed: Mapping[str, list[str]]) -> str:
+    """Names the values an edit removes, to tell whether they are still the ones reviewed."""
+    held = sorted((field, sorted(ids)) for field, ids in removed.items())
+    return hashlib.sha256(json.dumps(held).encode()).hexdigest()[:16]
 
 
 async def _refuse_lost_references(
@@ -429,14 +447,16 @@ async def edit_type(
     confirm_breaking: bool = False,
     renames: Mapping[str, str] | None = None,
     removed_values: RemovedValues | None = None,
+    reviewed_removal: str | None = None,
     expected_version: int | None = None,
 ) -> dict[str, Any]:
     """Replace a type's definition. A breaking edit that affects records needs confirmation.
 
     ``renames`` (old name to new) moves the stored values along; without it a new name is a new
     field. Removing a field that holds values needs ``removed_values``: "keep" hides them until a
-    field of that name returns, "delete" drops them. ``expected_version`` refuses an edit made
-    from an older version of the type.
+    field of that name returns, "delete" drops them. ``reviewed_removal``, from the refusal that
+    asked, asks again when other records hold such values by now. ``expected_version`` refuses an
+    edit made from an older version of the type.
 
     Every record is read and checked outside the write block, so other writes never wait on
     it; the block then writes only if neither the type nor its records changed meanwhile, and
@@ -450,6 +470,7 @@ async def edit_type(
             confirm_breaking=confirm_breaking,
             renames=renames or {},
             removed_values=removed_values,
+            reviewed_removal=reviewed_removal,
             expected_version=expected_version,
         )
         async with agg.cache.transaction():
@@ -471,6 +492,7 @@ class _EditPlan:
     project_id: str
     summary: str
     filled: dict[str, str]
+    moved: list[str]
     rekey: dict[str, str | None] | None
     # None: no rule changed, so the stored violations still hold and move to the new version.
     broken: dict[str, list[dict[str, Any]]] | None
@@ -491,6 +513,7 @@ async def _plan_edit(
     confirm_breaking: bool,
     renames: Mapping[str, str],
     removed_values: RemovedValues | None,
+    reviewed_removal: str | None,
     expected_version: int | None,
 ) -> _EditPlan:
     # The stamp first: a write after it, even during the reads below, makes the edit stale.
@@ -515,7 +538,7 @@ async def _plan_edit(
     summary = "; ".join([*moved, *(sentence for _, sentence in changes)]) or "No changes"
     if not moved and old.fields == type_def.fields and not rekey and old.mode == type_def.mode:
         # A purpose or summary edit changes no record's data, key or validity: nothing to read.
-        return _EditPlan(stamp, str(row["project_id"]), summary, {}, None, None, None, [])
+        return _EditPlan(stamp, str(row["project_id"]), summary, {}, [], None, None, None, [])
     checked = await _check_records(
         agg,
         type_id,
@@ -526,13 +549,19 @@ async def _plan_edit(
         rekey=rekey,
     )
     await _refuse_lost_references(agg, str(row["project_id"]), checked.returned)
-    removed = {} if removed_values is not None else dict(checked.removed)
+    reviewed = removed_values is not None and (
+        removed_values == "keep"
+        or reviewed_removal is None
+        or reviewed_removal == _removal_id(checked.removed)
+    )
+    removed = {} if reviewed else checked.removed
     _check_edit_allowed(old, type_def, breaking, len(checked.broken), confirm_breaking, removed)
     return _EditPlan(
         stamp=stamp,
         project_id=str(row["project_id"]),
         summary=summary,
         filled=checked.filled,
+        moved=checked.moved,
         rekey=checked.keys,
         broken=checked.broken,
         refs=(
@@ -557,7 +586,7 @@ async def _apply_edit(
         author=author,
     )
     if plan.filled:
-        await agg.cache.records.update_record_data(plan.filled)
+        await agg.cache.records.update_record_data(plan.filled, plan.moved)
     if plan.rekey is not None:
         await agg.cache.records.rekey_records(type_id, plan.rekey)
     if plan.refs is not None:
@@ -577,10 +606,10 @@ def _check_edit_allowed(
     breaking: list[str],
     affected: int,
     confirmed: bool,
-    removed: Mapping[str, int],
+    removed: Mapping[str, list[str]],
 ) -> None:
     """Refuse an edit that would break records unless it is confirmed or the type only reports,
-    and one that removes fields holding values (``removed``: field to records) with no choice."""
+    and one that removes fields holding values (``removed``: field to record ids) with no choice."""
     listed = "; ".join(breaking)
     if affected and breaking and new.mode == "enforce":
         raise ConflictError(
@@ -590,13 +619,17 @@ def _check_edit_allowed(
     breaks = affected if breaking and not confirmed else 0
     if breaks or removed:
         parts = [f"this edit would break {breaks} record(s) ({listed}); confirm to apply it"]
-        held = ", ".join(f"{field} ({n} record(s))" for field, n in removed.items())
-        values = f"removed fields hold values: {held}; send removed_values keep (hidden) or delete"
+        held = ", ".join(f"{field} ({len(ids)} record(s))" for field, ids in removed.items())
+        values = (
+            f"removed fields hold values: {held}; send removed_values keep (hidden), or delete "
+            "with the reviewed_removal given here"
+        )
         raise ConfirmRequiredError(
             "; ".join((parts if breaks else []) + ([values] if removed else [])),
             details={
                 "affected": breaks,
-                "removed": [{"field": f, "records": n} for f, n in removed.items()],
+                "removed": [{"field": f, "records": len(ids)} for f, ids in removed.items()],
+                "reviewed_removal": _removal_id(removed) if removed else None,
             },
         )
     # Also when nothing in the edit is breaking: a returning field brings its kept values back.

@@ -673,3 +673,42 @@ async def test_a_session_that_ends_over_an_open_update_offers_sign_in_there(worl
         return [opened.value.url.split("?")[0], page.locator("#ud-body").input_value()]
 
     assert await _run(world, go) == [f"{world.base_url}/settings/login", "Two deals slipped"]
+
+
+async def test_values_added_after_the_question_are_asked_about_before_deleting(
+    world: World,
+) -> None:
+    type_id, _ = await _deal(world, {"title": "Acme", "amount": 5})
+    loop = asyncio.get_running_loop()
+
+    async def another() -> None:
+        data = {"title": "Beta", "amount": 7}
+        await records.write_record(world.svc, world.project, "Deal", data, author="agent")
+
+    def go(page: Any) -> None:
+        page.route("**/api/v1/events**", lambda route: route.abort())
+        _open_schema(page, world)
+        _row(page, 2).locator("[data-remove-field]").click()
+        page.locator("#schema-save").click()
+        said = page.locator("#removed-said")
+        expect(said).to_contain_text("1 record has")
+        asyncio.run_coroutine_threadsafe(another(), loop).result(10)
+        page.locator('[name="removed_values"][value="delete"]').check()
+        page.locator("#confirm-go").click()
+        expect(said).to_contain_text("2 records have")
+        page.locator("#record-cancel").click()
+
+    await _run(world, go)
+    row = await world.svc.cache.records.get_record_type(type_id)
+    assert row["version"] == 1
+
+
+async def test_a_question_over_another_is_named_by_its_own_title(world: World) -> None:
+    def go(page: Any) -> None:
+        page.goto(f"{world.base_url}/projects/{world.project}#overview")
+        page.evaluate(
+            """() => ["First", "Second"].forEach((title) => { NM.confirm({ title, ok: "OK" }); })"""
+        )
+        expect(page.get_by_role("dialog", name="Second")).to_have_count(1)
+
+    await _run(world, go)

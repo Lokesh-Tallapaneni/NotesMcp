@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.record_model import split_hidden
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef
 
 # Not a field: named in ``fields``, a compact row carries the version a write checks against.
@@ -122,6 +123,7 @@ class RecordReader:
                 continue
             if field is None or value is None:
                 continue
+            value = split_hidden((field,), {name: value})[0][name]
             if is_reference(field):
                 row[name] = await self.reference(field, value)
             elif isinstance(value, str) and len(value) > CLIP_CHARS:

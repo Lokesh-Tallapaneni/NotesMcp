@@ -277,6 +277,7 @@
         if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(ctx.say(e)); }).join("<br>"); return; }
         if (err.code === "confirm_required") {
           asked = sent;
+          asked.how.reviewed_removal = (err.details && err.details.reviewed_removal) || null;
           askApply(err);
           return;
         }

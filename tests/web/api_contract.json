@@ -1838,7 +1838,8 @@
     "expected_version",
     "mode",
     "removed_values",
-    "renames"
+    "renames",
+    "reviewed_removal"
    ],
    "response": [
     "archived",

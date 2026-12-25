@@ -430,14 +430,15 @@
 
   /* Asks before something that is hard to take back: {title, body, ok, cancel}. Answers true for the ok
      button and false for Cancel or Escape. It opens over another dialog, which stays as it was. */
+  var confirms = 0;
   NM.confirm = function (ask) {
     return new Promise(function (resolve) {
-      var dlg = document.createElement("dialog"), yes = false;
+      var dlg = document.createElement("dialog"), yes = false, titleId = "confirm-title-" + ++confirms;
       dlg.id = "confirm-dialog";
       dlg.className = "panel dialog-box";
-      dlg.setAttribute("aria-labelledby", "confirm-title");
+      dlg.setAttribute("aria-labelledby", titleId);
       dlg.style.setProperty("--dialog-w", "440px");
-      dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="confirm-title">' + NM.esc(ask.title) + "</h2>" + (ask.body ? '<p class="meta u-my-8-12">' + NM.esc(ask.body) + "</p>" : "") +
+      dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="' + titleId + '">' + NM.esc(ask.title) + "</h2>" + (ask.body ? '<p class="meta u-my-8-12">' + NM.esc(ask.body) + "</p>" : "") +
         '<div class="dialog-actions"><button type="button" class="btn" id="confirm-cancel">' + NM.esc(ask.cancel || "Cancel") + '</button><button type="button" class="btn ' + (ask.safe ? "primary" : "danger") + '" id="confirm-ok">' + NM.esc(ask.ok) + "</button></div>";
       dlg.addEventListener("click", function (e) {
         if (e.target.id === "confirm-ok") yes = true;

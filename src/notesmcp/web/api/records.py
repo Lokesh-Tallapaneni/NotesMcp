@@ -193,10 +193,10 @@ async def create_record_type(
     summary="Update a record type",
     mcp_description=(
         "Change a record type. Send definition alone: it replaces the type whole, mode "
-        "included (no mode means report; read get_record_type first, and send its version as "
+        "included (none means report; read get_record_type first, send its version as "
         "expected_version); an edit that breaks records needs confirm_breaking. renames "
         "{old: new} moves a renamed field's values; removing a field that holds values needs "
-        "removed_values: keep (hidden) or delete. Or send mode (report or enforce) and/or "
+        "removed_values: keep (hidden) or delete. Or send mode (report/enforce) and/or "
         "archived."
     ),
 )
@@ -209,6 +209,7 @@ async def update_record_type(
     archived: Annotated[Flag, Body(None, embed=True)] = None,
     renames: Annotated[dict[str, str] | None, Body(None, embed=True)] = None,
     removed_values: Annotated[Literal["keep", "delete"] | None, Body(None, embed=True)] = None,
+    reviewed_removal: Annotated[str | None, Body(None, embed=True)] = None,
     expected_version: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> RecordTypeRowResponse:
     """Change a type: its definition, sent alone so a refused part never leaves another
@@ -226,6 +227,7 @@ async def update_record_type(
     for name, value in (
         ("renames", renames),
         ("removed_values", removed_values),
+        ("reviewed_removal", reviewed_removal),
         ("expected_version", expected_version),
     ):
         if definition is None and value is not None:
@@ -240,6 +242,7 @@ async def update_record_type(
             confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
             renames=renames,
             removed_values=removed_values,
+            reviewed_removal=reviewed_removal,
             expected_version=expected_version,
         )
     if mode is not None:

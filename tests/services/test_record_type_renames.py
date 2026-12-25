@@ -133,7 +133,8 @@ async def test_removing_a_field_with_values_asks_and_names_the_count(
         await record_types.edit_type(
             agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, confirm_breaking=True
         )
-    assert asked.value.details() == {"affected": 0, "removed": [{"field": "owner", "records": 2}]}
+    details = asked.value.details()
+    assert (details["affected"], details["removed"]) == (0, [{"field": "owner", "records": 2}])
 
 
 async def test_removing_an_empty_field_asks_nothing(agg: AggregatorService) -> None:
@@ -294,3 +295,70 @@ async def test_a_target_deleted_while_its_field_returns_refuses_the_edit(
         await record_types.edit_type(agg, type_id, old, author=AUTHOR)
     row = await agg.cache.records.get_record_type(type_id)
     assert row is not None and row["version"] == 2
+
+
+async def test_a_rename_makes_a_form_opened_before_it_stale(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Sales")).id)
+    text = replace(OWNER, kind=FieldKind.TEXT)
+    old = _deal(TITLE, text, replace(text, name="buyer"))
+    type_id = str((await record_types.define_type(agg, project, old, author=AUTHOR))["id"])
+    held = await records.write_record(
+        agg, project, "Deal", {"title": "A", "owner": "Ann", "buyer": "Bo"}, author=AUTHOR
+    )
+    bare = await records.write_record(agg, project, "Deal", {"title": "B"}, author=AUTHOR)
+    swap = {"owner": "buyer", "buyer": "owner"}
+    await record_types.edit_type(agg, type_id, old, author=AUTHOR, renames=swap)
+    after = await agg.cache.records.get_record(str(held.record["id"]))
+    same = await agg.cache.records.get_record(str(bare.record["id"]))
+    assert after is not None and same is not None
+    assert after["data"] == {"title": "A", "owner": "Bo", "buyer": "Ann"}
+    assert after["updated_at"] > held.record["updated_at"]
+    assert same["updated_at"] == bare.record["updated_at"]
+
+
+async def test_deleting_more_values_than_were_reviewed_asks_again(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Sales")).id)
+    text = replace(OWNER, kind=FieldKind.TEXT)
+    old = _deal(TITLE, text)
+    type_id = str((await record_types.define_type(agg, project, old, author=AUTHOR))["id"])
+    await records.write_record(agg, project, "Deal", {"title": "A", "owner": "Ann"}, author=AUTHOR)
+    with pytest.raises(ConfirmRequiredError) as first:
+        await record_types.edit_type(agg, type_id, _deal(TITLE), author=AUTHOR)
+    await records.write_record(agg, project, "Deal", {"title": "B", "owner": "Bo"}, author=AUTHOR)
+
+    async def delete(reviewed: str) -> None:
+        await record_types.edit_type(
+            agg,
+            type_id,
+            _deal(TITLE),
+            author=AUTHOR,
+            removed_values="delete",
+            reviewed_removal=reviewed,
+        )
+
+    with pytest.raises(ConfirmRequiredError) as second:
+        await delete(first.value.details()["reviewed_removal"])
+    assert second.value.details()["removed"] == [{"field": "owner", "records": 2}]
+    await delete(second.value.details()["reviewed_removal"])
+    row = await agg.cache.records.get_record_type(type_id)
+    assert row is not None and row["version"] == 2
+
+
+async def test_a_list_leaves_out_values_kept_inside_a_group(agg: AggregatorService) -> None:
+    project = str((await agg.create_project("Sales")).id)
+    text = replace(OWNER, kind=FieldKind.TEXT)
+    group = FieldDef("terms", FieldKind.OBJECT, fields=(text, replace(text, name="buyer")))
+    type_id = str(
+        (await record_types.define_type(agg, project, _deal(TITLE, group), author=AUTHOR))["id"]
+    )
+    await records.write_record(
+        agg,
+        project,
+        "Deal",
+        {"title": "A", "terms": {"owner": "Ann", "buyer": "Bo"}},
+        author=AUTHOR,
+    )
+    smaller = _deal(TITLE, replace(group, fields=(text,)))
+    await record_types.edit_type(agg, type_id, smaller, author=AUTHOR, removed_values="keep")
+    page = await record_reads.find_records(agg, project, "Deal", fields=["terms"])
+    assert page["items"][0]["terms"] == {"owner": "Ann"}
