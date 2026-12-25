@@ -93,13 +93,12 @@ How an owner entry expands:
 === "As settings"
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,github
     NOTESMCP_GITHUB_TOKEN=YOUR_TOKEN
     NOTESMCP_GITHUB_LOGIN=your-username
     NOTESMCP_GITHUB_OWNERS=example-org,your-username/notes-repo
     ```
 
-    Restart NotesMCP.
+    If you set `NOTESMCP_SOURCES`, add `github` to that list. Restart NotesMCP.
 
 ## How syncing works
 

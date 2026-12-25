@@ -67,14 +67,13 @@ The completed states are read from the **Task** work item type of the project. I
 === "As settings"
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,azure
     NOTESMCP_AZURE_ORG=example-org
     NOTESMCP_AZURE_PROJECT=Website
     NOTESMCP_AZURE_TOKEN=YOUR_TOKEN
     NOTESMCP_AZURE_UPN=you@example.com
     ```
 
-    Restart NotesMCP.
+    If you set `NOTESMCP_SOURCES`, add `azure` to that list. Restart NotesMCP.
 
 ## How syncing works
 

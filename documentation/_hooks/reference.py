@@ -182,30 +182,37 @@ def clean_environment() -> Iterator[Path]:
     saved_cwd = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="notesmcp-docs-") as tmp:
         root = Path(tmp)
-        (root / "config").mkdir()
-        (root / "work").mkdir()
-        for name in [n for n in os.environ if n.startswith("NOTESMCP_")]:
-            del os.environ[name]
-        os.environ["NOTESMCP_CONFIG_DIR"] = str(root / "config")
-        os.chdir(root / "work")
-        import notesmcp.config as config
-        from notesmcp.registry import lookup
-
-        saved_toml, saved_zone = config.config_toml_path, config.detect_local_zone
-        # The registry is process-wide: the built-in one is swapped in for the pages and the
-        # caller's (plugins included) is put back afterwards, even when generation fails.
-        saved_specs = lookup._SPECS
-        config.config_toml_path = lambda: root / "config" / "absent-config.toml"
-        config.detect_local_zone = lambda: "UTC"
+        restore: list[Callable[[], None]] = []
+        # Every change is made inside the try and undone in reverse in the finally, so a failure
+        # at any step (an import, the registry load, a page) leaves the caller's process as it
+        # was: its NOTESMCP_* variables, working folder, config hooks and provider registry.
         try:
+            (root / "config").mkdir()
+            (root / "work").mkdir()
+            restore.append(lambda: (os.environ.clear(), os.environ.update(saved_env)))
+            for name in [n for n in os.environ if n.startswith("NOTESMCP_")]:
+                del os.environ[name]
+            os.environ["NOTESMCP_CONFIG_DIR"] = str(root / "config")
+            restore.append(lambda: os.chdir(saved_cwd))
+            os.chdir(root / "work")
+            import notesmcp.config as config
+            from notesmcp.registry import lookup
+
+            saved_toml, saved_zone = config.config_toml_path, config.detect_local_zone
+            saved_specs = lookup._SPECS
+
+            def put_back() -> None:
+                lookup._SPECS = saved_specs
+                config.config_toml_path, config.detect_local_zone = saved_toml, saved_zone
+
+            restore.append(put_back)
+            config.config_toml_path = lambda: root / "config" / "absent-config.toml"
+            config.detect_local_zone = lambda: "UTC"
             lookup.load(plugins=False)
             yield root
         finally:
-            lookup._SPECS = saved_specs
-            config.config_toml_path, config.detect_local_zone = saved_toml, saved_zone
-            os.chdir(saved_cwd)
-            os.environ.clear()
-            os.environ.update(saved_env)
+            for undo in reversed(restore):
+                undo()
 
 
 @dataclass(frozen=True, slots=True)

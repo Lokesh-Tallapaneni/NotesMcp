@@ -179,3 +179,25 @@ def test_generating_a_page_leaves_the_callers_provider_registry_in_place(
         assert lookup._SPECS is marker
     finally:
         lookup._SPECS = saved
+
+
+def test_a_failure_while_setting_up_leaves_the_callers_process_as_it_was(
+    hook: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step that fails while the environment is being set up (here an import, which runs after
+    the NOTESMCP_* variables are cleared and the folder is changed) still gives back the caller's
+    variables, working folder and registry."""
+    from types import MappingProxyType
+
+    from notesmcp.registry import lookup
+
+    monkeypatch.setenv("NOTESMCP_DOCS_PROBE", "kept")
+    before_cwd = Path.cwd()
+    marker = MappingProxyType({})
+    monkeypatch.setattr(lookup, "_SPECS", marker)
+    monkeypatch.setitem(sys.modules, "notesmcp.config", None)  # the import now fails
+    with pytest.raises(ImportError), hook.clean_environment():
+        pass
+    assert os.environ.get("NOTESMCP_DOCS_PROBE") == "kept"
+    assert Path.cwd() == before_cwd
+    assert lookup._SPECS is marker

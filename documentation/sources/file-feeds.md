@@ -115,10 +115,9 @@ Every reference (an item's `project_id` and `tag_ids`, a project's `parent_id`, 
 1. Create an app at <https://www.dropbox.com/developers/apps> with scoped access.
 2. On its **Permissions** tab, turn on `files.content.read` (Dropbox adds `files.metadata.read` with it) and submit.
 3. Get a refresh token by running the OAuth authorization flow for your app with `token_access_type=offline`, then exchanging the code for tokens. Copy the `refresh_token`.
-4. Enter the four values, or set them:
+4. Enter the four values, or set them (if you set `NOTESMCP_SOURCES`, add `dropbox` to that list):
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,dropbox
     NOTESMCP_DROPBOX_APP_KEY=YOUR_APP_KEY
     NOTESMCP_DROPBOX_APP_SECRET=YOUR_APP_SECRET
     NOTESMCP_DROPBOX_REFRESH_TOKEN=YOUR_REFRESH_TOKEN
@@ -140,10 +139,9 @@ NotesMCP trades the refresh token for short-lived access tokens itself and renew
 
 1. Create an IAM user or role whose policy allows `s3:GetObject` on the object. Add `s3:ListBucket` on the bucket if the file may not exist yet: without it, S3 answers a missing file with "access denied" instead of "not found".
 2. Create an access key for it.
-3. Enter the values, or set them:
+3. Enter the values, or set them (if you set `NOTESMCP_SOURCES`, add `s3` to that list):
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,s3
     NOTESMCP_S3_BUCKET=example-notes
     NOTESMCP_S3_REGION=eu-west-1
     NOTESMCP_S3_ACCESS_KEY_ID=YOUR_ACCESS_KEY_ID
@@ -165,10 +163,9 @@ Requests are signed with AWS Signature Version 4. The bucket name must be a vali
 1. In the Google Cloud console, enable the Google Drive API for a project and create an OAuth client.
 2. Run the OAuth flow for that client with offline access and a Drive scope that can read the file, and copy the refresh token.
 3. Copy the file's ID from its URL.
-4. Enter the four values, or set them:
+4. Enter the four values, or set them (if you set `NOTESMCP_SOURCES`, add `gdrive` to that list):
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,gdrive
     NOTESMCP_GDRIVE_CLIENT_ID=YOUR_CLIENT_ID
     NOTESMCP_GDRIVE_CLIENT_SECRET=YOUR_CLIENT_SECRET
     NOTESMCP_GDRIVE_REFRESH_TOKEN=YOUR_REFRESH_TOKEN

@@ -140,6 +140,8 @@ To use the channel, add it to `.mcp.json`:
 
 The channel watches the inbox of the key it runs with, so give it the same key as the session's `notesmcp` entry: set `NOTESMCP_API_KEY` in the shell you start Claude Code from rather than writing the key into `.mcp.json`. A keyless session (`stdio-<id>`, or a keyless HTTP session) has an inbox of its own that the channel cannot watch.
 
+For a NotesMCP server on another computer, add its address to both: `"args": ["agent", "channel", "--server", "https://notes.example.com"]` here, and `--server https://notes.example.com` to the `agent listen` command below.
+
 `agent channel` does not register the key, and other agents cannot message a key until it is registered. Register it once: ask the session to call `register_agent`, or run `notesmcp agent listen --key YOUR_TOKEN --name NAME` and stop it after it starts.
 
 Then start Claude Code with:

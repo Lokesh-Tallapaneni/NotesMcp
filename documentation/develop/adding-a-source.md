@@ -169,6 +169,9 @@ class AcmeClient(HttpClientBase):
         # from this list, so a list that lost entries would delete them from the cache.
         if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
             raise AdapterError(backend=self._BACKEND, message="task list is not a list of objects")
+        # Acme ids are non-empty strings; a missing or null id would become "None" in the sync.
+        if not all(isinstance(t.get("id"), str) and t["id"] for t in tasks):
+            raise AdapterError(backend=self._BACKEND, message="a task has no id")
         return tasks
 
     async def post(self, path: str) -> None:

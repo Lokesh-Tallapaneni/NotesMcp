@@ -96,13 +96,12 @@ If a write targets a column the database does not have, the error names it and s
 === "As settings"
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,notion
     NOTESMCP_NOTION_TOKEN=YOUR_TOKEN
     NOTESMCP_NOTION_DATABASE_ID=0123456789abcdef0123456789abcdef
     NOTESMCP_NOTION_USER_ID=YOUR_USER_ID
     ```
 
-    Restart NotesMCP.
+    If you set `NOTESMCP_SOURCES`, add `notion` to that list. Restart NotesMCP.
 
 ## How syncing works
 

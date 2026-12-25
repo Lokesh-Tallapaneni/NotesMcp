@@ -64,7 +64,7 @@ A source shows as **stale** on its card once it has missed two stale times in a 
 
 ### Rate-limit reserve
 
-GitHub, Todoist, Notion and Azure DevOps keep a reserve of 50 requests of their rate limit. Before each sync of that source starts, timed or asked for, NotesMCP checks how many remain; when fewer than the reserve remain, the sync is skipped until the provider's limit resets, so your own requests to the service keep working. The check is made only before a sync starts, so a sync that starts above the reserve can still use those requests. Change the reserve with `NOTESMCP_GITHUB_RATELIMIT_FLOOR`, `NOTESMCP_TODOIST_RATELIMIT_FLOOR`, `NOTESMCP_NOTION_RATELIMIT_FLOOR` or `NOTESMCP_AZURE_RATELIMIT_FLOOR`.
+GitHub, Todoist, Notion and Azure DevOps keep a reserve of 50 requests of their rate limit. Before each sync of that source starts, timed or asked for, NotesMCP checks how many remain; when fewer than the reserve remain, the sync is skipped until the provider's limit resets, so your own requests to the service keep working. When the provider gave no reset time, the skip lasts until another request through that source reports enough requests left, until you save the source's sign-in again (**Test and save** on its card in Settings › Sources), or until NotesMCP restarts. The check is made only before a sync starts, so a sync that starts above the reserve can still use those requests. Change the reserve with `NOTESMCP_GITHUB_RATELIMIT_FLOOR`, `NOTESMCP_TODOIST_RATELIMIT_FLOOR`, `NOTESMCP_NOTION_RATELIMIT_FLOOR` or `NOTESMCP_AZURE_RATELIMIT_FLOOR`.
 
 ### Sync limits
 
@@ -129,10 +129,11 @@ You can give a source its sign-in in two ways: in the web dashboard, where it is
     Set the source's variables in the environment, in `.env`, or in `config.toml` (lower case, without the `NOTESMCP_` prefix, for example `todoist_token = "YOUR_TOKEN"`). Each provider page lists the variable names.
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,todoist
     NOTESMCP_TODOIST_TOKEN=YOUR_TOKEN
     NOTESMCP_TODOIST_USER_ID=12345678
     ```
+
+    Every source is offered while `NOTESMCP_SOURCES` is unset. If you set it, add the new source's name to your list rather than replacing it, or the sources left out stop syncing.
 
     NotesMCP reads `.env` from the folder it starts in. To set them in a shell instead, `export` each one in the shell that starts NotesMCP. Restart NotesMCP to apply them.
 

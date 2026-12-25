@@ -52,7 +52,7 @@ The index covers each item's title, text, ids (`1117`, `#501`, `acme/web#501`), 
 - An exact id or title match comes first.
 - Open and recently changed items rank higher.
 - Each result shows a snippet with the matching words marked.
-- Archived items, items in archived projects and snoozed items are left out. `is:archived` finds archived items and `is:snoozed` snoozed ones; no filter finds an item that is not archived itself but sits in an archived project, so restore the project to search it. When a search finds nothing, it says how many such hidden matches exist.
+- Archived items, items in archived projects and snoozed items are left out. `is:archived` finds archived items and `is:snoozed` snoozed ones, and an archived item that is still snoozed needs both, `is:archived is:snoozed`; no filter finds an item that is not archived itself but sits in an archived project, so restore the project to search it. When a search finds nothing, it says how many such hidden matches exist.
 - When nothing matches and a word looks misspelled, the page offers **Did you mean …?** with the number of results that spelling finds.
 
 ### Searching your sources directly

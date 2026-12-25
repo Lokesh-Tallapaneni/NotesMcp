@@ -194,7 +194,7 @@ If an agent changed a draft after you opened it, turning it on is refused (`409`
 Delivery runs on the `deliver_automations` job, at once after a change and every minute.
 
 - **Retries.** A failed send (no `2xx` answer) is retried after 1, 5, 15 and 30 minutes. While one message waits for a retry, that automation's later messages wait behind it, so they arrive in order.
-- **Channel off after 10 failures.** Ten failed sends in a row turn the channel off, with the reason shown on it. Events that happen while a channel is off are not queued, so they are never sent. Messages already waiting to be sent or retried when it turned off stay waiting, and turning the channel back on sends them at once.
+- **Channel off after 10 failures.** Ten failed sends in a row turn the channel off, with the reason shown on it. Events the job reads while a channel is off are skipped, not queued, so they are never sent; an event from while it was off that the job reads only after the channel is back on is still sent. Messages already waiting to be sent or retried when it turned off stay waiting, and turning the channel back on sends them at once.
 - **Problems with the automation itself** never count against the channel, which other automations share. A message that cannot be rendered for an event is recorded in the automation's history and not retried. A condition that cannot be evaluated turns the automation off, with the reason.
 - **Bursts.** More events than **At most per minute** in one minute become one message, "…and N more (…) in the last minute, not sent one by one.", at most one a minute. In that message `event.name` is `folded`.
 - **Repeats.** Delivery is at least once. Each send carries `X-NotesMCP-Delivery`; a receiver can drop a repeated id.

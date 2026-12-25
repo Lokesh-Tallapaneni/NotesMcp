@@ -66,12 +66,11 @@ Not supported: the body (task description), a status (Todoist has only open and 
 === "As settings"
 
     ```ini title=".env"
-    NOTESMCP_SOURCES=local,todoist
     NOTESMCP_TODOIST_TOKEN=YOUR_TOKEN
     NOTESMCP_TODOIST_USER_ID=12345678
     ```
 
-    Restart NotesMCP.
+    If you set `NOTESMCP_SOURCES`, add `todoist` to that list. Restart NotesMCP.
 
 ## How syncing works
 
