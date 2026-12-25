@@ -8,7 +8,7 @@ single record is HTTP-only.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from veloce import APIRouter, Body, Request
 
@@ -44,7 +44,6 @@ from notesmcp.web.schemas import (
     RecordHistoryResponse,
     RecordOverviewResponse,
     RecordPageResponse,
-    RecordResponse,
     RecordSearchResponse,
     RecordTypeDetailResponse,
     RecordTypeRowResponse,
@@ -194,8 +193,11 @@ async def create_record_type(
     summary="Update a record type",
     mcp_description=(
         "Change a record type. Send definition alone: it replaces the type whole, mode "
-        "included (no mode means report; read get_record_type first); an edit that breaks "
-        "records needs confirm_breaking. Or send mode (report or enforce) and/or archived."
+        "included (no mode means report; read get_record_type first, and send its version as "
+        "expected_version); an edit that breaks records needs confirm_breaking. renames "
+        "{old: new} moves a renamed field's values; removing a field that holds values needs "
+        "removed_values: keep (hidden) or delete. Or send mode (report or enforce) and/or "
+        "archived."
     ),
 )
 async def update_record_type(
@@ -205,6 +207,9 @@ async def update_record_type(
     confirm_breaking: Annotated[Flag, Body(False, embed=True)] = False,
     mode: Annotated[str | None, Body(None, embed=True)] = None,
     archived: Annotated[Flag, Body(None, embed=True)] = None,
+    renames: Annotated[dict[str, str] | None, Body(None, embed=True)] = None,
+    removed_values: Annotated[Literal["keep", "delete"] | None, Body(None, embed=True)] = None,
+    expected_version: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> RecordTypeRowResponse:
     """Change a type: its definition, sent alone so a refused part never leaves another
     stored (a breaking edit that affects records needs confirm_breaking; the definition's own
@@ -218,6 +223,13 @@ async def update_record_type(
             field="definition",
             reason="send definition alone; its mode field sets report or enforce",
         )
+    for name, value in (
+        ("renames", renames),
+        ("removed_values", removed_values),
+        ("expected_version", expected_version),
+    ):
+        if definition is None and value is not None:
+            raise ValidationError(field=name, reason="applies only with definition")
     row: Mapping[str, object] = {}
     if definition is not None:
         row = await type_service.edit_type(
@@ -226,6 +238,9 @@ async def update_record_type(
             _definition(definition),
             author=current_author(),
             confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
+            renames=renames,
+            removed_values=removed_values,
+            expected_version=expected_version,
         )
     if mode is not None:
         row = await type_service.set_mode(agg, type_id, mode, author=current_author())
@@ -355,7 +370,7 @@ async def write_record(
                 agg, project_id, type_name, record_id, archiving, expected_updated_at=expected
             )
         return RecordWriteResponse(
-            record=record_reads.record_view(result.record),
+            record=record_reads.record_view(result.record, result.definition),
             created=result.created,
             violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
         )
@@ -465,11 +480,6 @@ async def get_record_history(
     """Who changed which field of a record from what to what, and when; newest first."""
     page = await record_changes.list_record_changes(agg, record_id, limit=limit, cursor=cursor)
     return RecordHistoryResponse.paged(page, record_id=record_id, items=page.items)
-
-
-def _answered(record: dict[str, Any]) -> RecordResponse:
-    send_etag(str(record["updated_at"]))
-    return RecordResponse.model_validate(record_reads.record_view(record))
 
 
 @router.delete("/{record_id}", dependencies=[needs_scope("write")], status_code=204)

@@ -142,7 +142,7 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
             "fields": definition.to_json()["fields"],
         },
         "title": await reader.title(record),
-        "record": record_view(record),
+        "record": record_view(record, definition),
         "references": await _references(agg, reader, definition, record),
         "referenced_by": await _referenced_by(agg, reader, record_id),
         "links": await _links(agg, record_id),

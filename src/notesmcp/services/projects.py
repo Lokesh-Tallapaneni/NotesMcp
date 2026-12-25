@@ -198,7 +198,11 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     target = parse_time(target_at)
     reported = (await agg.cache.get_reported_health()).get(project_id)
     health = project_updates.project_health(
-        reported, overdue=counts["overdue"], waiting=counts["waiting"]
+        reported,
+        overdue=counts["overdue"],
+        waiting=counts["waiting"],
+        open_tasks=counts["total"] - counts["done"],
+        oldest_overdue_days=max((t["days_overdue"] for t in open_tasks), default=0),
     )
     return {
         "project": {

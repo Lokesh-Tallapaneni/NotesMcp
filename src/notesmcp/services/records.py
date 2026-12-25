@@ -22,9 +22,21 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.models import LinkType
-from notesmcp.core.record_model import RecordResult, resolve_datetimes, validate_record
+from notesmcp.core.record_model import (
+    RecordResult,
+    resolve_datetimes,
+    split_hidden,
+    validate_record,
+    with_hidden,
+)
 from notesmcp.core.record_values import DATETIME_EXAMPLE, RuleError, utc_text
-from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
+from notesmcp.core.records import (
+    FieldKind,
+    RecordError,
+    RecordTypeDef,
+    normalize_key,
+    reference_ids,
+)
 from notesmcp.security import scope
 from notesmcp.services import record_changes, record_history
 from notesmcp.services._shared import require_item, require_project
@@ -36,9 +48,10 @@ MAX_DEPENDENTS_SHOWN = 10
 
 @dataclass(slots=True, frozen=True)
 class WriteResult:
-    """The stored record, whether this call created it, and any reported violations."""
+    """The stored record, its type, whether this call created it, and any reported violations."""
 
     record: dict[str, Any]
+    definition: RecordTypeDef
     created: bool
     violations: tuple[dict[str, Any], ...]
 
@@ -64,32 +77,11 @@ def _merge(existing: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, 
     return {name: value for name, value in merged.items() if value is not None}
 
 
-def _reference_ids(
-    definition: RecordTypeDef, data: Mapping[str, Any]
-) -> list[tuple[FieldDef, str, str]]:
-    """Each reference value as (field, path, id); non-string values are left to the validator."""
-    found: list[tuple[FieldDef, str, str]] = []
-    for field in definition.fields:
-        value = data.get(field.name)
-        if field.kind is FieldKind.REFERENCE:
-            values = value if field.many and isinstance(value, list) else [value]
-            many = field.many and isinstance(value, list)
-        elif field.kind is FieldKind.LIST and field.item and field.item.kind is FieldKind.REFERENCE:
-            values, many = (value if isinstance(value, list) else []), True
-        else:
-            continue
-        for index, target in enumerate(values):
-            if isinstance(target, str) and target:
-                path = f"{field.name}[{index}]" if many else field.name
-                found.append((field, path, target))
-    return found
-
-
 async def _reference_errors(
     agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
 ) -> list[RecordError]:
     errors: list[RecordError] = []
-    refs = list(_reference_ids(definition, data))
+    refs = list(reference_ids(definition, data))
     # Every target and its type in one read each, however many references there are; a
     # reference repeated in a list is read once.
     wanted = list(dict.fromkeys(target_id for _, _, target_id in refs))
@@ -172,7 +164,7 @@ async def _persist(
 ) -> dict[str, Any]:
     data_json = _encode(stored, "values")
     version = int(handle.row["version"])
-    refs = sorted({(f.name, target) for f, _, target in _reference_ids(handle.definition, stored)})
+    refs = sorted({(f.name, target) for f, _, target in reference_ids(handle.definition, stored)})
     if existing is not None:
         record = await agg.cache.records.update_record(
             existing["id"], data_json=data_json, key_norm=key_norm, validated_version=version
@@ -241,7 +233,10 @@ async def write_locked(
     if upsert and record_id is None and existing is not None:
         # The key matched, so the stored spelling stays; only an update by id renames a key.
         values = {k: v for k, v in values.items() if k not in definition.key_fields}
-    merged = _merge(existing["data"] if existing else {}, values)
+    shown, hidden = split_hidden(definition.fields, existing["data"] if existing else {})
+    # A removed field's value stays out of the checks; sending it as null clears it.
+    hidden = {k: v for k, v in hidden.items() if not (k in values and values[k] is None)}
+    merged = _merge(shown, values)
     merged, unresolved = resolve_datetimes(
         definition.fields, merged, _datetime_resolver(agg.local_day)
     )
@@ -259,10 +254,10 @@ async def write_locked(
     if blocking:
         raise RecordValidationError([e.as_dict() for e in blocking])
     violations = tuple(e.as_dict() for e in reportable)
-    stored = result.values
+    stored = with_hidden(definition.fields, result.values, hidden)
     key_norm = normalize_key(definition, stored)
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
-        return WriteResult(existing, False, violations)
+        return WriteResult(existing, definition, False, violations)
     if key_norm is not None and (existing is None or key_norm != existing["key_norm"]):
         clash = await agg.cache.records.find_record_by_key(handle.row["id"], key_norm)
         if clash is not None and (existing is None or clash["id"] != existing["id"]):
@@ -277,7 +272,7 @@ async def write_locked(
     await agg.cache.records.set_record_violations(
         record["id"], handle.row["id"], int(handle.row["version"]), list(violations)
     )
-    return WriteResult(record, existing is None, violations)
+    return WriteResult(record, definition, existing is None, violations)
 
 
 async def _write_once(
@@ -407,7 +402,7 @@ async def archive_in_type(
     handle = await require_type(agg, project_id, type_name)
     await _require_record(agg, record_id, handle, project_id)
     record = await archive_record(agg, record_id, archived, expected_updated_at=expected_updated_at)
-    return WriteResult(record=record, created=False, violations=())
+    return WriteResult(record, handle.definition, created=False, violations=())
 
 
 async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictError | None:

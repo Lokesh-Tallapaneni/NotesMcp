@@ -35,11 +35,39 @@ async def test_a_posted_health_wins_on_the_list_as_on_the_page(agg: AggregatorSe
     assert await _health_both_ways(agg, str(project.id)) == ("at_risk", "at_risk")
 
 
-async def test_without_an_update_overdue_work_is_off_track_on_both(agg: AggregatorService) -> None:
+@pytest.mark.parametrize(
+    ("days_late", "on_time", "expected"),
+    [
+        ([1], 0, "at_risk"),
+        ([60], 0, "at_risk"),
+        ([1, 1], 7, "at_risk"),
+        ([1, 1], 6, "off_track"),
+        ([1, 7], 20, "at_risk"),
+        ([1, 8], 20, "off_track"),
+        ([], 3, "on_track"),
+    ],
+    ids=[
+        "one late",
+        "one very late",
+        "two late of nine",
+        "two late of eight",
+        "two late, a week at most",
+        "two late, one over a week",
+        "none late",
+    ],
+)
+async def test_health_grades_how_much_is_overdue_and_for_how_long(
+    agg: AggregatorService, days_late: list[int], on_time: int, expected: str
+) -> None:
     project = await agg.create_project("Launch")
-    late = agg.local_day.now() - timedelta(days=3)
-    await agg.add_item(title="late", is_task=True, project_id=project.id, due_at=late)
-    assert await _health_both_ways(agg, str(project.id)) == ("off_track", "off_track")
+    now = agg.local_day.now()
+    for days in days_late:
+        await agg.add_item(
+            title="late", is_task=True, project_id=project.id, due_at=now - timedelta(days=days)
+        )
+    for _ in range(on_time):
+        await agg.add_item(title="open", is_task=True, project_id=project.id)
+    assert await _health_both_ways(agg, str(project.id)) == (expected, expected)
 
 
 async def test_a_project_with_no_open_work_keeps_its_posted_health(agg: AggregatorService) -> None:

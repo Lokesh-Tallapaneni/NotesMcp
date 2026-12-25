@@ -15,7 +15,7 @@ from notesmcp.core.errors import (
     RecordValidationError,
     ValidationError,
 )
-from notesmcp.core.record_model import is_iso_day
+from notesmcp.core.record_model import is_iso_day, split_hidden
 from notesmcp.core.record_values import (
     DATETIME_EXAMPLE,
     FieldRef,
@@ -97,11 +97,11 @@ async def compact_records(
     return [await reader.compact(handle.definition, record, names) for record in records]
 
 
-def record_view(record: Mapping[str, Any]) -> dict[str, Any]:
-    """A stored record as callers see it: its id and data fields plus when it changed."""
+def record_view(record: Mapping[str, Any], definition: RecordTypeDef) -> dict[str, Any]:
+    """A stored record as callers see it: its id, its type's fields and when it changed."""
     return {
         "id": record["id"],
-        **record["data"],
+        **split_hidden(definition.fields, record["data"])[0],
         "archived": record["archived"],
         "created_at": record["created_at"],
         "updated_at": record["updated_at"],
@@ -284,7 +284,10 @@ async def _one(
     record = await reader.agg.cache.records.get_record(record_id)
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
-    row = {**record_view(record), **await reader.related(handle.definition, record, include)}
+    row = {
+        **record_view(record, handle.definition),
+        **await reader.related(handle.definition, record, include),
+    }
     page = {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
     return await _with_violations(reader.agg, page, include)
 

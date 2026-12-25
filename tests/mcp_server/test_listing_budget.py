@@ -41,8 +41,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # create_record_type and update_record_type, no new route (99,311 measured), and to 106,000
 # for record comments, project updates and item attachments as tools (list_record_comments,
 # list_project_updates, post_project_update, list_item_attachments, delete_attachment) and
-# write_comment deleting and restoring (105,874 measured).
-LISTING_MAX_CHARS = 106_000
+# write_comment deleting and restoring (105,874 measured), and to 106,500 when update_record_type
+# took renames, removed_values and expected_version, so an edit loses no record's values (106,427).
+LISTING_MAX_CHARS = 106_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",

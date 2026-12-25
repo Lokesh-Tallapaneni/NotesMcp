@@ -1,0 +1,223 @@
+"""Renaming and removing a type's fields never loses or locks the values already stored."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import (
+    ConfirmRequiredError,
+    RecordValidationError,
+    StaleWriteError,
+    ValidationError,
+)
+from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.services import record_history, record_reads, record_types, records
+from tests.web.conftest import _build_aggregator
+
+AUTHOR = "tester"
+TITLE = FieldDef("title", FieldKind.TEXT, required=True)
+OWNER = FieldDef("owner", FieldKind.TEXT)
+
+
+@pytest.fixture
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
+
+
+def _deal(*fields: FieldDef, **changes: Any) -> RecordTypeDef:
+    return RecordTypeDef(name="Deal", purpose="", fields=fields, **changes)
+
+
+async def _setup(
+    agg: AggregatorService, type_def: RecordTypeDef, *values: dict[str, Any]
+) -> tuple[str, str, list[str]]:
+    project = str((await agg.create_project("Sales")).id)
+    row = await record_types.define_type(agg, project, type_def, author=AUTHOR)
+    made = [await _write(agg, project, v) for v in values]
+    return project, str(row["id"]), [str(m.record["id"]) for m in made]
+
+
+async def _write(
+    agg: AggregatorService, project: str, values: dict[str, Any], record_id: str | None = None
+) -> records.WriteResult:
+    return await records.write_record(
+        agg, project, "Deal", values, record_id=record_id, author=AUTHOR
+    )
+
+
+async def _data(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+    stored = await agg.cache.records.get_record(record_id)
+    assert stored is not None
+    return dict(stored["data"])
+
+
+@pytest.mark.parametrize("mode", ["report", "enforce"])
+async def test_a_renamed_field_keeps_every_value(agg: AggregatorService, mode: str) -> None:
+    old = _deal(TITLE, OWNER, mode=mode)
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    new = replace(old, fields=(TITLE, replace(OWNER, name="account_owner")))
+    await record_types.edit_type(
+        agg, type_id, new, author=AUTHOR, renames={"owner": "account_owner"}
+    )
+    assert await _data(agg, rid) == {"title": "A", "account_owner": "Ann"}
+    saved = await _write(agg, project, {"title": "B"}, rid)
+    assert saved.violations == ()
+    versions = await agg.cache.records.list_type_versions(type_id)
+    assert "Renamed field owner to account_owner" in {v["summary"] for v in versions}
+
+
+async def test_two_fields_can_swap_names(agg: AggregatorService) -> None:
+    old = _deal(TITLE, OWNER)
+    _, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    new = replace(old, fields=(replace(TITLE, name="owner"), replace(OWNER, name="title")))
+    await record_types.edit_type(
+        agg, type_id, new, author=AUTHOR, renames={"owner": "title", "title": "owner"}
+    )
+    assert await _data(agg, rid) == {"title": "Ann", "owner": "A"}
+
+
+async def test_a_renamed_key_field_still_finds_its_record(agg: AggregatorService) -> None:
+    old = _deal(TITLE, OWNER, key_fields=("title",))
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A"})
+    new = _deal(replace(TITLE, name="name"), OWNER, key_fields=("name",))
+    await record_types.edit_type(agg, type_id, new, author=AUTHOR, renames={"title": "name"})
+    found = await records.write_record(
+        agg, project, "Deal", {"name": "A", "owner": "Bo"}, upsert=True, author=AUTHOR
+    )
+    assert (found.created, str(found.record["id"])) == (False, rid)
+
+
+async def test_a_renamed_reference_field_keeps_its_back_links(agg: AggregatorService) -> None:
+    parent = FieldDef("parent", FieldKind.REFERENCE, target_type="Deal")
+    old = _deal(TITLE, parent)
+    project, type_id, (first,) = await _setup(agg, old, {"title": "A"})
+    await _write(agg, project, {"title": "B", "parent": first})
+    new = replace(old, fields=(TITLE, replace(parent, name="part_of")))
+    await record_types.edit_type(agg, type_id, new, author=AUTHOR, renames={"parent": "part_of"})
+    rows, _ = await agg.cache.records.list_referrers(first, limit=5)
+    assert [r["field"] for r in rows] == ["part_of"]
+
+
+@pytest.mark.parametrize(
+    "renames",
+    [{"nope": "owner"}, {"owner": "nope"}, {"owner": "title"}],
+    ids=["unknown old name", "unknown new name", "onto a field that stays"],
+)
+async def test_a_rename_that_cannot_be_right_is_refused(
+    agg: AggregatorService, renames: dict[str, str]
+) -> None:
+    old = _deal(TITLE, OWNER)
+    _, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    with pytest.raises(ValidationError, match="renames"):
+        await record_types.edit_type(agg, type_id, old, author=AUTHOR, renames=renames)
+    assert await _data(agg, rid) == {"title": "A", "owner": "Ann"}
+
+
+@pytest.mark.parametrize("mode", ["report", "enforce"])
+async def test_removing_a_field_with_values_asks_and_names_the_count(
+    agg: AggregatorService, mode: str
+) -> None:
+    old = _deal(TITLE, OWNER, mode=mode)
+    _, type_id, _ = await _setup(
+        agg, old, {"title": "A", "owner": "Ann"}, {"title": "B", "owner": "Bo"}, {"title": "C"}
+    )
+    with pytest.raises(ConfirmRequiredError) as asked:
+        await record_types.edit_type(
+            agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, confirm_breaking=True
+        )
+    assert asked.value.details() == {"affected": 0, "removed": [{"field": "owner", "records": 2}]}
+
+
+async def test_removing_an_empty_field_asks_nothing(agg: AggregatorService) -> None:
+    old = _deal(TITLE, OWNER)
+    _, type_id, _ = await _setup(agg, old, {"title": "A"})
+    edited = await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR
+    )
+    assert edited["version"] == 2
+
+
+@pytest.mark.parametrize("mode", ["report", "enforce"])
+async def test_kept_values_are_hidden_block_nothing_and_come_back(
+    agg: AggregatorService, mode: str
+) -> None:
+    old = _deal(TITLE, OWNER, mode=mode)
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    slim = replace(old, fields=(TITLE,))
+    await record_types.edit_type(agg, type_id, slim, author=AUTHOR, removed_values="keep")
+    assert (await record_history.list_violations(agg, project, "Deal"))["total"] == 0
+    saved = await _write(agg, project, {"title": "B"}, rid)
+    assert saved.violations == ()
+    assert "owner" not in record_reads.record_view(saved.record, slim)
+    await record_types.edit_type(agg, type_id, old, author=AUTHOR)
+    assert await _data(agg, rid) == {"title": "B", "owner": "Ann"}
+
+
+async def test_deleted_values_are_gone(agg: AggregatorService) -> None:
+    old = _deal(TITLE, OWNER)
+    _, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, removed_values="delete"
+    )
+    assert await _data(agg, rid) == {"title": "A"}
+
+
+async def test_deleting_one_fields_values_leaves_earlier_hidden_ones(
+    agg: AggregatorService,
+) -> None:
+    note = FieldDef("note", FieldKind.TEXT)
+    old = _deal(TITLE, OWNER, note)
+    _, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann", "note": "n"})
+    await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE, note)), author=AUTHOR, removed_values="keep"
+    )
+    await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, removed_values="delete"
+    )
+    assert await _data(agg, rid) == {"title": "A", "owner": "Ann"}
+
+
+async def test_a_removed_part_of_a_group_is_kept_and_blocks_nothing(
+    agg: AggregatorService,
+) -> None:
+    low, high = FieldDef("low", FieldKind.NUMBER), FieldDef("high", FieldKind.NUMBER)
+    pay = FieldDef("pay", FieldKind.OBJECT, fields=(low, high))
+    old = _deal(TITLE, pay, mode="enforce")
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A", "pay": {"low": 1, "high": 2}})
+    slim = replace(old, fields=(TITLE, replace(pay, fields=(low,))))
+    with pytest.raises(ConfirmRequiredError) as asked:
+        await record_types.edit_type(agg, type_id, slim, author=AUTHOR)
+    assert asked.value.details()["removed"] == [{"field": "pay.high", "records": 1}]
+    await record_types.edit_type(agg, type_id, slim, author=AUTHOR, removed_values="keep")
+    await _write(agg, project, {"title": "B"}, rid)
+    assert await _data(agg, rid) == {"title": "B", "pay": {"low": 1, "high": 2}}
+
+
+async def test_an_unknown_field_sent_by_the_caller_is_still_refused(
+    agg: AggregatorService,
+) -> None:
+    old = _deal(TITLE, OWNER)
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann"})
+    await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, removed_values="keep"
+    )
+    with pytest.raises(RecordValidationError):
+        await _write(agg, project, {"owner": "Bo"}, rid)
+
+
+async def test_an_edit_based_on_an_older_version_is_refused(agg: AggregatorService) -> None:
+    old = _deal(TITLE, OWNER)
+    _, type_id, _ = await _setup(agg, old)
+    extra = replace(old, fields=(*old.fields, FieldDef("stage", FieldKind.TEXT)))
+    await record_types.edit_type(agg, type_id, extra, author="agent", expected_version=1)
+    with pytest.raises(StaleWriteError):
+        await record_types.edit_type(agg, type_id, old, author=AUTHOR, expected_version=1)
+    row = await agg.cache.records.get_record_type(type_id)
+    assert row is not None and row["version"] == 2
