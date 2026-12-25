@@ -257,7 +257,7 @@
   /* The channel editor: a preset fills the request; secrets are typed here and never shown back. */
   function openChannel(c) {
     var dlg = dialog(), presets = data.channels.presets, chosen = c ? c.preset : presets[0].name;
-    show(dlg, '<form id="channel-form"' + (c ? ' data-id="' + NM.esc(c.id) + '"' : "") + '><h2 class="h2 u-dialog-title" id="automation-dialog-h">' + (c ? "Edit channel" : "Add a channel") + "</h2>" +
+    show(dlg, '<form id="channel-form"' + (c ? ' data-id="' + NM.esc(c.id) + '" data-generation="' + c.generation + '"' : "") + '><h2 class="h2 u-dialog-title" id="automation-dialog-h">' + (c ? "Edit channel" : "Add a channel") + "</h2>" +
       '<label class="s-fae00db"><span>Kind</span><select class="field" name="preset"' + (c ? " disabled" : "") + ">" + presets.map(function (p) {
         return '<option value="' + NM.esc(p.name) + '"' + (p.name === chosen ? " selected" : "") + ">" + NM.esc(p.label) + "</option>";
       }).join("") + "</select></label><div id=\"channel-fields\"></div>" +
@@ -317,7 +317,8 @@
     Array.prototype.forEach.call(form.querySelectorAll('[name^="secret:"]'), function (i) { if (i.value) secrets[i.name.slice(7)] = i.value; });
     el.headers.value.split("\n").forEach(function (line) { var at = line.indexOf(":"); if (at > 0) headers[line.slice(0, at).trim()] = line.slice(at + 1).trim(); });
     var body = { name: el.name.value.trim(), preset: id ? channel(id).preset : el.preset.value, url: el.url.value.trim(), headers: headers, body: el.body.value, sign: el.sign ? el.sign.checked : (id ? channel(id).sign : false), secrets: secrets };
-    if (id) body.generation = channel(id).generation; // the channel as loaded: one changed since is refused
+    // The generation the editor opened with, not one a refresh brought in since: a channel changed meanwhile is refused.
+    if (id) body.generation = parseInt(form.getAttribute("data-generation"), 10);
     save.disabled = true; err.textContent = "";
     var dlg = dialog(), owner = dlg.nmOwner;
     (id ? A().saveChannel(id, body) : A().addChannel(body)).then(function (r) {

@@ -628,12 +628,15 @@ async def test_a_pass_over_an_old_revision_neither_moves_nor_stops_the_edited_ru
     assert old is not None
     await _automation(svc, channel.id, automation_id=live.id, message="{{ item.body }}")
     store = svc.cache.automations
+    before = await store.get_automation(live.id)
+    assert before is not None
     assert not await store.add_automation_runs(live.id, channel.id, read_from=old.cursor,
                                                read_to=old.cursor + 5, runs=[], at=svc.clock(),
                                                revision=old.updated_at)  # fmt: skip
     await store.mark_automation_failed(live.id, "old revision failed", at="x",
                                        revision=old.updated_at)  # fmt: skip
-    assert (await automations.get_automation(svc, live.id)).enabled
+    after = await store.get_automation(live.id)
+    assert after is not None and after.cursor == before.cursor and after.enabled
 
 
 async def test_a_fold_never_grows_across_a_switch_to_another_channel(
