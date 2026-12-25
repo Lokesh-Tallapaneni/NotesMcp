@@ -267,6 +267,17 @@ def scrubbed(text: str | None, values: Mapping[str, str]) -> str | None:
     return text
 
 
+async def coherent_secrets(agg: AggregatorService, channel: StoredChannel) -> dict[str, str]:
+    """The channel's secrets, read after ``channel`` was: when the channel's request changed in
+    between (an edit saves the request and its secrets together), a new secret could otherwise be
+    paired with the old address, so that is a ValidationError instead."""
+    values = await secret_values(agg, channel)
+    now = await agg.cache.automations.get_channel(channel.id)
+    if now is None or channel_digest(now) != channel_digest(channel):
+        raise ValidationError(field="channel", reason="the channel changed meanwhile; try again")
+    return values
+
+
 async def secret_values(agg: AggregatorService, channel: StoredChannel) -> dict[str, str]:
     """The channel's secrets, for a send only; a missing one is simply absent."""
     found: dict[str, str] = {}
@@ -532,9 +543,9 @@ async def test_channel(agg: AggregatorService, channel_id: str) -> SendResult:
     request = await render_request(
         agg, channel, sample_context(agg, "✅ A test from NotesMCP: this channel works.")
     )
-    values = await secret_values(agg, channel)
-    method, url, headers, body = built_request(request, values, sign=channel.sign)
     try:
+        values = await coherent_secrets(agg, channel)
+        method, url, headers, body = built_request(request, values, sign=channel.sign)
         only_private = await check_tls(agg, channel, url)
     except ValidationError as exc:
         return SendResult(None, "", 0, exc.reason)
@@ -563,6 +574,7 @@ __all__ = [
     "channel_digest",
     "channel_names",
     "check_tls",
+    "coherent_secrets",
     "delete_channel",
     "engine",
     "folded_context",

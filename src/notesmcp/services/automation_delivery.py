@@ -155,7 +155,7 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
             stored = await channels.render_request(
                 agg, channel, channels.folded_context(agg, message, count)
             )
-        values = await channels.secret_values(agg, channel)
+        values = await channels.coherent_secrets(agg, channel)
         method, url, headers, body = channels.built_request(stored, values, sign=channel.sign)
         only_private = await channels.check_tls(agg, channel, url)  # on the filled address
     except NotesMCPError as exc:

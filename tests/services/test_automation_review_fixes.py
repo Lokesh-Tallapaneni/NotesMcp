@@ -517,3 +517,34 @@ async def test_a_write_keys_save_never_lands_on_a_draft_turned_on_since_it_was_r
         await automations.delete_automation(svc, draft.id)
     monkeypatch.undo()
     assert (await automations.get_automation(svc, draft.id)).enabled
+
+
+async def test_send_test_never_pairs_a_new_secret_with_the_old_address(
+    svc: AggregatorService, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await _channel(svc)
+    real = channels.secret_values
+
+    async def edited_meanwhile(agg: Any, stored: Any) -> dict[str, str]:
+        values = await real(agg, stored)
+        monkeypatch.setattr(channels, "secret_values", real)
+        await channels.save_channel(svc, channel_id=channel.id, name="Hook", preset="generic",
+                                    url=URL + "/new?k={{ secrets.token }}",
+                                    secret_values_given={"token": "replacement-token"})  # fmt: skip
+        return values
+
+    monkeypatch.setattr(channels, "secret_values", edited_meanwhile)
+    result = await channels.test_channel(svc, channel.id)
+    assert receiver.requests == [] and "changed meanwhile" in str(result.failure)
+
+
+async def test_a_read_key_sees_no_channel_details_in_a_preview_error(
+    svc: AggregatorService,
+) -> None:
+    # Fine on the save's sample (not done), failing on a real completed task.
+    channel = await _channel(svc, body="{{ (1 / (1 - (item.done | int))) | tojson }}")
+    await _done(svc, "Done")
+    draft = await automations.draft_of(svc, (await _automation(svc, channel.id, enabled=False)).id)
+    with acting_as(READER):
+        rendered, _ = await automations.preview(svc, draft)
+    assert rendered.error == "the channel's request could not be built for this event"

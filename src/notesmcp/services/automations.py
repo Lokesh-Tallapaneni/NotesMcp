@@ -291,10 +291,13 @@ def _masked(rendered: Rendered) -> Rendered:
     """A rendered event as a preview shows it: secrets as ``{{ secrets.name }}``, and the
     channel's request only to a person's admin key, who alone reads channels (anyone else sees
     the message: a token typed straight into a channel's address or header is theirs to see)."""
+    if not _may_change_live():
+        error = rendered.error
+        if error and not error.startswith("message:"):
+            error = "the channel's request could not be built for this event"
+        return replace(rendered, request=None, error=error)
     if rendered.request is None:
         return rendered
-    if not _may_change_live():
-        return replace(rendered, request=None)
     request = dict(rendered.request)
     mark = str(request.pop("mark"))
     request.pop("channel", None)  # the digest a run checks at send time, not part of the request
