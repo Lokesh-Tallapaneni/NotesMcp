@@ -439,3 +439,47 @@ async def test_a_stale_copy_of_a_run_already_handled_is_not_sent_again(
     assert await delivery.deliver_due(svc, svc.clock()) == 1
     assert await delivery._send_due(svc, stale, deadline=float("inf")) == 0
     assert len(receiver.requests) == 1
+
+
+async def test_a_write_key_cannot_stop_or_remove_an_automation_that_is_on(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    live = await _automation(svc, channel.id)
+    with acting_as(WRITER), pytest.raises(ScopeError):
+        await _automation(svc, channel.id, automation_id=live.id, enabled=False)
+    with acting_as(WRITER), pytest.raises(ScopeError):
+        await automations.delete_automation(svc, live.id)
+    assert (await automations.get_automation(svc, live.id)).enabled
+
+
+async def test_a_private_only_send_refuses_an_address_that_became_public(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.aggregator import outbound_webhooks
+
+    async def public(host: str, port: int, *, allow_private: bool = False) -> str:
+        return "93.184.216.34"  # personal-scan: allow
+
+    monkeypatch.setattr(outbound_webhooks, "resolve_public", public)
+    result = await outbound_webhooks.send_request(
+        "POST", "http://receiver.example/hook", {}, b"{}", allow_private=True, only_private=True
+    )
+    assert result.code is None and "https" in str(result.failure)
+
+
+async def test_a_channel_address_cannot_be_built_from_item_fields(svc: AggregatorService) -> None:
+    with pytest.raises(ValidationError) as err:
+        await _channel(svc, url="https://{{ item.source_url }}?k={{ secrets.token }}")
+    assert err.value.field == "url" and "item" in err.value.reason
+
+
+@pytest.mark.parametrize(
+    ("reply", "shown"),
+    [
+        ("echo token_abc123", "echo token_[secret]"),  # a short secret that is not a number
+        ("cut at s3cr", "cut at [secret]"),  # a fragment of four at the cut
+    ],
+)
+def test_short_secrets_inside_text_and_short_fragments_are_hidden(reply: str, shown: str) -> None:
+    assert channels.scrubbed(reply, {"key": "abc123", "token": TOKEN}) == shown

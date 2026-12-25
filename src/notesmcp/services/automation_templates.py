@@ -29,7 +29,14 @@ from datetime import datetime
 from typing import Any, Final, cast
 from zoneinfo import ZoneInfo
 
-from jinja2 import ChainableUndefined, TemplateError, TemplateSyntaxError, nodes, pass_eval_context
+from jinja2 import (
+    ChainableUndefined,
+    TemplateError,
+    TemplateSyntaxError,
+    meta,
+    nodes,
+    pass_eval_context,
+)
 from jinja2.exceptions import SecurityError
 from jinja2.filters import do_indent, do_join, do_replace
 from jinja2.sandbox import ImmutableSandboxedEnvironment
@@ -465,6 +472,10 @@ class TemplateEngine:
             self._env.parse(text)
         except TemplateSyntaxError as exc:
             raise ValidationError(field=field, reason=f"line {exc.lineno}: {exc.message}") from exc
+
+    def names_used(self, text: str) -> set[str]:
+        """The top-level names a (valid) template reads, such as ``item`` or ``secrets``."""
+        return set(meta.find_undeclared_variables(self._env.parse(text)))
 
     def check_expression(self, text: str, *, field: str) -> None:
         if len(text) > MAX_TEMPLATE_CHARS:

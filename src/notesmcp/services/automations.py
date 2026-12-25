@@ -383,10 +383,10 @@ async def save_automation(
             field="enabled",
             reason="an agent saves drafts; a person turns automations on in Settings › Automations",  # noqa: RUF001
         )
-    if enabled:
-        # Saving one that is on (turning it on, or changing what an enabled one sends and where)
-        # sends this server's data out: the same gate as the on/off switch.
-        require_person("turn automations on")
+    if enabled or (old is not None and old.enabled):
+        # Saving one that is or was on (turning it on, changing what a live one sends and where,
+        # or stopping it) is the on/off switch's business: a person's admin key.
+        require_person("change an automation that is on")
         require_scope("admin")
     name = name.strip()
     if not 1 <= len(name) <= 80:
@@ -453,6 +453,9 @@ async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
     agent = is_agent(current_actor())
     if old.enabled and agent:
         raise ValidationError(field="enabled", reason="a person removes an automation that is on")
+    if old.enabled:
+        require_person("remove an automation that is on")
+        require_scope("admin")
     if not await agg.cache.automations.delete_automation(automation_id, only_draft=agent):
         raise ValidationError(field="enabled", reason=_ON_NOW)
 

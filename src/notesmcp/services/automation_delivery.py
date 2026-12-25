@@ -157,14 +157,15 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
             )
         values = await channels.secret_values(agg, channel)
         method, url, headers, body = channels.built_request(stored, values, sign=channel.sign)
-        await channels.check_tls(agg, channel, url)  # on the address with its secrets in
+        only_private = await channels.check_tls(agg, channel, url)  # on the filled address
     except NotesMCPError as exc:
         reason = exc.reason if isinstance(exc, ValidationError) else str(exc)
         return _own_failure(f"the request could not be built: {reason}")
     headers["X-NotesMCP-Delivery"] = run.delivery_id
     result = await send_request(
-        method, url, headers, body, allow_private=agg.settings.webhooks_allow_private
-    )
+        method, url, headers, body, allow_private=agg.settings.webhooks_allow_private,
+        only_private=only_private,
+    )  # fmt: skip
     # A secret the receiver echoed back is never stored in the history.
     clean = replace(result, excerpt=channels.scrubbed(result.excerpt, values) or "",
                     failure=channels.scrubbed(result.failure, values))  # fmt: skip

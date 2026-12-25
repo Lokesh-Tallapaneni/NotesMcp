@@ -55,8 +55,11 @@ _RESERVED: Final = frozenset({
     "user-agent", "transfer-encoding", "connection", "te", "trailer", "upgrade", "keep-alive",
     "proxy-authorization", "proxy-connection",
 })  # fmt: skip
-# A secret this long is hidden wherever it appears; a shorter one only as a whole word.
+# A secret this long (or any that is not just digits) is hidden wherever it appears; a shorter
+# number only as a whole number. The start of a secret cut off where a reply was clipped is
+# hidden from this many characters on.
 _SCRUB_ANYWHERE: Final[int] = 8
+_FRAGMENT: Final[int] = 4
 _TLS_REASON: Final[str] = (
     "use an https address: this channel sends secrets, and plain http would show them to "
     "anyone on the way"
@@ -212,21 +215,23 @@ def channel_digest(channel: StoredChannel) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
 
 
-async def check_tls(agg: AggregatorService, channel: StoredChannel, url: str) -> None:
+async def check_tls(agg: AggregatorService, channel: StoredChannel, url: str) -> bool:
     """A channel that carries secrets sends them over https. ``url`` is the address with its
     secrets filled in (a preset's whole address may be a secret). Plain http is allowed only to a
-    receiver on this computer or its network, and only where the operator allows those."""
+    receiver on this computer or its network, and only where the operator allows those; then the
+    answer is True and the send must hold to it (``send_request(only_private=True)``), since the
+    name may resolve differently by the time it is sent."""
     if not (channel.secret_names or channel.sign) or not url.strip().lower().startswith("http://"):
-        return
+        return False
     if agg.settings.webhooks_allow_private:
         _, host, port = check_url(url)
         try:
             addresses = await resolve_addresses(host, port)
         except NotFoundError:
-            return  # the send itself reports an address that cannot be found
+            return True  # the send itself reports an address that cannot be found
         # Every address, not just some: a send goes to the first, which may be the public one.
         if addresses and not any(is_public(a) for a in addresses):
-            return  # a receiver on this computer or its network
+            return True  # a receiver on this computer or its network
     raise ValidationError(field="url", reason=_TLS_REASON)
 
 
@@ -243,12 +248,13 @@ def scrubbed(text: str | None, values: Mapping[str, str]) -> str | None:
         for form in (value, json.dumps(value)[1:-1], quote(value, safe=""), quote_plus(value))
     }
     for form in sorted(forms, key=len, reverse=True):
-        if len(form) >= _SCRUB_ANYWHERE:
+        if len(form) >= _SCRUB_ANYWHERE or not form.isdigit():
             text = text.replace(form, "[secret]")
-        else:  # "4242" inside a longer number is not the secret: only a whole word is
-            text = re.sub(rf"(?<![\w-]){re.escape(form)}(?![\w-])", "[secret]", text)
+        else:  # a short number ("4242") inside a longer one is not the secret: a whole number is
+            text = re.sub(rf"(?<!\d){re.escape(form)}(?!\d)", "[secret]", text)
     for form in forms:
-        for cut in range(len(form) - 1, _SCRUB_ANYWHERE - 1, -1):
+        # Only prefixes no longer than the reply can end it.
+        for cut in range(min(len(form) - 1, len(text)), _FRAGMENT - 1, -1):
             if text.endswith(form[:cut]):
                 return text[: len(text) - cut] + "[secret]"
     return text
@@ -420,6 +426,13 @@ async def save_channel(
     body = body if body is not None else (old.body if old else template.body)
     eng = engine(agg)
     eng.check(url, field="url")
+    # The address may use only secrets and fixed text: built from an item's fields, whoever can
+    # edit an item could choose where the channel's secrets are sent.
+    unknown = sorted(eng.names_used(url) - {"secrets"})
+    if unknown:
+        raise ValidationError(
+            field="url", reason=f"the address can use only secrets, not {unknown[0]}"
+        )
     eng.check(body, field="body")
     for header, text in checked_headers.items():
         eng.check(text, field=f"headers.{header}")
@@ -515,12 +528,13 @@ async def test_channel(agg: AggregatorService, channel_id: str) -> SendResult:
     values = await secret_values(agg, channel)
     method, url, headers, body = built_request(request, values, sign=channel.sign)
     try:
-        await check_tls(agg, channel, url)
+        only_private = await check_tls(agg, channel, url)
     except ValidationError as exc:
         return SendResult(None, "", 0, exc.reason)
     result = await send_request(
-        method, url, headers, body, allow_private=agg.settings.webhooks_allow_private
-    )
+        method, url, headers, body, allow_private=agg.settings.webhooks_allow_private,
+        only_private=only_private,
+    )  # fmt: skip
     return replace(result, excerpt=scrubbed(result.excerpt, values) or "",
                    failure=scrubbed(result.failure, values))  # fmt: skip
 

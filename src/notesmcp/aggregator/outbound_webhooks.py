@@ -22,7 +22,7 @@ import httpx
 from notesmcp.core.change_log import actor_kind, webhook_event
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.public_url import check_url, pinned_request, resolve_public
+from notesmcp.security.public_url import check_url, is_public, pinned_request, resolve_public
 
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook
@@ -161,11 +161,14 @@ async def send_request(
     body: bytes,
     *,
     allow_private: bool,
+    only_private: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> SendResult:
     """Send one request to a public address (pinned to the address checked), keeping only an
     excerpt of the answer; a redirect is not followed and counts as a failure. Webhooks and
-    automations both send through here."""
+    automations both send through here. ``only_private`` sends only to an address on this
+    computer or its network (secrets over plain http): checked on the very address connected to,
+    so a name that resolves differently since an earlier check cannot redirect the send."""
     started = time.monotonic()
 
     def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
@@ -180,7 +183,11 @@ async def send_request(
     }
     try:
         target, host, port = check_url(url)
-        address = await resolve_public(host, port, allow_private=allow_private)
+        address = await resolve_public(host, port, allow_private=allow_private or only_private)
+        if only_private and is_public(address):
+            return done(
+                None, "", "the receiver's address is public: secrets go to it over https only"
+            )
         async with (
             asyncio.timeout(SEND_SECONDS),
             httpx.AsyncClient(
