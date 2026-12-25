@@ -438,7 +438,7 @@
       dlg.setAttribute("aria-labelledby", "confirm-title");
       dlg.style.setProperty("--dialog-w", "440px");
       dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="confirm-title">' + NM.esc(ask.title) + "</h2>" + (ask.body ? '<p class="meta u-my-8-12">' + NM.esc(ask.body) + "</p>" : "") +
-        '<div class="dialog-actions"><button type="button" class="btn" id="confirm-cancel">' + NM.esc(ask.cancel || "Cancel") + '</button><button type="button" class="btn danger" id="confirm-ok">' + NM.esc(ask.ok) + "</button></div>";
+        '<div class="dialog-actions"><button type="button" class="btn" id="confirm-cancel">' + NM.esc(ask.cancel || "Cancel") + '</button><button type="button" class="btn ' + (ask.safe ? "primary" : "danger") + '" id="confirm-ok">' + NM.esc(ask.ok) + "</button></div>";
       dlg.addEventListener("click", function (e) {
         if (e.target.id === "confirm-ok") yes = true;
         if (yes || e.target.id === "confirm-cancel") dlg.close();
@@ -447,6 +447,18 @@
       document.body.appendChild(dlg);
       dlg.showModal();
       dlg.querySelector("#confirm-cancel").focus();
+    });
+  };
+
+  /* The session ended under a dialog holding typed values: a toast is out of reach behind it, and leaving
+     would drop them, so signing in happens in a tab of its own. */
+  var askingSignIn = false;
+  NM.signInBeside = function (to) {
+    if (askingSignIn) return;
+    askingSignIn = true;
+    NM.confirm({ title: "Your session ended", body: "Sign in from a new tab, then come back here and save. What you typed stays in this one.", ok: "Sign in in a new tab", cancel: "Not now", safe: true }).then(function (yes) {
+      askingSignIn = false;
+      if (yes) window.open(to, "_blank", "noopener");
     });
   };
 

@@ -657,15 +657,11 @@
   /* An example goes in a help line under the field, never in a placeholder, where it reads as a value. */
   function helpOf(id) { return ' data-help="' + id + '-help" aria-describedby="' + id + '-help"'; }
   function helpHtml(id, text) { return '<p class="meta" id="' + id + '-help">' + text + "</p>"; }
-  function isDay(v) {
-    var d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + "T00:00:00Z") : null;
-    return !!d && !isNaN(d) && d.toISOString().slice(0, 10) === v;
-  }
   function inputHtml(f, value, ctx, prefix) {
     var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
     var v = value === undefined || value === null ? "" : value;
     // A stored value its own control cannot show (text in a number field) gets a plain one that can.
-    var odd = v !== "" && ((f.kind === "number" && typeof v !== "number") || (f.kind === "date" && !isDay(v)));
+    var odd = v !== "" && ((["number", "percent"].indexOf(f.kind) >= 0 && typeof v !== "number") || (f.kind === "date" && !values.isDay(v)));
     if (f.kind === "boolean") return '<label class="hstack"><input type="checkbox" name="' + esc(name) + '" id="' + id + '"' + (value === true ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
     var input;
     if (f.kind === "enum") {
@@ -754,7 +750,7 @@
     }
     if (f.kind === "object") {
       var out = {}, any = false;
-      (f.fields || []).forEach(function (sub) { var v = read(sub, scope, name, undefined); if (v !== undefined) { out[sub.name] = v; any = true; } });
+      (f.fields || []).forEach(function (sub) { var was = (original || {})[sub.name], kept = was !== undefined && was !== null && values.leftAlone(name + "." + sub.name, scope), v = kept ? was : read(sub, scope, name, undefined); if (v !== undefined) { out[sub.name] = v; any = true; } });
       return any ? out : undefined;
     }
     if (!el) return undefined;
@@ -795,15 +791,16 @@
   // Numbers and dates that cannot be read: an error at the field, never saved as empty.
   // Inside a group, a value left as it was stored (``was``) is not the person's to fix now.
   function wrongKind(f, v, was) {
-    if (v === undefined || v === (was !== null && typeof was === "object" ? JSON.stringify(was) : String(was))) return false;
+    if (v === undefined || v === was) return false;
     if (f.kind === "object") return (f.fields || []).some(function (sub) { return wrongKind(sub, v[sub.name], (was || {})[sub.name]); });
-    return ["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !isDay(v);
+    return ["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !values.isDay(v);
   }
   function unreadable(fields, scope, stored) {
     return fields.filter(function (f) {
       var name = CSS.escape(f.name), controls = scope.querySelectorAll('[name="' + name + '"], [name^="' + name + '\\."]');
       if ([].some.call(controls, function (c) { return c.validity.badInput; })) return true;
-      return wrongKind(f, read(f, scope, "", undefined), (stored || {})[f.name]);
+      var was = (stored || {})[f.name];
+      return wrongKind(f, read(f, scope, "", was), f.kind === "object" ? was : undefined);
     }).map(function (f) { return { path: f.name, rule: "type", expected: f.kind === "date" ? "date" : f.kind === "object" ? "group of readable values" : "number" }; });
   }
 

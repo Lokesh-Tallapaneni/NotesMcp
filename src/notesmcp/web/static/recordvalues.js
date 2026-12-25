@@ -84,6 +84,21 @@
     return null;
   }
 
+  /* A day the calendar has: 2026-02-30 is not one. */
+  function isDay(v) {
+    var d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + "T00:00:00Z") : null;
+    return !!d && !isNaN(d) && d.toISOString().slice(0, 10) === v;
+  }
+
+  /* Whether a field in a group still holds what the form opened with. */
+  function leftAlone(name, scope) {
+    return [].every.call(scope.querySelectorAll('[name="' + name + '"], [name^="' + name + '."], [name="' + name + '#currency"]'), function (c) {
+      if (c.type === "checkbox") return c.checked === c.defaultChecked;
+      if (c.options) return !c.selectedOptions[0] || c.selectedOptions[0].defaultSelected || (!c.selectedIndex && !c.querySelector("[selected]"));
+      return !c.validity.badInput && c.value === c.defaultValue;
+    });
+  }
+
   /* Redrawing a table's rows would drop the keyboard to the page. Called before the redraw, it answers what
      to call after it: focus goes back to the same control, or after a batch action (its bar is gone) to the
      row now at ``nth``. */
@@ -104,5 +119,5 @@
     };
   }
 
-  NM.recordValues = { cell: cell, kindCell: kindCell, kindClass: kindClass, moneyText: moneyText, whenInput: whenInput, keepFocus: keepFocus };
+  NM.recordValues = { cell: cell, kindCell: kindCell, kindClass: kindClass, moneyText: moneyText, whenInput: whenInput, keepFocus: keepFocus, isDay: isDay, leftAlone: leftAlone };
 })();

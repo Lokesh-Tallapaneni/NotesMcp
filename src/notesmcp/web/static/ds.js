@@ -339,7 +339,7 @@
     var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
     if (hasUnsaved()) {
       // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
-      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
+      if (document.querySelector("dialog[open]")) NM.signInBeside(to); else NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
       return;
     }
     try {

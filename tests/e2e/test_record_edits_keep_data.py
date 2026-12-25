@@ -597,3 +597,79 @@ async def test_a_newer_version_seen_after_a_save_is_not_taken_for_the_one_shown(
     await _run(world, go)
     row = await world.svc.cache.records.get_record_type(type_id)
     assert row["version"] == 3 and "owner" in {f["name"] for f in row["schema"]["fields"]}
+
+
+async def test_values_left_alone_in_a_group_are_sent_back_as_they_were(world: World) -> None:
+    terms = FieldDef(
+        "terms",
+        FieldKind.OBJECT,
+        fields=(
+            FieldDef("rate", FieldKind.PERCENT),
+            FieldDef("fee", FieldKind.NUMBER),
+            FieldDef("label", FieldKind.TEXT),
+        ),
+    )
+    loan = RecordTypeDef(
+        name="Loan",
+        purpose="loans",
+        fields=(FieldDef("title", FieldKind.TEXT, required=True), terms),
+    )
+    await record_types.define_type(world.svc, world.project, loan, author="seed")
+    stored = {"title": "Car", "terms": {"rate": "lots", "fee": "007", "label": "old"}}
+    made = await records.write_record(world.svc, world.project, "Loan", stored, author="seed")
+    rid = str(made.record["id"])
+
+    def go(page: Any) -> str:
+        _open_form(page, world, rid)
+        shown = str(page.locator('[name="terms.rate"]').input_value())
+        page.locator('[name="terms.label"]').fill("new")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-dialog")).to_be_hidden()
+        return shown
+
+    assert await _run(world, go) == "lots"
+    assert (await _data(world, rid))["terms"] == {"rate": "lots", "fee": "007", "label": "new"}
+
+
+async def test_a_word_in_an_empty_percent_field_is_an_error(world: World) -> None:
+    rated = RecordTypeDef(
+        name="Rated",
+        purpose="rates",
+        fields=(
+            FieldDef("title", FieldKind.TEXT, required=True),
+            FieldDef("rate", FieldKind.PERCENT),
+        ),
+    )
+    await record_types.define_type(world.svc, world.project, rated, author="seed")
+    made = await records.write_record(
+        world.svc, world.project, "Rated", {"title": "A"}, author="seed"
+    )
+    rid = str(made.record["id"])
+
+    def go(page: Any) -> None:
+        _open_form(page, world, rid)
+        page.locator("#f-rate").fill("undefined")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-error-for="rate"]')).to_contain_text("must be a number")
+
+    await _run(world, go)
+    assert await _data(world, rid) == {"title": "A"}
+
+
+async def test_a_session_that_ends_over_an_open_update_offers_sign_in_there(world: World) -> None:
+    ended = {"code": "session_required", "message": "Sign in"}
+
+    def go(page: Any) -> list[str]:
+        page.goto(f"{world.base_url}/projects/{world.project}#overview")
+        page.route("**/updates", lambda route: route.fulfill(status=401, json=ended))
+        page.locator("#post-update").click()
+        page.fill("#ud-body", "Two deals slipped")
+        page.locator("#ud-send").click()
+        expect(page.locator("#confirm-dialog")).to_contain_text("Your session ended")
+        with page.context.expect_page() as opened:
+            page.locator("#confirm-ok").click()
+        expect(page.locator("#confirm-dialog")).to_have_count(0)
+        assert page.locator("#update-dialog").evaluate("d => d.open")
+        return [opened.value.url.split("?")[0], page.locator("#ud-body").input_value()]
+
+    assert await _run(world, go) == [f"{world.base_url}/settings/login", "Two deals slipped"]
