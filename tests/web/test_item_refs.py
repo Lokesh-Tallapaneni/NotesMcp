@@ -104,3 +104,11 @@ def test_a_zero_padded_number_is_still_that_item() -> None:
     from notesmcp.core.search_query import parse_search_query
 
     assert parse_search_query("#" + "0" * 30 + "1").number == 1
+
+
+def test_many_leading_zeros_or_another_scripts_digits_still_name_the_item() -> None:
+    """Past 4,300 digits int() raised (a 500), and Arabic-Indic zeros were counted as digits."""
+    from notesmcp.core.search_query import parse_search_query
+
+    assert parse_search_query("#" + "0" * 5000 + "1").number == 1
+    assert parse_search_query("#" + "\u0660" * 19 + "\u0661").number == 1

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -85,7 +86,7 @@ class ParsedQuery:
     def number(self) -> int | None:
         """This server's item number when the reference is ``#123``; None for a source's own."""
         found = _NUMBER.match(self.ref or "")
-        return int(found.group(1)) if found else None
+        return int(_significant(found.group(1)) or "0") if found else None
 
     def to_filters(self, day: LocalDay, *, stale_days: int = 14) -> ItemQuery:
         """The structured part of the query as search filters; ``due:today|week`` are local days."""
@@ -158,11 +159,16 @@ _CONTRADICTIONS = (
 )
 
 
+def _significant(digits: str) -> str:
+    """``digits`` (any script's decimal digits) as ASCII without leading zeros: #0…01 is item 1."""
+    return "".join(str(unicodedata.decimal(c)) for c in digits).lstrip("0")
+
+
 def _require_item_number(token: str) -> None:
     """Refuse ``#123`` past what the database stores as a number, which no item can have."""
     found = _NUMBER.match(token)
-    # Leading zeros do not count (#0…01 is item 1); the length check comes before int().
-    digits = found.group(1).lstrip("0") if found else ""
+    # The length check comes before int(), which refuses more than 4,300 digits.
+    digits = _significant(found.group(1)) if found else ""
     if found and (len(digits) > _NUMBER_DIGITS or int(digits or "0") > _MAX_NUMBER):
         raise ValidationError(
             field="query", reason=f"{token[:24]} is too large to be an item's number."
