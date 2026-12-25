@@ -80,6 +80,22 @@
       limits: function () { return get("/agents/limits"); },
       setLimits: function (body) { return send("PATCH", "/agents/limits", body); }
     },
+    automations: {
+      catalog: function () { return get("/automations/catalog"); },
+      list: function () { return allPages("/automations", {}, 50); },
+      save: function (body) { return post("/automations", body); },
+      tryIt: function (body) { return post("/automations/try", body); },
+      setEnabled: function (id, enabled, updatedAt) { return send("PATCH", "/automations/" + enc(id), { enabled: !!enabled, updated_at: updatedAt || null }); },
+      remove: function (id) { return send("DELETE", "/automations/" + enc(id)); },
+      runs: function (id) { return get("/automations/" + enc(id) + "/runs"); },
+      describe: function (agentId, text) { return post("/automations/describe", { agent_id: agentId, text: text }); },
+      channels: function () { return get("/automations/channels"); },
+      addChannel: function (body) { return post("/automations/channels", body); },
+      saveChannel: function (id, body) { return send("PUT", "/automations/channels/" + enc(id), body); },
+      setChannelEnabled: function (id, enabled) { return send("PATCH", "/automations/channels/" + enc(id), { enabled: !!enabled }); },
+      removeChannel: function (id) { return send("DELETE", "/automations/channels/" + enc(id)); },
+      testChannel: function (id) { return post("/automations/channels/" + enc(id) + "/test", {}); }
+    },
     agentSessions: {
       list: function () { return get("/agents"); },
       get: function (id) { return get("/agents/" + enc(id)); },

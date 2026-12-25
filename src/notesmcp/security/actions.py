@@ -40,6 +40,21 @@ ARGUMENT_ACTIONS: Final[frozenset[str]] = frozenset(
 # Server-wide things a key fenced to some projects can neither see nor use.
 SERVER_WIDE: Final[frozenset[str]] = frozenset(
     {
+        # Automations are this server's own rules and destinations: never a fenced key's.
+        "automation_catalog",
+        "find_automations",
+        "write_automation",
+        "try_automation",
+        "automation_set_enabled",
+        "automation_delete",
+        "automation_runs",
+        "automation_describe",
+        "automation_channels_list",
+        "automation_channels_create",
+        "automation_channels_update",
+        "automation_channels_set_enabled",
+        "automation_channels_delete",
+        "automation_channels_test",
         "accept_all",
         "agent_chats_approve",
         "agent_conversation_limits_get",

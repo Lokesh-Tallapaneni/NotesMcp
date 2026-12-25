@@ -128,6 +128,9 @@ NOT_EXPORTED: dict[str, str] = {
     "comment_mentions": "derived from comment bodies whenever one is stored",
     "webhooks": "where this server sends its changes, signed with a secret kept here",
     "webhook_attempts": "the outbound delivery queue and call log of this server",
+    "automation_channels": "where this server's automations send, with secrets kept here",
+    "automations": "a person's rules for what this server sends where",
+    "automation_runs": "the automation delivery queue and history of this server",
 }
 
 _INTERNAL_PREFIXES = ("sqlite_", "items_search")

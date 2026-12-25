@@ -15,6 +15,8 @@ else:
 
 _DEPENDENT_TABLES = (
     ("item_tags", "item_id"),
+    # A run holds the rendered text of the item it was about: it goes with the item.
+    ("automation_runs", "item_id"),
     ("dependencies", "blocker_id"),
     ("dependencies", "blocked_id"),
     ("item_links", "from_item_id"),

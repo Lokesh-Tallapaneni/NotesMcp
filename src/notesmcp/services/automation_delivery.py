@@ -1,0 +1,264 @@
+"""Automation delivery: queue what each enabled automation matched, then send the due runs.
+
+Each automation reads the change log after its cursor; its runs are rendered when queued (secrets
+as markers with a mark of their own) and the cursor moves in the same step, so a change is queued
+once. Past the burst limit the rest folds into one "and N more" run per minute, which grows while
+it waits and is rendered when it is sent. Sending fills in the secrets and retries after 1, 5, 15
+and 30 minutes; while one run waits for a retry its automation's later runs wait too, so one
+automation's messages arrive in the order their events happened. Delivery is at least once:
+``X-NotesMCP-Delivery`` lets a receiver drop a repeat.
+
+What fails the automation itself (a condition that cannot be evaluated, a template that cannot be
+rendered, a secret since removed) never counts against its channel, which other automations share:
+a condition that fails turns its automation off with the reason, and a run that cannot be built is
+recorded as failed and not retried. While a channel is off nothing is queued for it, so turning it
+back on never sends a backlog.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Any, Final
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
+from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
+from notesmcp.core.automation_events import trigger_label
+from notesmcp.core.errors import NotesMCPError, ValidationError
+from notesmcp.core.ulid import new_ulid
+from notesmcp.services import automation_channels as channels
+from notesmcp.services.automations import Draft, matching, render_for
+
+logger = logging.getLogger(__name__)
+
+CHANGES_PER_READ: Final[int] = 500
+SENDS_PER_RUN: Final[int] = 32
+# One automation's runs go one after another; this many per batch keeps one slow receiver from
+# holding the batch (each send may take 15 s) past the job's time.
+SENDS_PER_AUTOMATION: Final[int] = 3
+DRAIN_SECONDS: Final[float] = 60.0
+_CONCURRENT_SENDS: Final[int] = 4
+_MINUTE: Final = timedelta(minutes=1)
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """One try: the receiver's answer, and whether a failure is the channel's (it may be retried
+    and counts toward turning the channel off) or the run's own (final, never counted)."""
+
+    result: SendResult
+    channel_failed: bool
+
+
+def _request_json(request: Mapping[str, Any] | None, error: str | None) -> str:
+    return json.dumps({"render_error": error} if error else request)
+
+
+def _fold_json(count: int, events: set[str], channel: str) -> str:
+    return json.dumps({"fold": {"count": count, "events": sorted(events)}, "channel": channel})
+
+
+async def _fold(
+    agg: AggregatorService, automation: StoredAutomation, channel: StoredChannel, over: list[str],
+    now: datetime,
+) -> tuple[list[NewRun], tuple[int, str] | None]:  # fmt: skip
+    """The run that stands for ``over`` (events past the burst limit): the open fold of this
+    minute grown, or a new one, which waits for the end of the minute after a fold already sent."""
+    latest = await agg.cache.automations.get_latest_fold(automation.id, now - _MINUTE)
+    digest = channels.channel_digest(channel)
+    open_fold = latest is not None and latest.status == "pending" and latest.attempt == 0
+    same = latest is not None and latest.channel_id == channel.id
+    if (
+        latest is not None
+        and open_fold
+        and same
+        and json.loads(latest.request)["channel"] == digest
+    ):
+        stored = json.loads(latest.request)
+        fold = stored["fold"]
+        # It keeps the channel it was first queued for: a changed channel refuses it at send.
+        grown = _fold_json(fold["count"] + len(over), {*fold["events"], *over}, stored["channel"])
+        return [], (latest.id, grown)
+    start = now if latest is None else datetime.fromisoformat(latest.queued_at) + _MINUTE
+    run = NewRun(new_ulid(), "folded", None, _fold_json(len(over), set(over), digest),
+                 next_at=start)  # fmt: skip
+    return [run], None
+
+
+async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: datetime) -> int:
+    """Queue the runs ``automation`` matched after its cursor; returns how many."""
+    store = agg.cache.automations
+    changes = await agg.cache.list_changes_after(automation.cursor, limit=CHANGES_PER_READ)
+    if not changes:
+        return 0
+    channel = await store.get_channel(automation.channel_id)
+    if channel is None:
+        return 0
+    read_to = int(changes[-1]["id"])
+    if not channel.enabled:
+        # Nothing waits for a channel that is off: turning it on sends from then on.
+        await store.add_automation_runs(automation.id, channel.id, read_from=automation.cursor,
+                                        read_to=read_to, runs=[], at=now,
+                                        revision=automation.updated_at)  # fmt: skip
+        return 0
+    draft = Draft(automation.events, automation.conditions, automation.message, channel)
+    try:
+        matched = await matching(agg, draft, changes)
+    except ValidationError as exc:
+        reason = f"The condition could not be checked: {exc.reason}"
+        await store.mark_automation_failed(automation.id, reason, at=now.isoformat(),
+                                           revision=automation.updated_at)  # fmt: skip
+        logger.warning("automation_condition_failed",
+                       extra={"automation_id": automation.id, "error": exc.reason})  # fmt: skip
+        return 0
+    room = max(
+        0, automation.per_minute - await store.count_runs_since(automation.id, now - _MINUTE)
+    )
+    runs: list[NewRun] = []
+    for ctx in matched[:room]:
+        rendered = await render_for(agg, draft, ctx)
+        runs.append(NewRun(new_ulid(), ctx.event, ctx.item_id,
+                           _request_json(rendered.request, rendered.error)))  # fmt: skip
+    grow = None
+    if over := [c.event for c in matched[room:]]:
+        folded, grow = await _fold(agg, automation, channel, over, now)
+        runs.extend(folded)
+    moved = await store.add_automation_runs(
+        automation.id, channel.id,
+        read_from=automation.cursor, read_to=read_to, runs=runs, at=now, grow=grow,
+        revision=automation.updated_at,
+    )  # fmt: skip
+    return len(runs) if moved else 0
+
+
+def retry_at(run: StoredRun, now: datetime) -> datetime | None:
+    return now + RETRY_AFTER[run.attempt] if run.attempt < len(RETRY_AFTER) else None
+
+
+def _own_failure(reason: str) -> Outcome:
+    return Outcome(SendResult(None, "", 0, reason), channel_failed=False)
+
+
+async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
+    """Send one queued run with its channel's secrets put in."""
+    stored = json.loads(run.request)
+    if not isinstance(stored, dict) or "render_error" in stored:
+        error = stored.get("render_error") if isinstance(stored, dict) else "no request"
+        return _own_failure(f"the template could not be rendered: {error}")
+    channel = await agg.cache.automations.get_channel(run.channel_id)
+    if channel is None:
+        return _own_failure("the channel was removed")
+    if stored.get("channel") != channels.channel_digest(channel):
+        # Never the channel's secrets (maybe replaced) on a request it no longer makes.
+        return _own_failure("the channel's address or request changed after this was queued")
+    try:
+        if "fold" in stored:
+            count, events = stored["fold"]["count"], stored["fold"]["events"]
+            names = ", ".join(trigger_label(e).lower() for e in events)
+            message = f"…and {count} more ({names}) in the last minute, not sent one by one."
+            stored = await channels.render_request(
+                agg, channel, channels.folded_context(agg, message, count)
+            )
+        values = await channels.coherent_secrets(agg, channel)
+        method, url, headers, body = channels.built_request(stored, values, sign=channel.sign)
+        only_private = await channels.check_tls(agg, channel, url)  # on the filled address
+    except NotesMCPError as exc:
+        reason = exc.reason if isinstance(exc, ValidationError) else str(exc)
+        return _own_failure(f"the request could not be built: {reason}")
+    headers["X-NotesMCP-Delivery"] = run.delivery_id
+    result = await send_request(
+        method, url, headers, body, allow_private=agg.settings.webhooks_allow_private,
+        only_private=only_private,
+    )  # fmt: skip
+    # A secret the receiver echoed back is never stored in the history.
+    clean = replace(result, excerpt=channels.scrubbed(result.excerpt, values) or "",
+                    failure=channels.scrubbed(result.failure, values))  # fmt: skip
+    return Outcome(clean, channel_failed=True)
+
+
+async def _still_on(agg: AggregatorService, run: StoredRun) -> bool:
+    """Whether ``run`` may still go: it is still pending as read (a purge may have removed it with
+    its item, another pass may have sent it) and its automation and channel are on."""
+    store = agg.cache.automations
+    now = await store.get_run(run.id)
+    if now is None or now.status != "pending" or now.attempt != run.attempt:
+        return False
+    automation = await store.get_automation(run.automation_id)
+    channel = await store.get_channel(run.channel_id)
+    return bool(automation and automation.enabled and channel and channel.enabled)
+
+
+async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: float) -> int:
+    slots = asyncio.Semaphore(_CONCURRENT_SENDS)
+    store = agg.cache.automations
+
+    async def one(run: StoredRun) -> tuple[bool, bool]:
+        """Send ``run``: whether it was delivered, and whether its automation's later runs may go
+        now (not while it waits for a retry). A run whose turn comes after the drain's deadline,
+        or whose automation or channel was turned off meanwhile, stays pending untouched."""
+        async with slots:
+            if time.monotonic() > deadline or not await _still_on(agg, run):
+                return False, False
+            outcome = await send_run(agg, run)
+        result, now = outcome.result, agg.clock()
+        retry = retry_at(run, now) if result.failure and outcome.channel_failed else None
+        turned_off = await store.record_run(
+            run, code=result.code, excerpt=result.excerpt, duration_ms=result.duration_ms,
+            at=now, retry_at=retry, failure=result.failure, channel_failed=outcome.channel_failed,
+        )  # fmt: skip
+        if result.failure:
+            logger.info("automation_run_failed", extra={"automation_id": run.automation_id,
+                                                        "error": result.failure})  # fmt: skip
+        if turned_off:
+            logger.warning("automation_channel_disabled", extra={"channel_id": run.channel_id})
+        return result.failure is None, retry is None
+
+    async def in_order(runs: list[StoredRun]) -> int:
+        delivered = 0
+        for run in runs[:SENDS_PER_AUTOMATION]:
+            ok, go_on = await one(run)
+            delivered += ok
+            if not go_on:
+                break  # the rest wait behind the retry, in order
+        return delivered
+
+    queues: dict[str, list[StoredRun]] = {}
+    for run in due:
+        queues.setdefault(run.automation_id, []).append(run)
+    return sum(await asyncio.gather(*(in_order(q) for q in queues.values())))
+
+
+async def _queue_all(agg: AggregatorService, now: datetime) -> None:
+    for automation in await agg.cache.automations.list_automations():
+        if not automation.enabled:
+            continue
+        try:
+            await queue_runs(agg, automation, now)
+        except Exception:
+            # One automation's fault must not stop the others; it is logged with its id.
+            logger.exception("automation_queue_failed", extra={"automation_id": automation.id})
+
+
+async def deliver_due(agg: AggregatorService, now: datetime) -> int:
+    """Queue new runs for every enabled automation and send the due ones, a batch at a time, until
+    none is due or ``DRAIN_SECONDS`` pass; returns how many were delivered."""
+    started = time.monotonic()
+    handled = 0
+    while True:
+        await _queue_all(agg, now)
+        due = await agg.cache.automations.list_due_runs(now, limit=SENDS_PER_RUN)
+        if not due:
+            return handled
+        handled += await _send_due(agg, due, started + DRAIN_SECONDS)
+        if time.monotonic() - started >= DRAIN_SECONDS:
+            return handled
+        now = agg.clock()
+
+
+__all__ = ["Outcome", "deliver_due", "queue_runs", "retry_at", "send_run"]

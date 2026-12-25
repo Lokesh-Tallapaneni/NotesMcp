@@ -52,16 +52,21 @@ def check_url(url: str) -> tuple[httpx.URL, str, int]:
     return httpx.URL(url), parts.hostname, port
 
 
+async def resolve_addresses(host: str, port: int) -> list[str]:
+    """Every address ``host`` resolves to, the one a send uses first; NotFoundError for none."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise NotFoundError(f"could not resolve {host}") from exc
+    return [str(info[4][0]).split("%")[0] for info in infos]
+
+
 async def resolve_public(host: str, port: int, *, allow_private: bool = False) -> str:
     """The first address ``host`` resolves to, after checking that all of them are public.
 
     ``allow_private`` lets a LAN or loopback address through (a self-hosted receiver).
     """
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise NotFoundError(f"could not resolve {host}") from exc
-    addresses = [str(info[4][0]).split("%")[0] for info in infos]
+    addresses = await resolve_addresses(host, port)
     if not addresses or not (allow_private or all(is_public(a) for a in addresses)):
         raise ValidationError(field="url", reason=NOT_PUBLIC)
     return addresses[0]

@@ -153,6 +153,7 @@ class Maintenance:
     prune_record_failures: Callable[[datetime], Awaitable[None]]
     # Webhook deliveries a week after they were sent, and failed ones beyond 100 per webhook.
     prune_webhook_attempts: Callable[[datetime], Awaitable[None]]
+    prune_automation_runs: Callable[[datetime], Awaitable[None]]
     # Agent messages read or declined 90 days ago, and unread ones 30 days old nobody can read.
     prune_agent_messages: Callable[[datetime], Awaitable[int]]
     # The query planner's statistics, so plans keep using the right index as data grows.
@@ -169,6 +170,8 @@ class JobContext:
     maintenance: Maintenance
     # Queue each webhook's new events and send the due ones; returns how many were delivered.
     deliver_webhooks: Callable[[datetime], Awaitable[int]]
+    # The same for automations: queue what each matched, render and send the due runs.
+    deliver_automations: Callable[[datetime], Awaitable[int]]
     # Check for an app update once a day; a headless server also installs it at its set hour.
     check_updates: Callable[[datetime], Awaitable[None]]
 

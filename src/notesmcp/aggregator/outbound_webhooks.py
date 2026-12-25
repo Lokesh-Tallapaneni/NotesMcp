@@ -22,7 +22,7 @@ import httpx
 from notesmcp.core.change_log import actor_kind, webhook_event
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.public_url import check_url, pinned_request, resolve_public
+from notesmcp.security.public_url import check_url, is_public, pinned_request, resolve_public
 
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook
@@ -143,6 +143,32 @@ async def send(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> SendResult:
     """POST ``body`` to ``url``, signed; a redirect is not followed and counts as a failure."""
+    headers = {
+        "Content-Type": "application/json",
+        "X-NotesMCP-Event": event,
+        "X-NotesMCP-Delivery": delivery_id,
+        "X-NotesMCP-Signature": signature(secret, body),
+    }
+    return await send_request(
+        "POST", url, headers, body, allow_private=allow_private, transport=transport
+    )
+
+
+async def send_request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: bytes,
+    *,
+    allow_private: bool,
+    only_private: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SendResult:
+    """Send one request to a public address (pinned to the address checked), keeping only an
+    excerpt of the answer; a redirect is not followed and counts as a failure. Webhooks and
+    automations both send through here. ``only_private`` sends only to an address on this
+    computer or its network (secrets over plain http): checked on the very address connected to,
+    so a name that resolves differently since an earlier check cannot redirect the send."""
     started = time.monotonic()
 
     def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
@@ -150,17 +176,18 @@ async def send(
         return SendResult(code, excerpt[:EXCERPT_CHARS], took, failure)
 
     headers = {
-        "Content-Type": "application/json",
         "User-Agent": _USER_AGENT,
+        **headers,
         # Only an excerpt is kept and read, so a small compressed answer cannot grow while read.
         "Accept-Encoding": "identity",
-        "X-NotesMCP-Event": event,
-        "X-NotesMCP-Delivery": delivery_id,
-        "X-NotesMCP-Signature": signature(secret, body),
     }
     try:
         target, host, port = check_url(url)
-        address = await resolve_public(host, port, allow_private=allow_private)
+        address = await resolve_public(host, port, allow_private=allow_private or only_private)
+        if only_private and is_public(address):
+            return done(
+                None, "", "the receiver's address is public: secrets go to it over https only"
+            )
         async with (
             asyncio.timeout(SEND_SECONDS),
             httpx.AsyncClient(
@@ -168,7 +195,7 @@ async def send(
             ) as http,
         ):
             request = pinned_request(
-                http, "POST", target, host, port, address, headers=headers, content=body
+                http, method, target, host, port, address, headers=headers, content=body
             )
             response = await http.send(request, stream=True)
             try:
@@ -341,5 +368,6 @@ __all__ = [
     "secret_source",
     "send",
     "send_ping",
+    "send_request",
     "signature",
 ]

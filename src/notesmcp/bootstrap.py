@@ -14,6 +14,7 @@ to serve, and the master key so the entry point can install it on
 
 from __future__ import annotations
 
+import functools
 import logging
 
 from notesmcp.aggregator import AggregatorService, build_sources
@@ -25,6 +26,7 @@ from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
+from notesmcp.services import automation_delivery
 
 logger = logging.getLogger(__name__)
 
@@ -110,5 +112,7 @@ async def _open_service(
         settings=settings,
         credential_store=credential_store,
     )
+    # Automation delivery renders templates in services, which build on the aggregator.
+    svc.use_automation_runner(functools.partial(automation_delivery.deliver_due, svc))
     await svc.restore_sync_states()
     return svc, master_key

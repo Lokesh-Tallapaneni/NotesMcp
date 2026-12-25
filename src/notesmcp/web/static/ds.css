@@ -8647,6 +8647,41 @@ body[data-page="settings"] .wh-excerpt {
 body[data-page="settings"] .wh-note:empty {
   display: none;
 }
+/* Settings › Automations: the editor's When / Only if / Then groups, the field chips and the rendered messages. */
+body[data-page="settings"] #automation-form fieldset {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+  margin: 12px 0;
+}
+body[data-page="settings"] .auto-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+}
+body[data-page="settings"] .auto-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+body[data-page="settings"] .auto-msg {
+  font: var(--type-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 8px 12px;
+  margin: 4px 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+body[data-page="settings"] .auto-try:empty {
+  display: none;
+}
 body[data-page="settings"] .settings-layout .tab-group-h {
   font: var(--type-caption-strong);
   color: var(--ink-2);

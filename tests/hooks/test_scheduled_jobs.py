@@ -52,10 +52,12 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             purge_idempotency_keys=_nothing,
             prune_record_failures=_none,
             prune_webhook_attempts=_none,
+            prune_automation_runs=_none,
             prune_agent_messages=_nothing,
             refresh_planner_stats=_none_now,
         ),
         deliver_webhooks=_nothing,
+        deliver_automations=_nothing,
         check_updates=_none,
     )
 

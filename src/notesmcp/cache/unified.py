@@ -47,6 +47,7 @@ from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.cache.agents import AgentStore
+from notesmcp.cache.automations import AutomationStore
 from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
@@ -136,10 +137,9 @@ class UnifiedCache(
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
         self._source_stores: dict[str, SourceStore] = {}
-        # Set on a copy from fenced(): every read it makes keeps to these projects.
-        self._fence: Fence | None = None
-        # Agent tables are server-wide: a fenced copy shares this one store.
+        # Server-wide stores, shared by a fenced copy (whose own _fence keeps its other reads in).
         self.agents = AgentStore(database=database)
+        self.automations = AutomationStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
 
     @property

@@ -473,14 +473,15 @@
     load: function () { return FETCH[tab] ? FETCH[tab]() : Promise.resolve(); },
     render: function (r) { PAINT[tab](r); restoreDraft(); markTabs(); },
     failed: fail,
-    when: function () { return (tab === "keys" || tab === "sources" || tab === "webhooks") && !busy(); },
+    when: function () { return (tab === "keys" || tab === "sources" || tab === "webhooks" || tab === "automations") && !busy(); },
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { agents: fetchAgentLimits, profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
-  var PAINT = { agents: paintAgentLimits, profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
+  var FETCH = { agents: fetchAgentLimits, profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load, automations: NM.automationsTab.load };
+  var PAINT = { agents: paintAgentLimits, profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); }, automations: function (d) { NM.automationsTab.paint(pane, d, load); } };
   function show(t, opened) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
+    if (tab === "automations" && t !== "automations") NM.automationsTab.leave();
     keepDraft();
     document.body.classList.remove("settings-list");
     var step = pane.firstChild && tab !== t && !vertical.matches ? 1 : 0; // on a phone a page opens over the list
@@ -504,6 +505,7 @@
   function showList() {
     keepDraft();
     if (tab === "webhooks") NM.webhooksTab.leave();
+    if (tab === "automations") NM.automationsTab.leave();
     pane.innerHTML = ""; clearMessages();
     var left = tab;
     tab = "";
@@ -521,6 +523,7 @@
     var fill = function (t, ask, words) { ask.then(function (r) { put(t, words(r)); }, function () { put(t, ""); }); };
     fill("sources", S.sources(), function (r) { return count(r.items.filter(function (s) { return s.fields.length && sourceState(s).label; }).length, "None"); });
     fill("webhooks", S.webhooks(), function (r) { return count(r.items.length, "None"); });
+    fill("automations", NM.server.automations.list(), function (r) { return count(r.items.filter(function (a) { return a.enabled; }).length, "None on"); });
     fill("signin", S.signInPassword(), function (r) { return r.set ? "Password set" : "No password"; });
     fill("network", S.reach(), function (r) { return { local: "This computer", home: "Home network", internet: "The internet" }[r.mode]; });
     fill("keys", S.apiKeys(), function (r) { return count(r.items.filter(function (k) { return !k.revoked_at && !k.expired; }).length, "None"); });
