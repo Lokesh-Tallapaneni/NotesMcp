@@ -33,6 +33,20 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/automations/channels/{channel_id}": {
+   "params": [
+    "path:channel_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/automations/{automation_id}": {
+   "params": [
+    "path:automation_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/items/{item_id}/comments/{comment_id}": {
    "params": [
     "path:comment_id*",
@@ -666,6 +680,55 @@
    ],
    "body": [],
    "response": []
+  },
+  "GET /api/v1/automations": {
+   "params": [
+    "query:automation_id",
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/automations/catalog": {
+   "params": [],
+   "body": [],
+   "response": [
+    "channels",
+    "conditions",
+    "filters",
+    "presets",
+    "triggers"
+   ]
+  },
+  "GET /api/v1/automations/channels": {
+   "params": [],
+   "body": [],
+   "response": [
+    "allow_private",
+    "items",
+    "limit",
+    "next_cursor",
+    "presets",
+    "total"
+   ]
+  },
+  "GET /api/v1/automations/{automation_id}/runs": {
+   "params": [
+    "path:automation_id*"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
   },
   "GET /api/v1/changes": {
    "params": [
@@ -1725,6 +1788,53 @@
     "scope"
    ]
   },
+  "PATCH /api/v1/automations/channels/{channel_id}": {
+   "params": [
+    "path:channel_id*"
+   ],
+   "body": [
+    "enabled*"
+   ],
+   "response": [
+    "automations",
+    "body",
+    "consecutive_failures",
+    "content_type",
+    "disabled_reason",
+    "enabled",
+    "headers",
+    "id",
+    "last_delivered_at",
+    "method",
+    "name",
+    "preset",
+    "secrets",
+    "sign",
+    "url"
+   ]
+  },
+  "PATCH /api/v1/automations/{automation_id}": {
+   "params": [
+    "path:automation_id*"
+   ],
+   "body": [
+    "enabled*"
+   ],
+   "response": [
+    "channel_id",
+    "channel_name",
+    "conditions",
+    "created_by",
+    "enabled",
+    "events",
+    "id",
+    "message",
+    "name",
+    "per_minute",
+    "updated_at",
+    "updated_by"
+   ]
+  },
   "PATCH /api/v1/items/{item_id}": {
    "params": [
     "path:item_id*"
@@ -2341,6 +2451,99 @@
    "response": [
     "deleted",
     "skipped"
+   ]
+  },
+  "POST /api/v1/automations": {
+   "params": [],
+   "body": [
+    "automation_id",
+    "channel_id*",
+    "conditions",
+    "enabled",
+    "events*",
+    "message*",
+    "name*",
+    "per_minute"
+   ],
+   "response": [
+    "channel_id",
+    "channel_name",
+    "conditions",
+    "created_by",
+    "enabled",
+    "events",
+    "id",
+    "message",
+    "name",
+    "per_minute",
+    "updated_at",
+    "updated_by"
+   ]
+  },
+  "POST /api/v1/automations/channels": {
+   "params": [],
+   "body": [
+    "body",
+    "content_type",
+    "headers",
+    "method",
+    "name*",
+    "preset*",
+    "secrets",
+    "sign",
+    "url"
+   ],
+   "response": [
+    "channel",
+    "signing_secret"
+   ]
+  },
+  "POST /api/v1/automations/channels/{channel_id}/test": {
+   "params": [
+    "path:channel_id*"
+   ],
+   "body": [],
+   "response": [
+    "duration_ms",
+    "failure",
+    "ok",
+    "response_excerpt",
+    "status_code"
+   ]
+  },
+  "POST /api/v1/automations/describe": {
+   "params": [],
+   "body": [
+    "agent_id*",
+    "text*"
+   ],
+   "response": [
+    "agent_name",
+    "chat_id"
+   ]
+  },
+  "POST /api/v1/automations/try": {
+   "params": [],
+   "body": [
+    "automation_id",
+    "channel_id",
+    "conditions",
+    "days",
+    "events",
+    "message",
+    "mode*"
+   ],
+   "response": [
+    "capped",
+    "changes_read",
+    "days",
+    "matched",
+    "mode",
+    "note",
+    "per_day",
+    "preview",
+    "real_event",
+    "samples"
    ]
   },
   "POST /api/v1/changes/accept-all": {
@@ -3058,6 +3261,26 @@
     "replay"
    ]
   },
+  "PUT /api/v1/automations/channels/{channel_id}": {
+   "params": [
+    "path:channel_id*"
+   ],
+   "body": [
+    "body",
+    "content_type",
+    "headers",
+    "method",
+    "name*",
+    "preset*",
+    "secrets",
+    "sign",
+    "url"
+   ],
+   "response": [
+    "channel",
+    "signing_secret"
+   ]
+  },
   "PUT /api/v1/projects/{project_id}/star": {
    "params": [
     "path:project_id*"
@@ -3183,6 +3406,7 @@
  },
  "mcp_tools": [
   "ack_messages",
+  "automation_catalog",
   "broadcast_message",
   "bulk_records",
   "bulk_update_items",
@@ -3195,6 +3419,7 @@
   "delete_link",
   "delete_tag",
   "duplicate_item",
+  "find_automations",
   "find_items",
   "find_records",
   "get_agent_context",
@@ -3223,10 +3448,12 @@
   "send_message",
   "summarize_items",
   "sync_sources",
+  "try_automation",
   "update_item",
   "update_project",
   "update_record_type",
   "update_tag",
+  "write_automation",
   "write_comment",
   "write_record"
  ]

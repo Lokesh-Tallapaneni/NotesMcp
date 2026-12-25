@@ -5,6 +5,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "automation_catalog": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "broadcast_message": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -76,6 +82,12 @@
     "destructiveHint": false,
     "idempotentHint": false,
     "openWorldHint": null
+  },
+  "find_automations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
   },
   "find_items": {
     "readOnlyHint": true,
@@ -245,6 +257,12 @@
     "idempotentHint": false,
     "openWorldHint": true
   },
+  "try_automation": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
   "update_item": {
     "readOnlyHint": false,
     "destructiveHint": true,
@@ -266,6 +284,12 @@
   "update_tag": {
     "readOnlyHint": false,
     "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
+  "write_automation": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
     "idempotentHint": false,
     "openWorldHint": null
   },

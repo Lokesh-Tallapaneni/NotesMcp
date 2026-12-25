@@ -349,6 +349,7 @@ __all__ = [
     "backtest",
     "checked_draft",
     "delete_automation",
+    "describe",
     "draft_of",
     "get_automation",
     "list_automations",
@@ -359,3 +360,48 @@ __all__ = [
     "save_automation",
     "set_enabled",
 ]
+
+
+DESCRIBE_PROMPT: Final[str] = (
+    "Please draft a NotesMCP automation for me. It must stay a draft: I review it and turn it "
+    "on myself.\n\nWhat I want: {text}\n\nSteps: read automation_catalog for the triggers, the "
+    "fields a message can use, the conditions and my channels; pick the channel that fits (ask "
+    "me if none does); run try_automation with mode backtest over 7 days to check how often it "
+    "fires and what it says; then save it with write_automation (enabled false). Answer with its "
+    "name, what it does in one sentence, and what the backtest showed."
+)
+MAX_DESCRIBE_CHARS: Final[int] = 2_000
+
+
+async def describe(
+    agg: AggregatorService,
+    wake: Any,
+    sup: Any,
+    *,
+    owner_prefix: str,
+    agent_id: str,
+    text: str,
+    publish_event: Any,
+) -> tuple[str, str]:
+    """Ask one of your agents to draft an automation from ``text``, in its direct chat; the agent
+    drafts with the automation tools. Answers the chat id and the agent's name."""
+    from notesmcp.services import agent_chats
+    from notesmcp.services._agent_reads import require_managed_agent
+
+    require_person("ask an agent to draft an automation")
+    text = text.strip()
+    if not 1 <= len(text) <= MAX_DESCRIBE_CHARS:
+        raise ValidationError(field="text", reason=f"1 to {MAX_DESCRIBE_CHARS} characters")
+    row = await require_managed_agent(agg.cache, agent_id)
+    chat_id = f"{agent_chats.DIRECT_PREFIX}{row.key_prefix}"
+    sent = await agent_chats.post_from_owner(
+        agg,
+        wake,
+        owner_prefix=owner_prefix,
+        chat_id=chat_id,
+        body=DESCRIBE_PROMPT.format(text=text),
+        reply_to=None,
+        publish_event=publish_event,
+    )
+    await agent_chats.start_recipients(agg, sup, sent)
+    return chat_id, row.name

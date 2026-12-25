@@ -82,7 +82,7 @@ def test_the_scanner_catches_a_prefixed_route(tmp_path: Path) -> None:
 # only when it is a plural noun that owns its routes, not a verb or a second home for an old one.
 API_ROOTS = {
     "agent-chats", "agent-groups", "agent-rules", "agents", "api-keys", "archive", "attachments",
-    "changes", "comments", "events", "export", "health", "items",
+    "automations", "changes", "comments", "events", "export", "health", "items",
     "links", "media", "messages", "projects", "queries", "record-history",
     "record-types", "records", "saved-views", "settings", "sources", "tags", "webhooks",
 }  # fmt: skip
