@@ -250,6 +250,7 @@ class DriverBase(ABC, Generic[C]):
             conn = await self._writer_ready()
             block = TransactionBlock(self, conn)
             token = _active_transaction.set(block)
+            interrupted: asyncio.CancelledError | None = None
             try:
                 try:
                     await self._run_to_completion(conn, self._BEGIN)
@@ -258,14 +259,29 @@ class DriverBase(ABC, Generic[C]):
                     if self._conn_in_transaction(conn):
                         await self._run_to_completion(conn, "ROLLBACK")
                     raise
-                await self._run_to_completion(conn, "COMMIT" if commit else "ROLLBACK")
+                try:
+                    await self._run_to_completion(conn, "COMMIT" if commit else "ROLLBACK")
+                except asyncio.CancelledError as e:
+                    # The statement finished (see _run_to_completion): the block is committed,
+                    # so what waits for its commit still runs before the cancel goes on.
+                    interrupted = e
             finally:
                 block.ended = True
                 _active_transaction.reset(token)
             announced = block.run_commit_callbacks() if commit else []
-        # Outside the lock, so a callback may write in its own block.
-        for pending in announced:
-            await pending
+        # Outside the lock, so a callback may write in its own block. A committed write's
+        # callbacks (body hooks, announcements) finish even when the caller is cancelled
+        # meanwhile; the cancel is raised once they have.
+        if announced:
+            running = asyncio.ensure_future(asyncio.gather(*announced))
+            while not running.done():
+                try:
+                    await asyncio.shield(running)
+                except asyncio.CancelledError as e:
+                    interrupted = e
+            running.result()
+        if interrupted is not None:
+            raise interrupted
 
     @abstractmethod
     def _conn_in_transaction(self, conn: C) -> bool: ...
@@ -314,13 +330,20 @@ class DriverBase(ABC, Generic[C]):
 
     async def _run_to_completion(self, conn: C, statement: str) -> None:
         # The statement finishes even if we are cancelled, so the long-lived writer is never
-        # left inside a transaction nobody will end.
+        # left inside a transaction nobody will end. However many cancels arrive: at shutdown a
+        # task is cancelled and then its parent (gather, wait_for) cancels it again, and an
+        # unshielded wait would give up on a BEGIN the driver still runs, leaving it open.
         step = asyncio.ensure_future(self._run(conn, statement, ()))
-        try:
-            await asyncio.shield(step)
-        except asyncio.CancelledError:
-            await step
-            raise
+        interrupted: asyncio.CancelledError | None = None
+        while not step.done():
+            try:
+                await asyncio.shield(step)
+            except asyncio.CancelledError as e:
+                interrupted = e
+        if interrupted is not None:
+            step.result()  # the statement's own error comes first
+            raise interrupted
+        step.result()
 
     async def defer_until_commit(self, callback: Callable[[], Awaitable[object] | object]) -> None:
         block = self.current_block()

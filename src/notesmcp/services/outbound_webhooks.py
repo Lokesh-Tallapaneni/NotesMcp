@@ -134,6 +134,7 @@ async def create_webhook(
         hook = await agg.cache.add_webhook(
             webhook_id=webhook_id, url=url, events=chosen, project_id=project, at=agg.clock()
         )
+    agg.webhook_enabled()
     return await _view(agg, hook), secret
 
 
@@ -162,7 +163,7 @@ async def update_webhook(
         at=agg.clock(),
     )
     if enabled and not hook.enabled:
-        agg.deliver_webhooks_soon()
+        agg.webhook_enabled()
     return await _view(agg, await _webhook(agg, webhook_id))
 
 

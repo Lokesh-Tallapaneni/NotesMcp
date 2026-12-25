@@ -296,6 +296,19 @@ class AgentChatPostsMixin(AgentChatsMixin):
                 held.update({str(r["from_prefix"]): int(r["n"]) async for r in cur})
         return held
 
+    async def count_held_by_chat(self, chat_ids: Sequence[str]) -> dict[str, int]:
+        """Messages waiting for the owner's approval in each of ``chat_ids`` (none: left out),
+        counted without reading them."""
+        held: dict[str, int] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, COUNT(*) AS n FROM agent_message_chat WHERE held = 'approval' "
+                f"AND chat_id IN ({', '.join('?' for _ in part)}) GROUP BY chat_id",
+                part,
+            ) as cur:
+                held.update({str(r["chat_id"]): int(r["n"]) async for r in cur})
+        return held
+
     async def count_held(self) -> int:
         async with self._db.query(
             "SELECT COUNT(*) AS n FROM agent_message_chat WHERE held = 'approval'"

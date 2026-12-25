@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal, NoReturn, NotRequired, TypedDict
 
@@ -216,32 +216,16 @@ def breaking_changes(
     return [sentence for breaking, sentence in found if breaking]
 
 
-async def _all_records(agg: AggregatorService, type_id: str) -> list[dict[str, Any]]:
-    """Every record of a type, archived ones included, read a page at a time."""
-    found: list[dict[str, Any]] = []
+async def _pages_of(agg: AggregatorService, type_id: str) -> AsyncIterator[list[dict[str, Any]]]:
+    """A type's records a page at a time, archived ones included, by keyset (no count)."""
+    after: tuple[str, str] | None = None
     while True:
-        rows, total = await agg.cache.records.list_records(
-            type_id, filters=[], sort=None, limit=_PAGE, offset=len(found), include_archived=True
-        )
-        found.extend(rows)
-        if not rows or len(found) >= total:
-            return found
-
-
-async def _new_keys(
-    agg: AggregatorService, records: list[dict[str, Any]], type_def: RecordTypeDef
-) -> dict[str, str | None]:
-    """The key every record would have under ``type_def``; two records may not share one."""
-    keys: dict[str, str | None] = {}
-    owner: dict[str, str] = {}
-    for record in records:
-        key = normalize_key(type_def, record["data"])
-        if key is not None and key in owner:
-            await _refuse_key_clash(agg, [owner[key], str(record["id"])])
-        if key is not None:
-            owner[key] = record["id"]
-        keys[record["id"]] = key
-    return keys
+        page = await agg.cache.records.page_type_records(type_id, limit=_PAGE, after=after)
+        if page:
+            yield page
+        if len(page) < _PAGE:
+            return
+        after = (str(page[-1]["created_at"]), str(page[-1]["id"]))
 
 
 async def _refuse_key_clash(agg: AggregatorService, record_ids: list[str]) -> NoReturn:
@@ -255,17 +239,42 @@ async def _refuse_key_clash(agg: AggregatorService, record_ids: list[str]) -> No
     )
 
 
-def _validate_all(
-    records: list[dict[str, Any]], type_def: RecordTypeDef
-) -> dict[str, list[dict[str, Any]]]:
-    """What every record breaking ``type_def`` breaks, by record id."""
+@dataclass(slots=True)
+class _Checked:
+    """What reading a type's records under a new definition found, kept without the rows."""
+
+    filled: dict[str, str]
+    broken: dict[str, list[dict[str, Any]]]
+    keys: dict[str, str | None] | None
+
+
+async def _check_records(
+    agg: AggregatorService, type_id: str, type_def: RecordTypeDef, *, rekey: bool
+) -> _Checked:
+    """Every record under ``type_def``, a page at a time: the data a new default fills in, what
+    each breaks and (``rekey``) its new key, two records never sharing one."""
     model = compile_record_model(type_def)
-    broken: dict[str, list[dict[str, Any]]] = {}
-    for record in records:
-        errors = validate_record(type_def, record["data"], model=model).errors
-        if errors:
-            broken[record["id"]] = [e.as_dict() for e in errors]
-    return broken
+    checked = _Checked(filled={}, broken={}, keys={} if rekey else None)
+    owner: dict[str, str] = {}
+    async for page in _pages_of(agg, type_id):
+        for record in page:
+            rid = str(record["id"])
+            # A field added with a default is given to the records already stored, so reads and
+            # filters see it as they would on a record written now.
+            data = with_defaults(type_def.fields, record["data"])
+            if data != record["data"]:
+                checked.filled[rid] = json.dumps(data)
+            errors = validate_record(type_def, data, model=model).errors
+            if errors:
+                checked.broken[rid] = [e.as_dict() for e in errors]
+            if checked.keys is not None:
+                key = normalize_key(type_def, data)
+                if key is not None and key in owner:
+                    await _refuse_key_clash(agg, [owner[key], rid])
+                if key is not None:
+                    owner[key] = rid
+                checked.keys[rid] = key
+    return checked
 
 
 async def define_type(
@@ -343,7 +352,8 @@ class _EditPlan:
     summary: str
     filled: dict[str, str]
     rekey: dict[str, str | None] | None
-    broken: dict[str, list[dict[str, Any]]]
+    # None: no rule changed, so the stored violations still hold and move to the new version.
+    broken: dict[str, list[dict[str, Any]]] | None
 
 
 async def _plan_edit(
@@ -360,27 +370,20 @@ async def _plan_edit(
     compile_record_model(type_def)
     changes = _diff(old, type_def)
     breaking = breaking_changes(old, type_def, changes=changes)
-    # A field added with a default is given to the records already stored, so reads and
-    # filters see it as they would on a record written now.
-    stored = await _all_records(agg, type_id)
-    records = [{**r, "data": with_defaults(type_def.fields, r["data"])} for r in stored]
-    broken = _validate_all(records, type_def)
-    _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
+    rekey = old.key_fields != type_def.key_fields
+    summary = "; ".join(sentence for _, sentence in changes) or "No changes"
+    if old.fields == type_def.fields and not rekey and old.mode == type_def.mode:
+        # A purpose or summary edit changes no record's data, key or validity: nothing to read.
+        return _EditPlan(stamp, str(row["project_id"]), summary, {}, None, None)
+    checked = await _check_records(agg, type_id, type_def, rekey=rekey)
+    _check_edit_allowed(old, type_def, breaking, len(checked.broken), confirm_breaking)
     return _EditPlan(
         stamp=stamp,
         project_id=str(row["project_id"]),
-        summary="; ".join(sentence for _, sentence in changes) or "No changes",
-        filled={
-            r["id"]: json.dumps(r["data"])
-            for r, before in zip(records, stored, strict=True)
-            if r["data"] != before["data"]
-        },
-        rekey=(
-            await _new_keys(agg, records, type_def)
-            if old.key_fields != type_def.key_fields
-            else None
-        ),
-        broken=broken,
+        summary=summary,
+        filled=checked.filled,
+        rekey=checked.keys,
+        broken=checked.broken,
     )
 
 
@@ -401,7 +404,10 @@ async def _apply_edit(
     if plan.rekey is not None:
         await agg.cache.records.rekey_records(type_id, plan.rekey)
     version = int(updated["version"])
-    await agg.cache.records.replace_type_violations(type_id, version, plan.broken)
+    if plan.broken is None:
+        await agg.cache.records.restamp_type_violations(type_id, version)
+    else:
+        await agg.cache.records.replace_type_violations(type_id, version, plan.broken)
     await agg.cache.records.stamp_validated_version(type_id, version)
     return updated
 

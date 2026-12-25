@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextvars
 import json
 import os
@@ -1103,6 +1104,22 @@ async def test_stopping_keeps_the_session_and_posts_what_was_written(env: Env) -
     await env.send(LOOPBACK_PREFIX, "nmcp_writer", "again")
     await until(lambda: _done(env, agent, 2))
     assert len(script.texts) == 2
+
+
+async def test_a_stop_is_not_queued_behind_the_turns_it_stops(env: Env) -> None:
+    """Turns held the shared thread pool for up to 15 minutes, so with the pool full the
+    interrupt waited behind the very turn it should stop (S8-01). One worker makes it full."""
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=1))
+    agent, script = await _stoppable(env, "Busy", progress=[])
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_busy", "hello")
+    await until(lambda: script.texts)
+    started = time.monotonic()
+    await sup.stop_answer(agent)
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert time.monotonic() - started < 5
 
 
 async def test_stopping_before_any_text_leaves_no_reply(env: Env) -> None:

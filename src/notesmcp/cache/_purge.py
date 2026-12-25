@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import utc_iso
+from notesmcp.cache._types import chunks, utc_iso
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -157,15 +157,14 @@ class PurgeMixin(CacheHost):
         """Drop cached items of ``source`` that the source reported deleted; (ids, file names)."""
         if source == "local" or not external_ids:
             return [], []
-        db = self._db
         gone: list[str] = []
-        for external_id in sorted(external_ids):
-            async with db.query(
-                "SELECT id FROM items WHERE source = ? AND external_id = ?", (source, external_id)
+        for part in chunks(sorted(external_ids)):
+            async with self._db.query(
+                "SELECT id FROM items WHERE source = ? AND external_id IN "
+                f"({', '.join('?' for _ in part)})",
+                (source, *part),
             ) as cur:
-                row = await cur.fetchone()
-            if row is not None:
-                gone.append(str(row["id"]))
+                gone.extend([str(row["id"]) async for row in cur])
         return gone, await self._remove_items(gone)
 
     @writes

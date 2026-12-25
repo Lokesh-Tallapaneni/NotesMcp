@@ -96,4 +96,5 @@ class CloseTheDayResponse(WireModel):
     date: str
     done: list[DayEntryResponse]
     slipped: list[SlippedEntryResponse]
+    slipped_total: int
     tomorrow: list[DayEntryResponse]

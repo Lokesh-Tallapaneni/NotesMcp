@@ -107,19 +107,20 @@ class CatalogMixin(CacheHost):
 
     async def list_project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
         """Each of ``ids`` with its sub-projects, archived ones too; an unknown id maps to none."""
-        db = self._db
-        tree: dict[str, frozenset[str]] = {}
-        for root in dict.fromkeys(ids):
-            # UNION (not UNION ALL) ends the walk on a parent cycle already in the data.
-            async with db.query(
-                "WITH RECURSIVE sub(id) AS ("
-                " SELECT id FROM projects WHERE id = ? UNION"
-                " SELECT p.id FROM projects p JOIN sub ON p.parent_id = sub.id"
-                ") SELECT id FROM sub",
-                (root,),
+        roots = list(dict.fromkeys(ids))
+        found: dict[str, set[str]] = {root: set() for root in roots}
+        for part in chunks(roots):
+            # Every root in one walk, each row naming its root; UNION ends a parent cycle's walk.
+            async with self._db.query(
+                "WITH RECURSIVE sub(root, id) AS ("
+                f" SELECT id, id FROM projects WHERE id IN ({', '.join('?' for _ in part)}) UNION"
+                " SELECT sub.root, p.id FROM projects p JOIN sub ON p.parent_id = sub.id"
+                ") SELECT root, id FROM sub",
+                part,
             ) as cur:
-                tree[root] = frozenset([str(r[0]) async for r in cur])
-        return tree
+                async for row in cur:
+                    found[str(row[0])].add(str(row[1]))
+        return {root: frozenset(members) for root, members in found.items()}
 
     async def list_project_ids_by_activity(self) -> list[str]:
         """Active projects, latest item change first (no items: its own); read by index."""
@@ -150,12 +151,11 @@ class CatalogMixin(CacheHost):
         An existing tag keeps its id: rewriting it would orphan every item already linked to the
         old id, and two writers creating the same new tag at once would each link a different id.
         """
-        db = self._db
-        await db.execute(
+        await self._db.execute(
             "INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
             (id, name),
         )
-        async with db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
+        async with self._db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         if row is None:
             raise AdapterError(backend="cache", message=f"tag {name!r} not visible after insert")

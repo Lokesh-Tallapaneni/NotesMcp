@@ -127,6 +127,50 @@ async def test_cancelling_a_block_leaves_no_transaction_open(database: Database)
     assert await _ids(database) == ["next"]
 
 
+async def test_a_block_cancelled_twice_while_it_begins_leaves_no_transaction_open(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At shutdown every task is cancelled while its parent (gather, wait_for) cancels it again.
+    The driver's statement keeps running once handed over (aiosqlite's thread), so a second cancel
+    must not let the block give up before its BEGIN lands: it then saw no transaction to roll
+    back, left one open on the writer, and the next block failed to begin (test_bind_failure's
+    rare hang)."""
+    real = database._run  # type: ignore[attr-defined]
+    handed_over, go = asyncio.Event(), asyncio.Event()
+
+    async def gated(conn: object, sql: str, params: object) -> object:
+        async def statement() -> object:
+            await go.wait()
+            return await real(conn, sql, params)
+
+        if sql.lstrip().upper().startswith("BEGIN") and not go.is_set():
+            running = asyncio.ensure_future(statement())  # runs to the end, as a thread would
+            handed_over.set()
+            return await asyncio.shield(running)
+        return await real(conn, sql, params)
+
+    monkeypatch.setattr(database, "_run", gated)
+
+    async def block() -> None:
+        async with database.transaction() as db:
+            await db.execute("INSERT INTO t (id) VALUES ('cancelled')")
+
+    task = asyncio.create_task(block())
+    await handed_over.wait()
+    task.cancel()
+    for _ in range(3):
+        await asyncio.sleep(0)
+    task.cancel()
+    for _ in range(3):
+        await asyncio.sleep(0)
+    go.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    async with asyncio.timeout(2), database.transaction() as db:
+        await db.execute("INSERT INTO t (id) VALUES ('next')")
+    assert await _ids(database) == ["next"]
+
+
 async def test_a_read_outside_a_block_sees_a_row_committed_a_moment_before(
     database: Database,
 ) -> None:

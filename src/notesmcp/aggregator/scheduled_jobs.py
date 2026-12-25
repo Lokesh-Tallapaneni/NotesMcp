@@ -47,23 +47,32 @@ class ScheduledJobs:
     def names(self) -> tuple[str, ...]:
         return tuple(spec.name for spec in self._specs)
 
-    async def run_due(self, now: datetime, *, wanted: frozenset[str] = frozenset()) -> list[str]:
-        """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run."""
+    async def run_due(
+        self, now: datetime, *, wanted: frozenset[str] = frozenset(), only_wanted: bool = False
+    ) -> list[str]:
+        """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run.
+        ``only_wanted``: run just the wanted ones, reading no other job's last run."""
         wanted = wanted | self._wanted_later
         self._wanted_later.clear()
         # Claimed before the first await: a tick running meanwhile skips these instead of picking
         # the same job and running it (and sending its webhooks) a second time.
-        candidates = [spec for spec in self._specs if spec.name not in self._running]
+        candidates = [
+            spec
+            for spec in self._specs
+            if spec.name not in self._running and (spec.name in wanted or not only_wanted)
+        ]
         # An early run asked for a job another tick holds is kept, not dropped with this tick.
         self._wanted_later.update(wanted - {spec.name for spec in candidates})
         self._running.update(spec.name for spec in candidates)
         due: list[JobSpec] = []
         try:
             for spec in candidates:
+                if spec.name in wanted:  # asked for early: due whenever it last ran
+                    due.append(spec)
+                    continue
                 last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
                 # A last run in the future means the clock went back: run rather than wait it out.
-                early = spec.name in wanted
-                if early or last is None or not _not_due(datetime.fromisoformat(last), now, spec):
+                if last is None or not _not_due(datetime.fromisoformat(last), now, spec):
                     due.append(spec)
         except BaseException:
             # Nothing reached a worker: every claim is freed, the early runs kept for later.

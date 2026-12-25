@@ -53,7 +53,7 @@ UNFENCED_READS = {
     "_purge.mark_archiving": _WRITE_STEP,
     "_record_history.list_all_type_versions": _EXPORT,
     "_record_history.get_type_edit_stamp": "a type edit's staleness check, after its project check",
-    "_records.list_all_record_item_links": _EXPORT,
+    "_record_links.list_all_record_item_links": _EXPORT,
     "_records.list_all_record_types": _EXPORT,
     "_records.list_all_records": _EXPORT,
     "_relationships.has_dep_cycle": "checks a dependency write against the whole graph",

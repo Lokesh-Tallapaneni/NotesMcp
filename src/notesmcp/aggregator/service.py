@@ -84,6 +84,9 @@ class AggregatorService:
         self._local_day = LocalDay(zone=load_zone(settings.timezone), clock=clock)
         self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
+        # Whether a write should wake webhook delivery: refreshed by each delivery run and set by
+        # webhook_enabled. Stale False only waits for the minute's run; nothing is lost.
+        self._webhooks_wanted = True
         # Set by a packaged build (desktop app or --serve); None when run from source.
         self.updates: UpdateChannel | None = None
         self._events = EventBus()
@@ -166,9 +169,15 @@ class AggregatorService:
         self.deliver_webhooks_soon()
 
     def deliver_webhooks_soon(self) -> None:
-        """Deliver webhooks on a tick that starts now instead of within the minute."""
-        if self._background_sync is not None:
+        """Deliver webhooks on a tick that starts now instead of within the minute, while an
+        enabled webhook can receive them (with none, a write wakes nothing)."""
+        if self._background_sync is not None and self._webhooks_wanted:
             self._background_sync.run_job_soon(DELIVER_WEBHOOKS_JOB)
+
+    def webhook_enabled(self) -> None:
+        """A webhook was created or turned back on: writes wake delivery again, starting now."""
+        self._webhooks_wanted = True
+        self.deliver_webhooks_soon()
 
     def _sync_soon(self, name: str) -> bool:
         # Local items need no sync; an unconfigured source has nothing to sync with.
@@ -203,12 +212,15 @@ class AggregatorService:
             return await messaging.prune_messages(cache, now=at)
 
         async def deliver_webhooks(at: datetime) -> int:
-            return await deliver_due(
+            delivered = await deliver_due(
                 cache,
                 self._credential_store,
                 at,
                 allow_private=settings.webhooks_allow_private,
             )
+            # Read after the run: one turned off for failing stops waking delivery as well.
+            self._webhooks_wanted = await cache.has_enabled_webhook()
+            return delivered
 
         async def check_updates(at: datetime) -> None:
             if self.updates is not None:
@@ -243,10 +255,11 @@ class AggregatorService:
         return self._writes.follow_up_failures
 
     async def run_due_jobs(
-        self, now: datetime, *, wanted: frozenset[str] = frozenset()
+        self, now: datetime, *, wanted: frozenset[str] = frozenset(), only_wanted: bool = False
     ) -> list[str]:
-        """Run the scheduled jobs due at ``now``, and ``wanted`` ones early (every tick)."""
-        return await self._jobs.run_due(now, wanted=wanted)
+        """Run the scheduled jobs due at ``now``, and ``wanted`` ones early (every tick);
+        ``only_wanted`` runs just those, checking no other job (a wake that asked for one)."""
+        return await self._jobs.run_due(now, wanted=wanted, only_wanted=only_wanted)
 
     async def drain_hooks(self) -> None:
         """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""

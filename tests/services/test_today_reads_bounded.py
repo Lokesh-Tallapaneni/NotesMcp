@@ -148,6 +148,10 @@ async def test_no_unbounded_read_of_every_open_task(
             for k in filters
             if k not in {"is_task", "done", "limit", "projection", "order_by", "order"}
         }
+        # "Due before" alone still reaches every overdue task ever (S2-01); with a lower bound
+        # it is one window of days.
+        if "due_before" in narrowed and "due_after" not in narrowed:
+            narrowed.discard("due_before")
         rows_read = filters.get("projection") not in {"count", "count_by_project"}
         if rows_read and filters.get("limit") == NO_LIMIT and not narrowed:
             unbounded.append(filters)
@@ -156,3 +160,57 @@ async def test_no_unbounded_read_of_every_open_task(
     monkeypatch.setattr(agg.cache, "find_item_rows", spy)
     await view(agg)
     assert unbounded == []
+
+
+async def test_close_the_day_lists_a_bounded_slice_of_old_overdue_tasks(
+    agg: AggregatorService,
+) -> None:
+    """Close the day read and returned every overdue task ever; it shows as many as Today does
+    and says how many there are."""
+    long_ago = agg.local_day.start_of(agg.local_day.today() - timedelta(days=30))
+    for n in range(today.ACT_NOW_OVERDUE_SHOWN + 20):
+        await agg.add_item(title=f"Old {n}", is_task=True, due_at=long_ago)
+    closed = await today.close_the_day(agg)
+    assert len(closed["slipped"]) == today.ACT_NOW_OVERDUE_SHOWN
+    assert closed["slipped_total"] >= today.ACT_NOW_OVERDUE_SHOWN + 20
+
+
+async def test_a_planned_overdue_task_past_the_slice_is_counted_once(
+    agg: AggregatorService,
+) -> None:
+    """A task both overdue and planned for today, beyond the overdue slice, came back through
+    the planned path: listed past the cap and counted twice in slipped_total."""
+    day = agg.local_day
+    shown = today.ACT_NOW_OVERDUE_SHOWN
+    for n in range(shown):
+        due = day.start_of(day.today() - timedelta(days=1))
+        await agg.add_item(title=f"Recent {n}", is_task=True, due_at=due)
+    oldest = await agg.add_item(
+        title="Oldest", is_task=True, due_at=day.start_of(day.today() - timedelta(days=90))
+    )
+    await agg.cache.set_plan(str(oldest.id), day.today().isoformat())
+    planned_only = await agg.add_item(title="Planned only", is_task=True)
+    await agg.cache.set_plan(str(planned_only.id), day.today().isoformat())
+    closed = await today.close_the_day(agg)
+    ids = [s["id"] for s in closed["slipped"]]
+    assert str(oldest.id) not in ids
+    assert str(planned_only.id) in ids
+    assert len(ids) == shown + 1
+    assert closed["slipped_total"] == shown + 2
+
+
+async def test_an_old_overdue_task_planned_for_tomorrow_is_still_set_for_tomorrow(
+    agg: AggregatorService,
+) -> None:
+    """Keeping it out of slipped also dropped it from tomorrow (code review of #241)."""
+    day = agg.local_day
+    for n in range(today.ACT_NOW_OVERDUE_SHOWN):
+        due = day.start_of(day.today() - timedelta(days=1))
+        await agg.add_item(title=f"Recent {n}", is_task=True, due_at=due)
+    oldest = await agg.add_item(
+        title="Oldest", is_task=True, due_at=day.start_of(day.today() - timedelta(days=90))
+    )
+    await agg.cache.set_plan(str(oldest.id), (day.today() + timedelta(days=1)).isoformat())
+    closed = await today.close_the_day(agg)
+    assert str(oldest.id) in [t["id"] for t in closed["tomorrow"]]
+    assert str(oldest.id) not in [s["id"] for s in closed["slipped"]]

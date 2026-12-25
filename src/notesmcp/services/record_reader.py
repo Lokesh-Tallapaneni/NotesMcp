@@ -56,17 +56,21 @@ class RecordReader:
         definition: RecordTypeDef,
         stored: Sequence[Mapping[str, Any]],
         names: Sequence[str],
+        *,
+        expanded: Sequence[str] = (),
     ) -> None:
-        """Every record that ``names`` of these records point at, read in one query."""
+        """Every record that ``names`` of these records show, read in one query: a reference list
+        previews its first PREVIEW_ITEMS (see :meth:`reference`), and an ``expanded`` one (asked
+        for with ``include``) lists its first RELATED_SHOWN (see :meth:`related`)."""
         ids: list[str] = []
-        for name in names:
+        for name in dict.fromkeys([*names, *expanded]):
             if not is_reference(definition.field(name)):
                 continue
+            cap = RELATED_SHOWN if name in expanded else PREVIEW_ITEMS
             for record in stored:
                 value = record["data"].get(name)
-                ids.extend(
-                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
-                )
+                shown = value[:cap] if isinstance(value, list) else [value]
+                ids.extend(i for i in shown if isinstance(i, str))
         await self.prefetch(ids)
 
     async def definition(self, type_id: str) -> RecordTypeDef | None:

@@ -124,6 +124,44 @@ async def test_a_taken_public_port_stops_the_start_with_a_clear_reason(
             await asyncio.wait_for(serve_web(settings), timeout=30)
 
 
+async def test_the_cache_closes_even_when_stopping_the_agents_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing step before the cache close skipped it, and the cache's non-daemon SQLite
+    threads then kept the process alive (test_bind_failure's rare hang)."""
+    from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.errors import AdapterError
+
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "serve-web-test-key")
+    closed: list[bool] = []
+    real_close = UnifiedCache.close
+
+    async def stop_fails(self: Supervisor) -> None:
+        raise AdapterError(backend="unified_cache", message="could not complete this request")
+
+    async def close(self: UnifiedCache) -> None:
+        closed.append(True)
+        await real_close(self)
+
+    monkeypatch.setattr(Supervisor, "stop", stop_fails)
+    monkeypatch.setattr(UnifiedCache, "close", close)
+    port = next_free_port("127.0.0.1", 18965)
+    settings = Settings(sqlite_path=tmp_path / "notes.db", web_port=port)
+    ready: list[int] = []
+    stop = asyncio.Event()
+    serving = asyncio.create_task(serve_web(settings, on_ready=ready.append, stop=stop))
+    for _ in range(400):
+        if ready or serving.done():
+            break
+        await asyncio.sleep(0.05)
+    stop.set()
+    with pytest.raises(AdapterError):
+        await asyncio.wait_for(serving, timeout=15)
+    assert closed == [True]
+
+
 async def test_a_server_whose_replacement_left_stops_to_be_started_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

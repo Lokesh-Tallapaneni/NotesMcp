@@ -266,7 +266,7 @@ async def test_a_process_without_the_background_work_runs_only_what_it_was_asked
     )
     jobs_run: list[object] = []
 
-    async def run_due_jobs(now, *, wanted):  # type: ignore[no-untyped-def]
+    async def run_due_jobs(now, *, wanted, only_wanted=False):  # type: ignore[no-untyped-def]
         jobs_run.append(now)
         return []
 

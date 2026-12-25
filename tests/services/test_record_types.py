@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
@@ -430,18 +431,18 @@ async def test_an_edit_checks_records_outside_the_write_block_and_checks_one_wri
         _company(mode="report"),
         fields=(*_company().fields, FieldDef("tier", FieldKind.TEXT, required=True)),
     )
-    real = record_types._all_records
+    real = agg.cache.records.page_type_records
     reads = 0
 
-    async def reading(agg_: AggregatorService, type_id: str) -> list[dict[str, Any]]:
+    async def reading(type_id: str, **kw: Any) -> list[dict[str, Any]]:
         nonlocal reads
         reads += 1
         if reads == 1:
             # Another writer gets in while the records are read and checked.
             await asyncio.wait_for(_add_company(agg, row, {"name": "Globex"}), timeout=2)
-        return await real(agg_, type_id)
+        return await real(type_id, **kw)
 
-    monkeypatch.setattr(record_types, "_all_records", reading)
+    monkeypatch.setattr(agg.cache.records, "page_type_records", reading)
     applied = await record_types.edit_type(
         agg, row["id"], edited, author=AUTHOR, confirm_breaking=True
     )
@@ -481,3 +482,60 @@ async def test_type_versions_page_in_sql_newest_first(
     assert seen == [5, 4, 3, 2, 1]
     # Each page reads its own rows plus one, never every version.
     assert asked == [3, 3, 3]
+
+
+_ON_RECORDS = re.compile(r"\b(FROM|JOIN)\s+records\b")
+# A query that loads record rows (their data), as opposed to counting them.
+_LOADS_BODIES = re.compile(r"^SELECT\s+(\*|\w+\.\*|.*\bdata\b)")
+
+
+def _record_reads(agg: AggregatorService, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every query on the records table from now on, through FROM or JOIN."""
+    db = agg.cache._db
+    seen: list[str] = []
+    real = db.query
+
+    def watch(sql: str, *args: Any, **kwargs: Any) -> Any:
+        if _ON_RECORDS.search(sql):
+            seen.append(" ".join(sql.split()))
+        return real(sql, *args, **kwargs)
+
+    monkeypatch.setattr(db, "query", watch)
+    return seen
+
+
+async def test_an_edit_reads_the_types_records_by_keyset_without_counting(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pages of OFFSET, each with its own COUNT(*), made an edit quadratic in the type's size
+    (S1-01); every record is still checked, across pages."""
+    project = await _project(agg)
+    row = await _define(agg, project, _company(mode="report"))
+    for n in range(1001):  # three pages
+        await _add_company(agg, row, {"name": f"Co {n}"})
+    edited = replace(
+        _company(mode="report"),
+        fields=(*_company().fields, FieldDef("tier", FieldKind.TEXT, required=True)),
+    )
+    reads = _record_reads(agg, monkeypatch)
+    with pytest.raises(ConflictError, match="1001 record"):
+        await record_types.edit_type(agg, row["id"], edited, author=AUTHOR)
+    # The loads page by keyset; the edit stamp beside them only counts (guarding a concurrent edit).
+    loads = [q for q in reads if _LOADS_BODIES.search(q)]
+    assert loads and not [q for q in loads if "COUNT(" in q or "OFFSET" in q]
+
+
+async def test_an_edit_that_cannot_change_validity_loads_no_record_bodies(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await _project(agg)
+    row = await _define(agg, project, _company(mode="report"))
+    await _add_company(agg, row, {"name": "Acme"})
+    reads = _record_reads(agg, monkeypatch)
+    applied = await record_types.edit_type(
+        agg, row["id"], _company(mode="report", purpose="Companies we work with"), author=AUTHOR
+    )
+    assert applied["version"] == 2
+    # Only the edit stamp (a count and the latest change, guarding a concurrent edit) touches
+    # the records; none of them is loaded.
+    assert reads and not [q for q in reads if _LOADS_BODIES.search(q)]

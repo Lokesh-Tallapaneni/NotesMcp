@@ -46,16 +46,25 @@ class LinkWrites(CallerCache):
         return await self._cache.find_item_ids_by_title(titles) if titles else {}
 
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
-        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
+        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin.
+
+        Kept only while ``body`` is still the item's: hooks run after the commit and outside the
+        writer, so an earlier edit's slow parse can finish after a later one's, and the later
+        edit's hook stores the links of the body that stands.
+        """
         matches = await self._wikilink_matches(body)
         targets = frozenset(
             (ids[0], LinkType.REFERENCES)
             for ids in matches.values()
             if len(ids) == 1 and ids[0] != item_id
         )
-        await self._cache.replace_origin_links(
-            from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
-        )
+        async with self._cache.transaction():
+            row = await self._cache.get_item_row(item_id)
+            if row is None or str(row["body"] or "") != body:
+                return
+            await self._cache.replace_origin_links(
+                from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
+            )
 
     async def wikilink_warnings(self, body: str) -> list[str]:
         """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""

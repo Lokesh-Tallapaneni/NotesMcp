@@ -24,7 +24,7 @@ from notesmcp.services.pagination import (
     read_record_cursor,
     record_cursor,
 )
-from notesmcp.services.record_reads import compact_record
+from notesmcp.services.record_reads import compact_records
 from notesmcp.services.record_types import require_type
 
 MAX_FAILURES = limits.MAX_RECORD_FAILURES
@@ -86,20 +86,18 @@ async def list_violations(
     stored = fetched[:size]
     found = await agg.cache.records.get_records_by_ids([str(item["record_id"]) for item in stored])
     by_id = {str(r["id"]): r for r in found}
-    rows = []
-    for item in stored:
-        record = by_id.get(str(item["record_id"]))
-        if record is None:
-            continue
-        rows.append(
-            {
-                "id": item["record_id"],
-                "version": item["version"],
-                "errors": item["errors"],
-                "detected_at": item["detected_at"],
-                "summary": await compact_record(agg, handle, record),
-            }
-        )
+    kept = [item for item in stored if str(item["record_id"]) in by_id]
+    summaries = await compact_records(agg, handle, [by_id[str(i["record_id"])] for i in kept])
+    rows = [
+        {
+            "id": item["record_id"],
+            "version": item["version"],
+            "errors": item["errors"],
+            "detected_at": item["detected_at"],
+            "summary": summary,
+        }
+        for item, summary in zip(kept, summaries, strict=True)
+    ]
     return {
         "total": total,
         "limit": size,

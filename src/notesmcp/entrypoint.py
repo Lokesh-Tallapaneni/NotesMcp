@@ -434,15 +434,20 @@ async def serve_web(
                 "it does not take it back, so it stops to be started again"
             )
     finally:
-        if supervisor is not None:
-            await _finish_even_if_cancelled(supervisor.stop())
-        if https is not None:
-            https.stop()
-        # Any exit path (refused bind, port already in use, shutdown) must close the cache:
-        # its non-daemon SQLite worker threads otherwise keep the process alive. uvicorn
-        # re-raises the Ctrl+C it handled once serve() returns, and asyncio.Runner turns that
-        # into a cancel of this task, so the close runs to completion even when cancelled.
-        await _finish_even_if_cancelled(_shut_down(service))
+        # Any exit path (refused bind, port already in use, shutdown) must close the cache, even
+        # when a step before it fails: its non-daemon SQLite worker threads otherwise keep the
+        # process alive. uvicorn re-raises the Ctrl+C it handled once serve() returns, and
+        # asyncio.Runner turns that into a cancel of this task, so the close runs to completion
+        # even when cancelled.
+        try:
+            if supervisor is not None:
+                await _finish_even_if_cancelled(supervisor.stop())
+        finally:
+            try:
+                if https is not None:
+                    https.stop()
+            finally:
+                await _finish_even_if_cancelled(_shut_down(service))
 
 
 async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) -> Any:
@@ -564,8 +569,10 @@ async def _serve_and_watch(
 
 
 async def _shut_down(service: AggregatorService) -> None:
-    await service.stop_background_sync()
-    await service.cache.close()
+    try:
+        await service.stop_background_sync()
+    finally:
+        await service.cache.close()
 
 
 async def _finish_even_if_cancelled(step: Coroutine[Any, Any, None]) -> None:
