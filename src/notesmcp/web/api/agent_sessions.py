@@ -24,7 +24,6 @@ from notesmcp.web.deps import (
     needs_person,
     needs_scope,
     needs_sign_in,
-    require_local,
 )
 from notesmcp.web.schemas import (
     AgentModelResponse,
@@ -93,11 +92,9 @@ async def agent_sessions_create(
 ) -> AgentSessionResponse:
     """Add an agent with its own key, and start it.
 
-    A phone signed in with an admin key may add one too, but only this computer may give an agent
-    full access (any command on it).
+    A phone signed in with an admin key may add one too, but only this computer may add one that
+    runs any command on it (full access, or a runtime that never asks before a command).
     """
-    if permission_mode == "full":
-        require_local(request, "give an agent full access")
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")

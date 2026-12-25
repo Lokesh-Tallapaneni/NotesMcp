@@ -114,3 +114,28 @@ async def test_a_fenced_key_cannot_delete_a_saved_view(agg: AggregatorService) -
     with acting_as(fenced), pytest.raises(NotFoundError):
         await saved_views.delete_view(agg, view["id"])
     assert await agg.cache.get_saved_view(view["id"]) is not None
+
+
+@pytest.mark.parametrize("page", ["agents", "agent", "groups", "group"])
+async def test_the_agents_and_groups_pages_refuse_a_key_fenced_to_projects(
+    agg: AggregatorService, page: str
+) -> None:
+    from notesmcp.core.errors import NotFoundError
+    from notesmcp.core.fence import Fence
+    from notesmcp.services import agent_conversation_views as views
+
+    fenced = Actor(
+        prefix="nmk_fenced",
+        label="phone",
+        scope="admin",
+        kind="person",
+        fence=Fence(roots=(("p1", "read"),), read=frozenset({"p1"}), write=frozenset()),
+    )
+    read = {
+        "agents": lambda: views.agents_view(agg.cache, None),
+        "agent": lambda: views.agent_view(agg.cache, None, "a1"),
+        "groups": lambda: views.groups_view(agg.cache, None),
+        "group": lambda: views.group_view(agg.cache, None, "grp:1"),
+    }[page]
+    with acting_as(fenced), pytest.raises(NotFoundError, match="not available"):
+        await read()

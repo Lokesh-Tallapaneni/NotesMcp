@@ -12,7 +12,7 @@ import hashlib
 import json
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ValidationError
@@ -91,10 +91,13 @@ class TwoStepStore:
         return codes
 
     async def check(self, code: str, *, now: float | None = None) -> bool:
-        """Whether ``code`` (an app code or an unused recovery code) passes; it is used up."""
+        """Whether ``code`` (an app code or an unused recovery code) passes; it is used up.
+
+        With codes off no code passes: a caller that asked for one must not get in without it.
+        """
         sealed = await self._cache.get_app_setting(_SECRET)
         if sealed is None:
-            return True
+            return False
         seen = await self._cache.get_app_setting_row(_LAST_STEP)
         last = int(seen[0]) if seen is not None else -1
         step = totp.matching_step(
@@ -135,6 +138,8 @@ class WaitingSignIn:
     remember: bool
     next_path: str
     expires: float
+    # The session epoch the password was checked in; a password change since ends the sign-in.
+    epoch: int
     tries: int = 0
 
 
@@ -151,10 +156,10 @@ class PendingSignIns:
     def __init__(self) -> None:
         self._waiting: dict[str, WaitingSignIn] = {}
 
-    def add(self, *, remember: bool, next_path: str, now: float) -> str:
+    def add(self, *, remember: bool, next_path: str, now: float, epoch: int) -> str:
         self._waiting = {t: w for t, w in self._waiting.items() if w.expires > now}
         token = secrets.token_urlsafe(24)
-        self._waiting[token] = WaitingSignIn(remember, next_path, now + PENDING_SECONDS)
+        self._waiting[token] = WaitingSignIn(remember, next_path, now + PENDING_SECONDS, epoch)
         return token
 
     def get(self, token: str, now: float) -> WaitingSignIn | None:
@@ -172,9 +177,7 @@ class PendingSignIns:
         if waiting.tries + 1 >= MAX_CODE_TRIES:
             del self._waiting[token]
             return False
-        self._waiting[token] = WaitingSignIn(
-            waiting.remember, waiting.next_path, waiting.expires, waiting.tries + 1
-        )
+        self._waiting[token] = replace(waiting, tries=waiting.tries + 1)
         return True
 
     def finish(self, token: str) -> None:

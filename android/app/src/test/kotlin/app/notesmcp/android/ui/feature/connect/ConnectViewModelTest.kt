@@ -16,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -344,6 +345,67 @@ class ConnectViewModelTest {
         assertEquals(1, session.signIns)
         assertEquals(listOf("nmcp_new.key", "nmcp_new.key"), session.keysUsed)
         assertEquals(listOf(false, true), session.discards)
+    }
+
+    /** Sign in, then fail the connection test, so a key from the server is kept for a retry. */
+    private fun TestScope.signInThenFailTheTest() {
+        session.script = { ConnectOutcome.Failed(ConnectFailure.Unknown) }
+        fillPassword()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(1, session.signIns)
+    }
+
+    @Test
+    fun `asking to run agents after a failed test signs in again for a key that may`() = runTest {
+        signInThenFailTheTest()
+        viewModel.onEvent(ConnectUiEvent.RunAgentsChanged(true))
+        viewModel.onEvent(ConnectUiEvent.CodeChanged("654321"))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(2, session.signIns)
+        assertTrue(session.lastAdmin)
+    }
+
+    @Test
+    fun `a new password after a failed test signs in again`() = runTest {
+        signInThenFailTheTest()
+        viewModel.onEvent(ConnectUiEvent.PasswordChanged("another-password"))
+        viewModel.onEvent(ConnectUiEvent.CodeChanged("654321"))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(2, session.signIns)
+    }
+
+    @Test
+    fun `an unchanged retry after a failed test reuses the key and spends no second code`() = runTest {
+        signInThenFailTheTest()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(1, session.signIns)
+        assertEquals(listOf("nmcp_new.key", "nmcp_new.key"), session.keysUsed)
+    }
+
+    @Test
+    fun `a link to another server never receives the key this one made`() = runTest {
+        signInThenFailTheTest()
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://other.example.net", null))
+        viewModel.onEvent(ConnectUiEvent.UsePassword(true))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(listOf("nmcp_new.key"), session.keysUsed)
+        assertTrue(viewModel.state.value.codeMissing)
+    }
+
+    @Test
+    fun `a link to the same server keeps the key for the retry`() = runTest {
+        signInThenFailTheTest()
+        viewModel.onEvent(ConnectUiEvent.Prefill("notes.example.com", null))
+        viewModel.onEvent(ConnectUiEvent.UsePassword(true))
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(1, session.signIns)
+        assertEquals(listOf("nmcp_new.key", "nmcp_new.key"), session.keysUsed)
     }
 
     @Test

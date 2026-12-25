@@ -254,6 +254,8 @@ class AgentChatsMixin(AgentMessagesMixin):
             "AND chat_id IN (SELECT id FROM agent_chats WHERE kind = 'group')",
             (prefix,),
         )
+        # The group keeps its members for its next conversation, so it forgets this one too.
+        await self._db.execute("DELETE FROM agent_group_members WHERE prefix = ?", (prefix,))
         async with self._db.query(
             "SELECT c.message_id, c.chat_id FROM agent_message_chat c "
             "JOIN agent_messages m ON m.id = c.message_id "
@@ -322,19 +324,23 @@ class AgentChatsMixin(AgentMessagesMixin):
         ) as cur:
             return [str(r["from_prefix"]) async for r in cur]
 
-    async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
+    async def list_unread_chat_rows(
+        self, prefix: str, *, limit: int, skip: Sequence[str] = ()
+    ) -> list[StoredChatMessage]:
         """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.
 
-        Rows in a paused chat are left out here, not after the limit, so a paused chat's backlog
-        cannot fill the page and hide every other chat.
+        Rows in a paused chat or one of the ``skip`` chats are left out here, not after the
+        limit, so one chat's backlog cannot fill the page and hide every other chat.
         """
+        skipped = list(dict.fromkeys(skip))
+        not_in = f"AND c.chat_id NOT IN ({', '.join('?' * len(skipped))}) " if skipped else ""
         async with self._db.query(
             f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
             "JOIN agent_chats ch ON ch.id = c.chat_id "
             "WHERE m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
-            "AND ch.paused_at IS NULL "
+            f"AND ch.paused_at IS NULL {not_in}"
             "ORDER BY o.seq ASC LIMIT ?",
-            (prefix, limit),
+            (prefix, *skipped, limit),
         ) as cur:
             return [_message(r) async for r in cur]
 

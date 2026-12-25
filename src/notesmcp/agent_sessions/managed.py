@@ -239,6 +239,8 @@ class _Conversation:
     turn: tuple[str, asyncio.Event] | None = None
     stop_asked: bool = False
     busy: bool = False
+    # The parent session a copy started from, until the copy reports its own id.
+    fork_of: str | None = None
 
 
 class ManagedAgent:
@@ -255,6 +257,8 @@ class ManagedAgent:
         self._row = row
         self._convs: dict[str, _Conversation] = {}
         self._serving: dict[str, asyncio.Task[None]] = {}
+        # Chats whose forced stop is still closing the process and settling the turn.
+        self._stopping: set[str] = set()
         # Conversations with a message waiting while every running one is busy.
         self.held_back: frozenset[str] = frozenset()
         self._crashes: collections.deque[float] = collections.deque()
@@ -401,18 +405,26 @@ class ManagedAgent:
             return False
         return True
 
-    async def end_conversation(self, turn_id: str | None, reason: str) -> None:
-        """Stop the session of the conversation running ``turn_id`` (every busy one when None)
-        and mark the turn's messages read, so the answer is not tried again."""
-        for conv in list(self._convs.values()):
-            if conv.turn is None or turn_id not in (None, conv.turn[0]):
-                continue
+    async def end_conversation(self, turn_id: str, reason: str) -> None:
+        """Stop the session of the conversation running ``turn_id`` and mark that turn's
+        messages read, so the answer is not tried again."""
+        conv = next(
+            (c for c in self._convs.values() if c.turn is not None and c.turn[0] == turn_id), None
+        )
+        if conv is None:
+            return
+        # Until the turn is settled its messages read as unread: no new turn may take them.
+        self._stopping.add(conv.chat_id)
+        try:
             task = self._serving.get(conv.chat_id)
             if task is not None:
                 task.cancel()
                 await asyncio.wait({task})
             await self._close(conv)
-            await self.close_working_turns(reason, settle=True, chat_id=conv.chat_id)
+            await self.close_working_turns(reason, settle=True, turn_id=turn_id)
+        finally:
+            self._stopping.discard(conv.chat_id)
+            self._host.wake.wake(self._prefix)
         await self._settle_state()
 
     @property
@@ -488,17 +500,16 @@ class ManagedAgent:
             self._limit_until = None
             await self._set_state("idle")
         cap = await self._conversation_limit()
-        busy = set(self._serving)
+        busy = set(self._serving) | self._stopping
         held: set[str] = set()
         started = 0
         while self.state != "failed":
             batch = await self._next_batch(skip=busy | held)
-            if batch is None:
+            # A sibling conversation may have hit a usage limit while the batch was picked.
+            if batch is None or self._limit_until is not None:
                 break
             chat_id = batch.chat.id
-            # A session still starting holds its slot too: it joins _convs only once it runs.
-            taken = self._convs.keys() | self._serving.keys()
-            if chat_id not in taken and len(taken) >= cap and not await self._evict():
+            if not await self._make_room(chat_id, cap):
                 held.add(chat_id)
                 continue
             busy.add(chat_id)
@@ -515,9 +526,24 @@ class ManagedAgent:
                 )
         return started
 
-    async def _evict(self) -> bool:
-        """Stop the least recently used conversation that is not answering; False when all are."""
-        idle = [c for c in self._convs.values() if not c.busy and c.chat_id not in self._serving]
+    async def _make_room(self, chat_id: str, cap: int) -> bool:
+        """Whether a turn in ``chat_id`` keeps within ``cap``, stopping idle sessions to make room.
+
+        A session still starting or stopping holds its slot too, and so does every other one
+        after the limit was lowered, even when ``chat_id``'s own session already runs.
+        """
+        while len((self._convs.keys() | self._serving.keys() | self._stopping) - {chat_id}) >= cap:
+            if not await self._evict(besides=chat_id):
+                return False
+        return True
+
+    async def _evict(self, *, besides: str) -> bool:
+        """Stop the least recently used conversation other than ``besides`` that is not
+        answering; False when all are."""
+        idle = [
+            c for c in self._convs.values()
+            if not c.busy and c.chat_id not in self._serving and c.chat_id != besides
+        ]  # fmt: skip
         if not idle:
             return False
         await self._close(min(idle, key=lambda c: c.last_used))
@@ -626,9 +652,9 @@ class ManagedAgent:
         await self._set_state("failed", error=error)
 
     async def close_working_turns(
-        self, reason: str = INTERRUPTED, *, settle: bool = False, chat_id: str | None = None
+        self, reason: str = INTERRUPTED, *, settle: bool = False, turn_id: str | None = None
     ) -> None:
-        """End a turn this agent left ``working`` (only in ``chat_id`` when given); its messages
+        """End a turn this agent left ``working`` (only ``turn_id`` when given); its messages
         stay unacked for the next start.
 
         ``settle`` marks those messages read instead, so the answer is not tried again: they
@@ -638,20 +664,12 @@ class ManagedAgent:
         async with cache.transaction():
             await self._host.keep_claim()
             for turn in await cache.agents.list_working_agent_turns():
-                if turn.agent_id != self.agent_id:
+                if turn.agent_id != self.agent_id or turn_id not in (None, turn.id):
                     continue
                 message_ids = await cache.agents.list_turn_message_ids(turn.id)
-                if chat_id is not None and not await self._in_chat(message_ids, chat_id):
-                    continue
                 await cache.agents.update_agent_turn(turn.id, outcome="failed", error=reason)
                 if settle:
                     await self._settle(message_ids)
-
-    async def _in_chat(self, message_ids: list[str], chat_id: str) -> bool:
-        for message_id in message_ids[:1]:
-            row = await self._host.cache.agents.get_chat_message(message_id)
-            return row is not None and row.chat_id == chat_id
-        return False
 
     async def _settle(self, message_ids: list[str]) -> None:
         chats: set[str] = set()
@@ -690,30 +708,41 @@ class ManagedAgent:
             await self._check()
             return None
         saved = await self._host.cache.agents.get_chat_session(self.agent_id, chat_id)
-        config = RuntimeConfig(
-            workdir=Path(row.workdir),
-            state_dir=self._host.state_root / self.agent_id / _folder(chat_id),
-            permission_mode=row.permission_mode,
-            mcp_url=self._host.mcp_url,
-            mcp_token=token,
-            model=_model_of(row),
-            session_ref=saved.session_ref if saved is not None else None,
-            fork_session=saved is not None and saved.fork,
-        )
-        runtime = factory(config)
-        try:
-            await asyncio.to_thread(runtime.start)
-        except Exception as e:
-            # Whatever ended the start, the child and its MCP servers go with it: the runtime is
-            # not in _convs yet, so nothing else would stop it before the next server start.
+        while True:
+            row = self._row
+            config = RuntimeConfig(
+                workdir=Path(row.workdir),
+                state_dir=self._host.state_root / self.agent_id / _folder(chat_id),
+                permission_mode=row.permission_mode,
+                mcp_url=self._host.mcp_url,
+                mcp_token=token,
+                model=_model_of(row),
+                session_ref=saved.session_ref if saved is not None else None,
+                fork_session=saved is not None and saved.fork,
+            )
+            runtime = factory(config)
+            try:
+                await self._start(runtime)
+            except Exception as e:
+                # Whatever ended the start, the child and its MCP servers go with it: the runtime
+                # is not in _convs yet, so nothing else would stop it before the next server start.
+                await asyncio.to_thread(runtime.stop)
+                if not isinstance(e, TurnError):
+                    raise
+                await self._fail(e.message)
+                return None
+            # A mode or model saved while it started (switch saw no such session) applies now.
+            now = self._row
+            if (now.permission_mode, _model_of(now)) == (config.permission_mode, config.model):
+                break
+            if isinstance(runtime, Switchable):
+                runtime.switch(permission_mode=now.permission_mode, model=_model_of(now))
+                break
             await asyncio.to_thread(runtime.stop)
-            if not isinstance(e, TurnError):
-                raise
-            await self._fail(e.message)
-            return None
         # A copy's own id comes with its first turn; the parent's id is not this one's session.
         own = None if config.fork_session else config.session_ref
-        conv = _Conversation(chat_id, runtime, own, time.monotonic())
+        fork_of = config.session_ref if config.fork_session else None
+        conv = _Conversation(chat_id, runtime, own, time.monotonic(), fork_of=fork_of)
         if isinstance(runtime, AsksPerson):
             runtime.set_asker(functools.partial(self._ask_from_thread, conv))
         self._convs[chat_id] = conv
@@ -721,8 +750,25 @@ class ManagedAgent:
             await self._save_session_ref(conv, runtime.session_ref)
         return conv
 
-    async def _save_session_ref(self, conv: _Conversation, ref: str | None) -> None:
-        if ref and ref != conv.session_ref:
+    async def _start(self, runtime: Runtime) -> None:
+        """Start ``runtime``; when the caller is cancelled meanwhile the start's thread runs on,
+        so the process is stopped once it has started rather than left running unowned."""
+        starting = asyncio.ensure_future(asyncio.to_thread(runtime.start))
+        try:
+            await asyncio.shield(starting)
+        except asyncio.CancelledError:
+            await asyncio.wait({starting})
+            if not starting.cancelled() and starting.exception() is not None:
+                logger.info("agent_start_failed_after_stop", extra={"agent_id": self.agent_id})
+            await asyncio.to_thread(runtime.stop)
+            raise
+
+    async def _save_session_ref(
+        self, conv: _Conversation, ref: str | None, *, used: bool = False
+    ) -> None:
+        """Store the conversation's session when it changed, or with ``used`` when a turn ran in
+        it: its use time is what "remembering" reads as the agent's latest session."""
+        if ref and (used or ref != conv.session_ref):
             conv.session_ref = ref
             await self._host.cache.agents.save_chat_session(
                 self.agent_id, conv.chat_id, ref, now=datetime.now(UTC).isoformat()
@@ -730,16 +776,15 @@ class ManagedAgent:
 
     async def _next_batch(self, skip: Collection[str] = ()) -> Batch | None:
         """The oldest unread message outside the ``skip`` chats, with the person's later ones in
-        its chat (paused chats are left out by the query).
+        its chat (paused and skipped chats are left out by the query, before its limit).
 
         An agent's later messages in the same chat that serve the same request ride along too;
         notices are never answered on their own.
         """
         cache = self._host.cache
-        unread = await cache.agents.list_unread_chat_rows(
-            self._prefix, limit=messaging.MAX_LIST_LIMIT
+        rows = await cache.agents.list_unread_chat_rows(
+            self._prefix, limit=messaging.MAX_LIST_LIMIT, skip=sorted(skip)
         )
-        rows = [r for r in unread if r.chat_id not in skip]
         chats: dict[str, StoredChat | None] = {}
         owners: dict[str, bool] = {}
         for row in rows:
@@ -812,7 +857,9 @@ class ManagedAgent:
             asked = await cache.agents.get_chat_row(reply_to) if reply_to else None
             if asked is None or asked.from_prefix != self._prefix:
                 return None
-            turn = await cache.agents.find_agent_turn_at(self.agent_id, asked.created_at)
+            turn = await cache.agents.find_agent_turn_at(
+                self.agent_id, asked.created_at, chat_id=row.chat_id
+            )
             trigger = await cache.agents.get_chat_row(turn.message_id) if turn is not None else None
             if trigger is None or trigger.chat_id != row.chat_id:
                 return None
@@ -1124,7 +1171,7 @@ class ManagedAgent:
         # and a restart would answer it again. Wake-ups and live events wait for the commit.
         async with cache.transaction():
             await self._host.keep_claim()
-            await self._save_session_ref(conv, result.session_ref)
+            await self._save_session_ref(conv, result.session_ref, used=True)
             for earlier in result.earlier:
                 if earlier:  # it answers an earlier message, so it is not a reply to this one
                     await self._reply(fit_reply(earlier), batch, follows=False)
@@ -1141,7 +1188,7 @@ class ManagedAgent:
         self, conv: _Conversation, turn: StoredTurn, batch: Batch, error: TurnError
     ) -> None:
         if error.kind == "stopped":
-            await self._turn_stopped(turn, batch, error.partial)
+            await self._turn_stopped(conv, turn, batch, error.partial)
             return
         if error.kind == "refused":
             error = limited_error(error.message) or error
@@ -1176,7 +1223,9 @@ class ManagedAgent:
         if error.kind == "crashed" and self._crashed_too_often():
             await self._fail(f"it stopped unexpectedly {CRASH_LIMIT} times in 5 minutes")
 
-    async def _turn_stopped(self, turn: StoredTurn, batch: Batch, partial: str) -> None:
+    async def _turn_stopped(
+        self, conv: _Conversation, turn: StoredTurn, batch: Batch, partial: str
+    ) -> None:
         """The person stopped the turn; the session lives on and nothing is tried again.
 
         What the agent wrote by then is posted when the answer was for the person, as chat apps
@@ -1188,6 +1237,10 @@ class ManagedAgent:
         for_person = batch.person or batch.for_person is not None
         async with cache.transaction():
             await self._host.keep_claim()
+            ref = conv.runtime.session_ref
+            # A copy still naming its parent has no session of its own yet: it copies again.
+            if ref != conv.fork_of:
+                await self._save_session_ref(conv, ref, used=True)
             reply = await self._reply(fit_reply(text), batch) if text and for_person else None
             await self._ack(batch.rows + batch.notices)
             await cache.agents.mark_member_seen(batch.chat.id, self._prefix, batch.last.id)

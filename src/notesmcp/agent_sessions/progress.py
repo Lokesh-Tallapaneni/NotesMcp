@@ -116,6 +116,8 @@ class TurnProgress:
         self._thinking = ""
         self._steps: dict[str, Step] = {}
         self._more_steps = 0
+        # Kept apart from the steps, which drop what comes past MAX_STEPS.
+        self._ran_helpers = False
         self._new_text = ""
         self._new_thinking = ""
         self._changed: list[str] = []
@@ -140,6 +142,7 @@ class TurnProgress:
                 self._thinking = _tail(self._thinking + progress.text, MAX_THINKING_BYTES)
                 self._new_thinking = _tail(self._new_thinking + progress.text, MAX_THINKING_BYTES)
             else:
+                self._ran_helpers = self._ran_helpers or progress.helper
                 self._add_step(progress)
 
     def _add_step(self, progress: Progress) -> None:
@@ -177,7 +180,7 @@ class TurnProgress:
     def ran_helpers(self) -> bool:
         """Whether the agent started a helper agent in this turn."""
         with self._lock:
-            return any(s.get("kind") == "helper" for s in self._steps.values())
+            return self._ran_helpers
 
     def set_asking(self, asking: Step | None) -> None:
         """Show (or clear) the tool call waiting for the person; it is sent with the next event."""

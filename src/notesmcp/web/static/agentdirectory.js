@@ -59,14 +59,18 @@
     var stale = { agents: false, groups: false };
     function load() {
       stale = { agents: false, groups: false };
+      // The page asked for; an answer for one the person has since left is not shown.
+      var target = at;
       var calls = [NM.server.agentConversations.agents(), NM.server.agentGroups.view()];
-      if (at) calls.push(at.kind === "agent" ? NM.server.agentConversations.agent(at.id) : NM.server.agentGroups.page(at.id));
+      if (target) calls.push(target.kind === "agent" ? NM.server.agentConversations.agent(target.id) : NM.server.agentGroups.page(target.id));
       return Promise.all(calls).then(function (r) {
-        agents = r[0]; groups = r[1]; page = at ? r[2] : null;
+        agents = r[0]; groups = r[1];
+        if (at === target) page = target ? r[2] : null;
         live = null;
       }, function (err) {
         // The agent or group was deleted while open: back to the list it was on.
-        if (at && err.status === 404) { at = null; return load(); }
+        if (target && at === target && err.status === 404) { at = null; return load(); }
+        if (at !== target) return;
         throw err;
       });
     }
@@ -251,9 +255,16 @@
       catchUp();
     }
     function go(next, direction) {
-      at = next;
+      at = next; page = null;
       hosts.body.setAttribute("aria-busy", "true");
-      return load().then(function () { hosts.body.removeAttribute("aria-busy"); paint(direction); }, function (err) { hosts.body.removeAttribute("aria-busy"); NM.showError(err); });
+      // Only the latest pick paints: a slower answer for an earlier one is dropped.
+      return load().then(function () {
+        if (at !== next) return;
+        hosts.body.removeAttribute("aria-busy"); paint(direction);
+      }, function (err) {
+        if (at !== next) return;
+        hosts.body.removeAttribute("aria-busy"); NM.showError(err);
+      });
     }
 
     /* Shows the page that holds ``chat`` (the Open line, a search hit or a link asked for it). */
@@ -297,14 +308,15 @@
       return at.kind === "agent" ? page.agent.can_remember : page.group.remembers.length > 0;
     }
     function startDialog() {
-      var latest = page.conversations[0];
-      var remember = canRemember() && !!latest;
+      // The server names the conversation it would copy (archived ones too); a group's members each copy their own.
+      var source = at.kind === "agent" ? page.remember_from : null;
+      var remember = canRemember() && (at.kind === "group" || !!source);
       var who = at.kind === "agent" ? page.agent.agent.name : page.group.name;
       var choice = function (key, label, note, on, disabled) {
         return '<label class="ac-pick"><input type="radio" name="start" value="' + key + '"' + (on ? " checked" : "") + (disabled ? " disabled" : "") + "> <span><b>" + NM.esc(label) + '</b><br><span class="meta">' + NM.esc(note) + "</span></span></label>";
       };
       var cannot = canRemember() ? "" : '<p class="meta">' + NM.esc(at.kind === "agent" ? page.agent.runtime_label + " cannot copy a conversation yet." : "None of these agents can copy a conversation yet.") + "</p>";
-      var rememberLabel = latest ? "Remembering “" + latest.title + "”" : W.NEW_CONVERSATION.remember[0];
+      var rememberLabel = source ? "Remembering “" + source + "”" : W.NEW_CONVERSATION.remember[0];
       dialog.innerHTML = '<form class="as-form" data-dir-form><h2 class="h2 u-dialog-title" id="dir-new-h">New conversation ' + (at.kind === "agent" ? "with " : "in ") + NM.esc(who) + "</h2>" +
         '<label class="s-fae00db"><span>Title</span><input class="field" name="title" maxlength="80" autocomplete="off" placeholder="Optional" aria-describedby="dir-title-hint">' +
         '<span class="meta" id="dir-title-hint">Without one it is named after your first message.</span></label>' +
@@ -400,7 +412,7 @@
     }
 
     return {
-      load: load, refresh: refresh, paint: paint, onUsage: onUsage, reveal: reveal, within: within, matchesHtml: matchesHtml,
+      load: load, refresh: refresh, paint: paint, onUsage: onUsage, reveal: reveal, within: within, matchesHtml: matchesHtml, click: onClick,
       ready: function () { return !!agents; }
     };
   }

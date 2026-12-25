@@ -106,8 +106,9 @@ abstract class ItemDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertIfAbsent(items: List<ItemEntity>)
 
-    @Query("UPDATE items SET title = :title, done = :done WHERE id = :id AND pending = 0")
-    protected abstract suspend fun updateTitleAndDone(id: String, title: String, done: Boolean)
+    /** A slim row's columns; its ref fills in one a known item lacks (stored before version 10), never clears one. */
+    @Query("UPDATE items SET title = :title, done = :done, ref = COALESCE(:ref, ref) WHERE id = :id AND pending = 0")
+    protected abstract suspend fun updatePartial(id: String, title: String, done: Boolean, ref: String?)
 
     @Query("DELETE FROM item_status WHERE itemId IN (:ids)")
     protected abstract suspend fun deleteStatuses(ids: List<String>)
@@ -145,7 +146,7 @@ abstract class ItemDao {
         val (partialRows, fullRows) = all.filter { it.item.id !in pending }.partition { it.partial }
         fullRows.distinctBy { it.item.id }.chunked(SQL_VARIABLE_CHUNK).forEach { chunk -> storeFull(chunk) }
         insertIfAbsent(partialRows.map { it.item })
-        partialRows.forEach { updateTitleAndDone(it.item.id, it.item.title, it.item.done) }
+        partialRows.forEach { updatePartial(it.item.id, it.item.title, it.item.done, it.item.ref) }
         scopes.forEach { (scope, rows) ->
             deleteScope(scope)
             insertMembers(rows.mapIndexed { position, row -> ScopeMemberEntity(scope, row.item.id, position) })

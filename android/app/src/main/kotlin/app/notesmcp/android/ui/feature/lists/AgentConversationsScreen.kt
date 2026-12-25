@@ -29,6 +29,8 @@ import app.notesmcp.android.domain.model.ConversationStart
 import app.notesmcp.android.domain.model.GroupPage
 import app.notesmcp.android.domain.model.NewConversation
 import app.notesmcp.android.domain.model.UsageReadings
+import app.notesmcp.android.domain.model.isRunning
+import app.notesmcp.android.domain.model.usageNow
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -100,12 +102,13 @@ fun AgentConversationsRoute(
         val card = agent.card
         NewConversationDialog(
             title = stringResource(R.string.agents_conversation_new_with, card.agent.name),
-            latest = agent.conversations.firstOrNull()?.title,
+            latest = agent.rememberSource,
             cannot = if (card.canRemember) {
                 null
             } else {
                 stringResource(R.string.agents_conversation_cannot_remember, card.runtimeLabel)
             },
+            canRemember = agent.canStartRemembering,
             start = start,
             onStarted = { made ->
                 creating = false
@@ -168,8 +171,10 @@ fun GroupConversationsRoute(
         val card = group.card
         NewConversationDialog(
             title = stringResource(R.string.agents_conversation_new_in, card.name),
-            latest = group.conversations.firstOrNull()?.title,
+            // Each member of a group copies its own latest session, so no one conversation is named.
+            latest = null,
             cannot = if (card.remembers.isEmpty()) stringResource(R.string.agents_conversation_none_remember) else null,
+            canRemember = card.remembers.isNotEmpty(),
             start = start,
             onStarted = { made ->
                 creating = false
@@ -317,8 +322,8 @@ private fun LazyListScope.conversationMatches(rows: List<ConversationRow>, query
 /** "Running" with its CPU and memory once read, or that it waits for a free slot; nothing when it is stopped. */
 @Composable
 private fun conversationNote(row: ConversationRow, readings: UsageReadings?): String? {
-    val running = row.running || (readings?.byChat?.containsKey(row.chat.id) == true)
-    val usage = (readings?.byChat?.get(row.chat.id) ?: row.usage.takeIf { readings == null })?.takeIf { running }
+    val running = row.isRunning(readings)
+    val usage = row.usageNow(readings)
     return when {
         usage != null -> stringResource(R.string.agents_conversation_running_use, usageText(usage))
         running -> stringResource(R.string.agents_conversation_running)
@@ -336,6 +341,7 @@ internal fun NewConversationDialog(
     title: String,
     latest: String?,
     cannot: String?,
+    canRemember: Boolean,
     start: suspend (String?, ConversationStart) -> AppResult<NewConversation>,
     onStarted: (NewConversation) -> Unit,
     onDismiss: () -> Unit
@@ -377,7 +383,7 @@ internal fun NewConversationDialog(
                 ?: stringResource(R.string.agents_conversation_remember),
             stringResource(R.string.agents_conversation_remember_note),
             selected = how == ConversationStart.REMEMBER,
-            enabled = cannot == null
+            enabled = canRemember
         ) { how = ConversationStart.REMEMBER }
         cannot?.let { RowDetail(it) }
         call.error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }

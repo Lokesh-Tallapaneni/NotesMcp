@@ -53,7 +53,9 @@ data class AgentsViewDto(
 data class AgentPageDto(
     val agent: AgentRowDto,
     val conversations: List<AgentConversationRowDto>,
-    val archived: List<AgentChatDto>
+    val archived: List<AgentChatDto>,
+    /** The conversation a remembering start copies, by its name; null when the agent has no saved session. */
+    @SerialName("remember_from") val rememberFrom: String?
 )
 
 @Serializable

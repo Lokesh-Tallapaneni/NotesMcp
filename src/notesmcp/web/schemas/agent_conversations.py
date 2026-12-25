@@ -57,6 +57,8 @@ class AgentPageResponse(WireModel):
     agent: AgentRowResponse
     conversations: list[AgentConversationRowResponse]
     archived: list[AgentChatResponse]
+    # The conversation a remembering start copies, by its name; null when there is none.
+    remember_from: str | None
 
 
 class AgentGroupRowResponse(WireModel):

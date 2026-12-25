@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.lock.AppPin
+import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SwipeAction
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -94,10 +96,7 @@ class LocalSettingsViewModel(
     fun onEvent(event: LocalSettingsEvent) {
         when (event) {
             is LocalSettingsEvent.SetLock -> setLock(event.on)
-            is LocalSettingsEvent.SetPin -> {
-                appPin.set(event.pin)
-                pinSet.value = true
-            }
+            is LocalSettingsEvent.SetPin -> if (changePin { appPin.set(event.pin) }) pinSet.value = true
             LocalSettingsEvent.RemovePin -> removePin()
             is LocalSettingsEvent.SetSwipeStart -> settings.setSwipeStart(event.action)
             LocalSettingsEvent.AddWidget -> Unit
@@ -114,9 +113,18 @@ class LocalSettingsViewModel(
     /** Never leaves a lock that is on with no way to open it: the lock goes off with the PIN, unless required. */
     private fun removePin() {
         if (settings.lockRequired.value && !canAuthenticate()) return
-        appPin.clear()
+        if (!changePin { appPin.clear() }) return
         pinSet.value = false
         if (!canAuthenticate()) setLock(false)
+    }
+
+    /** False when the change could not be kept on the phone; the screen then still shows the PIN as it was. */
+    private fun changePin(change: () -> Unit): Boolean = try {
+        change()
+        true
+    } catch (e: IOException) {
+        AppLog.error("the app PIN could not be saved", e)
+        false
     }
 
     private fun setLock(on: Boolean) {

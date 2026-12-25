@@ -34,7 +34,7 @@ async def confirm_two_step(agg: AggregatorService, master_key: str | None, code:
 
 
 async def check_sign_in_code(agg: AggregatorService, master_key: str | None, code: str) -> bool:
-    """Whether ``code`` passes (True while codes are off); a code that passes is used up."""
+    """Whether ``code`` passes (never while codes are off); a code that passes is used up."""
     return await _store(agg, master_key).check(code)
 
 

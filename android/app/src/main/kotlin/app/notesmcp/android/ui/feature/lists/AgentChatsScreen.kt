@@ -133,7 +133,8 @@ internal fun ChatRow(
     // A conversation on its agent's or group's page has its own [title] and says only what is its own.
     val own = title != null
     val spoken = if (own) {
-        listOfNotNull(title, previewText(chat), note).joinToString(". ")
+        val unread = stringResource(R.string.agents_chat_unread).takeIf { chat.unread }
+        listOfNotNull(title, unread, previewText(chat), note).joinToString(". ")
     } else {
         listOfNotNull(chatSentence(chat), note).joinToString(". ")
     }

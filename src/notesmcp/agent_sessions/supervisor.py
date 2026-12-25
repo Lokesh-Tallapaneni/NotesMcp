@@ -373,11 +373,15 @@ class Supervisor:
         """
         await self._require(agent_id)
         entry = self._workers.get(agent_id)
-        if entry is None or await entry[0].stop_turn(SOFT_STOP_S, turn_id):
+        if entry is None:
             return
-        if turn_id is not None and turn_id not in entry[0].turn_ids():
+        # Taken before the wait: a turn started meanwhile is a later message, not one stopped.
+        targets = [turn_id] if turn_id is not None else entry[0].turn_ids()
+        if await entry[0].stop_turn(SOFT_STOP_S, turn_id):
             return
-        await entry[0].end_conversation(turn_id, STOPPED_BY_YOU)
+        for target in targets:
+            if target in entry[0].turn_ids():
+                await entry[0].end_conversation(target, STOPPED_BY_YOU)
 
     async def resume_chat(self, chat_id: str) -> None:
         """Let a chat paused by the reply limit run again, its reply count back at zero."""

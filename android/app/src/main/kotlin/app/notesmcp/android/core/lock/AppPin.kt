@@ -28,6 +28,7 @@ data class PinRecord(val hash: String, val salt: String, val wrongTries: Int = 0
 interface PinStore {
     fun read(): PinRecord?
 
+    /** Throws [java.io.IOException] when the record could not be kept. */
     fun write(record: PinRecord?)
 }
 

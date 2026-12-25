@@ -221,6 +221,22 @@ def _open_chat(page: Any, title: str) -> Any:
     return chat
 
 
+def _count_fetches(page: Any) -> None:
+    """Count the page's requests in flight and note when the last one ended."""
+    page.evaluate(
+        """() => {
+          window.inFlight = 0; window.lastFetched = performance.now();
+          const real = window.fetch;
+          window.fetch = (...args) => {
+            window.inFlight++;
+            return real(...args).finally(() => {
+              window.inFlight--; window.lastFetched = performance.now();
+            });
+          };
+        }"""
+    )
+
+
 def _say(chat: Any, text: str) -> None:
     box = chat.get_by_role("textbox", name="Message")
     box.fill(text)
@@ -261,6 +277,7 @@ async def test_a_running_conversation_shows_its_cpu_and_memory_live(live: Live) 
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
+        _count_fetches(page)
         chat = _open_chat(page, "Planner")
         _say(chat, "hi")
         expect(chat.locator(".ac-agent", has_text="ok")).to_be_visible()
@@ -268,6 +285,11 @@ async def test_a_running_conversation_shows_its_cpu_and_memory_live(live: Live) 
         expect(row).to_contain_text("Running")
         usage = row.locator("[data-usage]")
         expect(usage).to_have_text(re.compile(r"^CPU \d+% · \d+(\.\d)? [MG]B$"), timeout=15000)
+        # The turn's last events (status, idle, read) each reload the list once; under load that
+        # reload can land after the mark, so wait until it has.
+        page.wait_for_function(
+            "() => window.inFlight === 0 && performance.now() - window.lastFetched > 500"
+        )
         # Readings come every two seconds and change the number in place: the row stays the same.
         page.evaluate("() => { window.heard = 0; NM.onLive('agent_usage', () => window.heard++); }")
         row.evaluate("el => { el.dataset.kept = '1'; }")
@@ -1692,3 +1714,46 @@ async def test_a_chat_change_rereads_only_the_lists_on_screen(live: Live) -> Non
     # One chat list and the Agents list on screen; no Groups list, no full directory.
     assert out["event"] == ["/api/ui/agent-chats/list", "/api/ui/agents/view"], out
     assert "/api/ui/agent-groups/view" in out["groups_tab"], out
+
+
+async def test_a_slow_page_never_replaces_the_one_picked_after_it(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        alpha = _agent(page, live, "Alpha")
+        _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        held: list[Any] = []
+        page.route(f"**/api/ui/agents/{alpha['id']}/view", lambda route: held.append(route))
+        _card(page, "agent", "Alpha").click()
+        while not held:
+            page.wait_for_timeout(50)
+        _card(page, "agent", "Beta").click()
+        heading = page.locator(".ac-list .ac-dir-title")
+        expect(heading).to_have_text("Beta")
+        held[0].continue_()
+        page.wait_for_timeout(600)
+        search = page.locator(".ac-list [data-ac-search]")
+        return {"heading": heading.inner_text(), "search": search.get_attribute("placeholder")}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["heading"], out["search"]) == ("Beta", "Search Beta's conversations")
+
+
+async def test_an_agent_found_by_its_name_opens_its_page(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        search = page.locator(".ac-list [data-ac-search]")
+        search.fill("Plann")
+        hit = page.locator(".ac-list nav[aria-label='Search results'] [data-dir-agent]")
+        expect(hit).to_have_count(1)
+        hit.click()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Planner")
+        return {"search": search.input_value()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["search"] == ""

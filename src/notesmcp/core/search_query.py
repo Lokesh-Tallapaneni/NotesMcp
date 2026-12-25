@@ -23,6 +23,9 @@ _TAG = re.compile(r"^#([\w-]+)$")
 # "#123" is an item's number and "repo#42" or "AB#1234" a source's own; a tag of digits is tag:123.
 _REF = re.compile(r"^[\w.-]*#\d+$")
 _NUMBER = re.compile(r"^#(\d+)$")
+# Item numbers are 64-bit integers in both databases.
+_MAX_NUMBER = 2**63 - 1
+_NUMBER_DIGITS = len(str(_MAX_NUMBER))
 # doing/snoozed/stale are the console scopes and archived the Archive page's rows; done:yes|no
 # and assigned:me are the palette's older spellings of is:done|open and assignee:me.
 _FLAGS = frozenset(
@@ -155,6 +158,15 @@ _CONTRADICTIONS = (
 )
 
 
+def _require_item_number(token: str) -> None:
+    """Refuse ``#123`` past what the database stores as a number, which no item can have."""
+    found = _NUMBER.match(token)
+    if found and (len(found.group(1)) > _NUMBER_DIGITS or int(found.group(1)) > _MAX_NUMBER):
+        raise ValidationError(
+            field="query", reason=f"{token[:24]} is too large to be an item's number."
+        )
+
+
 def parse_search_query(raw: str) -> ParsedQuery:
     """Split ``raw`` into free text and structured filters."""
     words: list[str] = []
@@ -197,6 +209,7 @@ def parse_search_query(raw: str) -> ParsedQuery:
                 values[key] = value
             continue
         if _REF.match(token) and "ref" not in values:
+            _require_item_number(token)
             values["ref"] = token
             continue
         tag = _TAG.match(token)

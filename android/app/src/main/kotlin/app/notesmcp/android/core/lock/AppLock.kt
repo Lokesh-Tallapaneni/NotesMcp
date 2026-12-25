@@ -3,8 +3,10 @@ package app.notesmcp.android.core.lock
 import app.notesmcp.android.core.time.AppClock
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** How long the app may be out of sight before it asks again. */
 val LOCK_GRACE: Duration = Duration.ofSeconds(30)
@@ -16,6 +18,9 @@ val LOCK_GRACE: Duration = Duration.ofSeconds(30)
 class AppLock(private val clock: AppClock, private val enabled: () -> Boolean) {
     private val mutableLocked = MutableStateFlow(enabled())
     private var leftAt: Instant? = null
+
+    /** Whether the lock was on at the last change, so a lock that only now became required can close at once. */
+    private var wasEnabled = enabled()
 
     val locked: StateFlow<Boolean> = mutableLocked
 
@@ -35,6 +40,24 @@ class AppLock(private val clock: AppClock, private val enabled: () -> Boolean) {
 
     /** Turning the lock off opens the app at once; turning it on does not lock the screen being used. */
     fun onSettingChanged() {
-        if (!enabled()) mutableLocked.value = false
+        wasEnabled = enabled()
+        if (!wasEnabled) mutableLocked.value = false
+    }
+
+    /**
+     * The signed-in key started or stopped requiring the lock. One that starts while the lock was off closes the app
+     * at once, so a key that runs agents is never used before the first unlock or PIN; otherwise as [onSettingChanged].
+     */
+    fun onRequirementChanged() {
+        if (enabled() && !wasEnabled) mutableLocked.value = true
+        onSettingChanged()
+    }
+}
+
+/** Keeps [setRequired] in step with [required] (the signed-in key runs agents) and [lock] with both. */
+suspend fun followLockRequirement(required: Flow<Boolean>, setRequired: (Boolean) -> Unit, lock: AppLock) {
+    required.distinctUntilChanged().collect {
+        setRequired(it)
+        lock.onRequirementChanged()
     }
 }
