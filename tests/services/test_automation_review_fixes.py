@@ -370,3 +370,33 @@ async def test_turning_on_needs_the_version_reviewed(svc: AggregatorService) -> 
     with pytest.raises(ValidationError) as err:
         await automations.set_enabled(svc, draft.id, True)
     assert err.value.field == "updated_at"
+
+
+async def test_tls_is_checked_on_the_address_with_its_secrets_filled_in() -> None:
+    strict = await _service(webhooks_allow_private=False)
+    try:
+        with pytest.raises(ValidationError) as err:
+            given = {"webhook_url": "http://hooks.example.com/T0/B0/x"}
+            await channels.save_channel(strict, channel_id=None, name="Chat", preset="slack",
+                                        secret_values_given=given)  # fmt: skip
+        assert err.value.field == "url" and "https" in err.value.reason
+    finally:
+        await strict.cache.close()
+
+
+async def test_plain_http_to_a_public_address_is_refused_even_where_private_ones_are_allowed(
+    svc: AggregatorService,
+) -> None:
+    with pytest.raises(ValidationError) as err:
+        # example.com's public address: a literal, so no DNS lookup in the test.
+        public = "http://93.184.216.34"  # personal-scan: allow
+        await _channel(svc, url=public + "/hook?k={{ secrets.token }}")
+    assert err.value.field == "url" and "https" in err.value.reason
+    assert (await _channel(svc)).url.startswith("http://127.0.0.1")  # a local receiver is fine
+
+
+async def test_editing_a_channel_without_naming_signing_keeps_it(svc: AggregatorService) -> None:
+    channel = await _channel(svc, sign=True)
+    edited, _ = await channels.save_channel(svc, channel_id=channel.id, name="Renamed",
+                                            preset="generic")  # fmt: skip
+    assert edited.sign

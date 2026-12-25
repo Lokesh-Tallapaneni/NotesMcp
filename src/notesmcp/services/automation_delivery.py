@@ -28,7 +28,7 @@ from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
-from notesmcp.cache.automations import NewRun, StoredAutomation, StoredRun
+from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import trigger_label
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -60,22 +60,27 @@ def _request_json(request: Mapping[str, Any] | None, error: str | None) -> str:
     return json.dumps({"render_error": error} if error else request)
 
 
-def _fold_json(count: int, events: set[str]) -> str:
-    return json.dumps({"fold": {"count": count, "events": sorted(events)}})
+def _fold_json(count: int, events: set[str], channel: str) -> str:
+    return json.dumps({"fold": {"count": count, "events": sorted(events)}, "channel": channel})
 
 
 async def _fold(
-    agg: AggregatorService, automation: StoredAutomation, over: list[str], now: datetime
-) -> tuple[list[NewRun], tuple[int, str] | None]:
+    agg: AggregatorService, automation: StoredAutomation, channel: StoredChannel, over: list[str],
+    now: datetime,
+) -> tuple[list[NewRun], tuple[int, str] | None]:  # fmt: skip
     """The run that stands for ``over`` (events past the burst limit): the open fold of this
     minute grown, or a new one, which waits for the end of the minute after a fold already sent."""
     latest = await agg.cache.automations.get_latest_fold(automation.id, now - _MINUTE)
+    digest = channels.channel_digest(channel)
     if latest is not None and latest.status == "pending" and latest.attempt == 0:
-        fold = json.loads(latest.request)["fold"]
-        grown = _fold_json(fold["count"] + len(over), {*fold["events"], *over})
+        stored = json.loads(latest.request)
+        fold = stored["fold"]
+        # It keeps the channel it was first queued for: a changed channel refuses it at send.
+        grown = _fold_json(fold["count"] + len(over), {*fold["events"], *over}, stored["channel"])
         return [], (latest.id, grown)
     start = now if latest is None else datetime.fromisoformat(latest.queued_at) + _MINUTE
-    run = NewRun(new_ulid(), "folded", None, _fold_json(len(over), set(over)), next_at=start)
+    run = NewRun(new_ulid(), "folded", None, _fold_json(len(over), set(over), digest),
+                 next_at=start)  # fmt: skip
     return [run], None
 
 
@@ -113,7 +118,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
                            _request_json(rendered.request, rendered.error)))  # fmt: skip
     grow = None
     if over := [c.event for c in matched[room:]]:
-        folded, grow = await _fold(agg, automation, over, now)
+        folded, grow = await _fold(agg, automation, channel, over, now)
         runs.extend(folded)
     moved = await store.add_automation_runs(
         automation.id, channel.id,
@@ -139,7 +144,7 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
     channel = await agg.cache.automations.get_channel(run.channel_id)
     if channel is None:
         return _own_failure("the channel was removed")
-    if "fold" not in stored and stored.get("channel") != channels.channel_digest(channel):
+    if stored.get("channel") != channels.channel_digest(channel):
         # Never the channel's secrets (maybe replaced) on a request it no longer makes.
         return _own_failure("the channel's address or request changed after this was queued")
     try:
@@ -150,10 +155,9 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
             stored = await channels.render_request(
                 agg, channel, channels.folded_context(agg, message, count)
             )
-        if channels.needs_tls(agg, channel, str(stored["url"])):
-            return _own_failure("the channel sends secrets over plain http; use an https address")
         values = await channels.secret_values(agg, channel)
         method, url, headers, body = channels.built_request(stored, values, sign=channel.sign)
+        await channels.check_tls(agg, channel, url)  # on the address with its secrets in
     except NotesMCPError as exc:
         reason = exc.reason if isinstance(exc, ValidationError) else str(exc)
         return _own_failure(f"the request could not be built: {reason}")

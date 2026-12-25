@@ -273,7 +273,7 @@ async def automation_channels_list(agg: Agg) -> AutomationChannelsResponse:
 
 async def _save(
     agg: Agg, channel_id: str | None, name: str, preset: str, method: str | None, url: str | None,
-    headers: dict[str, Any] | None, content_type: str | None, body: str | None, sign: Flag,
+    headers: dict[str, Any] | None, content_type: str | None, body: str | None, sign: bool | None,
     secrets: dict[str, str | None] | None,
 ) -> AutomationChannelSavedResponse:  # fmt: skip
     view, signing = await channels.save_channel(
@@ -286,7 +286,7 @@ async def _save(
         headers=headers,
         content_type=content_type,
         body=body,
-        sign=read_flag(sign, "sign", False),
+        sign=sign,
         secret_values_given=secrets,
     )
     return AutomationChannelSavedResponse(channel=_channel(view), signing_secret=signing)
@@ -306,8 +306,8 @@ async def automation_channels_create(
     secrets: Annotated[dict[str, str | None] | None, Body(None, embed=True)] = None,
 ) -> AutomationChannelSavedResponse:
     """Add a channel from a preset; parts not given come from the preset."""
-    saved = await _save(agg, None, name, preset, method, url, headers, content_type, body, sign,
-                        secrets)  # fmt: skip
+    saved = await _save(agg, None, name, preset, method, url, headers, content_type, body,
+                        read_flag(sign, "sign", False), secrets)  # fmt: skip
     answer_created()
     return saved
 
@@ -323,10 +323,11 @@ async def automation_channels_update(
     headers: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     content_type: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
-    sign: Annotated[Flag, Body(False, embed=True)] = False,
+    sign: Annotated[Flag, Body(None, embed=True)] = None,
     secrets: Annotated[dict[str, str | None] | None, Body(None, embed=True)] = None,
 ) -> AutomationChannelSavedResponse:
-    """Replace a channel; a secret not named keeps its value, null removes it."""
+    """Replace a channel; a part not given (``sign`` too) and a secret not named keep what is
+    stored, and a secret given as null is removed."""
     return await _save(agg, channel_id, name, preset, method, url, headers, content_type, body,
                        sign, secrets)  # fmt: skip
 

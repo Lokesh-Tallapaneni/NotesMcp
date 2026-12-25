@@ -235,3 +235,10 @@ def test_a_width_is_refused_before_it_is_built_however_it_is_reached(text: str) 
     with pytest.raises(ValidationError) as err:
         render(text)
     assert "width" in err.value.reason
+
+
+def test_a_long_hostile_percent_format_is_checked_in_one_pass() -> None:
+    started = time.monotonic()
+    with pytest.raises(ValidationError):
+        render("{{ ('%(' * 100000) % {} }}")
+    assert time.monotonic() - started < 1

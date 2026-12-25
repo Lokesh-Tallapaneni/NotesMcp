@@ -316,7 +316,7 @@
     var el = form.elements, secrets = {}, headers = {};
     Array.prototype.forEach.call(form.querySelectorAll('[name^="secret:"]'), function (i) { if (i.value) secrets[i.name.slice(7)] = i.value; });
     el.headers.value.split("\n").forEach(function (line) { var at = line.indexOf(":"); if (at > 0) headers[line.slice(0, at).trim()] = line.slice(at + 1).trim(); });
-    var body = { name: el.name.value.trim(), preset: id ? channel(id).preset : el.preset.value, url: el.url.value.trim(), headers: headers, body: el.body.value, sign: !!(el.sign && el.sign.checked), secrets: secrets };
+    var body = { name: el.name.value.trim(), preset: id ? channel(id).preset : el.preset.value, url: el.url.value.trim(), headers: headers, body: el.body.value, sign: el.sign ? el.sign.checked : (id ? channel(id).sign : false), secrets: secrets };
     save.disabled = true; err.textContent = "";
     var dlg = dialog(), owner = dlg.nmOwner;
     (id ? A().saveChannel(id, body) : A().addChannel(body)).then(function (r) {

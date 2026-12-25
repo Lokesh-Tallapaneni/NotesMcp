@@ -54,8 +54,8 @@ MAX_WIDTH: Final[int] = 1_000
 MAX_INT_BITS: Final[int] = 4_096
 SECRET_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _MARK: Final = re.compile(r"^[0-9a-f]{16}$")
-# A ``%`` conversion, with its optional ``(name)`` mapping key before the flags and width.
-_PERCENT_SPEC: Final = re.compile(r"%(?:\([^)]*\))?[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
+# A ``%`` conversion's flags, width and precision, matched where a conversion starts.
+_PERCENT_SPEC: Final = re.compile(r"[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
 _BRACE_SPEC: Final = re.compile(r"\{[^{}]*:([^{}]*)\}")
 _DIGITS: Final = re.compile(r"\d+")
 # Characters Telegram's MarkdownV2 needs escaped.
@@ -138,13 +138,29 @@ def _check_width(width: Any) -> None:
 
 
 def _check_percent(fmt: str) -> None:
-    """``"%999999999d" % 1`` builds a huge string: refuse widths over MAX_WIDTH and ``*``."""
-    for width, precision in _PERCENT_SPEC.findall(fmt):
-        for part in (width, precision):
-            if part == "*":
-                raise SecurityError("a width from the arguments is not allowed in a template")
-            if part:
-                _check_width(int(part))
+    """``"%999999999d" % 1`` and ``"%(v)999999999s"`` build huge strings: refuse widths over
+    MAX_WIDTH and ``*``. One pass over ``fmt``, so a long hostile format costs only its length."""
+    at = fmt.find("%")
+    while at != -1:
+        start = at + 1
+        if fmt.startswith("%", start):
+            at = fmt.find("%", start + 1)
+            continue
+        if fmt.startswith("(", start):
+            close = fmt.find(")", start)
+            if close == -1:
+                return  # an unclosed key: Python refuses it before building anything
+            if "(" in fmt[start + 1 : close]:
+                raise SecurityError("a nested key is not allowed in a template's % format")
+            start = close + 1
+        spec = _PERCENT_SPEC.match(fmt, start)
+        if spec is not None:
+            for part in spec.groups():
+                if part == "*":
+                    raise SecurityError("a width from the arguments is not allowed in a template")
+                if part:
+                    _check_width(int(part))
+        at = fmt.find("%", start)
 
 
 def _check_braces(fmt: str) -> None:
