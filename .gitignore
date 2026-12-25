@@ -78,3 +78,12 @@ claudedocs/
 # Written by scripts/release.py build; Releases/ is vpk pack output.
 src/notesmcp/desktop/release_info.json
 Releases/
+
+# Reference pages generated on every docs build by documentation/_hooks/reference.py (never
+# committed: the hook adds them to the site in memory; a copy saved here is replaced anyway).
+documentation/reference/settings.md
+documentation/reference/cli.md
+documentation/reference/mcp-tools.md
+documentation/reference/rest-api.md
+documentation/reference/sources.md
+documentation/reference/errors.md

@@ -3,6 +3,11 @@ site_description: One place for your tasks and notes from every source, for you 
 docs_dir: documentation
 site_dir: build/site
 strict: true
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
 repo_url: https://github.com/Lokesh-Tallapaneni/NotesMcp
 edit_uri: edit/main/documentation/
 
@@ -58,6 +63,8 @@ markdown_extensions:
   - pymdownx.inlinehilite
   - pymdownx.keys
   - pymdownx.snippets:
+      # Includes (CHANGELOG.md) resolve from the repo root wherever mkdocs is run from.
+      base_path: [!relative $config_dir]
       check_paths: true
   - pymdownx.superfences:
       custom_fences:
@@ -112,7 +119,7 @@ nav:
       - deploy/index.md
       - Docker: deploy/docker.md
       - Render and Supabase: deploy/render-supabase.md
-      - Reaching it from elsewhere: deploy/network.md
+      - Reaching your server: deploy/network.md
       - Database: deploy/database.md
       - Backups and upgrades: deploy/backups-upgrades.md
       - Security checklist: deploy/security.md

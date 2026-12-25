@@ -1288,6 +1288,7 @@ desktop = [
 ]
 dev = [
     { name = "httpx" },
+    { name = "mkdocs-material" },
     { name = "mypy" },
     { name = "pillow" },
     { name = "playwright" },
@@ -1329,6 +1330,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "notesmcp", extras = ["desktop"], marker = "extra == 'build'" },
     { name = "notesmcp", extras = ["desktop"], marker = "extra == 'dev'" },
+    { name = "notesmcp", extras = ["docs"], marker = "extra == 'dev'" },
     { name = "notesmcp", extras = ["postgres"], marker = "extra == 'dev'" },
     { name = "pillow", marker = "extra == 'desktop'", specifier = ">=10.0" },
     { name = "platformdirs", specifier = ">=4.2" },

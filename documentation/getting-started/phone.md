@@ -1,1 +1,100 @@
-# TODO
+# The phone app
+
+This page connects the NotesMCP phone app (Android) to your server. The app shows the same Today, Inbox, Tasks, Notes, projects and agent chats as the web dashboard, keeps a copy on the phone so you can read and change items offline, and sends your changes when it has a connection again.
+
+## Before you start
+
+- **An Android phone** running Android 8.0 or newer.
+- **A server the phone can reach.** A NotesMCP that listens only on this computer (the default **This computer only**) cannot be reached from a phone. In **Settings › Network**, choose **My home network** to connect over your Wi-Fi, or **The internet** to connect from anywhere over HTTPS, then restart NotesMCP if Settings asks you to. See [First run](first-run.md#decide-who-can-reach-notesmcp).
+- **The app installed.** The app's source is in the `android/` folder of the repository. See [Build and install the app](#build-and-install-the-app) below.
+
+## Connect with the QR code
+
+This is the simplest way, and it works without a password.
+
+1. On the web, open **Settings › MCP server** and find **Connect a phone**.
+2. Optional: tick **Let this phone run agents** if you want to use your agents from the phone. This gives the phone an admin key. The app then always asks for your screen lock, or an app PIN. Leave it off otherwise.
+3. Select **Show QR code**. Settings shows the code, the address the phone will connect to, and any other addresses of this computer.
+4. In the app, open **Connect**, tap **Scan QR code**, and point the camera at the code.
+
+The app checks four things in turn: **Server answers**, **Key accepted**, **Who the key is** and **Key type checked**. When all pass, it opens your lists.
+
+Making the code makes a key for the phone, shown only in that code. The key is a person key: the phone's changes apply directly and count as yours, without Review. It appears in **Settings › API keys** as "Phone (connected from Settings)".
+
+??? note "Settings says the phone cannot reach this computer"
+    If NotesMCP listens only on `127.0.0.1`, **Show QR code** explains why a phone cannot connect and offers **Open Network**. Choose **My home network** or **The internet** there, restart NotesMCP, and try again.
+
+??? note "A phone already uses a key"
+    If a phone is already connected, Settings shows **Key in use** with two choices: **Connect another phone** makes a second key, and **Replace the key** makes a new one for the same phone. The old key keeps working until the new code is scanned, then stops.
+
+!!! tip
+    **Copy link** under the code copies the same connection as a `notesmcp://connect` link. Opening that link on the phone fills in the address and key on the app's Connect screen; tap **Connect** to finish. A phone that is already connected ignores the link: to move it to another server, sign out in the app first. Treat it like a password: anyone with the link can use the key.
+
+## Connect with your password
+
+If you cannot show a QR code to the phone, sign in with your web password and a code from an authenticator app.
+
+1. On the web, set a sign-in password (see [First run](first-run.md#choose-a-sign-in-password)).
+2. Turn on sign-in codes: **Settings › Sign-in › Sign-in codes › Set up**. Scan the code with an authenticator app, type the six-digit code it shows, and select **Turn on sign-in codes**. Save the recovery codes Settings shows next; they are not shown again.
+3. In the app, open **Connect** and choose **With a password**.
+4. Enter the **Server address** (for example `https://notes.example.com`), your **Sign-in password**, and the **Code from your authenticator app**. A recovery code also works.
+5. Optional: tick **Let this phone run agents**.
+6. Tap **Connect**.
+
+Signing in with a password works only when both a password and sign-in codes are set up, so a password alone never gives a phone a key. A wrong password and a wrong code get the same answer, and repeated failures from another computer are slowed down.
+
+A phone that signed in this way gets its own key, listed as "Phone (signed in with the password)". Changing the password, or **Sign out every browser** in **Settings › Sign-in**, ends those keys too. Phones paired with the QR code keep working.
+
+## Connect with a key
+
+You can also paste a key. In **Connect**, choose **With a key**, enter the server address, and paste a person key with write access made in **Settings › API keys**. An agent key is refused, because the phone acts as you.
+
+## Plain http and HTTPS
+
+The app accepts a plain `http://` address only for private addresses, such as `192.168.x.x`, `localhost` or a Tailscale address. That covers **My home network**. For any other address, use `https://`. The app refuses plain http there and offers **I understand the risk, use plain http for this server**; tick it only on a network you trust, because the key would cross it readable.
+
+## The app lock
+
+When the phone may run agents (an admin key), the app always locks: it asks for the phone's screen lock when it opens, or, on a phone without a screen lock, for an app PIN of 4 to 8 digits that you choose. After five wrong PINs, each further wrong try makes you wait before the next one, starting at 30 seconds and doubling up to an hour.
+
+For a phone without that permission, the lock is optional: turn it on in the app's Settings.
+
+## Build and install the app
+
+The app is a standard Android Gradle project in the repository's `android/` folder (one module, `:app`; package `app.notesmcp.android`). To build a debug copy you need JDK 17 and the Android SDK (compile SDK 35).
+
+1. Point the build at your JDK and SDK, for example:
+
+    ```bash
+    export JAVA_HOME=/path/to/jdk-17
+    export ANDROID_HOME=/path/to/android-sdk
+    ```
+
+2. Build the debug APK from the `android/` folder:
+
+    === "Linux and macOS"
+
+        ```bash
+        cd android
+        ./gradlew assembleDebug
+        ```
+
+    === "Windows"
+
+        ```powershell
+        cd android
+        .\gradlew.bat assembleDebug
+        ```
+
+3. Install it on a phone connected with USB debugging turned on:
+
+    ```bash
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+    ```
+
+!!! note "Testing against a server on your laptop"
+    With the phone on USB, `adb reverse tcp:8765 tcp:8765` makes the phone's `http://localhost:8765` reach `notesmcp --web` on the laptop, even when NotesMCP listens only on this computer. The mapping ends when the cable is unplugged or adb restarts.
+
+## What next
+
+You are set up. Learn the day-to-day features in [Using NotesMCP](../guide/index.md), bring in more tools from [Sources](../sources/index.md), or run agents you can chat with from the phone in [Agents](../agents/index.md).

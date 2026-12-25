@@ -43,6 +43,7 @@ docs = ["mkdocs-material>=9.5,<10"]
 dev = [
     "notesmcp[postgres]",
     "notesmcp[desktop]",
+    "notesmcp[docs]",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-cov>=5.0",
