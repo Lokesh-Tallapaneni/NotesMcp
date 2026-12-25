@@ -9,7 +9,6 @@ from typing import Any
 
 from veloce import (
     APIRouter,
-    JSONResponse,
     Request,
     Response,
     StreamingResponse,
@@ -20,6 +19,7 @@ from notesmcp.aggregator.events import (
     SHUTDOWN_EVENT,
     SUBSCRIBER_RETRY_AFTER_SECS,
 )
+from notesmcp.core.errors import TooManySubscribersError
 from notesmcp.security.scope import current_actor
 from notesmcp.services.agent_chat_access import sees_agent_chats
 from notesmcp.web.deps import Agg
@@ -53,14 +53,8 @@ async def api_events(request: Request, agg: Agg) -> Response:
     # inside `subscribe_events` stays as defence-in-depth for non-HTTP
     # subscribers (MCP tools, tests).
     if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
-        return JSONResponse(
-            {
-                "code": "too_many_subscribers",
-                "message": "sse subscriber cap reached",
-                "details": {"max": MAX_SSE_SUBSCRIBERS},
-            },
-            status_code=503,
-            headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
+        raise TooManySubscribersError(
+            limit=MAX_SSE_SUBSCRIBERS, retry_after=SUBSCRIBER_RETRY_AFTER_SECS
         )
 
     last_event_id = request.headers.get("last-event-id", "").strip() or None

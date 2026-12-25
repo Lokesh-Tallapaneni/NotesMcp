@@ -467,21 +467,17 @@
     if (onBoard()) st.layout = "board";
     return st;
   }
-  var searchTimer = null, searched = "";
-  var SEARCH_PAUSE_MS = 150, searchSeq = 0;
-  // The list keeps its place and only dims while the server answers, so nothing moves under the pointer.
-  function markSearching(on) {
-    var host = document.getElementById("list");
-    if (!host) return;
-    host.classList.toggle("is-searching", on);
-    host.setAttribute("aria-busy", on ? "true" : "false");
-  }
-  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile. */
+  var searched = "";
+  /* Ask the server for the list under the new tab or filter; the old list dims in place meanwhile, so
+     nothing moves under the pointer. */
   function narrow() {
-    markSearching(true);
-    var done = function () { markSearching(false); };
-    return load(true).then(done, done);
+    return NM.dimWhile(document.getElementById("list"), load(true));
   }
+  // Typing asks once it pauses; the list dims from the first key until that answer.
+  var searchTyped = NM.debounce(function (answered) {
+    searched = state.q;
+    load(true).then(answered, answered);
+  }, NM.TYPING_PAUSE_MS);
   function applyState(st) {
     var keep = state.showDone, keepSource = state.source;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
@@ -729,11 +725,7 @@
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") {
       state.q = e.target.value;
-      clearTimeout(searchTimer);
-      markSearching(true);
-      var mine = ++searchSeq;
-      var done = function () { if (mine === searchSeq) markSearching(false); };
-      searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
+      NM.dimWhile(document.getElementById("list"), new Promise(function (answered) { searchTyped(answered); }));
     }
   });
   document.addEventListener("keydown", function (e) {
@@ -780,17 +772,10 @@
   function closeRowMenu() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
   function rowMenu(id, x, y, anchor) {
     closeRowMenu();
-    var m = document.createElement("div");
-    m.id = "row-menu"; m.className = "menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "Task actions");
-    m.innerHTML = ROW_ACTIONS.map(function (a) {
-      return '<button type="button" role="menuitem" class="menu-item" data-row-act="' + a[0] + '"><span>' + a[1] + '</span>' + (a[2] ? "<kbd>" + a[2] + "</kbd>" : "") + "</button>";
-    }).join("");
-    var stop = NM.popover(m, { anchor: anchor, at: function (el) { return { left: anchor.matches("[data-menu]") ? x - el.offsetWidth : x, top: y }; } });
-    m.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-row-act]");
-      if (!b) return;
-      var kind = b.getAttribute("data-row-act");
-      stop(false);
+    var items = ROW_ACTIONS.map(function (a) { return { key: a[0], label: a[1], hint: a[2] }; });
+    // From the row's ⋯ button the menu ends at the button; from a right-click it starts at the pointer.
+    NM.menu(anchor || document.body, { id: "row-menu", label: "Task actions", items: items, restoreFocus: false,
+      at: function (m) { return { left: anchor && anchor.matches("[data-menu]") ? x - m.offsetWidth : x, top: y }; }, onPick: function (kind) {
       if (kind === "open") location.href = "/item/" + id;
       else if (kind === "select") toggleSelected(id);
       else if (kind === "tomorrow") moveDue(id, NM.addDays(NM.todayKey(), 1));
@@ -799,7 +784,7 @@
       else if (kind === "link") {
         NM.copyText(location.origin + "/item/" + id, "Link copied");
       } else act(kind, [id]);
-    });
+    } });
   }
   document.addEventListener("contextmenu", function (e) {
     var row = e.target.closest && e.target.closest(".task[data-id]");

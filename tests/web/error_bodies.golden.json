@@ -27,6 +27,22 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.AttachmentFetchFailed": {
+    "status": 502,
+    "body": {
+      "code": "attachment_fetch_failed",
+      "message": "upstream fetch failed",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.AttachmentsUnsupported": {
+    "status": 501,
+    "body": {
+      "code": "attachments_unsupported",
+      "message": "local has no attachments to fetch",
+      "details": {}
+    }
+  },
   "notesmcp.core.errors.BlockedByDependenciesError": {
     "status": 409,
     "body": {
@@ -132,6 +148,14 @@
       }
     }
   },
+  "notesmcp.core.errors.InvalidAttachmentId": {
+    "status": 400,
+    "body": {
+      "code": "invalid_attachment_id",
+      "message": "expected a UUID",
+      "details": {}
+    }
+  },
   "notesmcp.core.errors.LocalCallerRequiredError": {
     "status": 403,
     "body": {
@@ -188,6 +212,17 @@
         "reason": "the page would be over 100 characters; add a filter, lower the limit, or select fewer fields",
         "total": 5,
         "cap": 100
+      }
+    }
+  },
+  "notesmcp.core.errors.PasswordRefused": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "new_password: use at least 12 characters",
+      "details": {
+        "field": "new_password",
+        "reason": "use at least 12 characters"
       }
     }
   },
@@ -271,6 +306,17 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.RotationRefused": {
+    "status": 422,
+    "body": {
+      "code": "validation",
+      "message": "new_key: identical to the current key",
+      "details": {
+        "field": "new_key",
+        "reason": "identical to the current key"
+      }
+    }
+  },
   "notesmcp.core.errors.SignInRequiredError": {
     "status": 401,
     "body": {
@@ -298,8 +344,17 @@
       "code": "too_many_subscribers",
       "message": "sse subscriber cap reached (4); try again shortly",
       "details": {
-        "max": 4
+        "max": 4,
+        "retry_after": 30
       }
+    }
+  },
+  "notesmcp.core.errors.UnknownSourceError": {
+    "status": 404,
+    "body": {
+      "code": "unknown_source",
+      "message": "no source named 'nope'",
+      "details": {}
     }
   },
   "notesmcp.core.errors.ValidationError": {
@@ -310,6 +365,34 @@
       "details": {
         "field": "due",
         "reason": "bad"
+      }
+    }
+  },
+  "notesmcp.core.errors.WebhookRefused": {
+    "status": 400,
+    "body": {
+      "code": "webhook_rejected",
+      "message": "bad sig",
+      "details": {}
+    }
+  },
+  "notesmcp.core.errors.WebhookSecretRequired": {
+    "status": 503,
+    "body": {
+      "code": "webhook_secret_required",
+      "message": "set it",
+      "details": {
+        "source": "github"
+      }
+    }
+  },
+  "notesmcp.core.errors.WebhookTooLarge": {
+    "status": 413,
+    "body": {
+      "code": "webhook_too_large",
+      "message": "body exceeds 5 bytes",
+      "details": {
+        "limit": 5
       }
     }
   },
@@ -362,104 +445,6 @@
         "needed": "write",
         "actual": "read"
       }
-    }
-  },
-  "notesmcp.services.guards.UnknownSourceError": {
-    "status": 404,
-    "body": {
-      "code": "unknown_source",
-      "message": "no source named 'nope'",
-      "details": {}
-    }
-  },
-  "notesmcp.services.inbound_webhooks.WebhookRefused": {
-    "status": 400,
-    "body": {
-      "code": "webhook_rejected",
-      "message": "bad sig",
-      "details": {}
-    }
-  },
-  "notesmcp.services.inbound_webhooks.WebhookSecretRequired": {
-    "status": 503,
-    "body": {
-      "code": "webhook_secret_required",
-      "message": "set it",
-      "details": {
-        "source": "github"
-      }
-    }
-  },
-  "notesmcp.services.inbound_webhooks.WebhookSourceUnconfigured": {
-    "status": 503,
-    "body": {
-      "code": "source_unconfigured",
-      "message": "source 'github' unconfigured",
-      "details": {}
-    }
-  },
-  "notesmcp.services.inbound_webhooks.WebhookTooLarge": {
-    "status": 413,
-    "body": {
-      "code": "webhook_too_large",
-      "message": "body exceeds 5 bytes",
-      "details": {
-        "limit": 5
-      }
-    }
-  },
-  "notesmcp.services.settings.PasswordRefused": {
-    "status": 422,
-    "body": {
-      "code": "validation",
-      "message": "new_password: use at least 12 characters",
-      "details": {
-        "field": "new_password",
-        "reason": "use at least 12 characters"
-      }
-    }
-  },
-  "notesmcp.services.settings.RotationRefused": {
-    "status": 422,
-    "body": {
-      "code": "validation",
-      "message": "new_key: identical to the current key",
-      "details": {
-        "field": "new_key",
-        "reason": "identical to the current key"
-      }
-    }
-  },
-  "notesmcp.services.sources.AttachmentFetchFailed": {
-    "status": 502,
-    "body": {
-      "code": "attachment_fetch_failed",
-      "message": "upstream fetch failed",
-      "details": {}
-    }
-  },
-  "notesmcp.services.sources.AttachmentSourceUnconfigured": {
-    "status": 409,
-    "body": {
-      "code": "source_not_configured",
-      "message": "notion source not configured",
-      "details": {}
-    }
-  },
-  "notesmcp.services.sources.AttachmentsUnsupported": {
-    "status": 501,
-    "body": {
-      "code": "attachments_unsupported",
-      "message": "local has no attachments to fetch",
-      "details": {}
-    }
-  },
-  "notesmcp.services.sources.InvalidAttachmentId": {
-    "status": 400,
-    "body": {
-      "code": "invalid_attachment_id",
-      "message": "expected a UUID",
-      "details": {}
     }
   },
   "notesmcp.sources.todoist.client.SyncTokenRejected": {

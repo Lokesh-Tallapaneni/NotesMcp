@@ -148,13 +148,11 @@
       if (!body) return;
       // Every run, even one that only puts the list back, retires the answers still on their way.
       var mine = ++search.seq;
-      if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
+      if (!searching()) { NM.undim(body); paintList(); return; }
       // The old rows dim in place while the server answers, so the list never jumps.
-      body.setAttribute("aria-busy", "true");
       var within = search.chat ? null : directory.within();
-      NM.server.agentChats.search(search.q, search.chat && search.chat.id, within).then(function (d) {
+      NM.dimWhile(body, NM.server.agentChats.search(search.q, search.chat && search.chat.id, within)).then(function (d) {
         if (mine !== search.seq || !searching()) return;
-        body.removeAttribute("aria-busy");
         // Names that match come first (the agents, groups or conversations of where you search), then messages.
         var names = search.chat ? "" : directory.matchesHtml(search.q);
         var hits = d.items.length ? '<p class="meta ac-dir-label">Messages · ' + d.items.length + "</p>" + d.items.map(hitHtml).join("") : "";
@@ -163,7 +161,6 @@
           : '<p class="empty">Nothing matches “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
       }, function (err) {
         if (mine !== search.seq) return;
-        body.removeAttribute("aria-busy");
         body.innerHTML = '<p class="status-chip" role="status"><span>Search did not run: ' + NM.esc(err.message) + "</span></p>";
       });
     }
@@ -844,27 +841,18 @@
     /* An answer kept as a note or a task, so it can be found and tracked outside the chat. */
     var SAVED_TITLE_CHARS = 120;
     function saveMenu(anchor, p) {
-      var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
-      menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Save answer from " + p.author);
-      menu.innerHTML = [["note", "As a note"], ["task", "As a task"]].map(function (a) {
-        return '<button type="button" role="menuitem" class="menu-item" data-ac-pick="' + a[0] + '"><span>' + a[1] + "</span></button>";
-      }).join("");
-      var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.left, top: box.bottom + 4 }; } });
-      menu.addEventListener("click", function (e) {
-        var pick = e.target.closest("[data-ac-pick]");
-        if (!pick) return;
-        stop(true);
+      NM.menu(anchor, { label: "Save answer from " + p.author, items: [["note", "As a note"], ["task", "As a task"]], onPick: function (kind) {
         var item = {
           title: NM.agentNotices.firstLine(p.body, SAVED_TITLE_CHARS) || "Answer from " + p.author,
           body: p.body + "\n\n---\n*Saved from a conversation with " + p.author + " on " + p.created_at.slice(0, 10) + ".*",
-          is_task: pick.getAttribute("data-ac-pick") === "task",
+          is_task: kind === "task",
           idempotency_key: NM.uniqueKey(),
         };
         NM.server.items.create(item).then(function (it) {
           NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]); });
           NM.refreshNav();
         }).catch(function (err) { NM.reportError(err); });
-      });
+      } });
     }
     function switchMode(btn, mode) {
       var c = view.chat;
@@ -879,24 +867,18 @@
     /* Choices each with what it does, the current one checked and focused. ``opts.note`` sits above
        them; ``opts.above`` opens it over a control at the foot of the page, aligned to its left. */
     function radioMenu(anchor, label, choices, onPick, opts) {
-      var note = opts && opts.note, above = !!(opts && opts.above);
-      var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
-      menu.className = "menu ac-mode-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
-      menu.innerHTML = (note ? '<p class="meta ac-menu-note">' + NM.esc(note) + "</p>" : "") + choices.map(function (ch, i) {
-        return '<button type="button" role="menuitemradio" aria-checked="' + !!ch.checked + '" class="menu-item" data-ac-choice="' + i + '"><span><b>' + NM.esc(ch.title) + "</b>" + (ch.note ? '<span class="meta">' + NM.esc(ch.note) + "</span>" : "") + "</span></button>";
-      }).join("");
-      var stop = NM.popover(menu, { anchor: anchor, at: function (m) {
-        return above ? { left: Math.max(8, Math.min(box.left, window.innerWidth - m.offsetWidth - 8)), top: Math.max(8, box.top - m.offsetHeight - 4) }
-          : { left: Math.max(8, box.right - m.offsetWidth), top: box.bottom + 4 };
-      } });
-      menu.addEventListener("click", function (e) {
-        var pick = e.target.closest("[data-ac-choice]");
-        if (!pick) return;
-        stop(true);
-        onPick(choices[Number(pick.getAttribute("data-ac-choice"))].value);
+      var note = opts && opts.note, above = !!(opts && opts.above), box = anchor.getBoundingClientRect();
+      NM.menu(anchor, {
+        label: label, className: "ac-mode-menu", head: note, headClass: "meta ac-menu-note",
+        items: choices.map(function (ch, i) {
+          return { key: i, checked: !!ch.checked, html: "<b>" + NM.esc(ch.title) + "</b>" + (ch.note ? '<span class="meta">' + NM.esc(ch.note) + "</span>" : "") };
+        }),
+        at: function (m) {
+          return above ? { left: Math.max(8, Math.min(box.left, window.innerWidth - m.offsetWidth - 8)), top: Math.max(8, box.top - m.offsetHeight - 4) }
+            : { left: Math.max(8, box.right - m.offsetWidth), top: box.bottom + 4 };
+        },
+        onPick: function (i) { onPick(choices[i].value); },
       });
-      var first = menu.querySelector('[aria-checked="true"]') || menu.querySelector(".menu-item");
-      if (first) first.focus();
     }
     function modeMenu(anchor) {
       var c = view.chat;
@@ -957,15 +939,7 @@
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent) items.push(["delete", "Delete agent"]);
       if (!items.length) { NM.toast("Nothing more to do here"); return; }
-      var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
-      menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Actions for " + c.title);
-      menu.innerHTML = items.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-ac-pick="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
-      var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
-      menu.addEventListener("click", function (e) {
-        var pick = e.target.closest("[data-ac-pick]");
-        if (!pick) return;
-        stop(false);
-        var choice = pick.getAttribute("data-ac-pick");
+      NM.menu(anchor, { label: "Actions for " + c.title, items: items, align: "right", restoreFocus: false, onPick: function (choice) {
         if (choice === "restart") sessions.act(null, "restart", agent.id);
         else if (choice === "attach") sessions.attach(agent.id);
         else if (choice === "delete") sessions.confirmDelete(agent.id);
@@ -999,7 +973,7 @@
         }
         else if (choice === "archive") archive(c);
         else restore(c.id, c.title);
-      });
+      } });
     }
     root.addEventListener("click", function (e) {
       var btn = e.target.closest("button");

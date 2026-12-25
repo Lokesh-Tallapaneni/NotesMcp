@@ -33,9 +33,7 @@ async def list_project_updates(
 ) -> ProjectUpdatesResponse:
     """Status updates on a project, newest first."""
     page = await service.list_updates(agg, project_id, limit, cursor)
-    return ProjectUpdatesResponse.model_validate(
-        {"items": page.window, "next_cursor": page.next_cursor, "limit": page.limit}
-    )
+    return ProjectUpdatesResponse.paged(page, items=page.window)
 
 
 @router.post(

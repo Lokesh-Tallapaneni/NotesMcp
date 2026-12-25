@@ -181,7 +181,7 @@ def _menus(seeded: Seeded) -> dict[str, Any]:
         row.click(button="right")
         page.wait_for_selector("#row-menu")
         page.keyboard.press("ArrowDown")
-        out["arrowed"] = page.evaluate("document.activeElement.getAttribute('data-row-act')")
+        out["arrowed"] = page.evaluate("document.activeElement.getAttribute('data-key')")
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)
         out["menu_gone"] = page.locator("#row-menu").count() == 0

@@ -108,9 +108,17 @@ def test_an_unconfigured_provider_answers_409(agg: Any) -> None:
     assert response.status_code == 409
     assert response.json() == {
         "code": "source_not_configured",
-        "message": "fakefile source not configured",
-        "details": {},
+        "message": "source 'fakefile' has no credentials configured",
+        "details": {"source": "fakefile"},
     }
+
+
+def test_a_source_no_provider_has_is_unknown_as_in_the_list_filters(agg: Any) -> None:
+    """The list filters said unknown_source 404 for a name no provider has, the attachment route
+    source_not_configured 409 (S2-02)."""
+    response = _client(agg).get("/api/v1/sources/nosuch/attachment/f-1")
+    assert response.status_code == 404
+    assert response.json()["code"] == "unknown_source"
 
 
 def test_azure_attachments_are_served_by_the_generic_route(agg: Any) -> None:

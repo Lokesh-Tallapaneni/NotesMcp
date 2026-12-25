@@ -12,6 +12,7 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError
 from notesmcp.services import agent_chat_views, agent_chats
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 LOCAL = messaging.LOOPBACK_PREFIX
@@ -34,12 +35,12 @@ def wake() -> WakeRegistry:
 
 
 async def _unread(cache: UnifiedCache) -> dict[str, bool]:
-    found = await agent_chat_views.list_chats(cache)
+    found = await agent_chat_views.list_chats(agg_for(cache))
     return {c.title: c.unread for c in [*found.recent, *found.older]}
 
 
 async def _planner(cache: UnifiedCache) -> agent_chat_views.ChatSummary:
-    found = await agent_chat_views.list_chats(cache)
+    found = await agent_chat_views.list_chats(agg_for(cache))
     return next(c for c in [*found.recent, *found.older] if c.title == "Planner")
 
 
@@ -60,7 +61,7 @@ async def test_an_answer_for_the_person_makes_the_chat_unread_until_it_is_read(
 ) -> None:
     chat_id = await _ask_and_answer(cache, wake)
     assert (await _unread(cache))["Planner"] is True
-    await agent_chats.mark_read(cache, chat_id)
+    await agent_chats.mark_read(agg_for(cache), chat_id)
     assert (await _unread(cache))["Planner"] is False
 
 
@@ -86,7 +87,7 @@ async def test_a_new_answer_after_reading_makes_it_unread_again(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
     chat_id = await _ask_and_answer(cache, wake)
-    await agent_chats.mark_read(cache, chat_id)
+    await agent_chats.mark_read(agg_for(cache), chat_id)
     await messaging.send_post(cache, wake, from_prefix="plan", to_prefixes=[LOCAL], body="more")
     assert (await _unread(cache))["Planner"] is True
 
@@ -95,14 +96,14 @@ async def test_reading_leaves_the_message_unacked_for_any_inbox(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
     chat_id = await _ask_and_answer(cache, wake)
-    await agent_chats.mark_read(cache, chat_id)
+    await agent_chats.mark_read(agg_for(cache), chat_id)
     inbox = await messaging.recv(cache, wake, recipient_prefix=LOCAL)
     assert [m.body for m in inbox] == ["done"]
 
 
 async def test_reading_a_chat_that_does_not_exist_is_not_found(cache: UnifiedCache) -> None:
     with pytest.raises(NotFoundError):
-        await agent_chats.mark_read(cache, "direct:nobody")
+        await agent_chats.mark_read(agg_for(cache), "direct:nobody")
 
 
 async def test_the_unread_answer_is_the_agents_answer_not_the_persons_later_message(
@@ -121,5 +122,5 @@ async def test_the_unread_answer_is_the_agents_answer_not_the_persons_later_mess
 
 async def test_a_read_chat_has_no_unread_answer(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _ask_and_answer(cache, wake)
-    await agent_chats.mark_read(cache, chat_id)
+    await agent_chats.mark_read(agg_for(cache), chat_id)
     assert (await _planner(cache)).unread_answer is None

@@ -73,7 +73,7 @@ async def nav_counts(agg: AggregatorService, sup: Supervisor | None = None) -> N
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
-        "agents": await count_waiting(agg.cache, sup),
+        "agents": await count_waiting(agg, sup),
         "sources": sources,
         "sources_attention": attention,
         "timezone": day.zone_name,

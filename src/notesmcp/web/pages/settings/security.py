@@ -13,8 +13,9 @@ from typing import Any
 from veloce import APIRouter, JSONResponse, RedirectResponse, Request, Response
 
 from notesmcp.security.errors import error_response
-from notesmcp.security.middleware import is_https_request, resolve_master_key, session_epoch
+from notesmcp.security.middleware import is_https_request
 from notesmcp.security.password import verify_password
+from notesmcp.security.request_context import resolve_master_key, session_epoch
 from notesmcp.security.session import COOKIE_NAME, REMEMBER_MAX_AGE, issue, verify
 from notesmcp.security.settings_auth import (
     clear_login_failures,

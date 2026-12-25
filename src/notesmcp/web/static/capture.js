@@ -108,7 +108,8 @@
   /* Live feedback for a capture box: chips for the date, time, tags, priority and repeat read from the text.
    * Clicking a chip keeps that part as plain text (it is remembered in ignored()). */
   NM.captureChips = function (input, chipsEl) {
-    var ignored = [], seq = 0, timer = null, PAUSE_MS = 150;
+    var ignored = [], seq = 0;
+    var askSoon = NM.debounce(function (ask) { ask(); }, NM.TYPING_PAUSE_MS);
     function chip(token, label, aria, what) {
       return '<button type="button" class="chip" data-ignore="' + NM.esc(token) + '" aria-label="Undo ' + aria + " " + NM.esc(what === undefined ? token : what) + '">' + label + " ×</button>";
     }
@@ -128,8 +129,7 @@
       var undo = [p.dateWord, p.timeWord && "!" + p.timeWord].filter(Boolean).join("\n");
       // A date or project that cannot be read shows no chip, so it stays in the title when the item is made. The
       // server is asked after a pause in typing; the chips shown stay until the answer replaces them.
-      clearTimeout(timer);
-      timer = setTimeout(function () { if (mine === seq) readServer(); }, PAUSE_MS);
+      askSoon(function () { if (mine === seq) readServer(); });
       function readServer() { Promise.all([
         p.dateWord || p.timeWord ? NM.dateFor(p.dateWord, p.timeWord) : null,
         p.projectWord ? NM.captureProjects().then(function (list) { return NM.captureProject(p.projectWord, list); }) : null,
@@ -137,7 +137,7 @@
         if (mine !== seq) return;
         var r = found[0], project = found[1];
         if (r) {
-          var at = p.timeWord ? " " + new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+          var at = p.timeWord ? " " + NM.clockIn(new Date(r.iso)) : "";
           chips.unshift(chip(undo, "Due " + NM.esc(NM.day(r.iso)) + NM.esc(at), "date"));
         }
         if (project) chips.push(chip("project:" + p.projectWord.toLowerCase(), "Project " + NM.esc(project.path), "project", project.path));

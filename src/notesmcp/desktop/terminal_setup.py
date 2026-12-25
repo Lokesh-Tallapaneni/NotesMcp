@@ -16,7 +16,7 @@ from typing import Final, cast
 from notesmcp.bootstrap import cache_for
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, config_toml_path
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import PasswordRefused, ValidationError
 from notesmcp.credentials.master_key import load_or_generate
 from notesmcp.desktop.caddy import install_caddy
 from notesmcp.security import api_keys
@@ -30,7 +30,7 @@ from notesmcp.services.reach import (
     prepare_domain,
     write_reach,
 )
-from notesmcp.services.settings import PasswordRefused, check_new_password
+from notesmcp.services.settings import check_new_password
 
 Ask = Callable[[str], str]
 Say = Callable[[str], None]

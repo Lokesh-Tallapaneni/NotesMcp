@@ -260,15 +260,9 @@
       at = next; page = null;
       // The page left behind has no page data now: its own buttons wait for the next paint.
       hosts.add.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
-      hosts.body.setAttribute("aria-busy", "true");
-      // Only the latest pick paints (a slower answer for an earlier one is dropped), its 404 recovery too.
-      return load().then(function () {
-        if (pick !== picks) return;
-        hosts.body.removeAttribute("aria-busy"); paint(direction);
-      }, function (err) {
-        if (pick !== picks) return;
-        hosts.body.removeAttribute("aria-busy"); NM.showError(err);
-      });
+      // Only the latest pick paints (a slower answer for an earlier one is dropped), its 404 recovery
+      // too; dimWhile keeps the latest pick's dim.
+      return NM.dimWhile(hosts.body, load()).then(function () { if (pick === picks) paint(direction); }, function (err) { if (pick === picks) NM.showError(err); });
     }
 
     /* Shows the page that holds ``chat`` (the Open line, a search hit or a link asked for it). */

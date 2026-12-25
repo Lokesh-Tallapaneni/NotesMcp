@@ -166,7 +166,7 @@
   function itemsLine(n) { return n === 1 ? "1 item" : n + " items"; }
   function deleteTag(name) {
     var n = (tagPager.items.filter(function (x) { return x.name === name; })[0] || {}).item_count || 0;
-    runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
+    return runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
   }
   function mergeTag(from, into) {
     runTagChange(NM.server.tags.merge(tagId(from), into.name), function () { return "Merged #" + from + " into #" + into.name; });
@@ -396,30 +396,20 @@
   // The page's own reloads go through the wrapper too, so an older answer can never draw over a newer one.
   function loadTags(paged) { return load(paged); }
   // Like the Tasks search: wait for a pause in typing, then ask the server; the old list dims in place.
-  var TAG_FILTER_PAUSE_MS = 150, tagTimer = null;
   function filterTags() {
-    host.classList.add("is-searching");
-    host.setAttribute("aria-busy", "true");
-    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
-    return loadTags("filter").then(done, function (err) { done(); fail(err); });
+    return NM.dimWhile(host, loadTags("filter")).catch(fail);
   }
+  var tagsTyped = NM.debounce(filterTags, NM.TYPING_PAUSE_MS);
   function loadActivity(more) { return load(more); }
   // A tab or filter asks the server again; the old list dims in place until the answer replaces it.
   function filterActivity() {
     writeActivityAddress();
     renderTabsOnly();
-    host.classList.add("is-searching");
-    host.setAttribute("aria-busy", "true");
-    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
-    return load("filter").then(done, function (err) { done(); fail(err); });
+    return NM.dimWhile(host, load("filter")).catch(fail);
   }
   function renderTabsOnly() {
     $("tabs").querySelectorAll("[data-act-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-act-tab") === state.actTab)); });
     NM.ink.sync($("tabs"));
-  }
-
-  function run(call, ok) {
-    return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(fail);
   }
 
   document.addEventListener("click", function (e) {
@@ -496,7 +486,13 @@
     }
     // The second click of a double click must not delete the row that moved under it.
     if ((a = t.closest("[data-tagdel]")) && e.detail > 1) return;
-    if ((a = t.closest("[data-tagdel]"))) { a.disabled = true; deleteTag(a.getAttribute("data-tagdel")); return; }
+    if ((a = t.closest("[data-tagdel]"))) {
+      // Off while the request runs; a failed delete leaves the button there to try again.
+      var del = a;
+      del.disabled = true;
+      deleteTag(del.getAttribute("data-tagdel")).then(function () { del.disabled = false; });
+      return;
+    }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
@@ -534,8 +530,7 @@
     }
     if (e.target.id === "tag-filter") {
       state.tagFilter = e.target.value;
-      clearTimeout(tagTimer);
-      tagTimer = setTimeout(filterTags, TAG_FILTER_PAUSE_MS);
+      tagsTyped();
     }
   });
 

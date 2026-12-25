@@ -8,11 +8,16 @@ import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, ClassVar, Final
+from typing import Final
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import (
+    NotConfiguredError,
+    WebhookRefused,
+    WebhookSecretRequired,
+    WebhookTooLarge,
+)
 from notesmcp.registry import WebhookSpec, lookup
 from notesmcp.services.guards import require_source
 
@@ -28,41 +33,6 @@ DELIVERY_TTL: Final[timedelta] = timedelta(days=7)
 _delivery_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
     weakref.WeakValueDictionary()
 )
-
-
-class WebhookRefused(NotesMCPError):
-    """The source did not accept the delivery; ``extra`` is the body's ``details``."""
-
-    code: ClassVar[str] = "webhook_rejected"
-    status: ClassVar[int] = 400
-
-    def __init__(self, message: str, extra: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.extra = extra or {}
-
-    def details(self) -> dict[str, Any]:
-        return dict(self.extra)
-
-
-class WebhookTooLarge(WebhookRefused):
-    """The delivery body is over the size limit."""
-
-    code: ClassVar[str] = "webhook_too_large"
-    status: ClassVar[int] = 413
-
-
-class WebhookSourceUnconfigured(WebhookRefused):
-    """The source the delivery names is not configured."""
-
-    code: ClassVar[str] = "source_unconfigured"
-    status: ClassVar[int] = 503
-
-
-class WebhookSecretRequired(WebhookRefused):
-    """The source declares a webhook secret and none is set."""
-
-    code: ClassVar[str] = "webhook_secret_required"
-    status: ClassVar[int] = 503
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +94,7 @@ async def process_webhook(
         )
     require_source(agg, source)
     if not agg.is_configured(source):
-        raise WebhookSourceUnconfigured(f"source {source!r} unconfigured")
+        raise NotConfiguredError(source)
     await _require_secret_when_declared(agg, source)
     # The signature covers only the body and the delivery id is the sender's, so the body's own
     # hash is remembered too: a captured body sent again under a new or missing id is a replay.

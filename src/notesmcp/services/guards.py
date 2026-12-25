@@ -2,17 +2,8 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotConfiguredError, NotesMCPError
-
-
-class UnknownSourceError(NotesMCPError):
-    """Raised when a route references a source name that is not registered."""
-
-    code: ClassVar[str] = "unknown_source"
-    status: ClassVar[int] = 404
+from notesmcp.core.errors import NotConfiguredError, UnknownSourceError
 
 
 def require_source(svc: AggregatorService, name: str | None, *, enabled: bool = False) -> None:

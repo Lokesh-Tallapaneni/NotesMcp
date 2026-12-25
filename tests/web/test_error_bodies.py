@@ -118,41 +118,34 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
 
 
 def _service_instances() -> dict[str, Callable[[], BaseException]]:
-    from notesmcp.services import inbound_webhooks as webhooks
-    from notesmcp.services import settings, sources
-    from notesmcp.services.guards import UnknownSourceError
+    """The errors services raise (defined in core/errors.py like every other)."""
+    from notesmcp.core import errors as e
 
     return {
-        "notesmcp.services.guards.UnknownSourceError": lambda: UnknownSourceError(
+        "notesmcp.core.errors.UnknownSourceError": lambda: e.UnknownSourceError(
             "no source named 'nope'"
         ),
-        "notesmcp.services.settings.PasswordRefused": lambda: settings.PasswordRefused(
+        "notesmcp.core.errors.PasswordRefused": lambda: e.PasswordRefused(
             "new_password", "use at least 12 characters"
         ),
-        "notesmcp.services.settings.RotationRefused": lambda: settings.RotationRefused("identical"),
-        "notesmcp.services.sources.InvalidAttachmentId": lambda: sources.InvalidAttachmentId(
+        "notesmcp.core.errors.RotationRefused": lambda: e.RotationRefused(
+            "identical", "identical to the current key"
+        ),
+        "notesmcp.core.errors.InvalidAttachmentId": lambda: e.InvalidAttachmentId(
             "expected a UUID"
         ),
-        "notesmcp.services.sources.AttachmentFetchFailed": lambda: sources.AttachmentFetchFailed(
+        "notesmcp.core.errors.AttachmentFetchFailed": lambda: e.AttachmentFetchFailed(
             "upstream fetch failed"
         ),
-        "notesmcp.services.sources.AttachmentsUnsupported": lambda: sources.AttachmentsUnsupported(
+        "notesmcp.core.errors.AttachmentsUnsupported": lambda: e.AttachmentsUnsupported(
             "local has no attachments to fetch"
         ),
-        "notesmcp.services.sources.AttachmentSourceUnconfigured": lambda: (
-            sources.AttachmentSourceUnconfigured("notion source not configured")
-        ),
-        "notesmcp.services.inbound_webhooks.WebhookRefused": lambda: webhooks.WebhookRefused(
-            "bad sig"
-        ),
-        "notesmcp.services.inbound_webhooks.WebhookTooLarge": lambda: webhooks.WebhookTooLarge(
+        "notesmcp.core.errors.WebhookRefused": lambda: e.WebhookRefused("bad sig"),
+        "notesmcp.core.errors.WebhookTooLarge": lambda: e.WebhookTooLarge(
             "body exceeds 5 bytes", {"limit": 5}
         ),
-        "notesmcp.services.inbound_webhooks.WebhookSourceUnconfigured": lambda: (
-            webhooks.WebhookSourceUnconfigured("source 'github' unconfigured")
-        ),
-        "notesmcp.services.inbound_webhooks.WebhookSecretRequired": lambda: (
-            webhooks.WebhookSecretRequired("set it", {"source": "github"})
+        "notesmcp.core.errors.WebhookSecretRequired": lambda: e.WebhookSecretRequired(
+            "set it", {"source": "github"}
         ),
     }
 

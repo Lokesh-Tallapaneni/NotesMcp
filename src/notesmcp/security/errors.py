@@ -4,7 +4,7 @@ from typing import Any, ClassVar
 
 from veloce import JSONResponse
 
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import NotesMCPError, error_body
 
 
 def error_response(
@@ -15,8 +15,7 @@ def error_response(
     details: dict[str, Any] | None = None,
 ) -> JSONResponse:
     """The one error body the gates answer with: ``{code, message, details}``."""
-    body = {"code": code, "message": message, "details": details or {}}
-    return JSONResponse(body, status_code=status)
+    return JSONResponse(error_body(code, message, details), status_code=status)
 
 
 class SecurityError(NotesMCPError):

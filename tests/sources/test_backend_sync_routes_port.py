@@ -18,9 +18,8 @@ from pydantic import SecretStr
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import NotConfiguredError
+from notesmcp.core.errors import NotConfiguredError, UnknownSourceError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.services.guards import UnknownSourceError
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource

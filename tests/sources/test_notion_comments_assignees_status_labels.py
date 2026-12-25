@@ -126,7 +126,7 @@ async def test_a_bad_status_option_fails_once_with_notions_message(cache: Unifie
                 400, json={"code": "validation_error", "message": "Invalid status option."}
             )
         )
-        with pytest.raises(AdapterError, match="Invalid status option"):
+        with pytest.raises(ValidationError, match="Invalid status option"):
             await src.set_remote_status(external_id=_PAGE_ID, external_url=None, status="Dnoe")
     assert route.call_count == 1
 

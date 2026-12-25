@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator import events
-from notesmcp.aggregator.events import SHUTDOWN_EVENT, SSE_QUEUE_MAXSIZE, EventBus
+from notesmcp.aggregator.events import (
+    SHUTDOWN_EVENT,
+    SSE_QUEUE_MAXSIZE,
+    SUBSCRIBER_RETRY_AFTER_SECS,
+    EventBus,
+)
 from notesmcp.core.errors import TooManySubscribersError
 
 
@@ -39,7 +44,8 @@ async def test_the_subscriber_cap_is_an_overload(monkeypatch: pytest.MonkeyPatch
         with pytest.raises(TooManySubscribersError) as refused:
             async with bus.subscribe():
                 pass
-    assert refused.value.status == 503 and refused.value.details() == {"max": 1}
+    assert refused.value.status == 503
+    assert refused.value.details() == {"max": 1, "retry_after": SUBSCRIBER_RETRY_AFTER_SECS}
 
 
 async def test_a_reconnect_gets_the_events_it_missed() -> None:

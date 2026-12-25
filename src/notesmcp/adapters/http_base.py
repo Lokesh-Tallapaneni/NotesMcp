@@ -17,7 +17,7 @@ import httpx
 
 from notesmcp.adapters.http_errors import extract_error_message
 from notesmcp.core.clock import Clock, utc_now
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -476,13 +476,33 @@ class HttpClientBase:
             ) from e
         return b"".join(chunks), kind
 
-    def require_ok(self, resp: httpx.Response, what: str) -> None:
-        """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any status outside 2xx.
+    def require_ok(
+        self,
+        resp: httpx.Response,
+        what: str,
+        *,
+        status_map: Mapping[int, Exception] | None = None,
+    ) -> None:
+        """Refuse any status outside 2xx, saying what the provider meant.
 
-        A 3xx counts as a failure: the client does not follow redirects, so the write never landed.
+        ``status_map`` turns a status into the caller's own exception, as in :meth:`parse_json`.
+        Otherwise a 404 is ``NotFoundError`` and a 400 or 422 a ``ValidationError`` with the
+        provider's reason: neither is an outage. Anything else is ``AdapterError`` ``"<what>
+        failed: <status>"``. A 3xx counts as a failure too (the client does not follow redirects,
+        so the write never landed) and names where the resource moved.
         """
-        if not 200 <= resp.status_code < 300:
-            raise AdapterError(backend=self._BACKEND, message=f"{what} failed: {resp.status_code}")
+        status = resp.status_code
+        if 200 <= status < 300:
+            return
+        if status_map and status in status_map:
+            raise status_map[status]
+        if status == 404:
+            raise NotFoundError(f"{what}: not found at {self._upstream_label()}")
+        if status in (400, 422):
+            raise ValidationError(field="payload", reason=f"{what}: {extract_error_message(resp)}")
+        location = resp.headers.get("Location")
+        moved = f" (moved to {location})" if location and 300 <= status < 400 else ""
+        raise AdapterError(backend=self._BACKEND, message=f"{what} failed: {status}{moved}")
 
     def _upstream_label(self) -> str:
         return self._DISPLAY_NAME or self._BACKEND

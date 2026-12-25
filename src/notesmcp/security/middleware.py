@@ -11,7 +11,6 @@ web layer's exception handlers turn those into HTTP responses.
 from __future__ import annotations
 
 import ipaddress
-import os
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -20,8 +19,14 @@ from urllib.parse import quote, urlparse
 from veloce import RedirectResponse, Request, Response, WebSocket
 
 from notesmcp.core.paths import DESKTOP_PREFIX
-from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
+from notesmcp.security.api_key_middleware import is_gated_path
 from notesmcp.security.errors import Forbidden, SessionExpired, error_response
+from notesmcp.security.request_context import (
+    has_valid_session,
+    peer_host,
+    resolve_master_key,
+    settings_store,
+)
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.security.trust import request_policy
@@ -44,67 +49,9 @@ _GATE_EXEMPT_EXACT: frozenset[str] = frozenset(
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 
 
-def resolve_master_key(request: Request) -> str:
-    """Return the active master key: ``app.state.master_key`` first, env fallback.
-
-    The key legitimately originates from three places (env var, ``master.key``
-    file, first-boot auto-generation — see ``credentials/master_key.py``).
-    ``create_app`` stores the resolved ``MasterKey`` on ``app.state``; reading
-    the env var alone would wrongly treat file/auto-sourced keys as absent.
-    """
-    state = getattr(getattr(request, "app", None), "state", None)
-    mk_obj = getattr(state, "master_key", None)
-    value = getattr(mk_obj, "value", None)
-    if value:
-        return str(value)
-    return os.environ.get("NOTESMCP_MASTER_KEY", "")
-
-
-def _settings_store(request: Request | WebSocket) -> AppSettingsStore | None:
-    state = getattr(getattr(request, "app", None), "state", None)
-    store: AppSettingsStore | None = getattr(state, "app_settings_store", None)
-    return store
-
-
-async def session_epoch(request: Request) -> int:
-    """The current session epoch (0 when the app keeps no settings store)."""
-    store = _settings_store(request)
-    return (await store.snapshot()).session_epoch if store is not None else 0
-
-
-async def has_valid_session(request: Request) -> bool:
-    """True when the request carries a Settings session cookie that is still valid."""
-    cookie = request.cookies.get(COOKIE_NAME)
-    if not cookie:
-        return False
-    # The gates and the rate limiter all ask; check each cookie once per request.
-    state = getattr(request, "state", None)
-    checked = getattr(state, "session_checked", None)
-    if checked is not None and checked[0] == cookie:
-        return bool(checked[1])
-    master_key = resolve_master_key(request)
-    store = _settings_store(request)
-    snap = await store.snapshot() if store is not None else None
-    valid = verify(
-        cookie,
-        master_key=master_key,
-        epoch=snap.session_epoch if snap else 0,
-        signed_out=snap.signed_out_sessions if snap else frozenset(),
-    )
-    if state is not None:
-        state.session_checked = (cookie, valid)
-    return valid
-
-
-async def agents_present(request: Request | WebSocket) -> bool:
-    """True while managed agents exist: then a keyless call from this computer is not the person."""
-    store = _settings_store(request)
-    return store is not None and (await store.snapshot()).agents_present
-
-
 async def revoke_sessions(request: Request) -> None:
     """Sign out every browser: cookies issued before now stop verifying."""
-    store = _settings_store(request)
+    store = settings_store(request)
     if store is not None:
         await store.bump_session_epoch()
 
@@ -119,9 +66,7 @@ def may_read_items(request: Request) -> bool:
         return True
     if getattr(request.state, "agents_present", False):
         return False
-    local = is_loopback_peer(
-        getattr(request, "client", None), request.headers, policy=request_policy(request)
-    )
+    local = request_policy(request).is_local(getattr(request, "client", None), request.headers)
     return local and not request_policy(request).require_auth
 
 
@@ -143,16 +88,6 @@ def client_ip(request: Request | WebSocket, *, trust_proxy: bool) -> str:
     if trust_proxy:
         policy = replace(policy, trust_proxy_headers=True)
     return policy.client_address(peer_host(request), request.headers)
-
-
-def peer_host(request: Request | WebSocket) -> str:
-    """The socket peer's address ("" when unknown)."""
-    return str(getattr(getattr(request, "client", None), "host", None) or "")
-
-
-def client_address(request: Request) -> str:
-    """The caller's address under the process trust policy (declared or same-box proxies)."""
-    return request_policy(request).client_address(peer_host(request), request.headers)
 
 
 def is_https_request(request: Request) -> bool:
@@ -244,7 +179,7 @@ def _check(request: Request, cfg: AppSettings) -> None:
     refusal = network_refusal(request, cfg)
     if refusal is not None:
         raise Forbidden(reason=refusal)
-    remote = not is_loopback_peer(request.client, request.headers, policy=request_policy(request))
+    remote = not request_policy(request).is_local(request.client, request.headers)
     needs_session = cfg.require_master_key_for_dashboard or (
         (remote or cfg.agents_present) and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
     )

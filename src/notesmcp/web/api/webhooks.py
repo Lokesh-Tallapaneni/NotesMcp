@@ -33,15 +33,10 @@ async def webhook_receiver(
 ) -> Response:
     """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
     body = await request.body()
-    try:
-        outcome = await service.process_webhook(
-            agg, source, headers=dict(request.headers.items()), body=body
-        )
-    except service.WebhookRefused as refused:
-        return JSONResponse(
-            {"code": refused.code, "message": str(refused), "details": refused.extra},
-            status_code=refused.status,
-        )
+    # A refused delivery is a domain error: the global handler answers it.
+    outcome = await service.process_webhook(
+        agg, source, headers=dict(request.headers.items()), body=body
+    )
     if outcome.replay:
         # Acknowledge so the provider stops retrying.
         return JSONResponse(WebhookAckResponse(detail=outcome.detail, replay=True).model_dump())

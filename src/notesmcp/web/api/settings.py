@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core.errors import ConfigError, PreconditionFailedError
-from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.request_context import resolve_master_key
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import appearance as appearance_service
 from notesmcp.services import connect_phone, two_step

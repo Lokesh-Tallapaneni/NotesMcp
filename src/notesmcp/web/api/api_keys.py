@@ -17,7 +17,6 @@ from notesmcp.services import agents as service
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
 from notesmcp.services.api_keys import ExistingKey, LabelledKey
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
 from notesmcp.web.schemas import (
@@ -58,14 +57,14 @@ async def settings_keys_list(
 ) -> ApiKeysResponse:
     """Keys minted on this server, expired ones included; a key revoked over 30 days ago only
     with ``include_revoked=true``."""
-    keys = await key_service.list_keys(svc, include_revoked=include_revoked)
-    page = paged_window(
-        keys, cursor, clip_limit(limit), query_fingerprint("api_keys", include_revoked)
+    found = await key_service.page_keys(
+        svc, include_revoked=include_revoked, limit=limit, cursor=cursor
     )
+    page = found.page
     limits = await key_service.describe_limits(svc, page.window)
     return ApiKeysResponse.paged(
         page,
-        fence_notice=key_service.fence_notice(keys, require_auth=svc.settings.require_auth),
+        fence_notice=found.fence_notice,
         group_choices=_group_choices(),
         items=[_key_row(k, limits[k.prefix]) for k in page.window],
     )

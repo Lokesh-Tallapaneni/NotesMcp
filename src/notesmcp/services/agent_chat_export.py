@@ -7,11 +7,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.services._agent_reads import member_names
 from notesmcp.services.agent_chat_access import Agents, author, require_sees_chats
 from notesmcp.services.agent_chat_views import get_chat_summary
-from notesmcp.services.agent_chats import member_names
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import ReplyTurn, StoredPost, UnifiedCache
     from notesmcp.core.clock import LocalDay
 
@@ -27,10 +28,11 @@ class ChatExport:
     text: str
 
 
-async def export_chat(cache: UnifiedCache, chat_id: str, *, local_day: LocalDay) -> ChatExport:
+async def export_chat(agg: AggregatorService, chat_id: str, *, local_day: LocalDay) -> ChatExport:
     """Every post oldest first, each headed by its author and time in the server's zone."""
+    cache = agg.cache
     require_sees_chats()
-    summary = await get_chat_summary(cache, chat_id)
+    summary = await get_chat_summary(agg, chat_id)
     posts, cut = await _posts(cache, chat_id)
     agents = await Agents.load(cache)
     names = await member_names(cache, chat_id)

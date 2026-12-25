@@ -13,7 +13,6 @@ from notesmcp.services import people as people_service
 from notesmcp.services import projects as projects_service
 from notesmcp.services.item_queries import MAX_BATCH_IDS
 from notesmcp.services.item_updates import parse_expected
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
     answer_created,
     expected_version,
@@ -67,9 +66,9 @@ async def list_projects(
         return ProjectsListResponse(
             items=rows, next_cursor=None, limit=MAX_BATCH_IDS, total=len(rows)
         )
-    projects = await projects_service.list_projects(svc, include_archived=include_archived)
-    query = query_fingerprint("projects", include_archived)
-    page = paged_window(projects, cursor, clip_limit(limit), query)
+    page = await projects_service.page_projects(
+        svc, include_archived=include_archived, limit=limit, cursor=cursor
+    )
     return ProjectsListResponse.paged(
         page, items=[serialize_project(p.project, p.target_at) for p in page.window]
     )

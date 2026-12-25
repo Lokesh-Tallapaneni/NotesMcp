@@ -144,16 +144,17 @@ def keyset_page(
     )
 
 
-def item_cursor(sort_value: str, item_id: str, query: str) -> str:
-    """A keyset cursor over items: the next page starts after ``(sort_value, item_id)``."""
-    return _pack("i", [sort_value, item_id], query)
+def pair_cursor(kind: str, sort_value: str, row_id: str, query: str) -> str:
+    """A keyset cursor of ``kind`` (one letter): the next page starts after
+    ``(sort_value, row_id)``."""
+    return _pack(kind, [sort_value, row_id], query)
 
 
-def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
-    """The ``(sort_value, item_id)`` an item cursor resumes after (None without one)."""
+def read_pair_cursor(kind: str, cursor: str | None, query: str) -> tuple[str, str] | None:
+    """The ``(sort_value, row_id)`` a ``kind`` cursor resumes after (None without one)."""
     if cursor is None:
         return None
-    position = _unpack(cursor, "i", query)
+    position = _unpack(cursor, kind, query)
     if not (
         isinstance(position, list)
         and len(position) == 2
@@ -161,26 +162,27 @@ def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
     ):
         raise ValidationError(field="cursor", reason="not a valid cursor")
     return position[0], position[1]
+
+
+def item_cursor(sort_value: str, item_id: str, query: str) -> str:
+    """A keyset cursor over items: the next page starts after ``(sort_value, item_id)``."""
+    return pair_cursor("i", sort_value, item_id, query)
+
+
+def read_item_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
+    """The ``(sort_value, item_id)`` an item cursor resumes after (None without one)."""
+    return read_pair_cursor("i", cursor, query)
 
 
 def record_cursor(sort_value: str, record_id: str, query: str) -> str:
     """A keyset cursor over records: the next page starts after ``(sort_value, record_id)``;
     ``sort_value`` is the row's sort key as JSON text, so a number or a missing value survives."""
-    return _pack("r", [sort_value, record_id], query)
+    return pair_cursor("r", sort_value, record_id, query)
 
 
 def read_record_cursor(cursor: str | None, query: str) -> tuple[str, str] | None:
     """The ``(sort_value, record_id)`` a record cursor resumes after (None without one)."""
-    if cursor is None:
-        return None
-    position = _unpack(cursor, "r", query)
-    if not (
-        isinstance(position, list)
-        and len(position) == 2
-        and all(isinstance(part, str) for part in position)
-    ):
-        raise ValidationError(field="cursor", reason="not a valid cursor")
-    return position[0], position[1]
+    return read_pair_cursor("r", cursor, query)
 
 
 _Row = TypeVar("_Row")
@@ -258,10 +260,13 @@ __all__ = [
     "keyset_page",
     "offset_cursor",
     "paged_window",
+    "pair_cursor",
     "query_fingerprint",
     "read_after_cursor",
     "read_after_id",
     "read_bucket_cursor",
     "read_item_cursor",
     "read_offset_cursor",
+    "read_pair_cursor",
+    "record_cursor",
 ]

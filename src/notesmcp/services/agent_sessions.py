@@ -11,19 +11,17 @@ import logging
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.managed import (
-    ANSWER_WINDOW,
     DEFAULT_PAIR_LIMIT,
     TOKEN_KEY,
     token_source,
 )
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES, ModelChoice
-from notesmcp.agents import chat_routing, messaging
+from notesmcp.agents import messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import (
     ConfigError,
@@ -34,12 +32,13 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
+from notesmcp.services._agent_reads import STATE_TEXT, require_managed_agent, waiting_texts
+from notesmcp.services.agent_chats import resume_chat
 
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredManagedAgent
-    from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
@@ -49,14 +48,6 @@ MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
 # A role is one line the agent reads on every turn ("Writes and runs tests").
 ROLE_MAX: Final = 120
-STATE_TEXT: Final[dict[str, str]] = {
-    "stopped": "Stopped",
-    "starting": "Starting",
-    "idle": "Running",
-    "working": "Answering a message",
-    "failed": "Stopped after an error",
-    "limited": "Usage limit",
-}
 _NOT_RUNNING: Final = "managed agents run only in the web server (notesmcp --web)"
 
 
@@ -239,39 +230,6 @@ def _view(
     )
 
 
-def _waiting_for(held: int, agents: Sequence[str], names: dict[str, str]) -> str | None:
-    if held:
-        return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
-    if not agents:
-        return None
-    named = [names.get(p, p) for p in agents]
-    if len(named) > 2:
-        return f"Waiting for {named[0]} and {len(named) - 1} others"
-    return "Waiting for " + " and ".join(named)
-
-
-async def waiting_texts(
-    cache: UnifiedCache, prefixes: Sequence[str], *, now: datetime
-) -> dict[str, str]:
-    """What each idle agent among ``prefixes`` waits for: the person's approval of its messages,
-    else the agents it asked something in the last ANSWER_WINDOW that have not written back.
-    Agents waiting for nothing are left out; a fixed number of reads however many agents."""
-    held = await cache.agents.count_held_from(prefixes)
-    asked = await cache.agents.list_open_question_recipients(
-        [p for p in prefixes if not held.get(p)], since=(now - ANSWER_WINDOW).isoformat()
-    )
-    owners = await chat_routing.owners_among(cache, list({p for r in asked.values() for p in r}))
-    agents = {a: [p for p in r if p not in owners] for a, r in asked.items()}
-    names = await cache.agents.list_agent_names(list({p for r in agents.values() for p in r}))
-    texts = {p: _waiting_for(held.get(p, 0), agents.get(p, []), names) for p in prefixes}
-    return {p: t for p, t in texts.items() if t is not None}
-
-
-async def waiting_text(cache: UnifiedCache, prefix: str, *, now: datetime) -> str | None:
-    """What one idle agent waits for (see :func:`waiting_texts`); None for nothing."""
-    return (await waiting_texts(cache, [prefix], now=now)).get(prefix)
-
-
 async def _working_since(
     agg: AggregatorService, rows: Sequence[StoredManagedAgent]
 ) -> dict[str, str]:
@@ -282,14 +240,6 @@ async def _working_since(
     for turn in await agg.cache.agents.list_working_agent_turns():
         started.setdefault(turn.agent_id, turn.started_at)
     return started
-
-
-async def require_managed_agent(cache: UnifiedCache, agent_id: str) -> StoredManagedAgent:
-    """The managed agent with this id; ``NotFoundError`` when there is none."""
-    row = await cache.agents.get_managed_agent(agent_id)
-    if row is None:
-        raise NotFoundError(f"managed agent not found: {agent_id}")
-    return row
 
 
 async def list_agents(
@@ -624,29 +574,12 @@ async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str)
     chat = await agg.cache.agents.get_chat(pair_chat_id(*sides)) if len(sides) == 2 else None
     if chat is None or chat.paused_at is None:
         raise NotFoundError(f"no paused thread {pair}")
-    await resume_chat(agg.cache, sup, chat.id, publish_event=agg.publish_event)
-
-
-async def resume_chat(
-    cache: UnifiedCache,
-    sup: Supervisor | None,
-    chat_id: str,
-    *,
-    publish_event: messaging.EventPublisher | None = None,
-) -> None:
-    """Let a paused chat run again, whatever paused it; the one place the rule lives."""
-    if sup is not None:
-        await sup.resume_chat(chat_id)
-        return
-    async with cache.transaction():
-        await cache.agents.update_chat(chat_id, reply_count=0, paused_at=None)
-        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+    await resume_chat(agg, sup, chat.id, publish_event=agg.publish_event)
 
 
 __all__ = [
     "DEFAULT_PAIR_LIMIT",
     "INBOX_ACTIONS",
-    "STATE_TEXT",
     "AgentView",
     "PausedThread",
     "RuntimeStatus",
@@ -654,15 +587,11 @@ __all__ = [
     "delete_agent",
     "get_agent",
     "list_agents",
-    "require_managed_agent",
     "restart_agent",
-    "resume_chat",
     "resume_pair",
     "runtimes_status",
     "start_agent",
     "stop_agent",
     "stop_answer",
     "update_agent",
-    "waiting_text",
-    "waiting_texts",
 ]

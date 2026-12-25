@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import unquote
 
-from veloce import JSONResponse, Request, Response, Veloce
+from veloce import Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
@@ -32,7 +32,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.mcp_argument_types import argument_slots, check_argument_types
 from notesmcp.security.actions import SERVER_WIDE, actions_for, tool_actions
 from notesmcp.security.api_keys import key_actor, verify
-from notesmcp.security.errors import SecurityError
+from notesmcp.security.errors import SecurityError, error_response
 from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.scope import (
     Actor,
@@ -304,13 +304,8 @@ async def stdio_identity(
             bind_actor(await key_actor(cache, current))
             return None
         logger.warning("stdio_key_refused", extra={"prefix": key.prefix})
-        return JSONResponse(
-            {
-                "code": "invalid_api_key",
-                "message": "NOTESMCP_API_KEY was revoked or has expired.",
-                "details": {},
-            },
-            status_code=401,
+        return error_response(
+            "invalid_api_key", "NOTESMCP_API_KEY was revoked or has expired.", 401
         )
 
     logger.info("stdio_identity", extra={"prefix": key.prefix, "keyed": True})

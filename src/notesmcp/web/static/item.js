@@ -143,17 +143,7 @@
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("#add-prop");
     if (!btn) return;
-    var menu = document.createElement("div");
-    menu.id = "add-prop-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Add property");
-    menu.innerHTML = addable.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-add-prop="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
-    var box = btn.getBoundingClientRect();
-    var stop = NM.popover(menu, { anchor: btn, at: function () { return { left: box.left, top: box.bottom + 4 }; } });
-    menu.addEventListener("click", function (ev) {
-      var pick = ev.target.closest("[data-add-prop]");
-      if (!pick) return;
-      stop(false);
-      addProperty(pick.getAttribute("data-add-prop"));
-    });
+    NM.menu(btn, { id: "add-prop-menu", label: "Add property", items: addable, restoreFocus: false, onPick: addProperty });
   });
   function render() {
     var it = v.item, r = v.relationships, can = v.can;
@@ -364,14 +354,15 @@
   }
   /* A conflict never costs the typed text. It stays in the box, the saved version is shown to compare or
    * copy from, and nothing is saved on its own until Save is pressed: that Save replaces the saved version. */
-  var conflicted = false;
+  var conflicted = false, theirBody = "";
   function showConflict() {
     conflicted = true;
     bodyBase = v.item.updated_at;
-    $("conflict-theirs").textContent = v.item.body;
+    theirBody = v.item.body || "";
+    $("conflict-theirs").textContent = theirBody;
     $("conflict").hidden = false;
     $("saved").textContent = "";
-    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep mine replaces theirs with your text; Keep theirs drops yours.";
+    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep both adds yours under theirs; Keep mine replaces theirs with your text; Keep theirs drops yours.";
   }
   function conflict() { return load().then(showConflict); }
   var draftChecked = false;
@@ -387,53 +378,46 @@
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
   NM.bodyEditor.attach($("body-text"), { onCreated: function () { NM.refreshNav(); }, people: people });
   NM.bodyEditor.attach($("cm-text"), { people: people });
-  /* Autosave: the body saves itself one second after you stop typing and when the box loses focus. */
-  var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
-  function autosave() {
-    clearTimeout(autoTimer);
-    autoInflight = autoInflight.then(function () {
-      if (!NM.unsaved() || conflicted) return null;
-      var text = $("body-text").value;
-      $("saved").textContent = "Saving…";
-      return NM.server.items.edit(id, { body: text, expected_updated_at: bodyBase }).then(function (r) {
-        var fresh = (r.item && r.item.updated_at) || r.updated_at;
-        v.item.body = text; v.item.updated_at = fresh; bodyBase = fresh;
-        if ($("body-text").value === text) NM.draft.clear(id);
-        $("err").textContent = "";
-        NM.savedNote($("saved"), "Saved");
-      }).catch(function (e) {
-        $("saved").textContent = "";
-        if (e.status === 409) return conflict();
-        $("err").textContent = e.message;
-      });
-    });
-    return autoInflight;
-  }
+  /* Autosave runs on the shared engine (NM.bodyEditor.autosave), as on the Notes page. */
+  var saver = NM.bodyEditor.autosave({
+    // Whenever the editor is open: text put back while a save waits must still be saved; skip
+    // (run in the queue, after that save) drops it when it matches what is stored by then.
+    read: function () { return $("body-edit").hidden ? null : { id: id, body: $("body-text").value }; },
+    skip: function (text) { return conflicted || text.body === v.item.body; },
+    fields: function (text) { return { body: text.body }; },
+    base: function () { return bodyBase; },
+    saving: function () { $("saved").textContent = "Saving…"; },
+    saved: function (text, fresh) {
+      v.item.body = text.body; v.item.updated_at = fresh; bodyBase = fresh;
+      if ($("body-text").value === text.body) NM.draft.clear(id);
+      $("err").textContent = "";
+      NM.savedNote($("saved"), "Saved");
+    },
+    conflict: function () { $("saved").textContent = ""; return conflict(); },
+    failed: function (text, e) { $("saved").textContent = ""; $("err").textContent = e.message; },
+  });
   $("body-text").addEventListener("input", function () {
     fitBody();
     if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
     else NM.draft.clear(id);
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(autosave, AUTOSAVE_MS);
+    saver.soon();
   });
-  $("body-text").addEventListener("blur", function () { if (NM.unsaved()) autosave(); });
+  $("body-text").addEventListener("blur", function () { if (NM.unsaved()) saver.save(); });
   /* Finish editing: flush the autosave, then show the reading view fresh from the server. It stays open while a
    * conflict waits for Keep mine or Keep theirs, or while a failed save still holds unsaved text. A session that
    * changed the text ends with a toast whose Undo puts the text from before it back. */
   function finishBody(refocus) {
     if ($("body-edit").hidden) return Promise.resolve();
-    clearTimeout(autoTimer);
-    return autoInflight.then(autosave).then(function () {
+    saver.cancel();
+    return saver.idle().then(function () { return saver.save(); }).then(function () {
       if (conflicted || NM.unsaved() || $("body-edit").hidden) return null;
       var before = sessionStart, after = v.item.body || "", title = v.item.title;
       closeBody();
       if (refocus) $("body-view").focus();
       return load().then(function () {
-        if (before === null || before === after) return;
-        NM.toast("Saved: " + NM.plainTitle(title), function () {
-          NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load).catch(function (e) {
-            NM.reportError(e);
-            return load();
+        NM.bodyEditor.finished(title, before !== null && before !== after, function () {
+          return NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load, function (e) {
+            return load().then(function () { throw e; });
           });
         });
       });
@@ -454,23 +438,29 @@
     root: function () { return $("body-edit"); },
     open: function () { return !$("body-edit").hidden; },
     finish: finishBody,
-    saveNow: function () { clearTimeout(autoTimer); autosave(); },
+    saveNow: function () { saver.save(); },
   });
-  $("keep-mine").addEventListener("click", function () {
-    clearTimeout(autoTimer);
-    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
+  // The same three choices as the Notes page.
+  $("conflict-choices").innerHTML = NM.bodyEditor.conflictChoices();
+  $("conflict-choices").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-keep]");
+    if (!b) return;
+    var kind = b.getAttribute("data-keep");
+    saver.cancel();
+    if (kind === "theirs") {
+      NM.draft.clear(id);
+      $("err").textContent = "";
+      closeBody();
+      load().then(function () { $("body-view").focus(); });
+      return;
+    }
+    save({ body: NM.bodyEditor.kept(theirBody, $("body-text").value, kind) }, null, bodyBase).then(function () {
       if ($("err").textContent) return;
       NM.draft.clear(id);
       closeBody();
+      NM.toast(NM.bodyEditor.keptText(kind, v.item.title));
       $("body-view").focus();
     });
-  });
-  $("keep-theirs").addEventListener("click", function () {
-    clearTimeout(autoTimer);
-    NM.draft.clear(id);
-    $("err").textContent = "";
-    closeBody();
-    load().then(function () { $("body-view").focus(); });
   });
   /* A local item keeps its tags here; a provider item's tags are its labels at the provider. */
   function tagEdit(add, name) {
@@ -543,7 +533,12 @@
     return peopleList;
   }
   var pick = { box: null, opts: [], at: 0 };
-  function closePick(focus) { if (pick.box) { pick.box.remove(); pick.box = null; } if (focus && $("assignee-btn")) $("assignee-btn").focus(); }
+  function closePick(focus) {
+    if (!pick.box) return;
+    var stop = pick.stop;
+    pick.box = null; pick.stop = null;
+    stop(!!focus && !!$("assignee-btn"));
+  }
   function pickOptions(r, typed) {
     var q = typed.trim().toLowerCase();
     var opts = [{ label: "Nobody", value: null }].concat(r.items.filter(function (p) {
@@ -568,15 +563,20 @@
       pick.box = document.createElement("div");
       pick.box.className = "menu";
       pick.box.innerHTML = '<input class="field" id="assignee-filter" role="combobox" aria-expanded="true" aria-controls="assignee-opts" aria-label="Find a person" autocomplete="off" placeholder="Find a person"><div id="assignee-opts" role="listbox" aria-label="People"></div>';
-      document.body.appendChild(pick.box);
+      // Placed, dismissed (outside click, Escape) and given back focus like every other popover; the box's own
+      // arrow keys move through the people.
       var rect = btn.getBoundingClientRect();
-      pick.box.style.left = rect.left + "px"; pick.box.style.top = Math.min(window.innerHeight - 300, rect.bottom + 4) + "px";
+      var box = pick.box;
+      pick.stop = NM.popover(pick.box, {
+        anchor: btn, arrows: false,
+        at: function () { return { left: rect.left, top: rect.bottom + 4 }; },
+        onClose: function () { if (pick.box === box) { pick.box = null; pick.stop = null; } },
+      });
       pick.at = 0; paintPick(r);
       var filter = $("assignee-filter");
       filter.addEventListener("input", function () { pick.at = 0; paintPick(r); });
       filter.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePick(true); }
-        else if (e.key === "ArrowDown") { e.preventDefault(); pick.at = (pick.at + 1) % pick.opts.length; paintPick(r); }
+        if (e.key === "ArrowDown") { e.preventDefault(); pick.at = (pick.at + 1) % pick.opts.length; paintPick(r); }
         else if (e.key === "ArrowUp") { e.preventDefault(); pick.at = (pick.at - 1 + pick.opts.length) % pick.opts.length; paintPick(r); }
         else if (e.key === "Enter") { e.preventDefault(); assign(pick.opts[pick.at]); }
       });
@@ -614,7 +614,6 @@
     if (e.target.closest("#assignee-btn")) { openPick(e.target.closest("#assignee-btn")); return; }
     var o = e.target.closest("[data-assign-i]");
     if (o) { assign(pick.opts[parseInt(o.getAttribute("data-assign-i"), 10)]); return; }
-    if (pick.box && !e.target.closest(".menu")) closePick(false);
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;

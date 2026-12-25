@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core import errors
 from notesmcp.core.clock import utc_now
 from notesmcp.services import inbound_webhooks as webhooks
 from tests.databases import make_cache
@@ -54,7 +55,7 @@ async def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIter
 
 
 async def test_a_refused_delivery_does_not_poison_the_real_one() -> None:
-    with pytest.raises(webhooks.WebhookRefused):
+    with pytest.raises(errors.WebhookRefused):
         await webhooks.process_webhook(_agg(False), "github", headers=HEADERS, body=b"{}")
     outcome = await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b"{}")
     assert outcome.replay is False
@@ -103,7 +104,7 @@ async def test_a_refused_delivery_lets_a_concurrent_real_one_through() -> None:
         *(webhooks.process_webhook(agg, "github", headers=HEADERS, body=b"{}") for _ in range(2)),
         return_exceptions=True,
     )
-    assert isinstance(forged, webhooks.WebhookRefused)
+    assert isinstance(forged, errors.WebhookRefused)
     assert isinstance(real, webhooks.WebhookOutcome) and real.replay is False
 
 

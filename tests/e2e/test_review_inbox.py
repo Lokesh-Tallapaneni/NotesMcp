@@ -115,7 +115,7 @@ def _phone_inbox(seeded: Seeded) -> dict[str, Any]:
         title = row.locator("a.title").bounding_box()
         out["title_width"] = title["width"] if title else 0
         row.locator(".row-more").click()
-        page.locator("#row-menu [data-pick-action=done]").click()
+        page.locator("#row-menu [data-key=done]").click()
         expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
         expect(page.locator("#list .row", has_text="Phone triage")).to_have_count(0)
         out["gone"] = 0

@@ -53,7 +53,7 @@
     var W = width || 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
     var x = function (i) { return left + i * ((W - left - 30) / Math.max(points.length - 1, 1)); }, y = function (v) { return base - v / max * (base - top); };
     var line = function (key, color, dash) { return '<polyline fill="none" stroke="' + color + '" stroke-width="2"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' points="' + points.map(function (p, i) { return x(i) + "," + y(p[key]); }).join(" ") + '"/>'; };
-    var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(new Date(p.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + "</text>"; }).join("");
+    var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(NM.shortDayOfKey(p.at)) + "</text>"; }).join("");
     var last = points[points.length - 1];
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Burn-up: scope ' + last.scope + ", done " + last.done + '"><line x1="' + left + '" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>' + line("scope", "var(--ink-3)", true) + line("done", "var(--ink)", false) +
       '<text x="' + (W - 12) + '" y="' + (Math.max(y(last.scope) - 6, 12) - (last.scope === last.done ? 16 : 0)) + '" fill="var(--ink-2)" text-anchor="end">Scope ' + last.scope + '</text><text x="' + (W - 12) + '" y="' + (y(last.done) - 6) + '" fill="var(--ink)" text-anchor="end">Done ' + last.done + "</text>" + labels + "</svg>";

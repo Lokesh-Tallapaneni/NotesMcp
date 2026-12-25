@@ -10,7 +10,7 @@ that reaches for the aggregator via three different helpers resolves it
 once. ``app.dependency_overrides[get_aggregator] = lambda: fake`` swaps a
 fake in for tests — no ``app.state.service = …`` monkey-patching needed.
 
-The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
+The agent-messaging trio (``get_identity``, ``get_wake``,
 ``get_event_publisher``) is called inline by the agent routes (``web/api/agents.py``,
 ``agent_chats.py`` and others), whose handlers take ``request:`` directly.
 """
@@ -24,7 +24,6 @@ from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError, LocalOnlyError, SignInRequiredError, ValidationError
-from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.security.trust import request_policy
 from notesmcp.web import state as app_state
@@ -32,7 +31,6 @@ from notesmcp.web import state as app_state
 if TYPE_CHECKING:
     from notesmcp.agents.messaging import EventPublisher
     from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache.unified import UnifiedCache
 
 
 def needs_scope(scope: str) -> Any:
@@ -57,7 +55,7 @@ def needs_person(action: str) -> Any:
 
 def is_local_caller(request: Request) -> bool:
     """Whether the caller is on this computer (the public listener's callers never are)."""
-    return is_loopback_peer(request.client, request.headers, policy=request_policy(request))
+    return request_policy(request).is_local(request.client, request.headers)
 
 
 def require_local(request: Request, action: str) -> None:
@@ -138,21 +136,19 @@ def get_identity(request: Request) -> str:
     return str(prefix) if prefix else LOOPBACK_PREFIX
 
 
-def get_cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
-    """Return the aggregator's cache + app-scoped WakeRegistry.
+def get_wake(request: Request) -> WakeRegistry:
+    """The app's WakeRegistry, which agent messaging waits on.
 
-    Raises ``AdapterError`` if the WakeRegistry is missing on ``app.state`` (the
-    entry point must install it — agent messaging can't function without
-    it).
+    Raises ``AdapterError`` when it is missing on ``app.state`` (the entry point must install it:
+    agent messaging cannot work without it).
     """
-    agg = get_aggregator(request)
     wake = app_state.wake_registry(request.app)
     if wake is None:
         raise AdapterError(
             backend="agents",
             message="WakeRegistry not initialised on app.state",
         )
-    return agg.cache, wake
+    return wake
 
 
 def get_event_publisher(request: Request) -> EventPublisher:
@@ -164,9 +160,9 @@ __all__ = [
     "Agg",
     "Flag",
     "get_aggregator",
-    "get_cache_and_wake",
     "get_event_publisher",
     "get_identity",
+    "get_wake",
     "needs_scope",
     "read_flag",
 ]

@@ -9,7 +9,7 @@ import logging
 import weakref
 
 from notesmcp.config import Settings
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import PasswordRefused, RotationRefused, ValidationError
 from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
@@ -29,13 +29,6 @@ ENV_ROTATION_MESSAGE = (
     "The master key is set by the NOTESMCP_MASTER_KEY environment variable, so it cannot be "
     "changed here. Change the variable, restart, and enter your source credentials again."
 )
-
-
-class PasswordRefused(ValidationError):
-    """A sign-in password change that must not proceed; ``field`` names the form field."""
-
-    def __init__(self, field: str, reason: str) -> None:
-        super().__init__(field=field, reason=reason)
 
 
 def check_new_password(
@@ -68,13 +61,8 @@ _ROTATION_REASONS = {
 }
 
 
-class RotationRefused(ValidationError):
-    """A master-key rotation request that must not proceed; ``kind`` says why."""
-
-    def __init__(self, kind: str) -> None:
-        self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical | from_environment
-        field = "current" if kind in {"current_mismatch", "from_environment"} else "new_key"
-        super().__init__(field=field, reason=_ROTATION_REASONS[kind])
+def _refuse_rotation(kind: str) -> RotationRefused:
+    return RotationRefused(kind, _ROTATION_REASONS[kind])
 
 
 def check_rotation(
@@ -84,14 +72,14 @@ def check_rotation(
     if source == "env":
         # The variable wins at every start, so a rotated key would be ignored and the stored
         # credentials could no longer be read.
-        raise RotationRefused("from_environment")
+        raise _refuse_rotation("from_environment")
     if not existing or not hmac.compare_digest(current.strip().encode(), existing.encode()):
-        raise RotationRefused("current_mismatch")
+        raise _refuse_rotation("current_mismatch")
     new_key, confirm = new_key.strip(), confirm.strip()
     if not new_key or new_key != confirm:
-        raise RotationRefused("empty_or_unconfirmed")
+        raise _refuse_rotation("empty_or_unconfirmed")
     if new_key == existing:
-        raise RotationRefused("identical")
+        raise _refuse_rotation("identical")
     return new_key
 
 

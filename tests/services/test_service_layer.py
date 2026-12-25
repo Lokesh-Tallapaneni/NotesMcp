@@ -95,32 +95,47 @@ def test_the_web_layer_runs_no_sql_even_where_it_holds_the_cache() -> None:
     assert offenders == []
 
 
-def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
-    users = {
-        f.name
+def _imports(path: Path) -> set[str]:
+    """The modules and names ``path`` imports, as ``module`` and ``module.name``."""
+    found: set[str] = set()
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom) and n.module:
+            found |= {n.module, *(f"{n.module}.{a.name}" for a in n.names)}
+        elif isinstance(n, ast.Import):
+            found |= {a.name for a in n.names}
+    return found
+
+
+def test_no_route_takes_the_raw_cache_or_the_messaging_module() -> None:
+    """The agent routes took the cache through deps.get_cache_and_wake and called
+    notesmcp.agents.messaging with it, out of this guard's sight (S3-01): they go through
+    services that take ``agg``, as every other route does."""
+    offenders = sorted(
+        f"{f.relative_to(WEB_ROOT).as_posix()}: {name}"
         for f in _web_modules()
-        if f.name != "deps.py" and "get_cache_and_wake" in f.read_text(encoding="utf-8")
-    }
-    assert users == {"agents.py", "agent_chats.py", "agent_conversations.py"}
+        if f.relative_to(WEB_ROOT).as_posix() not in TRANSPORT_EXCEPTIONS
+        for name in _imports(f)
+        if name.endswith(".get_cache_and_wake") or name.startswith("notesmcp.agents.messaging")
+    )
+    assert offenders == []
 
 
 _AGENT_SERVICES = sorted(Path(services_pkg.__file__).parent.glob("agent*.py"))
-_STORES = ("cache", "agg")
 
 
 @pytest.mark.parametrize("module", _AGENT_SERVICES, ids=lambda p: p.stem)
-def test_agent_services_take_their_store_then_wake_then_sup(module: Path) -> None:
-    """One order for every agent service, so a caller never has to look it up."""
+def test_agent_services_take_agg_then_wake_then_sup(module: Path) -> None:
+    """One store and one order for every agent service: ``agg`` (never the bare cache, which
+    skips the fenced reads that go through it), then ``wake``, then ``sup`` (S3-01)."""
     offenders = []
     for n in ast.parse(module.read_text(encoding="utf-8")).body:
         if not isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) or n.name.startswith("_"):
             continue
         names = [a.arg for a in n.args.args + n.args.kwonlyargs]
-        if not set(names) & {*_STORES, "wake", "sup"}:
+        if not set(names) & {"cache", "agg", "wake", "sup"}:
             continue  # pure helpers (titles, statuses) take no store
-        expected = [s for s in _STORES if s in names][:1]
-        expected += [x for x in ("wake", "sup") if x in names]
-        if names[: len(expected)] != expected or len(set(names) & set(_STORES)) != 1:
+        expected = [x for x in ("agg", "wake", "sup") if x in names]
+        if "cache" in names or names[: len(expected)] != expected:
             offenders.append(f"{n.name}{tuple(names)}")
     assert offenders == [], f"{module.name}: " + ", ".join(offenders)
 

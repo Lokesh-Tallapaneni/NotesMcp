@@ -22,6 +22,7 @@ from notesmcp.providers.contract import SyncResult, SyncState
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 from tests.aggregator.test_sync_rate_limit_floor import _Cache, _Settings
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 _T = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
@@ -114,7 +115,7 @@ async def test_agent_rows_are_stamped_from_the_aggregators_clock(tmp_path: Any) 
             clock=lambda: _T,
         )
         chat = await cache.agents.ensure_direct_chat("plan", now="2026-01-01T00:00:00+00:00")
-        await agent_chats.change_chat(cache, chat.id, archived=True)
+        await agent_chats.change_chat(agg_for(cache), chat.id, archived=True)
         archived = await cache.agents.get_chat(chat.id)
         assert archived is not None and archived.archived_at == _T.isoformat()
         # A fenced copy shares the store, so its writes keep the same clock.

@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from notesmcp.adapters.http_errors import safe_json_dict
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.mentions import find_mentions, mention_token
@@ -458,26 +459,18 @@ class NotionSource(BaseSource):
     ) -> None:
         await self._ensure_open()
         resp = await self._client.patch(f"/v1/pages/{external_id}", json=payload)
-        if resp.status_code >= 400:
-            message = f"notion page update failed: {resp.status_code}"
-            # A missing property is a validation_error that names it; only then hint at it.
-            if resp.status_code == 400 and hint_property is not None:
-                body_json: dict[str, Any] = {}
-                try:
-                    parsed = resp.json()
-                except ValueError:
-                    parsed = None
-                if isinstance(parsed, dict):
-                    body_json = parsed
-                detail = str(body_json.get("message") or "")
-                message = f"notion page update failed: {detail or resp.status_code}"
-                if hint_property in detail and "not a property" in detail:
-                    message = (
-                        f"notion page update failed: database may be missing a "
-                        f"{hint_property!r} property — add it to the database "
-                        f"schema to support this operation"
-                    )
-            raise AdapterError(backend=_BACKEND, message=message)
+        # A missing property is a validation_error that names it; only then say what to add.
+        if resp.status_code == 400 and hint_property is not None:
+            detail = str(safe_json_dict(resp).get("message") or "")
+            if hint_property in detail and "not a property" in detail:
+                raise ValidationError(
+                    field=hint_property,
+                    reason=(
+                        f"the database may be missing a {hint_property!r} property; add it to "
+                        "the database schema to support this operation"
+                    ),
+                )
+        self._client.require_ok(resp, "notion page update")
 
     # Internal helpers ---------------------------------------------------
 

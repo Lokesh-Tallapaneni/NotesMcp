@@ -139,7 +139,6 @@
   }
 
   /* ---------------- sources ---------------- */
-  var STATE = { env: "set by environment", saved: "saved" };
   // One source's form is open at a time; the name survives the 30-second refresh. A link may name it
   // (?source=, from Edit sign-in or Reconnect), and its first field then takes focus once.
   var openSource = new URLSearchParams(location.search).get("source"), focusSource = openSource;
@@ -163,14 +162,7 @@
   function sourceCard(d, s) {
     var st = sourceState(s), open = openSource === s.name;
     return '<details class="src-cred" name="src-cred" data-source-card="' + NM.esc(s.name) + '"' + (open ? " open" : "") + "><summary><b>" + NM.esc(s.title) + '</b><span class="meta src-cred-state">' + (st.label ? NM.status(st.shape) + NM.esc(st.label) : "") + '</span><span class="btn src-cred-act" aria-hidden="true" data-closed="' + sourceAct(s, false) + '">' + sourceAct(s, open) + "</span></summary>" +
-      '<form data-source="' + NM.esc(s.name) + '" novalidate>' + s.fields.map(function (f) {
-        var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
-        // An optional value saved here can be removed; it goes on the next save.
-        var remove = !f.required && f.state === "saved" ? ' <button type="button" class="btn quiet" data-clear="' + NM.esc(f.key) + '" aria-pressed="false">Remove</button>' : "";
-        // An empty box already says "not set", so only a saved or environment value is named.
-        var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
-        return field(NM.esc(f.label) + (f.required ? "" : ' <span class="set-optional">(optional)</span>'), '<input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.required ? ' aria-required="true"' : "") + (f.state === "env" ? " disabled" : "") + ' data-label="' + NM.esc(f.label) + '" data-state="' + f.state + '">' + remove, help);
-      }).join("") + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
+      '<form data-source="' + NM.esc(s.name) + '" novalidate>' + NM.sourceForm.fieldsHtml(s) + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
         // A saved sign-in can be forgotten here too; one set in the environment can only be removed there.
         (st.label === "Saved" && !d.locked ? '<button type="button" class="btn danger" data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + ((d.held || {})[s.name] || 0) + '">Disconnect…</button>' : "") +
         "</div></form></details>";
@@ -588,17 +580,6 @@
   document.addEventListener("click", function (e) {
     var copyKey = e.target.closest("[data-key-copy]");
     if (copyKey) { NM.copyText(pane.querySelector(".key-token").value, "Copied: key for " + copyKey.getAttribute("data-label")); return; }
-    var clear = e.target.closest("[data-clear]");
-    if (clear) {
-      // Marks the saved value for removal (or keeps it again); the form's save sends it.
-      var on = clear.getAttribute("aria-pressed") !== "true", input = clear.form.elements[clear.getAttribute("data-clear")];
-      clear.setAttribute("aria-pressed", on ? "true" : "false");
-      clear.textContent = on ? "Keep" : "Remove";
-      input.disabled = on;
-      if (on) input.value = "";
-      input.placeholder = on ? "removed when you save" : "leave blank to keep (saved)";
-      return;
-    }
     var rem = e.target.closest("#rem-on, #rem-off, #rem-test, #rem-reload");
     if (rem) {
       if (rem.id === "rem-reload") { location.reload(); return; }
@@ -716,13 +697,9 @@
     var S = NM.server.settings, el = f.elements;
     var save = function (word, call) { return working(f, word, call).catch(fail); };
     if (f.hasAttribute("data-source")) {
-      var missing = Array.prototype.filter.call(el, function (i) { return i.getAttribute("aria-required") && i.getAttribute("data-state") === "unset" && !i.value.trim(); })[0];
-      if (missing) { fail({ message: missing.getAttribute("data-label") + " is required.", details: { field: missing.name } }); return; }
-      var values = {};
-      Array.prototype.forEach.call(el, function (i) { if (i.name && i.value) values[i.name] = i.value; });
-      var name = f.getAttribute("data-source");
-      var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
-      save("Testing…", function () { return S.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }); });
+      var name = f.getAttribute("data-source"), sent = NM.sourceForm.read(f);
+      if (sent.missing) { fail(sent.missing); return; }
+      save("Testing…", function () { return S.connectSource(name, sent.values, sent.clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); openSource = null; return sources(); }); });
     } else if (f.id === "me-form") {
       save("Saving…", function () { return S.setMe(el.name.value).then(function (r) { stored(f); if (!changed(el.name)) el.name.value = r.name; el.name.defaultValue = r.name; NM.toast(r.name ? "Saved: your name" : "Cleared: your name"); }); });
     } else if (f.id === "access-form") {

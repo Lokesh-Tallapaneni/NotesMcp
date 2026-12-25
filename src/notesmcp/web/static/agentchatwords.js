@@ -85,7 +85,7 @@
   function waitingText(n) { return n ? n + " to approve" : ""; }
   function clock(iso) {
     var d = new Date(iso);
-    return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return isNaN(d.getTime()) ? "" : NM.clockIn(d);
   }
   function when(iso) {
     if (!iso) return "";

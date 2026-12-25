@@ -13,9 +13,9 @@ from notesmcp.services._shared import require_project
 from notesmcp.services.pagination import (
     Page,
     clip_limit,
-    keyset_page,
+    pair_cursor,
     query_fingerprint,
-    read_after_cursor,
+    read_pair_cursor,
 )
 
 HEALTHS = ("on_track", "at_risk", "off_track")
@@ -37,15 +37,12 @@ async def list_updates(
     size = clip_limit(limit, MAX_LIST)
     await require_project(agg, project_id)
     query = query_fingerprint("project_updates", project_id)
-    last = read_after_cursor(cursor, query)
-    before = None
-    if last is not None:
-        created_at, _, update_id = str(last).partition(" ")
-        if not update_id:
-            raise ValidationError(field="cursor", reason="not a valid cursor")
-        before = (created_at, update_id)
+    before = read_pair_cursor("u", cursor, query)
     rows = await agg.cache.list_project_updates(project_id, limit=size + 1, before=before)
-    return keyset_page(rows, size, query, lambda r: f"{r['created_at']} {r['id']}")
+    window, more = rows[:size], len(rows) > size
+    last = window[-1] if more and window else None
+    following = pair_cursor("u", str(last["created_at"]), str(last["id"]), query) if last else None
+    return Page(window=window, next_cursor=following, limit=size)
 
 
 async def post_update(

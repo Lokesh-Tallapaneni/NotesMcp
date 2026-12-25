@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from veloce import TestClient
 
 from notesmcp.credentials.master_key import MasterKey
+from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -67,11 +69,18 @@ def test_no_banner_when_master_key_not_set() -> None:
     assert "auto-key-banner" not in r.text
 
 
+class _RemotePolicy(TrustPolicy):
+    def is_local(self, client: object | None, headers: Mapping[str, str]) -> bool:
+        return False
+
+
 def _remote(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
+
     from notesmcp.web import app as web_app
 
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "x" * 43)
-    monkeypatch.setattr(web_app, "is_loopback_peer", lambda _client, _headers, **_: False)
+    # Only the banner's own question says "another machine"; the gates still see this one.
+    monkeypatch.setattr(web_app, "request_policy", lambda _conn: _RemotePolicy())
     return _client_with_auto_master_key(tmp_path)
 
 

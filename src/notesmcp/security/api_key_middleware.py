@@ -33,9 +33,8 @@ Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Final
 
 from veloce import Request, Response
@@ -43,8 +42,9 @@ from veloce import Request, Response
 from notesmcp.security.api_keys import has_any_active_key, key_actor, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.errors import error_response
+from notesmcp.security.request_context import agents_present, client_address, has_valid_session
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy, request_policy
+from notesmcp.security.trust import request_policy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -74,17 +74,8 @@ def is_gated_path(path: str) -> bool:
     )
 
 
-# Hosts considered "same process / same machine" for the trust model.
-# `testclient` is Starlette/Veloce's in-process shim — safe to include here
-# because `request.client.host` is the socket peer, not a resolvable hostname,
-# so a real remote client cannot set it to the literal string "testclient".
-_LOOPBACK_HOSTS: Final[frozenset[str]] = LOOPBACK_HOSTS
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
-_XFF_HEADER: Final[str] = "x-forwarded-for"
-# Headers a reverse proxy adds. Direct loopback callers never send them, so their presence
-# without a configured proxy means the real peer is unknown and must be treated as remote.
-_FORWARDED_HEADERS: Final[tuple[str, ...]] = ("x-forwarded-for", "forwarded", "x-real-ip")
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 
@@ -124,66 +115,7 @@ def _is_cross_origin_csrf(request: Request) -> bool:
 
 def _is_loopback_client(request: Request) -> bool:
     """Detect requests from the same host as the server."""
-    return is_loopback_peer(request.client, request.headers, policy=request_policy(request))
-
-
-def _is_loopback_ip(value: str) -> bool:
-    try:
-        return ipaddress.ip_address(value.strip("[]")).is_loopback
-    except ValueError:
-        return False
-
-
-def is_loopback_peer(
-    client: object | None, headers: Mapping[str, str], *, policy: TrustPolicy
-) -> bool:
-    """Shared loopback decision for HTTP requests and WebSocket upgrades.
-
-    Trust decisions:
-    - ``client is None`` is trusted ONLY when the ASGI scope type suggests
-      a genuinely in-process shim (Starlette TestClient host = "testclient").
-      Any other None (unusual proxy, custom transport) is treated as REMOTE
-      so the API-key gate still applies — never blank-check the caller.
-    - Behind a reverse proxy on the same box (nginx / Caddy / Traefik) the
-      socket peer is always 127.0.0.1, which would falsely mark every remote
-      request as loopback. Opt-in via ``policy`` (trust_proxy_headers) so the
-      middleware honours the RIGHT-most X-Forwarded-For entry — the value our
-      immediate trusted proxy appended — as the true client IP. The left-most
-      entry is attacker-controlled (any client can send X-Forwarded-For:
-      127.0.0.1 before hitting the proxy), so trusting it would bypass the
-      whole gate.
-    """
-    if client is None:
-        # No socket peer info at all — most commonly a Starlette/Veloce
-        # TestClient (in-process shim, Host header set to "testclient") but
-        # potentially a misconfigured custom ASGI transport. Trust ONLY the
-        # in-process test shim; anything else is treated as remote so the
-        # API-key gate still fires — never blank-check a None-client caller.
-        host_hdr = (headers.get("host") or "").split(":")[0].lower()
-        return host_hdr == "testclient"
-    host = getattr(client, "host", "") or ""
-    forwarded = any(headers.get(name) for name in _FORWARDED_HEADERS)
-    # Forwarded headers count only from a declared proxy peer, or (same-box flag) a loopback peer.
-    trusted = policy.may_forward(host)
-    if forwarded and not trusted:
-        # A proxy is in front of us but was not declared: the true client is unknown, so it
-        # cannot be called local.
-        return False
-    if trusted:
-        xff = headers.get(_XFF_HEADER, "")
-        if forwarded and not xff:
-            return False  # a proxy we cannot read the client address from
-        if xff:
-            # X-Forwarded-For: <client>, <proxy1>, ..., <proxyN>
-            # Every proxy in the chain APPENDS the peer it saw. The right-most
-            # entry is what our immediate proxy observed — the only value in
-            # the header we can trust. The left-most entry is whatever the
-            # original client sent, which is attacker-controlled.
-            real = xff.rsplit(",", 1)[-1].strip()
-            # A header value is text anyone upstream wrote: only a loopback IP literal counts,
-            # never a name such as "localhost" or the test client's "testclient".
-            return _is_loopback_ip(real)
-    return host in _LOOPBACK_HOSTS
+    return request_policy(request).is_local(request.client, request.headers)
 
 
 def _extract_token(request: Request) -> str | None:
@@ -199,7 +131,6 @@ def _extract_token(request: Request) -> str | None:
 
 async def _dashboard_session_actor(request: Request) -> Actor | None:
     """The owner, when the request carries a valid Settings session cookie; otherwise None."""
-    from notesmcp.security.middleware import has_valid_session
 
     if not await has_valid_session(request):
         return None
@@ -213,7 +144,6 @@ _AGENTS_NEED_SIGN_IN: Final = (
 
 
 async def _agents_present(request: Request) -> bool:
-    from notesmcp.security.middleware import agents_present
 
     return await agents_present(request)
 
@@ -361,7 +291,6 @@ async def rate_limit_key(request: Request) -> str | None:
     Relies on Veloce running ``@app.middleware("http")`` functions (the gate) before
     ``Middleware`` classes (the limiter).
     """
-    from notesmcp.security.middleware import client_address
 
     prefix = getattr(request.state, "api_key_prefix", None)
     if prefix:
@@ -389,4 +318,4 @@ async def _session_bucket(request: Request) -> str | None:
     return "session:" + hashlib.sha256(cookie.encode("utf-8")).hexdigest()[:24]
 
 
-__all__ = ["build_api_key_gate", "is_gated_path", "is_loopback_peer", "rate_limit_key"]
+__all__ = ["build_api_key_gate", "is_gated_path", "rate_limit_key"]

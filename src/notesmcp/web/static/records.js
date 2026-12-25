@@ -32,7 +32,6 @@
   // The top-level field an error belongs to ("contacts[2]" and "address.city" belong to their field).
   function errorField(e) { return String(e.path).split(/[.\[]/)[0]; }
   function empty(msg) { body.innerHTML = '<div class="empty">' + msg + "</div>"; }
-  function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
   function fieldOf(def, name) { return (def.fields || []).filter(function (f) { return f.name === name; })[0]; }
   function isRef(f) { return !!f && (f.kind === "reference" || (f.kind === "list" && f.item && f.item.kind === "reference")); }
   function refTarget(f) { return f.kind === "reference" ? f.target_type : f.item.target_type; }
@@ -160,7 +159,7 @@
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(midSentence(def.name)) + '" aria-label="Search records" autocomplete="off">' +
         '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
       $("rec-q").value = tab.view.q;
-      $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
+      $("rec-q").addEventListener("input", NM.debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
       body.insertAdjacentHTML("beforebegin", '<div class="tabs ink u-mb-8" role="tablist" aria-label="Saved views" id="rec-views" hidden></div><div id="rec-tools" class="rec-tools hstack wrap"></div>');
       paintTools();
@@ -405,12 +404,9 @@
     syncViews();
     if (boardField()) { loadBoard(mine); return; }
     // The old rows stay where they are, dimmed, until the answer swaps them in one pass.
-    body.classList.add("is-searching"); body.setAttribute("aria-busy", "true");
-    var settle = function () { if (mine === tab.seq) { body.classList.remove("is-searching"); body.setAttribute("aria-busy", "false"); } };
     // Which rows break a rule rides along only when the type has any.
-    NM.server.records.find(Object.assign(rowsQuery(reset), { fit: true }, tab.def.violations ? { include: ["violations"] } : {})).then(function (r) {
+    NM.dimWhile(body, NM.server.records.find(Object.assign(rowsQuery(reset), { fit: true }, tab.def.violations ? { include: ["violations"] } : {}))).then(function (r) {
       if (mine !== tab.seq) return;
-      settle();
       tab.broken = Object.assign(reset ? {} : tab.broken || {}, r.violations || {});
       tab.rows = reset ? r.items : tab.rows.concat(r.items);
       tab.next = r.next_cursor;
@@ -421,7 +417,6 @@
       paintBulk();
     }).catch(function (e) {
       if (mine !== tab.seq) return;
-      settle();
       rowsFailed(e);
     });
   }
@@ -895,7 +890,7 @@
     }
   });
 
-  dlg.addEventListener("input", debounce(function (e) { var input = e.target.closest && e.target.closest("[data-ref]"); if (input) refSearch(input); }, 150));
+  dlg.addEventListener("input", NM.debounce(function (e) { var input = e.target.closest && e.target.closest("[data-ref]"); if (input) refSearch(input); }, 150));
   dlg.addEventListener("submit", function (e) { e.preventDefault(); if (e.target.id === "record-form") saveForm(); });
   dlg.addEventListener("click", function (e) {
     var t = e.target, opt = t.closest("[data-ref-option]"), rm = t.closest("[data-ref-remove]");
@@ -945,7 +940,7 @@
     if (!host || !def) return;
     var shown = hist.items.filter(function (c) { return hist.who === "all" || histKind(c) === hist.who; });
     host.innerHTML = shown.length ? shown.map(function (c) {
-      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(new Date(c.at).toLocaleString()) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
+      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(NM.day(c.at) + " " + NM.clockIn(new Date(c.at))) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
     }).join("") : '<p class="muted">' + (hist.items.length ? "Nothing from " + hist.who + "." : "No changes recorded.") + "</p>";
     $("rec-hist-more").hidden = !hist.next;
   }
@@ -956,7 +951,7 @@
   function subLine(page) {
     var last = hist.items[0], who = last && NM.actorName(last);
     return '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "") +
-      (last ? ' · <span title="' + esc(new Date(last.at).toLocaleString()) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
+      (last ? ' · <span title="' + esc(NM.day(last.at) + " " + NM.clockIn(new Date(last.at))) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
   }
   function loadHistory(page, cursor) {
     return NM.server.records.history(recordId, 50, cursor).then(function (h) {

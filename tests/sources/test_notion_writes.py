@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import ValidationError
 from notesmcp.sources.notion.source import NotionSource
 from tests.databases import make_cache
 from tests.providers._context import source_context
@@ -100,14 +100,13 @@ async def test_set_due_none_clears_date_property(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_http_400_raises_adapter_error(cache: UnifiedCache) -> None:
+async def test_http_400_is_a_validation_error(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     with respx.mock(base_url="https://api.notion.com") as mock:
         _ok_db_probe(mock)
         mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json={}))
-        with pytest.raises(AdapterError) as ei:
+        with pytest.raises(ValidationError):
             await src.mark_done(external_id=_PAGE_ID, external_url=None)
-    assert ei.value.backend == "notion"
 
 
 @pytest.mark.asyncio
@@ -123,9 +122,8 @@ async def test_set_body_400_hints_missing_body_property(cache: UnifiedCache) -> 
     with respx.mock(base_url="https://api.notion.com") as mock:
         _ok_db_probe(mock)
         mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json=notion_error))
-        with pytest.raises(AdapterError) as ei:
+        with pytest.raises(ValidationError) as ei:
             await src.set_body(external_id=_PAGE_ID, external_url=None, body="hi")
-    assert ei.value.backend == "notion"
     msg = str(ei.value)
     assert "Body" in msg
     assert "missing" in msg.lower() or "add it" in msg.lower()
@@ -259,7 +257,7 @@ async def test_a_validation_error_that_does_not_name_the_property_keeps_notions_
     with respx.mock(base_url="https://api.notion.com") as mock:
         _ok_db_probe(mock)
         mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json=too_long))
-        with pytest.raises(AdapterError, match="is too long") as ei:
+        with pytest.raises(ValidationError, match="is too long") as ei:
             await src.set_body(external_id=_PAGE_ID, external_url=None, body="hi")
     assert "missing" not in str(ei.value)
 

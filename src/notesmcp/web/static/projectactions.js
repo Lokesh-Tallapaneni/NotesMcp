@@ -79,8 +79,7 @@
     },
     /* ``projects`` are the active ones; a project never moves into itself or one of its own sub-projects. */
     move: function (p, projects, page) {
-      var inside = function (q) { for (var at = q; at; at = projects.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
-      ask({ title: "Move " + p.name, go: "Move", focus: "pm-parent", page: page, body: intoField("Into", projects.filter(function (q) { return !inside(q); }), p.parent_id || ""), act: function () {
+      ask({ title: "Move " + p.name, go: "Move", focus: "pm-parent", page: page, body: intoField("Into", NM.projectMoveTargets(projects, p.id), p.parent_id || ""), act: function () {
         var to = $("pm-parent"), value = to.value || null, into = to.selectedOptions[0].textContent;
         if (value === (p.parent_id || null)) return Promise.resolve(null);
         return NM.server.projects.update(p.id, { parent_id: value }).then(function () { return value ? "Moved into " + into : "Moved to the top level"; });

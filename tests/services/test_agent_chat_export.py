@@ -13,6 +13,7 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.clock import LocalDay
 from notesmcp.services import agent_chat_export
+from tests.aggregators import agg_for
 from tests.databases import make_cache
 
 LOCAL = messaging.LOOPBACK_PREFIX
@@ -52,6 +53,6 @@ async def test_a_long_chat_loads_only_the_posts_it_keeps(
     posts, older = await agent_chat_export._posts(cache, chat_id)
     assert (sum(loaded), older) == (3, 4)
     assert [p.body for p in posts] == ["note 4", "note 5", "note 6"]
-    text = (await agent_chat_export.export_chat(cache, chat_id, local_day=LocalDay())).text
+    text = (await agent_chat_export.export_chat(agg_for(cache), chat_id, local_day=LocalDay())).text
     assert "_The 4 oldest messages are not included._" in text
     assert [f"note {n}" in text for n in range(7)] == [False] * 4 + [True] * 3

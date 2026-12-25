@@ -24,7 +24,7 @@ import httpx
 
 from notesmcp.config import Settings
 from notesmcp.desktop.instance import running_port
-from notesmcp.security.startup import is_loopback_host
+from notesmcp.security.trust import is_loopback_host
 
 logger = logging.getLogger(__name__)
 

@@ -20,6 +20,7 @@ from notesmcp.core.errors import ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.paths import attachment_file_url
 from notesmcp.services._shared import require_item
+from notesmcp.services.pagination import Page, clip_limit, paged_window, query_fingerprint
 
 MAX_ATTACHMENT_BYTES: Final[int] = limits.MAX_ATTACHMENT_BYTES
 _MAX_NAME_LEN: Final[int] = 120
@@ -174,3 +175,12 @@ async def remove(agg: AggregatorService, attachment_id: str) -> None:
     if row["stored_name"]:
         path = attachments_dir(agg) / str(row["stored_name"])
         await asyncio.to_thread(path.unlink, missing_ok=True)
+
+
+async def page_for_item(
+    agg: AggregatorService, item_id: str, *, limit: int, cursor: str | None
+) -> Page[AttachmentView]:
+    """The files attached to an item, a page at a time."""
+    size = clip_limit(limit)  # a bad limit is refused before the item is looked up
+    found = await list_for_item(agg, item_id)
+    return paged_window(found, cursor, size, query_fingerprint("attachments", item_id))

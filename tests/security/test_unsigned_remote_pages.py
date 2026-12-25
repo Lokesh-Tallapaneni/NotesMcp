@@ -14,7 +14,7 @@ from veloce import TestClient
 
 from notesmcp.security import api_key_middleware as akmw
 from notesmcp.security import api_keys as ak
-from notesmcp.security import middleware as mw
+from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -26,7 +26,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, *, remote: bool) -> TestClient:
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", PASSPHRASE)
     monkeypatch.delenv("NOTESMCP_REQUIRE_AUTH", raising=False)
     if remote:
-        monkeypatch.setattr(mw, "is_loopback_peer", lambda _client, _headers, **_: False)
+        monkeypatch.setattr(TrustPolicy, "is_local", lambda _self, _client, _headers: False)
         monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
     svc = asyncio.run(_build_aggregator())
     asyncio.run(ak.mint(svc.cache, label="existing", scope="write"))

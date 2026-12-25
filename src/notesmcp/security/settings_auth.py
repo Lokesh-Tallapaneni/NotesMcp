@@ -9,18 +9,17 @@ from urllib.parse import quote
 from veloce import Middleware, RedirectResponse, Request, Response
 
 from notesmcp.core.paths import API_PREFIX
-from notesmcp.security.api_key_middleware import _FORWARDED_HEADERS
 from notesmcp.security.errors import error_response
-from notesmcp.security.middleware import (
-    _settings_store,
-    client_ip,
+from notesmcp.security.middleware import client_ip
+from notesmcp.security.request_context import (
     has_valid_session,
     peer_host,
     resolve_master_key,
+    settings_store,
 )
 from notesmcp.security.scope import current_actor
 from notesmcp.security.session import COOKIE_NAME, CSRF_FIELD, CSRF_HEADER, csrf_token, verify_csrf
-from notesmcp.security.trust import LOOPBACK_HOSTS, request_policy
+from notesmcp.security.trust import request_policy
 
 # Failed sign-ins from a non-loopback address back off exponentially per address (in-process
 # state, matching the single-process deployment); a successful sign-in clears the counter.
@@ -40,7 +39,7 @@ async def login_client_ip(request: Request) -> str:
     or the Access control toggle), so behind a proxy each visitor has their own counter instead
     of all sharing the proxy's address.
     """
-    store = _settings_store(request)
+    store = settings_store(request)
     trust_proxy = bool(store is not None and (await store.snapshot()).trust_proxy_headers)
     return client_ip(request, trust_proxy=trust_proxy)
 
@@ -51,10 +50,7 @@ def login_is_loopback(request: Request) -> bool:
     A request a proxy forwarded is never exempt, even when the proxy sits on this machine or sent
     no client address: its real sender is somebody else. No peer at all is not exempt either.
     """
-    peer = peer_host(request)
-    if peer not in LOOPBACK_HOSTS or request_policy(request).may_forward(peer):
-        return False
-    return not any(request.headers.get(name) for name in _FORWARDED_HEADERS)
+    return request_policy(request).is_unproxied_local(peer_host(request), request.headers)
 
 
 def login_retry_after(ip: str, now: float) -> float:

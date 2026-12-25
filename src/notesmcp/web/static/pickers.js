@@ -2,7 +2,20 @@
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
+
+  /* The projects ``id`` may move into: not itself, nor any project inside it (Projects list and project page). */
+  NM.projectMoveTargets = function (projects, id) {
+    var byId = {};
+    projects.forEach(function (q) { byId[q.id] = q; });
+    return projects.filter(function (q) {
+      for (var at = q; at; at = byId[at.parent_id]) { if (at.id === id) return false; }
+      return true;
+    });
+  };
   var MONTHS = NM.MONTHS, DAYS = NM.DAYS;
+
+  /* A calendar day key as "25 Dec", read from its parts: never an instant, so no zone can move it. */
+  NM.shortDayOfKey = function (key) { return parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1]; };
 
   /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
   NM.atInZone = function (key, hour, minute) {
@@ -68,24 +81,49 @@
     document.addEventListener("keydown", keys, true);
     return stop;
   };
+  /* A popup menu of choices, placed and keyed by NM.popover (every menu goes through here). Items are
+     [key, label, detail] arrays or {key, label, html, detail, hint, checked}: ``html`` replaces the escaped
+     label, ``hint`` is a key shown as <kbd>, and ``checked`` makes the menu a radio group that opens on the
+     checked choice; null draws a separator. opts: label (for screen readers), items, onPick(key), align
+     "left" or "right" under the anchor, or at(menu) to place it; head (a line above the items) and
+     headClass; id (an open menu with that id is replaced), className, restoreFocus (focus goes back to the
+     anchor after a pick unless false), onClose (dismissed). Returns ``stop(restoreFocus)``. */
+  NM.menu = function (anchor, opts) {
+    if (opts.id) { var old = document.getElementById(opts.id); if (old) old.remove(); }
+    var list = opts.items.map(function (it) { return it === null || !Array.isArray(it) ? it : { key: it[0], label: it[1], detail: it[2] }; });
+    var radio = list.some(function (it) { return it && "checked" in it; });
+    var menu = document.createElement("div");
+    if (opts.id) menu.id = opts.id;
+    menu.className = "menu" + (opts.className ? " " + opts.className : "");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", opts.label);
+    menu.innerHTML = (opts.head ? '<div class="' + (opts.headClass || "menu-head") + '">' + NM.esc(opts.head) + "</div>" : "") + list.map(function (it, i) {
+      if (!it) return '<div class="menu-sep"></div>';
+      return '<button type="button" role="' + (radio ? "menuitemradio" : "menuitem") + '"' + (radio ? ' aria-checked="' + !!it.checked + '"' : "") + ' class="menu-item" data-menu-i="' + i + '" data-key="' + NM.esc(String(it.key)) + '"><span>' + (it.html || NM.esc(it.label)) + "</span>" +
+        (it.detail ? '<span class="meta">' + NM.esc(it.detail) + "</span>" : "") + (it.hint ? "<kbd>" + NM.esc(it.hint) + "</kbd>" : "") + "</button>";
+    }).join("");
+    var box = anchor.getBoundingClientRect();
+    var at = opts.at || function (m) { return { left: opts.align === "right" ? box.right - m.offsetWidth : box.left, top: box.bottom + 4 }; };
+    var stop = NM.popover(menu, { anchor: anchor, at: at, onClose: opts.onClose });
+    var checked = radio && menu.querySelector('[aria-checked="true"]');
+    if (checked) checked.focus();
+    menu.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-menu-i]");
+      if (!b) return;
+      stop(opts.restoreFocus !== false);
+      opts.onPick(list[Number(b.getAttribute("data-menu-i"))].key);
+    });
+    return stop;
+  };
   /* A row's "⋯" menu where its inline actions do not fit: each choice clicks the row's own (hidden) control
      named by ``data-<action>``, so the menu and the buttons share one handler. ``actions`` is [[action, label]]. */
   NM.rowMenu = function (anchor, label, actions) {
-    var old = document.getElementById("row-menu");
-    if (old) old.remove();
     // A card that is not a row (a webhook) marks itself with data-menu-row.
-    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head, [data-menu-row]");
-    menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
-    menu.innerHTML = actions.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
-    var box = anchor.getBoundingClientRect();
-    var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
-    menu.addEventListener("click", function (e) {
-      var pick = e.target.closest("[data-pick-action]");
-      if (!pick) return;
-      stop(false);
-      var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
+    var row = anchor.closest("tr, .row, .page-head, [data-menu-row]");
+    NM.menu(anchor, { id: "row-menu", label: label, items: actions, align: "right", restoreFocus: false, onPick: function (action) {
+      var control = row.querySelector("[data-" + action + "]");
       if (control) control.click();
-    });
+    } });
   };
   /* A star outline; .star-btn[aria-pressed=true] fills it. */
   NM.STAR_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.2l-3.9 2.2.9-4.3-3.3-3 4.4-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
@@ -109,31 +147,19 @@
   NM.pickSnooze = function (anchor, label) {
     label = label || "Snooze until";
     return new Promise(function (resolve) {
-      var old = document.getElementById("snooze-menu");
-      if (old) old.remove();
-      var menu = document.createElement("div");
-      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
-      menu.innerHTML = '<div class="menu-head">' + label + "</div>" + NM.snoozeChoices().map(function (c, i) {
-        return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
-      }).join("") + '<div class="menu-sep"></div><button type="button" role="menuitem" class="menu-item" data-snooze-pick><span>Pick a date…</span></button>';
       var choices = NM.snoozeChoices();
-      var stop = NM.popover(menu, {
-        anchor: anchor,
+      var items = choices.map(function (c, i) { return { key: i, label: c.label, detail: c.detail }; }).concat([null, { key: "pick", label: "Pick a date…" }]);
+      NM.menu(anchor, {
+        id: "snooze-menu", label: label, head: label, items: items,
         at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; },
-        onClose: function () { resolve(null); }
-      });
-      function done(v) { stop(true); resolve(v); }
-      menu.addEventListener("click", function (e) {
-        // Any other day is the shared date picker (typed words too), at 08:30 as Tomorrow and Next week are.
-        if (e.target.closest("[data-snooze-pick]")) {
-          stop(true);
+        onClose: function () { resolve(null); },
+        onPick: function (key) {
+          // Any other day is the shared date picker (typed words too), at 08:30 as Tomorrow and Next week are.
+          if (key !== "pick") { resolve({ until: choices[key].until }); return; }
           NM.pickDate(anchor, { label: label, clearable: false, min: NM.todayKey() }).then(function (c) {
             resolve(c && c.date ? { until: NM.atInZone(c.date, 8, 30) } : null);
           });
-          return;
-        }
-        var b = e.target.closest("button.menu-item");
-        if (b) done({ until: choices[parseInt(b.getAttribute("data-i"), 10)].until });
+        },
       });
     });
   };

@@ -9,9 +9,9 @@ from veloce import APIRouter, Body
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.models import BLOCKS, DEFAULT_LINK_TYPE, EdgeTypeName, LinkType
+from notesmcp.services import items as items_service
 from notesmcp.services import records
 from notesmcp.services.item_updates import expected_kwargs
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
@@ -157,12 +157,7 @@ async def list_links(
     cursor: str | None = None,
 ) -> LinksListResponse:
     """Links touching ``item_id``, outgoing then incoming, a page at a time."""
-    size = clip_limit(limit)
-    payload = await svc.list_links(item_id)
-    rows = [{**row, "direction": "outgoing"} for row in payload.get("outgoing", [])] + [
-        {**row, "direction": "incoming"} for row in payload.get("incoming", [])
-    ]
-    page = paged_window(rows, cursor, size, query_fingerprint("links", item_id))
+    page = await items_service.page_links(svc, item_id, limit=limit, cursor=cursor)
     return LinksListResponse.paged(page, items=[LinkedItemResponse(**row) for row in page.window])
 
 

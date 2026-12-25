@@ -5,13 +5,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import ClassVar, Protocol, cast
+from typing import Protocol, cast
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
+    AttachmentFetchFailed,
+    AttachmentsUnsupported,
     CredentialValidationError,
-    NotesMCPError,
+    InvalidAttachmentId,
+    NotConfiguredError,
     ValidationError,
 )
 from notesmcp.credentials.schema import CredentialSchema
@@ -19,36 +22,9 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, SourceKind, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
+from notesmcp.services.guards import require_source
 
 logger = logging.getLogger(__name__)
-
-
-class InvalidAttachmentId(NotesMCPError):
-    """The attachment id is not one the provider issues."""
-
-    code: ClassVar[str] = "invalid_attachment_id"
-    status: ClassVar[int] = 400
-
-
-class AttachmentsUnsupported(NotesMCPError):
-    """The provider has no attachments to fetch."""
-
-    code: ClassVar[str] = "attachments_unsupported"
-    status: ClassVar[int] = 501
-
-
-class AttachmentSourceUnconfigured(NotesMCPError):
-    """The provider whose attachment was asked for is not configured."""
-
-    code: ClassVar[str] = "source_not_configured"
-    status: ClassVar[int] = 409
-
-
-class AttachmentFetchFailed(NotesMCPError):
-    """The provider refused or failed the attachment download."""
-
-    code: ClassVar[str] = "attachment_fetch_failed"
-    status: ClassVar[int] = 502
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +229,8 @@ async def fetch_attachment(
     in ``<img>``, so well-known image magic bytes are sniffed. SVG is deliberately not sniffed:
     same-origin SVG with inline script is an XSS vector for anyone who can write a remote item.
     """
-    agg.require_source(name)
+    # A name no provider has is unknown_source, as in the list filters.
+    require_source(agg, name, enabled=True)
     if not lookup.has_capability(name, Capability.FETCH_ATTACHMENT):
         raise AttachmentsUnsupported(f"{name} has no attachments to fetch")
     checker = cast(AttachmentIdChecker, lookup.load_source_class(name))
@@ -261,7 +238,7 @@ async def fetch_attachment(
     if reason is not None:
         raise InvalidAttachmentId(reason)
     if not agg.is_configured(name):
-        raise AttachmentSourceUnconfigured(f"{name} source not configured")
+        raise NotConfiguredError(name)
     source = cast(AttachmentFetcher, agg.get_source(name))
     try:
         content, _ = await source.fetch_attachment(attachment_id)

@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.services._agent_reads import (
+    member_names_of_chats,
+    require_group,
+    require_managed_agent,
+)
 from notesmcp.services.agent_chat_access import (
     Agents,
     MemberView,
@@ -14,18 +19,12 @@ from notesmcp.services.agent_chat_access import (
     members_title,
     require_sees_chats,
 )
-from notesmcp.services.agent_chats import (
-    NEW_CONVERSATION,
-    ChatRef,
-    is_later_direct,
-    member_names_of_chats,
-)
-from notesmcp.services.agent_conversations import require_group
-from notesmcp.services.agent_sessions import require_managed_agent
+from notesmcp.services.agent_chats import NEW_CONVERSATION, ChatRef, is_later_direct
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredChat
     from notesmcp.cache.unified import UnifiedCache
 
@@ -108,10 +107,11 @@ def _hit_title(
 
 
 async def search_posts(
-    cache: UnifiedCache, text: str, *, chat_id: str | None = None, within: str | None = None
+    agg: AggregatorService, text: str, *, chat_id: str | None = None, within: str | None = None
 ) -> list[SearchHit]:
     """Posts that contain ``text``, newest first: in every chat, in ``chat_id``, or ``within``
     one tab or one agent's or group's conversations."""
+    cache = agg.cache
     require_sees_chats()
     text = " ".join(text.split())
     if len(text) < SEARCH_MIN:

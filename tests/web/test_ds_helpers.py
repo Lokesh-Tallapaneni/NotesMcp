@@ -1746,8 +1746,8 @@ def test_every_popover_shares_one_dismissal() -> None:
     """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
-    # Snooze, the date picker and the shared row "⋯" menu.
-    assert pickers.count("NM.popover(") == 3
+    # NM.menu (every menu, snooze and the row "⋯" menu included) and the date picker.
+    assert pickers.count("NM.popover(") == 2
     # The filter popover lives with the table controls and goes through NM.popover too.
     tables = (DS.parent / "tables.js").read_text(encoding="utf-8")
     assert "mousedown" not in tables and tables.count("NM.popover(") == 1
@@ -1760,9 +1760,11 @@ def test_a_credential_save_names_the_values_it_removed() -> None:
 
 
 def test_settings_offers_remove_for_a_saved_optional_value_and_sends_clear() -> None:
+    form = (DS.parent / "sourceactions.js").read_text(encoding="utf-8")
+    assert '!f.required && f.state === "saved"' in form and "data-clear=" in form
     js = (DS.parent / "settings.js").read_text(encoding="utf-8")
-    assert '!f.required && f.state === "saved"' in js and "data-clear=" in js
-    assert "S.connectSource(name, values, clear)" in js
+    assert "NM.sourceForm.fieldsHtml(s)" in js and "sent.missing" in js
+    assert "S.connectSource(name, sent.values, sent.clear)" in js
     api = (DS.parent / "api.js").read_text(encoding="utf-8")
     assert "{ values: values, clear: clear }" in api
 
@@ -2187,3 +2189,18 @@ def test_a_preview_names_the_site_not_the_whole_address() -> None:
     assert (
         run_ds(f"NM.plainPreview({json.dumps(text)})") == "See tracker.example.com and a.test. Plan"
     )
+
+
+def test_a_date_key_reads_as_its_own_day_in_a_zone_west_of_utc() -> None:
+    """A burn-up point's date key was read as a UTC instant and shown in the server zone, so a
+    server west of UTC labelled every week a day early (code review of phase 2)."""
+    west = {"source-catalog": source_catalog_json(), "server-zone": "America/New_York"}
+    old = run_ds(
+        'new Date("2026-12-25").toLocaleDateString("en-GB", '
+        '{ day: "numeric", month: "short", timeZone: NM.zoneId() })',
+        meta=west,
+    )
+    assert old == "24 Dec"  # the bug, shown for what it was
+    assert run_ds('NM.shortDayOfKey("2026-12-25")', meta=west, extra=("pickers.js",)) == "25 Dec"
+    project = (DS.parent / "project.js").read_text(encoding="utf-8")
+    assert "NM.shortDayOfKey(p.at)" in project and "new Date(p.at)" not in project

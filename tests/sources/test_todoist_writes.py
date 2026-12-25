@@ -96,14 +96,13 @@ async def test_set_due_clear_uses_null_not_nl(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_http_400_raises_adapter_error(cache: UnifiedCache) -> None:
+async def test_http_400_is_a_validation_error(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         _ok_probe(mock)
         mock.post("/api/v1/tasks/task-42/close").mock(return_value=Response(400))
-        with pytest.raises(AdapterError) as ei:
+        with pytest.raises(ValidationError):
             await src.mark_done(external_id="task-42", external_url=None)
-    assert ei.value.backend == "todoist"
 
 
 _RECURRING_DUE = {
