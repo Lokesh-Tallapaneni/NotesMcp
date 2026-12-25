@@ -84,5 +84,25 @@
     return null;
   }
 
-  NM.recordValues = { cell: cell, kindCell: kindCell, kindClass: kindClass, moneyText: moneyText, whenInput: whenInput };
+  /* Redrawing a table's rows would drop the keyboard to the page. Called before the redraw, it answers what
+     to call after it: focus goes back to the same control, or after a batch action (its bar is gone) to the
+     row now at ``nth``. */
+  function keepFocus(body, dlg, nth) {
+    var at = document.activeElement, row = at && at.closest("tr[data-id]"), sort = at && at.getAttribute("data-sort");
+    var inside = !!at && body.contains(at);
+    return function place() {
+      // A dialog on its way out hands the focus back only once it has closed.
+      if (dlg.open) { dlg.addEventListener("close", function () { requestAnimationFrame(place); }, { once: true }); return; }
+      if (document.activeElement !== document.body && document.activeElement !== at && document.activeElement.offsetParent) return;
+      var rows = body.querySelectorAll("tr[data-id]"), to = null;
+      if (inside && sort) to = body.querySelector('[data-sort="' + sort + '"]');
+      else if (inside && row) {
+        var same = body.querySelector('tr[data-id="' + row.getAttribute("data-id") + '"]');
+        to = same && same.querySelector(at.matches("[data-pick]") ? "[data-pick]" : "a");
+      } else if (typeof nth === "number" && rows.length) to = rows[Math.min(nth, rows.length - 1)].querySelector("a");
+      if (to) to.focus({ preventScroll: true });
+    };
+  }
+
+  NM.recordValues = { cell: cell, kindCell: kindCell, kindClass: kindClass, moneyText: moneyText, whenInput: whenInput, keepFocus: keepFocus };
 })();

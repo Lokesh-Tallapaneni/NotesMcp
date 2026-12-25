@@ -428,6 +428,52 @@
     });
   })();
 
+  /* Asks before something that is hard to take back: {title, body, ok, cancel}. Answers true for the ok
+     button and false for Cancel or Escape. It opens over another dialog, which stays as it was. */
+  NM.confirm = function (ask) {
+    return new Promise(function (resolve) {
+      var dlg = document.createElement("dialog"), yes = false;
+      dlg.id = "confirm-dialog";
+      dlg.className = "panel dialog-box";
+      dlg.setAttribute("aria-labelledby", "confirm-title");
+      dlg.style.setProperty("--dialog-w", "440px");
+      dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="confirm-title">' + NM.esc(ask.title) + "</h2>" + (ask.body ? '<p class="meta u-my-8-12">' + NM.esc(ask.body) + "</p>" : "") +
+        '<div class="dialog-actions"><button type="button" class="btn" id="confirm-cancel">' + NM.esc(ask.cancel || "Cancel") + '</button><button type="button" class="btn danger" id="confirm-ok">' + NM.esc(ask.ok) + "</button></div>";
+      dlg.addEventListener("click", function (e) {
+        if (e.target.id === "confirm-ok") yes = true;
+        if (yes || e.target.id === "confirm-cancel") dlg.close();
+      });
+      dlg.addEventListener("close", function () { dlg.remove(); resolve(yes); });
+      document.body.appendChild(dlg);
+      dlg.showModal();
+      dlg.querySelector("#confirm-cancel").focus();
+    });
+  };
+
+  /* A form in a dialog that holds typed values asks before Escape or a phone's back gesture closes it.
+     Answers the function its Cancel button calls; left() runs once the dialog may close. */
+  NM.askBeforeLeaving = function (dlg, dirty, left) {
+    var leave = function () {
+      var done = function () { if (left) left(); dlg.close(); };
+      if (!dirty()) { done(); return; }
+      NM.confirm({ title: "Discard your changes?", body: "What you changed here has not been saved.", ok: "Discard", cancel: "Keep editing" }).then(function (yes) { if (yes) done(); });
+    };
+    dlg.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || e.defaultPrevented || !dirty()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      leave();
+    });
+    // On window, so it runs before the shared exit that would close the dialog.
+    window.addEventListener("cancel", function (e) {
+      if (e.target !== dlg || !dirty()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      leave();
+    }, true);
+    return leave;
+  };
+
   /* Every <dialog> leaves with a short exit instead of vanishing, through the one place they all call:
      close(). Escape takes the same path. A dialog marked data-instant (the command palette, used many
      times a day) opens and closes at once. A timer finishes the close if the animation event never fires,

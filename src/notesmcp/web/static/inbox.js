@@ -206,6 +206,16 @@
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");
     if (grp) {
       var keepIt = grp.hasAttribute("data-keep-group");
+      if (!keepIt && !grp.hasAttribute("data-confirmed")) {
+        var many = grp.getAttribute("data-undo-group").split(",").length + " changes";
+        NM.confirm({ title: "Revert " + many + "?", body: "Each item goes back to how it was before these changes.", ok: "Revert " + many }).then(function (yes) {
+          if (!yes) return;
+          grp.setAttribute("data-confirmed", "");
+          grp.click();
+          grp.removeAttribute("data-confirmed");
+        });
+        return;
+      }
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
       grp.disabled = true;
       var lastRow = host.querySelector('[data-change="' + ids2[ids2.length - 1] + '"]');

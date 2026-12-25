@@ -38,6 +38,12 @@
     if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (x) { return x.trim() !== ""; }); });
   }
+  // The name a typed one is stored under: "Renewal date" is renewal_date. One with nothing to convert stays
+  // as typed, for the server to refuse by name.
+  function storedName(text) {
+    var name = text.trim();
+    return /^[a-z][a-z0-9_]*$/.test(name) || !/[a-z0-9]/i.test(name) ? name : fieldName(name, []);
+  }
   function fieldName(header, taken) {
     var base = header.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "field";
     if (!/^[a-z]/.test(base)) base = "f_" + base;
@@ -73,7 +79,9 @@
   NM.recordSchema = function (ctx) {
     var $ = function (id) { return document.getElementById(id); };
     var human = ctx.human, body = ctx.body;
-    var schema = { def: null, typeId: "", types: [] };
+    // saved: the definition as the form showed it when it last matched the server.
+    var schema = { def: null, typeId: "", types: [], saved: null };
+    NM.unsaved = function () { return schema.saved !== null && !!$("schema-form") && JSON.stringify(definition()) !== schema.saved; };
 
     // A type being created can point at itself, so its typed name is offered too.
     function referenceTargets() {
@@ -101,7 +109,9 @@
     }
     function rowHtml(f, def) {
       def = def || schema.def;
-      return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
+      // data-was: the name this row's values are stored under, so a new name is a rename.
+      var was = schema.typeId && f.name ? ' data-was="' + esc(f.name) + '"' : "";
+      return '<tr data-field-row' + was + ' data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"><span class="meta" data-stored-as role="status"></span></td><td><select class="field" name="kind" aria-label="Kind">' +
         KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === f.kind ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select></td>" +
         tick("required", "Required", f.required, true) +
         tick("summary", "In lists", (def.summary_fields || []).indexOf(f.name) >= 0, fitsList(f)) +
@@ -115,7 +125,7 @@
     function baseField(tr) {
       var orig = JSON.parse(tr.getAttribute("data-orig")), q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
       var kind = q("kind").value, f = kind === orig.kind ? orig : { kind: kind };
-      f.name = q("name").value.trim();
+      f.name = storedName(q("name").value);
       if (q("required").checked) f.required = true; else delete f.required;
       return f;
     }
@@ -135,7 +145,19 @@
     // The ticked rows, in the table's order, are the list and key fields.
     function ticked(name) {
       return [].filter.call(document.querySelectorAll("[data-field-row]"), function (tr) { return tr.querySelector('[name="' + name + '"]').checked; })
-        .map(function (tr) { return tr.querySelector('[name="name"]').value.trim(); }).filter(Boolean);
+        .map(function (tr) { return storedName(tr.querySelector('[name="name"]').value); }).filter(Boolean);
+    }
+    function renames() {
+      var out = {};
+      [].forEach.call(document.querySelectorAll("[data-field-row][data-was]"), function (tr) {
+        var was = tr.getAttribute("data-was"), now = storedName(tr.querySelector('[name="name"]').value);
+        if (now && now !== was) out[was] = now;
+      });
+      return out;
+    }
+    function sayStoredAs(tr) {
+      var text = tr.querySelector('[name="name"]').value.trim(), name = storedName(text);
+      tr.querySelector("[data-stored-as]").textContent = name && name !== text ? "Stored as " + name : "";
     }
     function definition() {
       return {
@@ -195,6 +217,7 @@
         '<p id="schema-msg" class="due-over" role="alert"></p><div class="hstack wrap"><button type="submit" class="btn primary" id="schema-save">Save</button>' +
         (isNew ? "" : '<span class="grow"></span><button type="button" class="btn" id="schema-archive" aria-haspopup="dialog">Archive type…</button>') + "</div></form>" +
         (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');
+      schema.saved = JSON.stringify(definition());
       if (!isNew) loadHistory();
     }
     function loadHistory() {
@@ -203,26 +226,58 @@
       }).catch(ctx.fail);
     }
 
-    function save(confirmed) {
+    /* After a save each row stands for the field as stored; what was typed since then stays typed. */
+    function settleRows(rows, sent) {
+      rows.forEach(function (tr, i) {
+        var name = tr.querySelector('[name="name"]');
+        if (storedName(name.value) === sent.fields[i].name) name.value = sent.fields[i].name;
+        tr.setAttribute("data-was", sent.fields[i].name);
+        tr.setAttribute("data-orig", JSON.stringify(sent.fields[i]));
+        sayStoredAs(tr);
+      });
+      schema.saved = JSON.stringify(sent);
+    }
+    /* Before an edit that touches stored records: what to do with a removed field's values, and how many
+       records the new rules would break. */
+    function askApply(err) {
+      var removed = (err.details && err.details.removed) || [], broken = (err.details && err.details.affected) || 0;
+      var named = removed.map(function (r) { return human(r.field.replace(/\./g, " ")); }).join(", ");
+      var choice = function (value, label, on) { return '<label class="hstack u-mb-8"><input type="radio" name="removed_values" value="' + value + '"' + (on ? " checked" : "") + "><span>" + label + "</span></label>"; };
+      ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">' + (removed.length ? "Remove " + esc(named) + "?" : "Apply this change?") + "</h2>" +
+        (removed.length ? '<div role="radiogroup" aria-labelledby="removed-said" class="u-mb-12"><p class="meta u-my-8-12" id="removed-said">' + removed.map(function (r) { return ctx.plural(r.records, "record") + (r.records === 1 ? " has" : " have") + " a value in " + esc(human(r.field.replace(/\./g, " "))); }).join(", ") + ".</p>" +
+          choice("keep", "Keep the values hidden. They come back if you add a field with this name again.", true) + choice("delete", "Delete the values for good.", false) + "</div>" : "") +
+        (broken ? '<p class="meta u-my-8-12">' + (removed.length ? ctx.plural(broken, "record") + " will break the new rules and be listed as a problem." : esc(err.message)) + "</p>" : "") +
+        '<div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">' + (removed.length ? "Save change" : "Apply anyway") + "</button></div></form>";
+      ctx.dlg.showModal();
+    }
+
+    function save(confirmed, removedValues) {
       var button = $("schema-save");
       // One save at a time: a double click must not define the type twice.
       if (button.disabled) return;
       $("schema-msg").textContent = "";
-      var def = definition();
+      var def = definition(), rows = [].slice.call(document.querySelectorAll("[data-field-row]"));
       button.disabled = true;
-      var request = schema.typeId ? NM.server.records.editType(schema.typeId, def, confirmed) : NM.server.records.defineType(ctx.projectId, def);
+      var how = { confirm_breaking: !!confirmed, renames: renames(), expected_version: schema.def.version };
+      if (removedValues) how.removed_values = removedValues;
+      var request = schema.typeId ? NM.server.records.editType(schema.typeId, def, how) : NM.server.records.defineType(ctx.projectId, def);
       request.then(function () {
         NM.toast("Saved type: " + human(def.name));
-        if (!schema.typeId) { location.href = ctx.tableUrl(ctx.projectId, def.name); return; }
-        button.disabled = false;
-        return NM.server.records.type(ctx.projectId, def.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; ctx.sub.innerHTML = '<a href="' + ctx.tableUrl(ctx.projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
+        if (!schema.typeId) { schema.saved = null; location.href = ctx.tableUrl(ctx.projectId, def.name); return; }
+        settleRows(rows, def);
+        return NM.server.records.type(ctx.projectId, def.name).then(function (d) { button.disabled = false; if (document.activeElement === document.body) button.focus(); schema.def = d; $("schema-msg").textContent = ""; ctx.sub.innerHTML = '<a href="' + ctx.tableUrl(ctx.projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
       }).catch(function (err) {
+        // A disabled button drops the focus to the page; the keyboard goes back to where it was.
         button.disabled = false;
+        if (document.activeElement === document.body) button.focus();
         var errs = ctx.errorsOf(err);
         if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(ctx.say(e)); }).join("<br>"); return; }
         if (err.code === "confirm_required") {
-          ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
-          ctx.dlg.showModal();
+          askApply(err);
+          return;
+        }
+        if (err.code === "stale_write") {
+          $("schema-msg").innerHTML = 'This type changed somewhere else since you opened it, so nothing was saved. Your edits are still here: <a href="' + location.pathname + '" target="_blank" rel="noopener">open the latest version in a new tab</a> to compare.';
           return;
         }
         $("schema-msg").textContent = err.message || "Could not save.";
@@ -269,7 +324,12 @@
     }
 
     ctx.dlg.addEventListener("submit", function (e) {
-      if (e.target.id === "confirm-form") { e.preventDefault(); ctx.dlg.close(); save(true); }
+      if (e.target.id === "confirm-form") {
+        e.preventDefault();
+        var values = e.target.querySelector('[name="removed_values"]:checked');
+        ctx.dlg.close();
+        save(true, values ? values.value : null);
+      }
       else if (e.target.id === "archive-type-form") { e.preventDefault(); archive(); }
     });
     body.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); save(false); } });
@@ -297,7 +357,9 @@
     });
     body.addEventListener("input", function (e) {
       var tr = e.target.closest("[data-field-row]");
-      if (tr && e.target.name === "name") tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
+      if (!tr || e.target.name !== "name") return;
+      tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
+      sayStoredAs(tr);
     });
     body.addEventListener("change", function (e) {
       if (e.target.id === "schema-csv" && e.target.files[0]) { importCsv(e.target.files[0]); e.target.value = ""; return; }
