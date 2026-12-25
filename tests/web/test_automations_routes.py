@@ -39,7 +39,10 @@ def test_a_person_sets_up_a_channel_and_an_automation_and_turns_it_on(
               "channel_id": channel_id},
     )  # fmt: skip
     assert draft.status_code == 201 and draft.json()["enabled"] is False
-    on = c.patch(f"/api/v1/automations/{draft.json()['id']}", json={"enabled": True})
+    url = f"/api/v1/automations/{draft.json()['id']}"
+    # Turning on names the version reviewed.
+    assert c.patch(url, json={"enabled": True}).status_code == 422
+    on = c.patch(url, json={"enabled": True, "updated_at": draft.json()["updated_at"]})
     assert on.status_code == 200 and on.json()["enabled"] is True
     assert c.get(f"/api/v1/automations/{draft.json()['id']}/runs").json()["items"] == []
 

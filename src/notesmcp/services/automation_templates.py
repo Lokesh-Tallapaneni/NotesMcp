@@ -54,7 +54,8 @@ MAX_WIDTH: Final[int] = 1_000
 MAX_INT_BITS: Final[int] = 4_096
 SECRET_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _MARK: Final = re.compile(r"^[0-9a-f]{16}$")
-_PERCENT_SPEC: Final = re.compile(r"%[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
+# A ``%`` conversion, with its optional ``(name)`` mapping key before the flags and width.
+_PERCENT_SPEC: Final = re.compile(r"%(?:\([^)]*\))?[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
 _BRACE_SPEC: Final = re.compile(r"\{[^{}]*:([^{}]*)\}")
 _DIGITS: Final = re.compile(r"\d+")
 # Characters Telegram's MarkdownV2 needs escaped.
@@ -310,6 +311,12 @@ class _Sandbox(ImmutableSandboxedEnvironment):
     def unsafe_undefined(self, obj: Any, attribute: str) -> Any:
         # Loud, not an empty string: a blocked reach is a mistake the editor should name.
         raise SecurityError(f"{attribute!r} of a {type(obj).__name__} is not available here")
+
+    def getitem(self, obj: Any, argument: Any) -> Any:
+        # ``'x'['ljust']`` reaches a method by subscript: it gets the same guards as a dot.
+        if isinstance(obj, str) and isinstance(argument, str):
+            return self.getattr(obj, argument)
+        return super().getitem(obj, argument)
 
     def getattr(self, obj: Any, attribute: str) -> Any:
         if isinstance(obj, str):

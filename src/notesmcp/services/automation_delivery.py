@@ -22,7 +22,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -139,6 +139,9 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
     channel = await agg.cache.automations.get_channel(run.channel_id)
     if channel is None:
         return _own_failure("the channel was removed")
+    if "fold" not in stored and stored.get("channel") != channels.channel_digest(channel):
+        # Never the channel's secrets (maybe replaced) on a request it no longer makes.
+        return _own_failure("the channel's address or request changed after this was queued")
     try:
         if "fold" in stored:
             count, events = stored["fold"]["count"], stored["fold"]["events"]
@@ -147,6 +150,8 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
             stored = await channels.render_request(
                 agg, channel, channels.folded_context(agg, message, count)
             )
+        if channels.needs_tls(agg, channel, str(stored["url"])):
+            return _own_failure("the channel sends secrets over plain http; use an https address")
         values = await channels.secret_values(agg, channel)
         method, url, headers, body = channels.built_request(stored, values, sign=channel.sign)
     except NotesMCPError as exc:
@@ -156,17 +161,30 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
     result = await send_request(
         method, url, headers, body, allow_private=agg.settings.webhooks_allow_private
     )
-    return Outcome(result, channel_failed=True)
+    # A secret the receiver echoed back is never stored in the history.
+    clean = replace(result, excerpt=channels.scrubbed(result.excerpt, values) or "",
+                    failure=channels.scrubbed(result.failure, values))  # fmt: skip
+    return Outcome(clean, channel_failed=True)
 
 
-async def _send_due(agg: AggregatorService, due: list[StoredRun]) -> int:
+async def _still_on(agg: AggregatorService, run: StoredRun) -> bool:
+    store = agg.cache.automations
+    automation = await store.get_automation(run.automation_id)
+    channel = await store.get_channel(run.channel_id)
+    return bool(automation and automation.enabled and channel and channel.enabled)
+
+
+async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: float) -> int:
     slots = asyncio.Semaphore(_CONCURRENT_SENDS)
     store = agg.cache.automations
 
     async def one(run: StoredRun) -> tuple[bool, bool]:
         """Send ``run``: whether it was delivered, and whether its automation's later runs may go
-        now (not while it waits for a retry)."""
+        now (not while it waits for a retry). A run whose turn comes after the drain's deadline,
+        or whose automation or channel was turned off meanwhile, stays pending untouched."""
         async with slots:
+            if time.monotonic() > deadline or not await _still_on(agg, run):
+                return False, False
             outcome = await send_run(agg, run)
         result, now = outcome.result, agg.clock()
         retry = retry_at(run, now) if result.failure and outcome.channel_failed else None
@@ -217,7 +235,7 @@ async def deliver_due(agg: AggregatorService, now: datetime) -> int:
         due = await agg.cache.automations.list_due_runs(now, limit=SENDS_PER_RUN)
         if not due:
             return handled
-        handled += await _send_due(agg, due)
+        handled += await _send_due(agg, due, started + DRAIN_SECONDS)
         if time.monotonic() - started >= DRAIN_SECONDS:
             return handled
         now = agg.clock()

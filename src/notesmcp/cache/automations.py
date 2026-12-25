@@ -221,10 +221,14 @@ class AutomationStore(CacheRepository):
             return await cur.fetchone() is not None
 
     @writes
-    async def save_automation(self, automation: StoredAutomation) -> None:
+    async def save_automation(
+        self, automation: StoredAutomation, *, only_draft: bool = False
+    ) -> bool:
         """Insert ``automation`` or replace its settings. One turned on here (or created on) starts
-        at the end of the change log: it sends what happens from now, never a backlog."""
-        await self._db.execute(
+        at the end of the change log: it sends what happens from now, never a backlog. With
+        ``only_draft`` an existing one is replaced only while it is off (an agent's save, checked
+        in the same statement that writes it); False when it was not."""
+        return await self._db.execute(
             "INSERT INTO automations (id, name, enabled, events, conditions, message, channel_id, "
             "per_minute, cursor, created_by, updated_by, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), "
@@ -236,13 +240,14 @@ class AutomationStore(CacheRepository):
             "cursor = CASE WHEN excluded.enabled = 1 AND automations.enabled = 0 "
             "THEN excluded.cursor ELSE automations.cursor END, enabled = excluded.enabled, "
             "disabled_reason = CASE WHEN excluded.enabled = 1 THEN NULL "
-            "ELSE automations.disabled_reason END",
+            "ELSE automations.disabled_reason END "
+            "WHERE ? = 0 OR automations.enabled = 0",
             (automation.id, automation.name, int(automation.enabled),
              json.dumps(list(automation.events)), json.dumps(automation.conditions),
              automation.message, automation.channel_id, automation.per_minute,
              automation.created_by, automation.updated_by, automation.created_at,
-             automation.updated_at),
-        )  # fmt: skip
+             automation.updated_at, int(only_draft)),
+        ) > 0  # fmt: skip
 
     @writes
     async def set_automation_enabled(
@@ -270,9 +275,11 @@ class AutomationStore(CacheRepository):
         )
 
     @writes
-    async def delete_automation(self, automation_id: str) -> bool:
+    async def delete_automation(self, automation_id: str, *, only_draft: bool = False) -> bool:
+        """Remove it (with ``only_draft``, only while it is off); False when nothing was."""
         return await self._db.execute(
-            "DELETE FROM automations WHERE id = ?", (automation_id,)
+            "DELETE FROM automations WHERE id = ? AND (? = 0 OR enabled = 0)",
+            (automation_id, int(only_draft)),
         ) > 0  # fmt: skip
 
     # Runs -----------------------------------------------------------------------------------

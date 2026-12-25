@@ -104,6 +104,9 @@ class Backtest:
     samples: list[Rendered]
 
 
+_ON_NOW: Final[str] = "a person turned it on meanwhile; an agent changes or removes drafts only"
+
+
 def _who() -> str:
     actor = current_actor()
     return "you" if actor is None or not is_agent(actor) else f"agent:{actor.label}"
@@ -282,6 +285,7 @@ def _masked(rendered: Rendered) -> Rendered:
         return replace(rendered, request=None)
     request = dict(rendered.request)
     mark = str(request.pop("mark"))
+    request.pop("channel", None)  # the digest a run checks at send time, not part of the request
     request["url"] = mask_secrets(request["url"], mark=mark)
     request["body"] = mask_secrets(request["body"], mark=mark)
     request["headers"] = {k: mask_secrets(v, mark=mark) for k, v in request["headers"].items()}
@@ -412,7 +416,10 @@ async def save_automation(
     async with agg.cache.transaction():
         if not old and len(await agg.cache.automations.list_automations()) >= MAX_AUTOMATIONS:
             raise ValidationError(field="name", reason=f"at most {MAX_AUTOMATIONS} automations")
-        await agg.cache.automations.save_automation(stored)
+        # An agent's check above read the automation earlier; the store checks it again as it
+        # writes, so a person turning it on meanwhile is never undone by the agent's save.
+        if not await agg.cache.automations.save_automation(stored, only_draft=agent):
+            raise ValidationError(field="enabled", reason=_ON_NOW)
     if enabled:
         agg.automations_changed()
     return await get_automation(agg, stored.id)
@@ -422,8 +429,11 @@ async def set_enabled(
     agg: AggregatorService, automation_id: str, enabled: bool, *, seen: str | None = None
 ) -> AutomationView:
     """Turn an automation on (from now: nothing earlier is sent) or off; a person's key only.
-    ``seen`` is the ``updated_at`` the person reviewed: an edit since (an agent's) is refused."""
+    Turning on needs ``seen``, the ``updated_at`` the person reviewed: an edit since (an agent's)
+    is refused, so what goes on is what they read."""
     require_person("turn automations on or off")
+    if enabled and not seen:
+        raise ValidationError(field="updated_at", reason="send the updated_at you reviewed")
     old = await _automation(agg, automation_id)
     changed = await agg.cache.automations.set_automation_enabled(
         automation_id, enabled, seen=seen, by=_who(), at=agg.clock().isoformat()
@@ -440,10 +450,11 @@ async def set_enabled(
 async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
     """Remove an automation and its runs; an agent may remove only a draft."""
     old = await _automation(agg, automation_id)
-    actor = current_actor()
-    if old.enabled and actor is not None and is_agent(actor):
+    agent = is_agent(current_actor())
+    if old.enabled and agent:
         raise ValidationError(field="enabled", reason="a person removes an automation that is on")
-    await agg.cache.automations.delete_automation(automation_id)
+    if not await agg.cache.automations.delete_automation(automation_id, only_draft=agent):
+        raise ValidationError(field="enabled", reason=_ON_NOW)
 
 
 async def list_runs(agg: AggregatorService, automation_id: str) -> list[StoredRun]:

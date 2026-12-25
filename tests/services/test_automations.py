@@ -147,8 +147,8 @@ async def test_an_agent_saves_drafts_only(svc: AggregatorService, receiver: Rece
         draft = await _automation(svc, channel.id, enabled=False)
         assert not draft.enabled and draft.created_by == "agent:bot"
         with pytest.raises(PersonKeyRequiredError):
-            await automations.set_enabled(svc, draft.id, True)
-    live = await automations.set_enabled(svc, draft.id, True)
+            await automations.set_enabled(svc, draft.id, True, seen=draft.updated_at)
+    live = await automations.set_enabled(svc, draft.id, True, seen=draft.updated_at)
     with acting_as(AGENT), pytest.raises(ValidationError):
         await _automation(svc, channel.id, automation_id=live.id, enabled=False, name="sneaky")
     await _done(svc, "Draft stays quiet")  # nothing in the way of a normal send
@@ -161,7 +161,7 @@ async def test_turning_on_sends_from_now_never_a_backlog(
     channel = await _channel(svc)
     off = await _automation(svc, channel.id, enabled=False)
     await _done(svc, "Before")
-    await automations.set_enabled(svc, off.id, True)
+    await automations.set_enabled(svc, off.id, True, seen=off.updated_at)
     await _done(svc, "After")
     await delivery.deliver_due(svc, svc.clock())
     assert [json.loads(r.content)["item"] for r in receiver.requests] == ["After"]

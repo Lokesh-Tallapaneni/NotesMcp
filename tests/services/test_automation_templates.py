@@ -151,6 +151,10 @@ def test_an_expression_condition() -> None:
         "{{ ('x' * 1000).replace('x', 'y' * 2000) }}",
         "{{ ['x' * 60000] * 1000 }}",
         "{{ (('a\\n' * 30000) | indent(1000)) | length }}",
+        "{{ '%(v)999999999s' % {'v': 'x'} }}",
+        "{{ '%(v)999999999s' | format(v='x') }}",
+        "{{ 'x'['ljust'](2000000000) }}",
+        "{{ '{:>999999999}'['format'](1) }}",
     ],
     ids=[
         "nested range loops",
@@ -168,6 +172,10 @@ def test_an_expression_condition() -> None:
         "replace method",
         "list repeat",
         "indent",
+        "percent mapping key",
+        "format filter mapping key",
+        "ljust by subscript",
+        "format by subscript",
     ],
 )
 def test_a_template_cannot_tie_up_the_server(text: str) -> None:
@@ -206,3 +214,24 @@ def test_ordinary_templates_still_render() -> None:
 async def test_rendering_runs_off_the_event_loop() -> None:
     assert await ENGINE.render("{{ who.name }}", CONTEXT, field="message") == "Sam"
     assert await asyncio.wait_for(ENGINE.render("ok", {}, field="m"), 5) == "ok"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{{ '%(v)2000s' % {'v': 'x'} }}",
+        "{{ '%(v)2000s' | format(v='x') }}",
+        "{{ 'x'['ljust'](2000) }}",
+        "{{ '{:>2000}'['format'](1) }}",
+    ],
+    ids=[
+        "percent mapping key",
+        "format filter mapping key",
+        "ljust by subscript",
+        "format by subscript",
+    ],
+)
+def test_a_width_is_refused_before_it_is_built_however_it_is_reached(text: str) -> None:
+    with pytest.raises(ValidationError) as err:
+        render(text)
+    assert "width" in err.value.reason

@@ -23,8 +23,16 @@
   function load() {
     var agents = NM.server.agentSessions.list().catch(function () { return { items: [] }; });
     return Promise.all([A().catalog(), A().list(), A().channels(), NM.server.projects.all(), agents]).then(function (r) {
-      return { catalog: r[0], automations: r[1].items, channels: r[2], projects: r[3].items.filter(function (p) { return !p.archived; }), agents: r[4].items || [] };
+      return { catalog: r[0], automations: r[1].items, channels: r[2], allProjects: r[3].items, projects: r[3].items.filter(function (p) { return !p.archived; }), agents: r[4].items || [] };
     });
+  }
+
+  /* The projects the picker offers: the active ones, and the saved one even when it was archived,
+     so an unrelated edit never drops the automation's project. */
+  function pickable(saved) {
+    var found = data.projects.some(function (p) { return p.id === saved; });
+    var archived = saved && !found && data.allProjects.filter(function (p) { return p.id === saved; })[0];
+    return archived ? data.projects.concat([archived]) : data.projects;
   }
 
   /* What an automation does, in one line: its events, what it is narrowed to, and where it goes. */
@@ -146,7 +154,7 @@
       '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" value="' + NM.esc(a ? a.name : "") + '" placeholder="Tell me when tasks are done"></label>' +
       '<fieldset><legend class="s-22f4c29">When</legend>' + events + "</fieldset>" +
       '<fieldset><legend class="s-22f4c29">Only if</legend>' +
-      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Any project</option>' + NM.projectOptions(data.projects, (c.projects || [])[0] || "") + "</select></label>" +
+      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Any project</option>' + NM.projectOptions(pickable((c.projects || [])[0]), (c.projects || [])[0] || "") + "</select></label>" +
       '<label class="s-fae00db"><span>Tagged with any of</span><input class="field" name="tags" value="' + NM.esc((c.tags_any || []).join(", ")) + '" placeholder="urgent, money"></label>' +
       '<div class="hstack wrap"><span class="meta">Done by</span>' + who + "</div>" +
       '<div class="hstack wrap"><select class="field" name="kind" aria-label="Kind">' + option("", "Tasks and notes", !c.kind) + option("task", "Tasks only", c.kind === "task") + option("note", "Notes only", c.kind === "note") + "</select>" +
@@ -342,13 +350,28 @@
       return;
     }
     if (btn.matches("[data-auto-toggle]")) {
+      if (!a.enabled) { reviewToTurnOn(a); return; }
       btn.disabled = true;
-      A().setEnabled(a.id, !a.enabled, a.updated_at).then(function (r) {
+      A().setEnabled(a.id, false).then(function (r) {
         return reload().then(function () {
-          NM.toast((r.enabled ? "Turned on: " : "Turned off: ") + r.name, function () { return A().setEnabled(a.id, a.enabled).then(reload); });
+          // Undo turns back on what was on: the version just turned off, not one changed since.
+          NM.toast("Turned off: " + r.name, function () { return A().setEnabled(a.id, true, r.updated_at).then(reload); });
         });
       }).catch(function (e) { btn.disabled = false; NM.showError(e); });
     }
+  }
+
+  /* Turning one on shows everything it will do first and sends the version shown, so a draft an
+     agent changed meanwhile (even while the list refreshed) is refused, never turned on unread. */
+  function reviewToTurnOn(a) {
+    var dlg = dialog(), seen = a.updated_at;
+    show(dlg, '<h2 class="h2 u-dialog-title" id="automation-dialog-h">Turn on ' + NM.esc(a.name) + "?</h2>" +
+      '<p class="meta">' + NM.esc(summary(a)) + "</p>" +
+      (a.updated_by.indexOf("agent:") === 0 ? '<p class="meta">Written by ' + NM.esc(a.updated_by.slice(6)) + ".</p>" : "") +
+      '<pre class="auto-msg">' + NM.esc(a.message) + "</pre>" +
+      '<p class="meta u-my-8-12">It sends what happens from now on, never what happened before.</p>' +
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-auto-cancel>Cancel</button><button type="button" class="btn primary" data-turn-on="' + NM.esc(a.id) + '" data-seen="' + NM.esc(seen) + '">Turn on</button></div>');
+    dlg.querySelector("[data-turn-on]").focus();
   }
 
   function actOnChannel(card, btn) {
@@ -395,6 +418,16 @@
     }
     var tryBtn = e.target.closest("[data-auto-try]");
     if (tryBtn) { tryIt(document.getElementById("automation-form"), tryBtn.getAttribute("data-auto-try"), tryBtn); return; }
+    var on = e.target.closest("[data-turn-on]");
+    if (on) {
+      var who = dlg.nmOwner, onId = on.getAttribute("data-turn-on");
+      on.disabled = true;
+      A().setEnabled(onId, true, on.getAttribute("data-seen")).then(function (r) {
+        closeIfOwned(dlg, who);
+        return reload().then(function () { NM.toast("Turned on: " + r.name, function () { return A().setEnabled(onId, false).then(reload); }); });
+      }).catch(function (err) { on.disabled = false; closeIfOwned(dlg, who); NM.showError(err); return reload(); });
+      return;
+    }
     var go = e.target.closest("[data-delete-go]");
     if (go) {
       var owner = dlg.nmOwner, kind = go.getAttribute("data-delete-go"), id = go.getAttribute("data-id");

@@ -7,6 +7,7 @@ must never add a destination, since an enabled automation sends this server's da
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -47,6 +48,10 @@ _RESERVED: Final = frozenset({
     "user-agent", "transfer-encoding", "connection", "te", "trailer", "upgrade", "keep-alive",
     "proxy-authorization", "proxy-connection",
 })  # fmt: skip
+_TLS_REASON: Final[str] = (
+    "use an https address: this channel sends secrets, and plain http would show them to "
+    "anyone on the way"
+)
 _PRIVATE_HINT: Final[str] = (
     "That address is on this computer or its network. To send to a receiver you run yourself, "
     "start NotesMCP with NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1."
@@ -62,6 +67,8 @@ class RenderedRequest(TypedDict):
     content_type: str
     body: str
     mark: str
+    # The channel's request template this was rendered from (see channel_digest).
+    channel: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +195,31 @@ def folded_context(agg: AggregatorService, message: str, count: int) -> Template
     return _values(agg, message, event="folded", label=f"…and {count} more", title="")
 
 
+def channel_digest(channel: StoredChannel) -> str:
+    """A digest of where and how the channel sends: a run queued before the channel's address,
+    headers or body changed is not sent with its (maybe replaced) secrets to the old request."""
+    parts = [channel.method, channel.url, channel.headers, channel.content_type, channel.body,
+             list(channel.secret_names), channel.sign]  # fmt: skip
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def needs_tls(agg: AggregatorService, channel: StoredChannel, url: str) -> bool:
+    """A public channel that carries secrets must use https: plain http is allowed only where the
+    operator lets NotesMCP send to receivers on this computer or its network."""
+    carries = bool(channel.secret_names) or channel.sign
+    plain = url.strip().lower().startswith("http://")
+    return carries and plain and not agg.settings.webhooks_allow_private
+
+
+def scrubbed(text: str | None, values: Mapping[str, str]) -> str | None:
+    """A receiver's answer as it is stored and shown: a secret it echoed back is hidden."""
+    if not text:
+        return text
+    for value in sorted((v for v in values.values() if len(v) >= 4), key=len, reverse=True):
+        text = text.replace(value, "[secret]")
+    return text
+
+
 async def secret_values(agg: AggregatorService, channel: StoredChannel) -> dict[str, str]:
     """The channel's secrets, for a send only; a missing one is simply absent."""
     found: dict[str, str] = {}
@@ -213,7 +245,8 @@ async def render_request(
     url = await eng.render(channel.url, values, secrets=names, mark=mark, field="url")
     body = await eng.render(channel.body, values, secrets=names, mark=mark, field="body")
     return RenderedRequest(method=channel.method, url=url.strip(), headers=headers,
-                           content_type=channel.content_type, body=body, mark=mark)  # fmt: skip
+                           content_type=channel.content_type, body=body, mark=mark,
+                           channel=channel_digest(channel))  # fmt: skip
 
 
 def built_request(
@@ -324,7 +357,8 @@ async def save_channel(
     sign: bool = False,
     secret_values_given: Mapping[str, str | None] | None = None,
 ) -> tuple[ChannelView, str | None]:
-    """Create (``channel_id`` None) or replace a channel. Unset parts come from the preset.
+    """Create (``channel_id`` None) or replace a channel. Unset parts come from the preset for a
+    new channel and stay as they are for an existing one.
 
     ``secret_values_given``: a value sets that secret, None removes it, and one not named keeps
     what is stored. Answers the view and, when signing is first turned on, the signing secret
@@ -338,17 +372,17 @@ async def save_channel(
     if not 1 <= len(name) <= 80:
         raise ValidationError(field="name", reason="1 to 80 characters")
     old = await _channel(agg, channel_id) if channel_id else None
-    method = (method or template.method).upper()
+    method = (method or (old.method if old else template.method)).upper()
     if method not in METHODS:
         raise ValidationError(field="method", reason=f"one of {sorted(METHODS)}")
-    content_type = content_type or template.content_type
+    content_type = content_type or (old.content_type if old else template.content_type)
     if content_type not in CONTENT_TYPES:
         raise ValidationError(field="content_type", reason=f"one of {list(CONTENT_TYPES)}")
-    checked_headers = _checked_headers(dict(template.headers) if headers is None else headers)
-    url, body = (
-        (url if url is not None else template.url),
-        (body if body is not None else template.body),
-    )
+    if headers is None:
+        headers = old.headers if old else dict(template.headers)
+    checked_headers = _checked_headers(headers)
+    url = url if url is not None else (old.url if old else template.url)
+    body = body if body is not None else (old.body if old else template.body)
     eng = engine(agg)
     eng.check(url, field="url")
     eng.check(body, field="body")
@@ -390,6 +424,8 @@ async def save_channel(
     stored = await secret_values(agg, channel) if old else {}
     values = {**stored, **{k: v for k, v in given.items() if v}}
     request = await render_request(agg, channel, sample_context(agg, "check"))
+    if needs_tls(agg, channel, request["url"]):
+        raise ValidationError(field="url", reason=_TLS_REASON)
     await _checked_url(agg, fill_secrets(request["url"], values, mark=request["mark"]))
     new_signing = None
     async with agg.cache.transaction():
@@ -441,12 +477,15 @@ async def test_channel(agg: AggregatorService, channel_id: str) -> SendResult:
     request = await render_request(
         agg, channel, sample_context(agg, "✅ A test from NotesMCP: this channel works.")
     )
-    method, url, headers, body = built_request(
-        request, await secret_values(agg, channel), sign=channel.sign
-    )
-    return await send_request(
+    if needs_tls(agg, channel, request["url"]):
+        return SendResult(None, "", 0, _TLS_REASON)
+    values = await secret_values(agg, channel)
+    method, url, headers, body = built_request(request, values, sign=channel.sign)
+    result = await send_request(
         method, url, headers, body, allow_private=agg.settings.webhooks_allow_private
     )
+    return replace(result, excerpt=scrubbed(result.excerpt, values) or "",
+                   failure=scrubbed(result.failure, values))  # fmt: skip
 
 
 def presets() -> list[dict[str, Any]]:
@@ -463,15 +502,18 @@ __all__ = [
     "ChannelView",
     "RenderedRequest",
     "built_request",
+    "channel_digest",
     "channel_names",
     "delete_channel",
     "engine",
     "folded_context",
     "list_channels",
+    "needs_tls",
     "presets",
     "render_request",
     "sample_context",
     "save_channel",
+    "scrubbed",
     "secret_source",
     "secret_values",
     "set_channel_enabled",

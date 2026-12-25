@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -267,3 +268,105 @@ async def test_a_channel_cannot_set_a_header_that_changes_how_the_request_travel
     with pytest.raises(ValidationError) as err:
         await _channel(svc, headers={header: "x"})
     assert err.value.field == f"headers.{header}"
+
+
+# CodeRabbit on #249 ----------------------------------------------------------------------------
+
+
+async def test_a_public_channel_with_secrets_must_use_https() -> None:
+    strict = await _service(webhooks_allow_private=False)
+    try:
+        with pytest.raises(ValidationError) as err:
+            await _channel(strict, url="http://hooks.example.com/x?k={{ secrets.token }}")
+        assert err.value.field == "url" and "https" in err.value.reason
+    finally:
+        await strict.cache.close()
+
+
+async def test_editing_a_channel_keeps_what_the_edit_does_not_name(svc: AggregatorService) -> None:
+    channel = await _channel(svc, method="PUT", content_type="text/plain", body="{{ message }}",
+                             headers={"X-Kind": "note"})  # fmt: skip
+    edited, _ = await channels.save_channel(svc, channel_id=channel.id, name="Renamed",
+                                            preset="generic")  # fmt: skip
+    assert (edited.method, edited.content_type, edited.body, edited.headers) == (
+        "PUT",
+        "text/plain",
+        "{{ message }}",
+        {"X-Kind": "note"},
+    )
+    assert edited.url == channel.url
+
+
+async def test_a_run_queued_before_its_channel_moved_is_not_sent(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Queued")
+    await delivery.queue_runs(svc, await svc.cache.automations.get_automation(automation.id),
+                              svc.clock())  # fmt: skip
+    await channels.save_channel(svc, channel_id=channel.id, name="Hook", preset="generic",
+                                url=URL + "/moved?k={{ secrets.token }}")  # fmt: skip
+    await delivery.deliver_due(svc, svc.clock())
+    assert receiver.requests == []
+    (run,) = await automations.list_runs(svc, automation.id)
+    assert run.status == "failed" and "changed after this was queued" in str(run.failure)
+
+
+async def test_a_secret_the_receiver_echoes_is_never_stored(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def echo(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text=f"bad request to {request.url}")
+
+    real = delivery.send_request
+
+    async def send(*args: Any, **kwargs: Any) -> Any:
+        return await real(*args, **kwargs, transport=httpx.MockTransport(echo))
+
+    monkeypatch.setattr(delivery, "send_request", send)
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Echo")
+    await delivery.deliver_due(svc, svc.clock())
+    (run,) = await automations.list_runs(svc, automation.id)
+    assert "[secret]" in str(run.response_excerpt) and TOKEN not in str(run.response_excerpt)
+
+
+async def test_a_due_run_is_not_sent_once_its_automation_is_off_or_past_the_deadline(
+    svc: AggregatorService, receiver: Receiver
+) -> None:
+    channel = await _channel(svc)
+    automation = await _automation(svc, channel.id)
+    await _done(svc, "Due")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    await delivery.queue_runs(svc, stored, svc.clock())
+    due = await svc.cache.automations.list_due_runs(svc.clock(), limit=10)
+    assert await delivery._send_due(svc, due, deadline=0.0) == 0  # past its deadline
+    await automations.set_enabled(svc, automation.id, False)
+    assert await delivery._send_due(svc, due, deadline=float("inf")) == 0  # turned off
+    assert receiver.requests == []
+    assert [r.status for r in await automations.list_runs(svc, automation.id)] == ["pending"]
+
+
+async def test_an_agents_save_never_lands_on_an_automation_turned_on_meanwhile(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    on = await _automation(svc, channel.id)
+    stored = await svc.cache.automations.get_automation(on.id)
+    assert stored is not None
+    store = svc.cache.automations
+    assert not await store.save_automation(replace(stored, enabled=False, message="x"),
+                                           only_draft=True)  # fmt: skip
+    assert not await store.delete_automation(on.id, only_draft=True)
+    kept = await automations.get_automation(svc, on.id)
+    assert kept.enabled and kept.message == "{{ item.title }}"
+
+
+async def test_turning_on_needs_the_version_reviewed(svc: AggregatorService) -> None:
+    channel = await _channel(svc)
+    draft = await _automation(svc, channel.id, enabled=False)
+    with pytest.raises(ValidationError) as err:
+        await automations.set_enabled(svc, draft.id, True)
+    assert err.value.field == "updated_at"

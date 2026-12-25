@@ -193,8 +193,8 @@ async def automation_set_enabled(
     enabled: Annotated[RequiredFlag, Body(embed=True)],
     updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AutomationResponse:
-    """Turn an automation on (it sends what happens from now on) or off. ``updated_at`` is the
-    version you reviewed: one changed since (by an agent) answers 409 instead."""
+    """Turn an automation on (it sends what happens from now on) or off. Turning on needs
+    ``updated_at``, the version you reviewed: one changed since (by an agent) answers 409."""
     view = await service.set_enabled(agg, automation_id, enabled, seen=updated_at)
     return _automation(view)
 

@@ -49,7 +49,7 @@ async def test_an_agent_drafts_backtests_and_saves_an_automation_a_person_turns_
         assert "person" in refused.value.message
         found = await mcp_call(server, "find_automations")
         assert [a["name"] for a in found["items"]] == ["Tell me when done"]
-    live = await automations.set_enabled(svc, draft["id"], True)
+    live = await automations.set_enabled(svc, draft["id"], True, seen=draft["updated_at"])
     assert live.enabled
 
 

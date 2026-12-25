@@ -122,6 +122,9 @@ def _flow(server: Server, base: str, got: Got) -> dict[str, object]:
         auto = page.locator("[data-auto]")
         out["card"] = auto.inner_text()
         auto.get_by_role("button", name="Turn on").click()
+        # Turning on shows what it will do first.
+        out["review"] = dialog.inner_text()
+        dialog.get_by_role("button", name="Turn on").click()
         page.locator(".toast-stack", has_text="Turned on: Done tasks").wait_for()
         page.evaluate(complete, "File taxes")
         _wait_for(got, 2)
@@ -176,5 +179,6 @@ async def test_a_channel_and_an_automation_are_set_up_tried_and_deliver(
     # Turning it on sends only what happens from then on: Pay rent, done before, is not sent.
     assert "File taxes" in sent["text"] and "Pay rent" not in sent["text"]
     assert "Delivered" in str(out["history"])
+    assert "Turn on Done tasks?" in str(out["review"]) and "completed" in str(out["review"])
     assert "Also kept as set: tags all, changed fields." in str(out["kept_note"])
     assert out["kept"] == {"tags_all": ["a", "b"], "changed_fields": ["due_at"]}
