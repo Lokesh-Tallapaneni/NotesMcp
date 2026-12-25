@@ -1740,6 +1740,69 @@ async def test_a_slow_page_never_replaces_the_one_picked_after_it(live: Live) ->
     assert (out["heading"], out["search"]) == ("Beta", "Search Beta's conversations")
 
 
+async def test_an_agent_gone_before_its_page_loads_returns_to_the_list(live: Live) -> None:
+    """A 404 sends the directory back to its list; the slow-page guard dropped that recovery,
+    leaving the old rows dimmed (CodeRabbit on #247)."""
+
+    def run(page: Any) -> dict[str, Any]:
+        alpha = _agent(page, live, "Alpha")
+        _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        gone = '{"code": "not_found", "message": "agent not found", "details": {}}'
+        page.route(
+            f"**/api/ui/agents/{alpha['id']}/view",
+            lambda route: route.fulfill(status=404, content_type="application/json", body=gone),
+        )
+        _card(page, "agent", "Alpha").click()
+        page.wait_for_timeout(800)
+        body = page.locator(".ac-list .ac-dir-body")
+        return {
+            "busy": body.get_attribute("aria-busy"),
+            "on_page": page.locator(".ac-list .ac-dir-title").count(),
+            "cards": page.locator(".ac-list [data-dir-agent]").count(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["busy"], out["on_page"], out["cards"]) == (None, 0, 2)
+
+
+async def test_new_conversation_waits_while_another_page_loads(live: Live) -> None:
+    """Leaving a page cleared it at once but left its New conversation button, which then
+    read the missing page and threw (CodeRabbit on #247)."""
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Alpha")
+        beta = _agent(page, live, "Beta")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        _card(page, "agent", "Alpha").click()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Alpha")
+        held: list[Any] = []
+        page.route(f"**/api/ui/agents/{beta['id']}/view", lambda route: held.append(route))
+        # Straight from Alpha's page to Beta's, as its Open line or a link does.
+        page.evaluate(
+            """id => { const a = document.createElement("button");
+                a.setAttribute("data-dir-agent", id);
+                document.querySelector(".ac-list .ac-dir-body").appendChild(a); a.click(); }""",
+            beta["id"],
+        )
+        while not held:
+            page.wait_for_timeout(50)
+        button = page.locator(".ac-list [data-dir-new]")
+        clickable = button.count() > 0 and button.first.is_enabled()
+        if button.count():
+            button.first.click(force=True)
+        held[0].continue_()
+        expect(page.locator(".ac-list .ac-dir-title")).to_have_text("Beta")
+        return {"clickable": clickable, "dialog": page.locator("[data-dir-form]").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["clickable"] is False and out["dialog"] == 0
+
+
 async def test_an_agent_found_by_its_name_opens_its_page(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")

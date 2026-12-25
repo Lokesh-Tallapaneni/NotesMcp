@@ -161,7 +161,9 @@ _CONTRADICTIONS = (
 def _require_item_number(token: str) -> None:
     """Refuse ``#123`` past what the database stores as a number, which no item can have."""
     found = _NUMBER.match(token)
-    if found and (len(found.group(1)) > _NUMBER_DIGITS or int(found.group(1)) > _MAX_NUMBER):
+    # Leading zeros do not count (#0…01 is item 1); the length check comes before int().
+    digits = found.group(1).lstrip("0") if found else ""
+    if found and (len(digits) > _NUMBER_DIGITS or int(digits or "0") > _MAX_NUMBER):
         raise ValidationError(
             field="query", reason=f"{token[:24]} is too large to be an item's number."
         )

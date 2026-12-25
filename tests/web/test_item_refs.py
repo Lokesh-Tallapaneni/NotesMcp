@@ -97,3 +97,10 @@ def test_a_number_too_long_for_an_item_is_refused_not_a_server_error(
 ) -> None:
     r = client.get("/api/v1/queries/search", params={"q": f"#{digits}"})
     assert (r.status_code, r.json()["details"]["field"]) == (422, "query")
+
+
+def test_a_zero_padded_number_is_still_that_item() -> None:
+    """The size guard counted leading zeros, so #0…01 (item 1) was refused (CodeRabbit on #247)."""
+    from notesmcp.core.search_query import parse_search_query
+
+    assert parse_search_query("#" + "0" * 30 + "1").number == 1
