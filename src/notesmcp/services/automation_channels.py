@@ -17,7 +17,12 @@ from typing import Any, Final, TypedDict
 from urllib.parse import quote, quote_plus
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.outbound_webhooks import SendResult, send_request, signature
+from notesmcp.aggregator.outbound_webhooks import (
+    EXCERPT_CHARS,
+    SendResult,
+    send_request,
+    signature,
+)
 from notesmcp.cache.automations import StoredChannel
 from notesmcp.core.automation_events import TemplateValues
 from notesmcp.core.errors import NotFoundError, ValidationError
@@ -252,6 +257,8 @@ def scrubbed(text: str | None, values: Mapping[str, str]) -> str | None:
             text = text.replace(form, "[secret]")
         else:  # a short number ("4242") inside a longer one is not the secret: a whole number is
             text = re.sub(rf"(?<!\d){re.escape(form)}(?!\d)", "[secret]", text)
+    if len(text) < EXCERPT_CHARS:
+        return text  # not clipped: a reply that merely ends like a secret's start is left alone
     for form in forms:
         # Only prefixes no longer than the reply can end it.
         for cut in range(min(len(form) - 1, len(text)), _FRAGMENT - 1, -1):

@@ -20,6 +20,8 @@ from tests.aggregator.test_outbound_webhooks import URL, Receiver, _service
 
 TOKEN = "s3cr3t-token-value"
 AGENT = Actor(prefix="nmk_bot", label="bot", scope="admin", kind="agent")
+READER = Actor(prefix="nmk_reader", label="reader", scope="read", kind="person")
+PAD = "x" * 500  # a reply as long as the excerpt a send keeps: it may have been clipped
 WRITER = Actor(prefix="nmk_writer", label="writer", scope="write", kind="person")
 
 
@@ -419,7 +421,8 @@ async def test_plain_http_to_a_name_with_any_public_address_is_refused(
     [
         ("chat 4242 not found", "chat [secret] not found"),
         ("order 142420 ok", "order 142420 ok"),  # a short secret only as a whole word
-        ("bad token s3cr3t-to", "bad token [secret]"),  # cut off where the reply was clipped
+        (PAD + "bad token s3cr3t-to", PAD + "bad token [secret]"),  # cut where it was clipped
+        ("ends like s3cr3t-to", "ends like s3cr3t-to"),  # not clipped: left alone
     ],
 )
 def test_receiver_replies_hide_short_and_clipped_secrets(reply: str, shown: str) -> None:
@@ -478,8 +481,39 @@ async def test_a_channel_address_cannot_be_built_from_item_fields(svc: Aggregato
     ("reply", "shown"),
     [
         ("echo token_abc123", "echo token_[secret]"),  # a short secret that is not a number
-        ("cut at s3cr", "cut at [secret]"),  # a fragment of four at the cut
+        (PAD + "cut at s3cr", PAD + "cut at [secret]"),  # a fragment of four at the cut
     ],
 )
 def test_short_secrets_inside_text_and_short_fragments_are_hidden(reply: str, shown: str) -> None:
     assert channels.scrubbed(reply, {"key": "abc123", "token": TOKEN}) == shown
+
+
+async def test_a_read_keys_preview_shows_the_message_but_never_the_channels_request(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    await _done(svc, "Shown")
+    draft = await automations.draft_of(svc, (await _automation(svc, channel.id, enabled=False)).id)
+    with acting_as(READER):
+        rendered, _ = await automations.preview(svc, draft)
+    assert rendered.message == "Shown" and rendered.request is None
+
+
+async def test_a_write_keys_save_never_lands_on_a_draft_turned_on_since_it_was_read(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await _channel(svc)
+    draft = await _automation(svc, channel.id, enabled=False)
+    stale = await svc.cache.automations.get_automation(draft.id)
+    await automations.set_enabled(svc, draft.id, True, seen=draft.updated_at)
+
+    async def read_before_it_went_on(agg: Any, automation_id: str) -> Any:
+        return stale
+
+    monkeypatch.setattr(automations, "_automation", read_before_it_went_on)
+    with acting_as(WRITER), pytest.raises(ValidationError):
+        await _automation(svc, channel.id, automation_id=draft.id, enabled=False, name="Stopped")
+    with acting_as(WRITER), pytest.raises(ValidationError):
+        await automations.delete_automation(svc, draft.id)
+    monkeypatch.undo()
+    assert (await automations.get_automation(svc, draft.id)).enabled

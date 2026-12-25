@@ -28,7 +28,13 @@ from notesmcp.core.automation_events import (
 )
 from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.scope import current_actor, is_agent, require_person, require_scope
+from notesmcp.security.scope import (
+    current_actor,
+    has_scope,
+    is_agent,
+    require_person,
+    require_scope,
+)
 from notesmcp.services import automation_channels as channels
 from notesmcp.services.automation_context import EventContext, contexts_for
 from notesmcp.services.automation_templates import TemplateEngine, mask_secrets
@@ -105,6 +111,12 @@ class Backtest:
 
 
 _ON_NOW: Final[str] = "a person turned it on meanwhile; an agent changes or removes drafts only"
+
+
+def _may_change_live() -> bool:
+    """Whether the caller is a person with an admin key: the one who reads channels and turns
+    automations on, changes, stops or removes them while they are on."""
+    return not is_agent(current_actor()) and has_scope("admin")
 
 
 def _who() -> str:
@@ -277,11 +289,11 @@ async def render_for(agg: AggregatorService, draft: Draft, ctx: EventContext) ->
 
 def _masked(rendered: Rendered) -> Rendered:
     """A rendered event as a preview shows it: secrets as ``{{ secrets.name }}``, and the
-    channel's request only to a person (an agent sees the message: a token typed straight into
-    a channel's address or header is the person's to see)."""
+    channel's request only to a person's admin key, who alone reads channels (anyone else sees
+    the message: a token typed straight into a channel's address or header is theirs to see)."""
     if rendered.request is None:
         return rendered
-    if is_agent(current_actor()):
+    if not _may_change_live():
         return replace(rendered, request=None)
     request = dict(rendered.request)
     mark = str(request.pop("mark"))
@@ -416,9 +428,10 @@ async def save_automation(
     async with agg.cache.transaction():
         if not old and len(await agg.cache.automations.list_automations()) >= MAX_AUTOMATIONS:
             raise ValidationError(field="name", reason=f"at most {MAX_AUTOMATIONS} automations")
-        # An agent's check above read the automation earlier; the store checks it again as it
-        # writes, so a person turning it on meanwhile is never undone by the agent's save.
-        if not await agg.cache.automations.save_automation(stored, only_draft=agent):
+        # The checks above read the automation earlier; for anyone but a person's admin key the
+        # store checks again as it writes, so one turned on meanwhile is never changed by them.
+        draft_only = not _may_change_live()
+        if not await agg.cache.automations.save_automation(stored, only_draft=draft_only):
             raise ValidationError(field="enabled", reason=_ON_NOW)
     if enabled:
         agg.automations_changed()
@@ -456,7 +469,8 @@ async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
     if old.enabled:
         require_person("remove an automation that is on")
         require_scope("admin")
-    if not await agg.cache.automations.delete_automation(automation_id, only_draft=agent):
+    draft_only = not _may_change_live()
+    if not await agg.cache.automations.delete_automation(automation_id, only_draft=draft_only):
         raise ValidationError(field="enabled", reason=_ON_NOW)
 
 
