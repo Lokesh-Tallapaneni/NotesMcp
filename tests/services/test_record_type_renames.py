@@ -297,13 +297,16 @@ async def test_a_target_deleted_while_its_field_returns_refuses_the_edit(
     assert row is not None and row["version"] == 2
 
 
-async def test_a_rename_makes_a_form_opened_before_it_stale(agg: AggregatorService) -> None:
+@pytest.mark.parametrize("buyer", ["Bo", "Ann"], ids=["other value", "same value"])
+async def test_a_rename_makes_a_form_opened_before_it_stale(
+    agg: AggregatorService, buyer: str
+) -> None:
     project = str((await agg.create_project("Sales")).id)
     text = replace(OWNER, kind=FieldKind.TEXT)
     old = _deal(TITLE, text, replace(text, name="buyer"))
     type_id = str((await record_types.define_type(agg, project, old, author=AUTHOR))["id"])
     held = await records.write_record(
-        agg, project, "Deal", {"title": "A", "owner": "Ann", "buyer": "Bo"}, author=AUTHOR
+        agg, project, "Deal", {"title": "A", "owner": "Ann", "buyer": buyer}, author=AUTHOR
     )
     bare = await records.write_record(agg, project, "Deal", {"title": "B"}, author=AUTHOR)
     swap = {"owner": "buyer", "buyer": "owner"}
@@ -311,7 +314,7 @@ async def test_a_rename_makes_a_form_opened_before_it_stale(agg: AggregatorServi
     after = await agg.cache.records.get_record(str(held.record["id"]))
     same = await agg.cache.records.get_record(str(bare.record["id"]))
     assert after is not None and same is not None
-    assert after["data"] == {"title": "A", "owner": "Bo", "buyer": "Ann"}
+    assert after["data"] == {"title": "A", "owner": buyer, "buyer": "Ann"}
     assert after["updated_at"] > held.record["updated_at"]
     assert same["updated_at"] == bare.record["updated_at"]
 

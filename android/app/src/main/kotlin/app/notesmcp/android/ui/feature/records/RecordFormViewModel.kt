@@ -83,15 +83,16 @@ class RecordFormViewModel(
     fun load() {
         mutableState.update { it.copy(loadError = null) }
         viewModelScope.launch {
-            val definition = when (val result = editor.definition(projectId, typeName)) {
-                is AppResult.Success -> result.value
-                is AppResult.Failure -> return@launch fail(result.error)
-            }
+            // The record first: a rename between the two reads then leaves its version behind, and the save is refused.
             val record = recordId?.let { id ->
                 when (val result = loadRecord(id)) {
                     is AppResult.Success -> result.value
                     is AppResult.Failure -> return@launch fail(result.error)
                 }
+            }
+            val definition = when (val result = editor.definition(projectId, typeName)) {
+                is AppResult.Success -> result.value
+                is AppResult.Failure -> return@launch fail(result.error)
             }
             val draft = savedState.get<String>(DRAFT_KEY)?.let(RecordDraft::decode)
             mutableState.update {

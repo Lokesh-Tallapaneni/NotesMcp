@@ -341,7 +341,8 @@ async def _check_records(
                 if name not in renames and record["data"].get(name) is not None
             )
             stored = _rename_values(record["data"], renames)
-            if stored != record["data"]:
+            # Also when two equal values swap: each now belongs to the other field.
+            if any(a != b and a in record["data"] for a, b in renames.items()):
                 checked.moved.append(rid)
             _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
             for path in hidden_paths(type_def.fields, removed):
@@ -585,7 +586,7 @@ async def _apply_edit(
         summary=plan.summary,
         author=author,
     )
-    if plan.filled:
+    if plan.filled or plan.moved:
         await agg.cache.records.update_record_data(plan.filled, plan.moved)
     if plan.rekey is not None:
         await agg.cache.records.rekey_records(type_id, plan.rekey)

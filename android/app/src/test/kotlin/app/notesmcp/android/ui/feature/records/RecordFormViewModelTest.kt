@@ -50,7 +50,12 @@ class RecordFormViewModelTest {
         val searched = mutableListOf<String>()
         val sent = mutableListOf<Pair<Map<String, FieldInput>, RecordDetail?>>()
 
-        override suspend fun definition(projectId: String, typeName: String) = definition
+        var onDefinition: () -> Unit = {}
+
+        override suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinition> {
+            onDefinition()
+            return definition
+        }
 
         override suspend fun save(
             projectId: String,
@@ -136,6 +141,18 @@ class RecordFormViewModelTest {
         assertEquals(FieldInput.Text("Backend"), state.inputs["title"])
         assertEquals(FieldInput.Picked(listOf(RecordRef("c1", "Acme"))), state.inputs["company"])
         assertEquals("r1", state.editing?.id)
+    }
+
+    @Test
+    fun `the record is read before its type, so a rename in between makes the save stale`() {
+        val reads = mutableListOf<String>()
+        editor.onDefinition = { reads += "type" }
+        RecordFormViewModel(editor, "p1", "Job", "r1") {
+            reads += "record"
+            AppResult.Success(detail())
+        }
+
+        assertEquals(listOf("record", "type"), reads)
     }
 
     @Test
