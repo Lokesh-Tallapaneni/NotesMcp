@@ -412,10 +412,6 @@
     NM.ink.sync($("tabs"));
   }
 
-  function run(call, ok, undo) {
-    return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok, undo); return load(); }).then(NM.refreshNav).catch(fail);
-  }
-
   document.addEventListener("click", function (e) {
     if (e.target.id === "act-export") {
       NM.downloadCsv([["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; })), "activity.csv");

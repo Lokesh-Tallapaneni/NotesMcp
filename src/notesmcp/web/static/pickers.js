@@ -14,6 +14,9 @@
   };
   var MONTHS = NM.MONTHS, DAYS = NM.DAYS;
 
+  /* A calendar day key as "25 Dec", read from its parts: never an instant, so no zone can move it. */
+  NM.shortDayOfKey = function (key) { return parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1]; };
+
   /* The instant that is ``hour``:``minute`` on the day ``key`` by the server's clock. */
   NM.atInZone = function (key, hour, minute) {
     var zoneId = NM.zoneId(), wall = Date.parse(key + "T00:00:00Z") + (hour * 60 + (minute || 0)) * 60000;

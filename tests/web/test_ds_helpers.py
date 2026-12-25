@@ -2189,3 +2189,18 @@ def test_a_preview_names_the_site_not_the_whole_address() -> None:
     assert (
         run_ds(f"NM.plainPreview({json.dumps(text)})") == "See tracker.example.com and a.test. Plan"
     )
+
+
+def test_a_date_key_reads_as_its_own_day_in_a_zone_west_of_utc() -> None:
+    """A burn-up point's date key was read as a UTC instant and shown in the server zone, so a
+    server west of UTC labelled every week a day early (code review of phase 2)."""
+    west = {"source-catalog": source_catalog_json(), "server-zone": "America/New_York"}
+    old = run_ds(
+        'new Date("2026-12-25").toLocaleDateString("en-GB", '
+        '{ day: "numeric", month: "short", timeZone: NM.zoneId() })',
+        meta=west,
+    )
+    assert old == "24 Dec"  # the bug, shown for what it was
+    assert run_ds('NM.shortDayOfKey("2026-12-25")', meta=west, extra=("pickers.js",)) == "25 Dec"
+    project = (DS.parent / "project.js").read_text(encoding="utf-8")
+    assert "NM.shortDayOfKey(p.at)" in project and "new Date(p.at)" not in project

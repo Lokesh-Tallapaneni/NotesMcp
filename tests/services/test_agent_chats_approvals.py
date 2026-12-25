@@ -424,11 +424,13 @@ async def test_changing_a_groups_members_from_one_conversation_announces_every_o
     async def publish(event: dict[str, object]) -> None:
         seen.append(event)
 
-    first = await agent_chats.create_group(cache, name="Team", members=["amy"])
+    first = await agent_chats.create_group(agg_for(cache), name="Team", members=["amy"])
     group_id = await cache.agents.get_chat_group(first.id)
     assert group_id is not None
     second = await cache.agents.create_group_conversation(group_id, title=None, now=NOW)
     assert second is not None
-    await agent_chats.change_chat(cache, first.id, members=["amy", "zed"], publish_event=publish)
+    await agent_chats.change_chat(
+        agg_for(cache), first.id, members=["amy", "zed"], publish_event=publish
+    )
     changed = {e["chat"] for e in seen if e["type"] == "agent_chat" and e["change"] == "details"}
     assert changed == {first.id, second.id}

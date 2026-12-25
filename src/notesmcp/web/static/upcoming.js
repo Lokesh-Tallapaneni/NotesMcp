@@ -159,7 +159,7 @@
   function dayName(key) {
     var d = NM.fromYmd(key), now = NM.ymd(today()), date = d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3);
     var near = key === now ? "Today" : key === NM.addDays(now, 1) ? "Tomorrow" : "";
-    var weekday = d.toLocaleDateString("en-GB", { weekday: "long" });
+    var weekday = new Date(key + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long" });
     return (near || weekday) + "<small>" + (near ? weekday.slice(0, 3) + " " : "") + date + "</small>";
   }
 
