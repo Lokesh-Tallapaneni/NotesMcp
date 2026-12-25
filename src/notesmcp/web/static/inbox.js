@@ -193,6 +193,17 @@
     });
   }
 
+  function reviewGroup(ids, keepIt, button) {
+    button.disabled = true;
+    var lastRow = host.querySelector('[data-change="' + ids[ids.length - 1] + '"]');
+    if (lastRow) place.mark(lastRow);
+    NM.eachLimited(ids, function (id) { return (keepIt ? NM.server.changes.accept : NM.server.changes.revert)(id); }).then(function (res) {
+      var reviewed = res.ok.slice();
+      NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), reviewed.length ? function () { return putBack(reviewed, keepIt ? "accepted" : "reverted"); } : null);
+      return loadReview();
+    }).then(NM.refreshNav).catch(function (err) { button.disabled = false; fail(err); });
+  }
+
   document.addEventListener("click", function (e) {
     if (e.target.id === "mark-all-read") {
       var markBtn = e.target;
@@ -206,25 +217,11 @@
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");
     if (grp) {
       var keepIt = grp.hasAttribute("data-keep-group");
-      if (!keepIt && !grp.hasAttribute("data-confirmed")) {
-        var many = grp.getAttribute("data-undo-group").split(",").length + " changes";
-        NM.confirm({ title: "Revert " + many + "?", body: "Each item goes back to how it was before these changes.", ok: "Revert " + many }).then(function (yes) {
-          if (!yes) return;
-          grp.setAttribute("data-confirmed", "");
-          grp.click();
-          grp.removeAttribute("data-confirmed");
-        });
-        return;
-      }
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
-      grp.disabled = true;
-      var lastRow = host.querySelector('[data-change="' + ids2[ids2.length - 1] + '"]');
-      if (lastRow) place.mark(lastRow);
-      NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.changes.accept : NM.server.changes.revert)(id); }).then(function (res) {
-        var reviewed = res.ok.slice();
-        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), reviewed.length ? function () { return putBack(reviewed, keepIt ? "accepted" : "reverted"); } : null);
-        return loadReview();
-      }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
+      if (keepIt) { reviewGroup(ids2, true, grp); return; }
+      var many = ids2.length + " changes";
+      // The list may be redrawn while the question is open, so the answer acts on the ids, not the button.
+      NM.confirm({ title: "Revert " + many + "?", body: "Each item goes back to how it was before these changes.", ok: "Revert " + many }).then(function (yes) { if (yes) reviewGroup(ids2, false, grp); });
       return;
     }
     var rv = e.target.closest("[data-revert]");

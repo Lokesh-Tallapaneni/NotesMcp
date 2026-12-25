@@ -235,7 +235,7 @@
       });
     }
   });
-  function updateTyped() { return dlg.open && $("ud-body").value.trim() !== ""; }
+  function updateTyped() { return dlg.open && ($("ud-body").value.trim() !== "" || $("ud-health").value !== ""); }
   var leaveUpdate = NM.askBeforeLeaving(dlg, updateTyped);
   NM.unsaved = updateTyped;
   document.addEventListener("submit", function (e) {

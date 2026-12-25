@@ -251,20 +251,22 @@
       ctx.dlg.showModal();
     }
 
-    function save(confirmed, removedValues) {
+    var asked = null;
+    /* ``again`` is the request a dialog asked about: the answer covers that edit, not what was changed since. */
+    function save(again) {
       var button = $("schema-save");
       // One save at a time: a double click must not define the type twice.
       if (button.disabled) return;
       $("schema-msg").textContent = "";
-      var def = definition(), rows = [].slice.call(document.querySelectorAll("[data-field-row]"));
+      var sent = again || { def: definition(), rows: [].slice.call(document.querySelectorAll("[data-field-row]")), how: { confirm_breaking: false, renames: renames(), expected_version: schema.def.version } };
+      var def = sent.def, how = sent.how;
       button.disabled = true;
-      var how = { confirm_breaking: !!confirmed, renames: renames(), expected_version: schema.def.version };
-      if (removedValues) how.removed_values = removedValues;
       var request = schema.typeId ? NM.server.records.editType(schema.typeId, def, how) : NM.server.records.defineType(ctx.projectId, def);
-      request.then(function () {
+      request.then(function (row) {
         NM.toast("Saved type: " + human(def.name));
         if (!schema.typeId) { schema.saved = null; location.href = ctx.tableUrl(ctx.projectId, def.name); return; }
-        settleRows(rows, def);
+        settleRows(sent.rows, def);
+        schema.def.version = row.version;
         return NM.server.records.type(ctx.projectId, def.name).then(function (d) { button.disabled = false; if (document.activeElement === document.body) button.focus(); schema.def = d; $("schema-msg").textContent = ""; ctx.sub.innerHTML = '<a href="' + ctx.tableUrl(ctx.projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
       }).catch(function (err) {
         // A disabled button drops the focus to the page; the keyboard goes back to where it was.
@@ -273,6 +275,7 @@
         var errs = ctx.errorsOf(err);
         if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(ctx.say(e)); }).join("<br>"); return; }
         if (err.code === "confirm_required") {
+          asked = sent;
           askApply(err);
           return;
         }
@@ -328,11 +331,13 @@
         e.preventDefault();
         var values = e.target.querySelector('[name="removed_values"]:checked');
         ctx.dlg.close();
-        save(true, values ? values.value : null);
+        asked.how.confirm_breaking = true;
+        if (values) asked.how.removed_values = values.value;
+        save(asked);
       }
       else if (e.target.id === "archive-type-form") { e.preventDefault(); archive(); }
     });
-    body.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); save(false); } });
+    body.addEventListener("submit", function (e) { if (e.target.id === "schema-form") { e.preventDefault(); save(null); } });
     body.addEventListener("click", function (e) {
       var t = e.target, chip = t.closest("[data-opt-del]"), template = t.closest("[data-template]");
       if (t.id === "schema-archive") { askArchive(); return; }

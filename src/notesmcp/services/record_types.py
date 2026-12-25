@@ -44,7 +44,7 @@ from notesmcp.core.records import (
 )
 from notesmcp.security import scope
 from notesmcp.services._shared import require_project
-from notesmcp.services.record_reader import record_titles
+from notesmcp.services.record_reader import record_titles, reference_errors
 
 RemovedValues = Literal["keep", "delete"]
 MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
@@ -298,6 +298,8 @@ class _Checked:
     # Records holding a value in each field this edit removes.
     removed: Counter[str]
     refs: list[tuple[str, str, str]]
+    # The references a returning field brings back, as (field, path, target).
+    returned: list[tuple[FieldDef, str, str]]
 
 
 async def _check_records(
@@ -314,11 +316,21 @@ async def _check_records(
     new defaults, what each breaks and (``rekey``) its new key, two records never sharing one.
     ``old`` is the definition before, already under the new names."""
     model = compile_record_model(type_def)
-    checked = _Checked(filled={}, broken={}, keys={} if rekey else None, removed=Counter(), refs=[])
+    checked = _Checked(
+        filled={}, broken={}, keys={} if rekey else None, removed=Counter(), refs=[], returned=[]
+    )
+    known = {f.name for f in old.fields}
+    # A renamed field may only take a name of another that moves too, or one no record uses.
+    taken: Counter[str] = Counter()
     owner: dict[str, str] = {}
     async for page in _pages_of(agg, type_id):
         for record in page:
             rid = str(record["id"])
+            taken.update(
+                name
+                for name in renames.values()
+                if name not in renames and record["data"].get(name) is not None
+            )
             stored = _rename_values(record["data"], renames)
             _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
             checked.removed.update(hidden_paths(type_def.fields, removed))
@@ -331,7 +343,9 @@ async def _check_records(
             whole = with_hidden(type_def.fields, data, hidden)
             if whole != record["data"]:
                 checked.filled[rid] = json.dumps(whole)
-            checked.refs.extend((rid, f.name, to) for f, _, to in reference_ids(type_def, data))
+            found = reference_ids(type_def, data)
+            checked.refs.extend((rid, f.name, to) for f, _, to in found)
+            checked.returned.extend(ref for ref in found if ref[0].name not in known)
             errors = validate_record(type_def, data, model=model).errors
             if errors:
                 checked.broken[rid] = [e.as_dict() for e in errors]
@@ -342,7 +356,27 @@ async def _check_records(
                 if key is not None:
                     owner[key] = rid
                 checked.keys[rid] = key
+    for name, count in taken.items():
+        raise ValidationError(
+            field="renames",
+            reason=f"{count} record(s) keep values of a removed field named {name}; use another "
+            "name, or add that field back and remove it with its values first",
+        )
     return checked
+
+
+async def _refuse_lost_references(
+    agg: AggregatorService, project_id: str, refs: list[tuple[FieldDef, str, str]]
+) -> None:
+    """A field cannot return with references no write would accept: its records could not be
+    saved again."""
+    errors = await reference_errors(agg, project_id, refs)
+    if errors:
+        names = ", ".join(sorted({e.path.split("[")[0] for e in errors}))
+        raise ConflictError(
+            f"{len(errors)} value(s) kept from when {names} was removed point at a record that is "
+            "gone or of another type; add the field as text first to correct or clear them"
+        )
 
 
 async def define_type(
@@ -488,6 +522,7 @@ async def _plan_edit(
         removed_values=removed_values,
         rekey=rekey,
     )
+    await _refuse_lost_references(agg, str(row["project_id"]), checked.returned)
     removed = {} if removed_values is not None else dict(checked.removed)
     _check_edit_allowed(old, type_def, breaking, len(checked.broken), confirm_breaking, removed)
     return _EditPlan(
@@ -560,9 +595,10 @@ def _check_edit_allowed(
                 "removed": [{"field": f, "records": n} for f, n in removed.items()],
             },
         )
-    if affected and new.mode == "enforce" and old.mode != "enforce":
+    # Also when nothing in the edit is breaking: a returning field brings its kept values back.
+    if affected and new.mode == "enforce":
         raise ConflictError(
-            f"{affected} record(s) break this type; fix them first, or keep it in report mode"
+            f"{affected} record(s) break this type; fix them first, or use report mode"
         )
 
 

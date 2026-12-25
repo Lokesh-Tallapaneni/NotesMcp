@@ -657,12 +657,15 @@
   /* An example goes in a help line under the field, never in a placeholder, where it reads as a value. */
   function helpOf(id) { return ' data-help="' + id + '-help" aria-describedby="' + id + '-help"'; }
   function helpHtml(id, text) { return '<p class="meta" id="' + id + '-help">' + text + "</p>"; }
-  var ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+  function isDay(v) {
+    var d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + "T00:00:00Z") : null;
+    return !!d && !isNaN(d) && d.toISOString().slice(0, 10) === v;
+  }
   function inputHtml(f, value, ctx, prefix) {
     var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
     var v = value === undefined || value === null ? "" : value;
     // A stored value its own control cannot show (text in a number field) gets a plain one that can.
-    var odd = v !== "" && ((f.kind === "number" && typeof v !== "number") || (f.kind === "date" && !ISO_DAY.test(v)));
+    var odd = v !== "" && ((f.kind === "number" && typeof v !== "number") || (f.kind === "date" && !isDay(v)));
     if (f.kind === "boolean") return '<label class="hstack"><input type="checkbox" name="' + esc(name) + '" id="' + id + '"' + (value === true ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
     var input;
     if (f.kind === "enum") {
@@ -760,13 +763,13 @@
     if (f.kind === "list") {
       var items = raw.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
       if (!items.length) return undefined;
-      return f.item && f.item.kind === "number" ? items.map(function (s) { return isNaN(Number(s)) ? s : Number(s); }) : items;
+      return f.item && f.item.kind === "number" ? items.map(function (s) { return isFinite(s) ? Number(s) : s; }) : items;
     }
     if (raw === "") return undefined;
-    if (f.kind === "number") return isNaN(Number(raw)) ? raw : Number(raw);
+    if (f.kind === "number") return isFinite(raw) ? Number(raw) : raw;
     if (f.kind === "percent") {
       var n = Number(raw.replace(",", ".").replace("%", "").trim());
-      return isNaN(n) ? raw : Number((n / 100).toFixed(10));
+      return !isFinite(n) ? raw : Number((n / 100).toFixed(10));
     }
     if (f.kind === "money") {
       // The form takes "12,50" as typed in many locales; the API itself stays strict.
@@ -795,7 +798,7 @@
       var name = CSS.escape(f.name), controls = scope.querySelectorAll('[name="' + name + '"], [name^="' + name + '\\."]');
       if ([].some.call(controls, function (c) { return c.validity.badInput; })) return true;
       var v = read(f, scope, "", undefined);
-      return v !== undefined && (["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !ISO_DAY.test(v));
+      return v !== undefined && (["number", "percent"].indexOf(f.kind) >= 0 ? typeof v !== "number" : f.kind === "date" && !isDay(v));
     }).map(function (f) { return { path: f.name, rule: "type", expected: f.kind === "date" ? "date" : f.kind === "object" ? "group of readable values" : "number" }; });
   }
 

@@ -63,3 +63,31 @@ async def test_keeping_everything_can_be_undone(seeded: Seeded) -> None:
         item = await seeded.svc.add_item(title="Plan", body="A", is_task=True)
         await seeded.svc.update_item(item.id, body="B")
     await asyncio.to_thread(_in_browser_thread, lambda: _keep_all_then_undo(seeded))
+
+
+def _revert_after_a_redraw(seeded: Seeded) -> None:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/review")
+        rows = page.locator("#list [data-revert]")
+        expect(rows).to_have_count(3)
+        page.locator("[data-undo-group]").click()
+        expect(page.locator("#confirm-dialog")).to_contain_text("Revert 3 changes?")
+        page.evaluate(
+            """() => {
+              const button = document.querySelector('[data-undo-group]');
+              button.replaceWith(button.cloneNode(true));
+            }"""
+        )
+        page.locator("#confirm-ok").click()
+        expect(rows).to_have_count(0)
+        browser.close()
+
+
+async def test_a_group_revert_runs_when_the_list_was_redrawn_meanwhile(seeded: Seeded) -> None:
+    with acting_as(AGENT):
+        item = await seeded.svc.add_item(title="Plan", body="A", is_task=True)
+        await seeded.svc.update_item(item.id, body="B")
+        await seeded.svc.update_item(item.id, body="C")
+    await asyncio.to_thread(_in_browser_thread, lambda: _revert_after_a_redraw(seeded))

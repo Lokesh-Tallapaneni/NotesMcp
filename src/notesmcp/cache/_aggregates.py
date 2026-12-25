@@ -111,7 +111,8 @@ class AggregatesMixin(CacheHost):
             f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 0 "
             f"WHEN done = 0 AND {blocked[0]} THEN 1 ELSE 0 END), 0) AS waiting",
         ]
-        params: list[Any] = [*overdue_params, *overdue_params]
+        sums.append(f"MIN(CASE WHEN {overdue[0]} THEN due_at END) AS oldest_due")
+        params: list[Any] = [*overdue_params, *overdue_params, *overdue_params]
         for n, end in enumerate(week_ends):
             sums.append(f"COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS c{n}")
             sums.append(
@@ -133,6 +134,7 @@ class AggregatesMixin(CacheHost):
             done=int(row["done"]),
             overdue=int(row["overdue"]),
             waiting=int(row["waiting"]),
+            oldest_due=row["oldest_due"],
             created_after=tuple(int(row[f"c{n}"]) for n in weeks),
             done_after=tuple(int(row[f"d{n}"]) for n in weeks),
         )

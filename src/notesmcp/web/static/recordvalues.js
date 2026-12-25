@@ -93,7 +93,7 @@
     return function place() {
       // A dialog on its way out hands the focus back only once it has closed.
       if (dlg.open) { dlg.addEventListener("close", function () { requestAnimationFrame(place); }, { once: true }); return; }
-      if (document.activeElement !== document.body && document.activeElement !== at && document.activeElement.offsetParent) return;
+      if (document.activeElement !== document.body && document.activeElement.offsetParent) return;
       var rows = body.querySelectorAll("tr[data-id]"), to = null;
       if (inside && sort) to = body.querySelector('[data-sort="' + sort + '"]');
       else if (inside && row) {

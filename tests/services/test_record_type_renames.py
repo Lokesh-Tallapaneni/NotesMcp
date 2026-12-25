@@ -11,6 +11,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import (
     ConfirmRequiredError,
+    ConflictError,
     RecordValidationError,
     StaleWriteError,
     ValidationError,
@@ -221,3 +222,48 @@ async def test_an_edit_based_on_an_older_version_is_refused(agg: AggregatorServi
         await record_types.edit_type(agg, type_id, old, author=AUTHOR, expected_version=1)
     row = await agg.cache.records.get_record_type(type_id)
     assert row is not None and row["version"] == 2
+
+
+async def test_a_rename_onto_a_removed_fields_kept_values_is_refused(
+    agg: AggregatorService,
+) -> None:
+    note = FieldDef("note", FieldKind.TEXT)
+    old = _deal(TITLE, OWNER, note)
+    _, type_id, (rid,) = await _setup(agg, old, {"title": "A", "owner": "Ann", "note": "N"})
+    without = replace(old, fields=(TITLE, note))
+    await record_types.edit_type(agg, type_id, without, author=AUTHOR, removed_values="keep")
+    onto = replace(old, fields=(TITLE, OWNER))
+    with pytest.raises(ValidationError, match="1 record"):
+        await record_types.edit_type(agg, type_id, onto, author=AUTHOR, renames={"note": "owner"})
+    assert await _data(agg, rid) == {"title": "A", "owner": "Ann", "note": "N"}
+
+
+async def test_a_field_cannot_return_while_its_kept_references_lead_nowhere(
+    agg: AggregatorService,
+) -> None:
+    parent = FieldDef("parent", FieldKind.REFERENCE, target_type="Deal")
+    old = _deal(TITLE, parent)
+    project, type_id, (target, rid) = await _setup(agg, old, {"title": "B"}, {"title": "A"})
+    await _write(agg, project, {"parent": target}, rid)
+    await record_types.edit_type(agg, type_id, _deal(TITLE), author=AUTHOR, removed_values="keep")
+    await records.delete_record(agg, target)
+    with pytest.raises(ConflictError, match="parent"):
+        await record_types.edit_type(agg, type_id, old, author=AUTHOR)
+    await _write(agg, project, {"title": "A2"}, rid)
+    assert await _data(agg, rid) == {"title": "A2", "parent": target}
+
+
+async def test_a_field_cannot_return_to_a_refusing_type_with_values_it_refuses(
+    agg: AggregatorService,
+) -> None:
+    stage = FieldDef("stage", FieldKind.ENUM, options=("won", "lost"))
+    old = _deal(TITLE, stage, mode="enforce")
+    project, type_id, (rid,) = await _setup(agg, old, {"title": "A", "stage": "won"})
+    await record_types.edit_type(
+        agg, type_id, replace(old, fields=(TITLE,)), author=AUTHOR, removed_values="keep"
+    )
+    narrower = replace(old, fields=(TITLE, replace(stage, options=("lost",))))
+    with pytest.raises(ConflictError, match="1 record"):
+        await record_types.edit_type(agg, type_id, narrower, author=AUTHOR)
+    await _write(agg, project, {"title": "A2"}, rid)
+    assert await _data(agg, rid) == {"title": "A2", "stage": "won"}

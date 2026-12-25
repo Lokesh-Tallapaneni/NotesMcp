@@ -371,3 +371,125 @@ async def test_leaving_a_typed_project_update_asks_first(world: World, way: str)
         return kept
 
     assert await _run(world, go) == "Two deals slipped"
+
+
+async def test_a_date_no_calendar_has_is_shown_and_can_be_cleared(world: World) -> None:
+    _, rid = await _deal(world, {"title": "Acme", "closes": "2026-02-30"})
+
+    def go(page: Any) -> str:
+        _open_form(page, world, rid)
+        shown = str(page.locator("#f-closes").input_value())
+        page.locator("#f-closes").fill("")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-dialog")).to_be_hidden()
+        return shown
+
+    assert await _run(world, go) == "2026-02-30"
+    assert await _data(world, rid) == {"title": "Acme"}
+
+
+async def test_a_number_too_large_to_send_is_an_error_not_an_empty_field(world: World) -> None:
+    _, rid = await _deal(world, {"title": "Acme", "amount": "lots"})
+
+    def go(page: Any) -> None:
+        _open_form(page, world, rid)
+        page.locator("#f-amount").fill("1e999")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-error-for="amount"]')).to_contain_text("must be a number")
+
+    await _run(world, go)
+    assert (await _data(world, rid))["amount"] == "lots"
+
+
+async def test_a_save_works_again_after_the_refresh_behind_the_last_one_failed(
+    world: World,
+) -> None:
+    type_id, _ = await _deal(world, {"title": "Acme"})
+
+    def go(page: Any) -> None:
+        _open_schema(page, world)
+
+        def refuse_reads(route: Any) -> None:
+            route.abort() if route.request.method == "GET" else route.continue_()
+
+        page.route("**/record-types/**", refuse_reads)
+        for purpose in ("First", "Second"):
+            page.locator("#schema-purpose").fill(purpose)
+            with page.expect_response(lambda r: r.request.method == "PATCH") as saved:
+                page.locator("#schema-save").click()
+            assert saved.value.ok, saved.value.text()
+            expect(page.locator("#schema-save")).to_be_enabled()
+
+    await _run(world, go)
+    row = await world.svc.cache.records.get_record_type(type_id)
+    assert row["version"] == 3
+
+
+async def test_a_choice_about_removed_values_covers_only_the_edit_it_named(world: World) -> None:
+    values = {"title": "Acme", "amount": 40, "closes": "2026-12-01"}
+    type_id, rid = await _deal(world, values)
+
+    def go(page: Any) -> None:
+        held: list[Any] = []
+        _open_schema(page, world)
+
+        def hold_first_edit(route: Any) -> None:
+            if route.request.method == "PATCH" and not held:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/api/v1/record-types/**", hold_first_edit)
+        _row(page, 2).locator("[data-remove-field]").click()
+        page.locator("#schema-save").click()
+        _row(page, 2).locator("[data-remove-field]").click()
+        page.wait_for_timeout(100)
+        held[0].continue_()
+        page.locator('input[name="removed_values"][value="delete"]').check()
+        page.locator("#confirm-go").click()
+        expect(page.locator("#sub")).to_contain_text("version 2")
+        expect(page.locator("[data-field-row]")).to_have_count(2)
+
+    await _run(world, go)
+    assert await _data(world, rid) == {"title": "Acme", "closes": "2026-12-01"}
+    row = await world.svc.cache.records.get_record_type(type_id)
+    assert [f["name"] for f in row["schema"]["fields"]] == ["title", "stage", "closes"]
+
+
+async def test_a_redraw_never_takes_the_focus_from_the_search_box(world: World) -> None:
+    await _deal(world, {"title": "Acme"})
+    await records.write_record(world.svc, world.project, "Deal", {"title": "Beta"}, author="seed")
+
+    def go(page: Any) -> str:
+        held: list[Any] = []
+        page.route("**/api/v1/events**", lambda route: route.abort())
+        page.goto(f"{world.base_url}/records/{world.project}/Deal")
+        expect(page.locator("tr[data-id]")).to_have_count(2)
+        page.locator("tr[data-id] [data-pick]").first.check(force=True)
+        page.route("**/api/v1/records/find", lambda route: held.append(route))
+        page.locator('[data-rbulk="archive"]').click()
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        page.locator("#rec-q").focus()
+        for route in held:
+            route.continue_()
+        expect(page.locator("tr[data-id]")).to_have_count(1)
+        page.wait_for_timeout(100)
+        return str(page.evaluate("document.activeElement.id"))
+
+    assert await _run(world, go) == "rec-q"
+
+
+async def test_a_health_chosen_for_an_update_is_not_dropped_unasked(world: World) -> None:
+    def go(page: Any) -> str:
+        page.goto(f"{world.base_url}/projects/{world.project}#overview")
+        page.locator("#post-update").click()
+        page.locator("#ud-health").select_option("at_risk")
+        page.locator("#ud-cancel").click()
+        expect(page.locator("#confirm-dialog")).to_contain_text("Discard your changes?")
+        page.locator("#confirm-cancel").click()
+        return str(page.locator("#ud-health").input_value())
+
+    assert await _run(world, go) == "at_risk"

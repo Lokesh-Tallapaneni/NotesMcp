@@ -87,3 +87,18 @@ async def test_the_page_reads_a_health_posted_before_twenty_later_updates(
     for n in range(21):
         await project_updates.post_update(agg, pid, body=f"note {n}", health=None, author="me")
     assert await _health_both_ways(agg, pid) == ("at_risk", "at_risk")
+
+
+async def test_the_page_grades_lateness_past_the_rows_it_shows(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(projects, "TASK_ROW_CAP", 2)
+    project = await agg.create_project("Launch")
+    now = agg.local_day.now()
+    for days in (1, 8):
+        await agg.add_item(
+            title="late", is_task=True, project_id=project.id, due_at=now - timedelta(days=days)
+        )
+    for _ in range(12):
+        await agg.add_item(title="open", is_task=True, project_id=project.id)
+    assert await _health_both_ways(agg, str(project.id)) == ("off_track", "off_track")

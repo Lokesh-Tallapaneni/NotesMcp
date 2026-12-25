@@ -31,8 +31,6 @@ from notesmcp.core.record_model import (
 )
 from notesmcp.core.record_values import DATETIME_EXAMPLE, RuleError, utc_text
 from notesmcp.core.records import (
-    FieldKind,
-    RecordError,
     RecordTypeDef,
     normalize_key,
     reference_ids,
@@ -40,7 +38,7 @@ from notesmcp.core.records import (
 from notesmcp.security import scope
 from notesmcp.services import record_changes, record_history
 from notesmcp.services._shared import require_item, require_project
-from notesmcp.services.record_reader import record_titles
+from notesmcp.services.record_reader import record_titles, reference_errors
 from notesmcp.services.record_types import TypeHandle, require_type
 
 MAX_DEPENDENTS_SHOWN = 10
@@ -75,38 +73,6 @@ def _merge(existing: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, 
     """Overlay ``values`` on the stored data; a null clears the field."""
     merged = {**existing, **values}
     return {name: value for name, value in merged.items() if value is not None}
-
-
-async def _reference_errors(
-    agg: AggregatorService, project_id: str, definition: RecordTypeDef, data: Mapping[str, Any]
-) -> list[RecordError]:
-    errors: list[RecordError] = []
-    refs = list(reference_ids(definition, data))
-    # Every target and its type in one read each, however many references there are; a
-    # reference repeated in a list is read once.
-    wanted = list(dict.fromkeys(target_id for _, _, target_id in refs))
-    targets = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
-    types = {
-        str(t["id"]): t
-        for t in await agg.cache.records.get_record_types_by_ids(
-            [str(r["type_id"]) for r in targets.values()]
-        )
-    }
-    for field, path, target_id in refs:
-        target = targets.get(target_id)
-        target_type = types.get(str(target["type_id"])) if target else None
-        # A record of an archived type is not of the live type that now has its name.
-        name = target_type["name"] if target_type else ""
-        if target_type and target_type["archived"]:
-            name = f"{name} (archived type)"
-        if target is None or target["project_id"] != project_id:
-            errors.append(RecordError(path, "reference_not_found", "an existing record", target_id))
-            continue
-        declared = field.item.target_type if field.kind is FieldKind.LIST and field.item else None
-        declared = declared or field.target_type
-        if declared is not None and name.lower() != declared.lower():
-            errors.append(RecordError(path, "reference_wrong_type", declared, name))
-    return errors
 
 
 async def _require_record(
@@ -247,10 +213,10 @@ async def write_locked(
         paths = {e.path for e in unresolved}
         errors = (*unresolved, *(e for e in result.errors if e.path not in paths))
         result = RecordResult(values=result.values, errors=errors)
-    reference_errors = await _reference_errors(agg, project_id, definition, merged)
+    lost = await reference_errors(agg, project_id, reference_ids(definition, merged))
     hard = [e for e in result.errors if e.rule == "unknown_field"]
     reportable = [e for e in result.errors if e.rule != "unknown_field"]
-    blocking = [*hard, *reference_errors] + (reportable if definition.mode == "enforce" else [])
+    blocking = [*hard, *lost] + (reportable if definition.mode == "enforce" else [])
     if blocking:
         raise RecordValidationError([e.as_dict() for e in blocking])
     violations = tuple(e.as_dict() for e in reportable)
