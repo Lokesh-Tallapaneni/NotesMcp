@@ -8,8 +8,8 @@ validation:
   absolute_links: warn
   unrecognized_links: warn
   anchors: warn
-repo_url: https://github.com/Lokesh-Tallapaneni/NotesMcp
-edit_uri: edit/main/documentation/
+# No repo_url or edit_uri while the repository is private: readers would get a dead link, and
+# Material would call the GitHub API on every page. Add them back if the repository goes public.
 
 theme:
   name: material
@@ -17,6 +17,8 @@ theme:
   # The app's own mark (src/notesmcp/web/static/favicon.svg).
   logo: assets/logo.svg
   favicon: assets/logo.svg
+  # No Google Fonts: the app's own Inter and JetBrains Mono are self-hosted in assets/brand.css.
+  font: false
   features:
     - navigation.instant
     - navigation.tracking
@@ -32,18 +34,25 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
+
+extra_css:
+  - assets/brand.css
+
+# Mermaid is served from this site (Material then skips loading it from unpkg.com).
+extra_javascript:
+  - assets/vendor/mermaid-11.17.2.min.js
 
 hooks:
   - documentation/_hooks/reference.py
@@ -61,6 +70,9 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
@@ -106,7 +118,7 @@ nav:
       - Todoist: sources/todoist.md
       - Notion: sources/notion.md
       - Azure DevOps: sources/azure-devops.md
-      - File feeds (Dropbox, S3, Google Drive): sources/file-feeds.md
+      - File feeds: sources/file-feeds.md
   - AI clients:
       - ai/index.md
       - Claude Code: ai/claude-code.md
