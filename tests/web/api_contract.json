@@ -1802,6 +1802,7 @@
     "content_type",
     "disabled_reason",
     "enabled",
+    "generation",
     "headers",
     "id",
     "last_delivered_at",
@@ -3271,6 +3272,7 @@
    "body": [
     "body",
     "content_type",
+    "generation",
     "headers",
     "method",
     "name*",

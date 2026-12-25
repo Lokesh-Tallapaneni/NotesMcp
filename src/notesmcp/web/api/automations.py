@@ -274,7 +274,7 @@ async def automation_channels_list(agg: Agg) -> AutomationChannelsResponse:
 async def _save(
     agg: Agg, channel_id: str | None, name: str, preset: str, method: str | None, url: str | None,
     headers: dict[str, Any] | None, content_type: str | None, body: str | None, sign: bool | None,
-    secrets: dict[str, str | None] | None,
+    secrets: dict[str, str | None] | None, generation: int | None = None,
 ) -> AutomationChannelSavedResponse:  # fmt: skip
     view, signing = await channels.save_channel(
         agg,
@@ -288,6 +288,7 @@ async def _save(
         body=body,
         sign=sign,
         secret_values_given=secrets,
+        generation=generation,
     )
     return AutomationChannelSavedResponse(channel=_channel(view), signing_secret=signing)
 
@@ -325,11 +326,13 @@ async def automation_channels_update(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     sign: Annotated[Flag, Body(None, embed=True)] = None,
     secrets: Annotated[dict[str, str | None] | None, Body(None, embed=True)] = None,
+    generation: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> AutomationChannelSavedResponse:
     """Replace a channel; a part not given (``sign`` too) and a secret not named keep what is
-    stored, and a secret given as null is removed."""
+    stored, and a secret given as null is removed. ``generation``: the channel's, as you loaded
+    it; one changed since answers 409."""
     return await _save(agg, channel_id, name, preset, method, url, headers, content_type, body,
-                       sign, secrets)  # fmt: skip
+                       sign, secrets, generation)  # fmt: skip
 
 
 @router.patch("/channels/{channel_id}", dependencies=[needs_scope("admin"), _PERSON])

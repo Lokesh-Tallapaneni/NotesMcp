@@ -73,7 +73,13 @@ async def _fold(
     latest = await agg.cache.automations.get_latest_fold(automation.id, now - _MINUTE)
     digest = channels.channel_digest(channel)
     open_fold = latest is not None and latest.status == "pending" and latest.attempt == 0
-    if latest is not None and open_fold and json.loads(latest.request)["channel"] == digest:
+    same = latest is not None and latest.channel_id == channel.id
+    if (
+        latest is not None
+        and open_fold
+        and same
+        and json.loads(latest.request)["channel"] == digest
+    ):
         stored = json.loads(latest.request)
         fold = stored["fold"]
         # It keeps the channel it was first queued for: a changed channel refuses it at send.
@@ -98,14 +104,16 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     if not channel.enabled:
         # Nothing waits for a channel that is off: turning it on sends from then on.
         await store.add_automation_runs(automation.id, channel.id, read_from=automation.cursor,
-                                        read_to=read_to, runs=[], at=now)  # fmt: skip
+                                        read_to=read_to, runs=[], at=now,
+                                        revision=automation.updated_at)  # fmt: skip
         return 0
     draft = Draft(automation.events, automation.conditions, automation.message, channel)
     try:
         matched = await matching(agg, draft, changes)
     except ValidationError as exc:
         reason = f"The condition could not be checked: {exc.reason}"
-        await store.mark_automation_failed(automation.id, reason, at=now.isoformat())
+        await store.mark_automation_failed(automation.id, reason, at=now.isoformat(),
+                                           revision=automation.updated_at)  # fmt: skip
         logger.warning("automation_condition_failed",
                        extra={"automation_id": automation.id, "error": exc.reason})  # fmt: skip
         return 0
@@ -124,6 +132,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     moved = await store.add_automation_runs(
         automation.id, channel.id,
         read_from=automation.cursor, read_to=read_to, runs=runs, at=now, grow=grow,
+        revision=automation.updated_at,
     )  # fmt: skip
     return len(runs) if moved else 0
 

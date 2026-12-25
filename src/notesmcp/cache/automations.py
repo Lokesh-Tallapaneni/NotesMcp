@@ -55,24 +55,25 @@ class AutomationStore(CacheRepository):
 
     @writes
     async def save_channel(self, channel: StoredChannel, *, read: int = -1, bump: bool) -> bool:
-        """Insert ``channel`` or replace it (only while its generation is still ``read``, the one
-        its editor started from: a concurrent edit is never half undone), keeping its health.
-        ``bump`` (its request or secrets changed; they are saved in the same block) moves its
-        generation, so runs queued earlier are not sent to it. False when it changed meanwhile."""
+        """Add ``channel`` (``read`` -1) or replace it only while its generation is still ``read``,
+        the one its editor loaded: a concurrent edit is never half undone, and one deleted meanwhile
+        is not brought back. ``bump`` (its request or secrets changed, saved in the same block)
+        moves its generation, so runs queued earlier are not sent to it. False when it changed."""
+        values = (channel.name, channel.preset, channel.method, channel.url,
+                  json.dumps(channel.headers), channel.content_type, channel.body,
+                  int(channel.sign), json.dumps(list(channel.secret_names)))  # fmt: skip
+        if read < 0:
+            return await self._db.execute(
+                "INSERT INTO automation_channels (name, preset, method, url, headers, "
+                "content_type, body, sign, secret_names, id, enabled, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (*values, channel.id, int(channel.enabled), channel.created_at, channel.updated_at),
+            ) > 0  # fmt: skip
         return await self._db.execute(
-            "INSERT INTO automation_channels (id, name, preset, method, url, headers, "
-            "content_type, body, sign, secret_names, enabled, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, preset = excluded.preset, "
-            "method = excluded.method, url = excluded.url, headers = excluded.headers, "
-            "content_type = excluded.content_type, body = excluded.body, sign = excluded.sign, "
-            "secret_names = excluded.secret_names, updated_at = excluded.updated_at, "
-            "generation = automation_channels.generation + ? "
-            "WHERE ? < 0 OR automation_channels.generation = ?",
-            (channel.id, channel.name, channel.preset, channel.method, channel.url,
-             json.dumps(channel.headers), channel.content_type, channel.body, int(channel.sign),
-             json.dumps(list(channel.secret_names)), int(channel.enabled), channel.created_at,
-             channel.updated_at, int(bump), read, read),
+            "UPDATE automation_channels SET name = ?, preset = ?, method = ?, url = ?, "
+            "headers = ?, content_type = ?, body = ?, sign = ?, secret_names = ?, updated_at = ?, "
+            "generation = generation + ? WHERE id = ? AND generation = ?",
+            (*values, channel.updated_at, int(bump), channel.id, read),
         ) > 0  # fmt: skip
 
     @writes
@@ -169,12 +170,15 @@ class AutomationStore(CacheRepository):
         ) > 0  # fmt: skip
 
     @writes
-    async def mark_automation_failed(self, automation_id: str, reason: str, *, at: str) -> None:
-        """Turn an automation off because it cannot run, saying why (Settings shows it)."""
+    async def mark_automation_failed(
+        self, automation_id: str, reason: str, *, at: str, revision: str
+    ) -> None:
+        """Turn an automation off because it cannot run, saying why (Settings shows it); only the
+        ``revision`` that failed, never an edit made since."""
         await self._db.execute(
             "UPDATE automations SET enabled = 0, disabled_reason = ?, updated_at = ? "
-            "WHERE id = ? AND enabled = 1",
-            (reason[:500], at, automation_id),
+            "WHERE id = ? AND enabled = 1 AND updated_at = ?",
+            (reason[:500], at, automation_id, revision),
         )
 
     @writes
@@ -200,14 +204,17 @@ class AutomationStore(CacheRepository):
         runs: list[NewRun],
         at: datetime,
         grow: tuple[int, str] | None = None,
+        revision: str = "",
     ) -> bool:
         """Queue ``runs`` (and give the open fold run ``grow[0]`` the request ``grow[1]``) and move
-        the cursor as one step, only while the cursor is still ``read_from``: two passes never
-        queue the same change twice."""
+        the cursor as one step, only while the cursor is still ``read_from`` (two passes never
+        queue a change twice) and the automation is still the ``revision`` (its ``updated_at``)
+        that matched them: an edit meanwhile reads those changes again as itself."""
         db = self._db
         moved = await db.execute(
-            "UPDATE automations SET cursor = ? WHERE id = ? AND cursor = ? AND enabled = 1",
-            (read_to, automation_id, read_from),
+            "UPDATE automations SET cursor = ? WHERE id = ? AND cursor = ? AND enabled = 1 "
+            "AND (? = '' OR updated_at = ?)",
+            (read_to, automation_id, read_from, revision, revision),
         )
         if moved == 0:
             return False

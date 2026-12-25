@@ -166,6 +166,8 @@ class ChannelView:
     consecutive_failures: int
     last_delivered_at: str | None
     automations: int
+    # Send it back with an edit: a channel changed since answers 409.
+    generation: int
 
 
 def secret_source(channel_id: str) -> str:
@@ -386,6 +388,7 @@ async def _view(agg: AggregatorService, channel: StoredChannel) -> ChannelView:
         consecutive_failures=channel.consecutive_failures,
         last_delivered_at=channel.last_delivered_at,
         automations=used,
+        generation=channel.generation,
     )
 
 
@@ -415,12 +418,15 @@ async def save_channel(
     body: str | None = None,
     sign: bool | None = None,
     secret_values_given: Mapping[str, str | None] | None = None,
+    generation: int | None = None,
 ) -> tuple[ChannelView, str | None]:
     """Create (``channel_id`` None) or replace a channel. Unset parts come from the preset for a
     new channel and stay as they are for an existing one.
 
     ``secret_values_given``: a value sets that secret, None removes it, and one not named keeps
-    what is stored. Answers the view and, when signing is first turned on, the signing secret
+    what is stored. ``generation`` is the one the editor loaded (the view's): a save over a channel
+    changed since then is a 409, never a mix of the two edits. Answers the view and, when
+    signing is first turned on, the signing secret
     (shown only now).
     """
     require_person("manage automation channels")
@@ -503,10 +509,10 @@ async def save_channel(
         request_parts = ("method", "url", "headers", "content_type", "body", "secret_names", "sign")
         bump = (
             old is None
-            or bool(given)
+            or any(given.get(k) != stored.get(k) for k in given)
             or any(getattr(old, part) != getattr(channel, part) for part in request_parts)
         )
-        read = old.generation if old else -1
+        read = (generation if generation is not None else old.generation) if old else -1
         if not await agg.cache.automations.save_channel(channel, read=read, bump=bump):
             raise StaleWriteError(resource_id=channel.id, current_updated_at=None, kind="channel")
         source = secret_source(channel.id)
@@ -518,7 +524,7 @@ async def save_channel(
         if sign and SIGNING_SECRET not in stored:
             new_signing = "whsec_" + secrets.token_hex(24)
             await agg.credential_store.set(source, SIGNING_SECRET, new_signing)
-    return await _view(agg, channel), new_signing
+    return await _view(agg, await _channel(agg, channel.id)), new_signing
 
 
 def _referenced(text: str) -> set[str]:

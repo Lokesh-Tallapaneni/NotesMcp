@@ -126,6 +126,8 @@ class AutomationChannelResponse(WireModel):
     disabled_reason: str | None
     consecutive_failures: int
     last_delivered_at: str | None
+    # Send it back with an edit: a channel changed since answers 409.
+    generation: int
     # How many automations send through it.
     automations: int
 

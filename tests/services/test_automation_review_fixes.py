@@ -617,3 +617,72 @@ async def test_a_rule_that_was_live_stays_an_admins_to_remove_after_its_history_
     assert await automations.list_runs(svc, was_live.id) == []  # nothing left to protect
     with acting_as(WRITER), pytest.raises(ValidationError):
         await automations.delete_automation(svc, was_live.id)
+
+
+async def test_a_pass_over_an_old_revision_neither_moves_nor_stops_the_edited_rule(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    live = await _automation(svc, channel.id)
+    old = await svc.cache.automations.get_automation(live.id)
+    assert old is not None
+    await _automation(svc, channel.id, automation_id=live.id, message="{{ item.body }}")
+    store = svc.cache.automations
+    assert not await store.add_automation_runs(live.id, channel.id, read_from=old.cursor,
+                                               read_to=old.cursor + 5, runs=[], at=svc.clock(),
+                                               revision=old.updated_at)  # fmt: skip
+    await store.mark_automation_failed(live.id, "old revision failed", at="x",
+                                       revision=old.updated_at)  # fmt: skip
+    assert (await automations.get_automation(svc, live.id)).enabled
+
+
+async def test_a_fold_never_grows_across_a_switch_to_another_channel(
+    svc: AggregatorService,
+) -> None:
+    first = await _channel(svc)
+    second = await _channel(svc, name="Second")
+    automation = await _automation(svc, first.id, per_minute=1)
+    for n in range(3):
+        await _done(svc, f"Before {n}")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    assert stored is not None
+    await delivery.queue_runs(svc, stored, svc.clock())
+    await _automation(svc, second.id, automation_id=automation.id, per_minute=1)
+    await _done(svc, "After the switch")
+    stored = await svc.cache.automations.get_automation(automation.id)
+    assert stored is not None
+    await delivery.queue_runs(svc, stored, svc.clock())
+    folds = [r for r in await automations.list_runs(svc, automation.id) if r.event == "folded"]
+    assert sorted((r.channel_id, json.loads(r.request)["fold"]["count"]) for r in folds) == sorted(
+        [(first.id, 2), (second.id, 1)]
+    )
+
+
+async def test_an_edit_never_brings_back_a_channel_deleted_meanwhile(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    stored = await svc.cache.automations.get_channel(channel.id)
+    assert stored is not None
+    await channels.delete_channel(svc, channel.id)
+    assert not await svc.cache.automations.save_channel(stored, read=stored.generation, bump=True)
+    assert await svc.cache.automations.get_channel(channel.id) is None
+
+
+async def test_resending_an_unchanged_secret_keeps_the_generation(svc: AggregatorService) -> None:
+    channel = await _channel(svc)
+    given = {"token": TOKEN}
+    same, _ = await channels.save_channel(svc, channel_id=channel.id, name="Hook",
+                                          preset="generic", secret_values_given=given)  # fmt: skip
+    assert same.generation == channel.generation
+
+
+async def test_an_edit_from_a_channel_loaded_before_another_edit_is_refused(
+    svc: AggregatorService,
+) -> None:
+    channel = await _channel(svc)
+    await channels.save_channel(svc, channel_id=channel.id, name="Hook", preset="generic",
+                                url=URL + "/moved?k={{ secrets.token }}")  # fmt: skip
+    with pytest.raises(StaleWriteError):
+        await channels.save_channel(svc, channel_id=channel.id, name="Renamed", preset="generic",
+                                    generation=channel.generation)  # fmt: skip
