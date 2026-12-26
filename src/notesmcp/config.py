@@ -392,8 +392,10 @@ class Settings(BaseSettings):
     # Show images that notes link to on other sites: this server fetches them (never the browser or
     # the phone) with a strict guard; off turns them back into plain links.
     remote_images: bool = True
-    # Let an outbound webhook reach a LAN or loopback address (a self-hosted n8n); off by default,
-    # since a webhook could otherwise be pointed at a service only this computer can reach.
+    # Let outbound webhooks and automation channels reach a LAN or loopback address (a self-hosted
+    # n8n). It turns the address check off altogether, reserved and cloud-metadata addresses
+    # included, so it is off by default: one could be pointed at a service that only this
+    # computer can reach.
     webhooks_allow_private: bool = False
     # Where the data lives: sqlite:///<file> or postgresql://user:password@host/db. Unset: the
     # SQLite file at sqlite_path.

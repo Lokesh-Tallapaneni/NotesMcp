@@ -1371,14 +1371,12 @@ class ManagedAgent:
             if m.prefix not in (self._prefix, besides)
         ]  # fmt: skip
         names = await self._names(others)
-        tagged: set[str] = set()
         # By its own name, or as this agent was shown it: a prompt spaces out "<<" in a name.
-        for shown in (names, {p: clean_name(n) for p, n in names.items()}):
-            mentions = chat_routing.parse_mentions(body, shown)
-            if mentions == "all":
-                return others
-            tagged.update(mentions or [])
-        return [p for p in others if p in tagged]
+        shown = {p: clean_name(n) for p, n in names.items()}
+        mentions = chat_routing.parse_mentions(body, names, also=shown)
+        if mentions == "all":
+            return others
+        return [p for p in others if isinstance(mentions, list) and p in mentions]
 
     async def _post(
         self, to: list[str], body: str, batch: Batch, *, reply_to: str | None

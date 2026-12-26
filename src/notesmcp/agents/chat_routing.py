@@ -46,12 +46,16 @@ async def owners_among(cache: UnifiedCache, prefixes: list[str]) -> set[str]:
     return found | ({LOOPBACK_PREFIX} & set(prefixes))
 
 
-def parse_mentions(body: str, members: dict[str, str]) -> Mentions:
+def parse_mentions(
+    body: str, members: dict[str, str], *, also: dict[str, str] | None = None
+) -> Mentions:
     """The agents ``body`` tags by display name (case-insensitive, longest name first), or all.
 
-    ``members`` maps each agent prefix to its display name.
+    ``members`` maps each agent prefix to its display name; ``also`` adds a second name for some
+    (as a prompt showed it). Each tag goes to one agent, the longest name of either kind.
     """
-    by_length = sorted(members.items(), key=lambda m: len(m[1]), reverse=True)
+    names = [*members.items(), *(also or {}).items()]
+    by_length = sorted(names, key=lambda m: len(m[1]), reverse=True)
     found: list[str] = []
     for start in _TAG_START.finditer(body):
         rest = body[start.end() :].casefold()
