@@ -71,6 +71,11 @@ def test_a_relative_path_is_read_from_the_agents_folder(tmp_path: Path) -> None:
         ".opencode/plugins/x.js",
         "opencode.json",
         "opencode.jsonc",
+        # Names Windows opens as the ones above, whether or not they exist yet.
+        ".opencode./plugins/x.js",
+        ".claude /settings.json",
+        "opencode.json.",
+        "opencode.json::$DATA",
         "sub/../.claude/settings.json",
     ],
 )

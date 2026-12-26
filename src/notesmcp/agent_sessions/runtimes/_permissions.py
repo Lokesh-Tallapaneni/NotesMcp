@@ -51,7 +51,10 @@ def is_tool_config(path: str, folder: Path) -> bool:
         relative = (folder / path).resolve().relative_to(folder.resolve())
     except (OSError, ValueError):
         return False
-    return bool(relative.parts) and relative.parts[0].lower() in _TOOL_CONFIG
+    if not relative.parts:
+        return False
+    # Windows opens ".git", ".git." and ".git::$DATA" as one name.
+    return relative.parts[0].lower().partition(":")[0].rstrip(". ") in _TOOL_CONFIG
 
 
 def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
