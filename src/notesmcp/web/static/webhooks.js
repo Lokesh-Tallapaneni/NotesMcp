@@ -3,16 +3,12 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var EVENT_LABELS = {
-    "item.created": "Item created", "item.updated": "Item changed", "item.completed": "Task completed",
-    "item.reopened": "Task reopened", "item.archived": "Item archived", "item.restored": "Item restored",
-    "item.deleted": "Item deleted", "comment.created": "Comment added"
-  };
   var STATUS_WORDS = { sent: "Delivered", pending: "Will retry", failed: "Gave up" };
   var data = null, pane = null, reload = null;
   var secretShown = null; // { id, secret }: shown once, after a create or a new secret
   var notes = {}; // webhook id -> the last test's sentence, kept across a repaint
   var logs = {}; // webhook id -> its call log rows while open
+  var rules = null; // the open form's rule builder
 
   function dialog() { return document.getElementById("webhook-dialog"); }
   // The one dialog shows a form or a question; each showing gets an owner, and an answer that arrives after
@@ -25,9 +21,13 @@
   function projectPaths() {
     return NM.projectTree(data.projects).reduce(function (m, e) { m[e.project.id] = e.path; return m; }, {});
   }
+  function label(event) {
+    var t = data.catalog.triggers.filter(function (x) { return x.name === event; })[0];
+    return t ? t.label : event;
+  }
   function eventsText(events) {
     if (events.length === data.events.length) return "Every event";
-    return events.map(function (e) { return EVENT_LABELS[e] || e; }).join(", ");
+    return events.map(label).join(", ");
   }
   function statusText(w) {
     if (!w.enabled) return w.disabled_reason ? "Off after 10 failed deliveries: " + w.disabled_reason : "Off";
@@ -36,8 +36,8 @@
   }
 
   function load() {
-    return Promise.all([NM.server.settings.webhooks(), NM.server.projects.all()]).then(function (r) {
-      return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
+    return Promise.all([NM.server.settings.webhooks(), NM.server.projects.all(), NM.server.automations.catalog()]).then(function (r) {
+      return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }), allProjects: r[1].items, catalog: r[2] });
     });
   }
 
@@ -48,18 +48,19 @@
     return '<div class="u-scroll-x wh-log"><table class="grid stack-grid"><thead><tr><th>When</th><th>Event</th><th>Result</th><th>Took</th><th>Answer</th></tr></thead><tbody>' + rows.map(function (a) {
       var result = STATUS_WORDS[a.status] + (a.status_code ? " · HTTP " + a.status_code : "") + (a.attempts > 1 ? " · " + a.attempts + " tries" : "");
       var when = a.at ? NM.ago(a.at) : "queued";
-      return "<tr><td>" + NM.esc(when) + "</td><td>" + NM.esc(EVENT_LABELS[a.event] || a.event) + "</td><td>" + NM.esc(result) + "</td><td>" + (a.duration_ms != null ? a.duration_ms + " ms" : "") +
+      return "<tr><td>" + NM.esc(when) + "</td><td>" + NM.esc(label(a.event)) + "</td><td>" + NM.esc(result) + "</td><td>" + (a.duration_ms != null ? a.duration_ms + " ms" : "") +
         '</td><td class="mono wh-excerpt" title="' + NM.esc(a.response_excerpt || "") + '">' + NM.esc((a.response_excerpt || "").slice(0, 80)) + "</td></tr>";
     }).join("") + "</tbody></table></div>";
   }
 
   function rowHtml(w, paths) {
+    var when = NM.ruleBuilder.summary(w.conditions, { catalog: data.catalog, projects: data.allProjects });
     var project = w.project_id ? paths[w.project_id] || "a removed project" : "Every project";
     var held = w.held_changes ? '<p class="meta">Holding ' + w.held_changes.toLocaleString() + " change-log rows for this webhook until it is on again or deleted.</p>" : "";
     return '<article class="panel set-card wh-card" data-key="' + NM.esc(w.id) + '" data-wh="' + NM.esc(w.id) + '" data-menu-row><div class="set-row"><div>' +
       '<div class="wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.status(!w.enabled ? "placeholder" : w.consecutive_failures ? "waiting" : "done") + NM.esc(statusText(w)) + "</span></div>" +
       '<p class="meta mono wh-url">' + NM.esc(w.url) + "</p>" +
-      '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held + '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p></div>" +
+      '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + (when ? " · if " + NM.esc(when) : "") + "</p>" + held + '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p></div>" +
       // Send test is the one you press while setting up; the rest are rarer and sit in the ⋯ menu, which presses these.
       '<div class="set-ctl"><button type="button" class="btn" data-wh-test>Send test</button>' +
       '<button type="button" class="btn quiet row-more" data-wh-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(w.host) + '">' + NM.MORE_ICON + "</button>" +
@@ -105,12 +106,12 @@
     var hint = data.allow_private ? "" : '<span class="meta">Addresses on this computer or its network are refused unless NotesMCP runs with <span class="mono">NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1</span>.</span>';
     show(dlg, '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-dialog-title" id="webhook-dialog-h">' + (w ? "Edit webhook" : "New webhook") + "</h2>" +
       '<label class="s-fae00db"><span>Address</span><input class="field" name="url" type="url" required autocomplete="off" placeholder="https://hooks.example.com/notesmcp" value="' + NM.esc(w ? w.url : "") + '">' + hint + "</label>" +
-      '<fieldset class="wh-events"><legend class="s-22f4c29">Send these events</legend>' + data.events.map(function (e) {
-        return '<label class="hstack"><input type="checkbox" name="events" value="' + NM.esc(e) + '"' + (chosen.indexOf(e) >= 0 ? " checked" : "") + "> " + NM.esc(EVENT_LABELS[e] || e) + "</label>";
-      }).join("") + "</fieldset>" +
-      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Every project</option>' + NM.projectOptions(data.projects, w ? w.project_id : "") + '</select><span class="meta">Sub-projects are included. A deleted item reaches only webhooks for every project.</span></label>' +
+      '<fieldset><legend class="s-22f4c29">When</legend>' + NM.ruleBuilder.eventBoxes(data.catalog.triggers, chosen, data.events) + "</fieldset>" +
+      '<fieldset><legend class="s-22f4c29">Only if</legend>' +
+      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Every project</option>' + NM.projectOptions(data.projects, w ? w.project_id : "") + '</select><span class="meta">Sub-projects are included. A deleted item reaches only webhooks for every project.</span></label><div class="rule-builder" id="webhook-rules"></div></fieldset>' +
       '<p class="due-over" id="webhook-form-err" role="alert"></p>' +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>");
+    rules = NM.ruleBuilder.mount(document.getElementById("webhook-rules"), { catalog: data.catalog, projects: data.allProjects, conditions: w ? w.conditions : {}, events: chosen });
     dlg.querySelector("[name=url]").focus();
   }
 
@@ -137,10 +138,11 @@
 
   function submit(form) {
     var err = document.getElementById("webhook-form-err"), save = form.querySelector("[type=submit]");
-    var events = Array.prototype.map.call(form.querySelectorAll("[name=events]:checked"), function (i) { return i.value; });
+    var events = NM.ruleBuilder.pickedEvents(form);
     if (!events.length) { err.textContent = "Pick at least one event."; return; }
+    if (!rules.complete()) return;
     var project = form.elements.project.value, id = form.getAttribute("data-id");
-    var body = { url: form.elements.url.value.trim(), events: events };
+    var body = { url: form.elements.url.value.trim(), events: events, conditions: rules.value() };
     if (id) { if (project) body.project_id = project; else body.all_projects = true; } else if (project) body.project_id = project;
     save.disabled = true; err.textContent = "";
     var dlg = dialog(), owner = dlg.nmOwner;
@@ -152,7 +154,7 @@
       return reloadThenToast(id ? "Webhook saved: " + r.host : "Webhook added: " + r.webhook.host).catch(NM.showError);
     }).catch(function (e) {
       if (dlg.nmOwner !== owner) { NM.showError(e); return; }
-      save.disabled = false; err.textContent = e.message;
+      save.disabled = false; if (!rules.fail(e.message)) err.textContent = e.message;
     });
   }
 
@@ -225,6 +227,9 @@
     var btn = e.target.closest("[data-wh-test], [data-wh-log], [data-wh-more], [data-wh-edit], [data-wh-toggle], [data-wh-secret], [data-wh-delete]");
     var card = btn && btn.closest("[data-wh]");
     if (card) act(card, btn);
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.matches("#webhook-form [name=events]")) rules.setEvents(NM.ruleBuilder.pickedEvents(e.target.form));
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "webhook-form") return;
