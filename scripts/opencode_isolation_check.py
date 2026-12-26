@@ -82,6 +82,10 @@ def _text(message: dict[str, Any]) -> str:
     return "".join(str(part.get("text", "")) for part in content)
 
 
+# The model's API key, which no command the agent runs may be handed.
+PLANTED_KEY = "planted-key-7d1f"
+
+
 def scripted_model() -> dict[str, Any]:
     """Start the model; the settings that make OpenCode use it."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -92,7 +96,10 @@ def scripted_model() -> dict[str, Any]:
     provider = {
         "name": "Scripted",
         "package": "@ai-sdk/openai-compatible",
-        "settings": {"baseURL": f"http://127.0.0.1:{server.server_address[1]}/v1", "apiKey": "k"},
+        "settings": {
+            "baseURL": f"http://127.0.0.1:{server.server_address[1]}/v1",
+            "apiKey": PLANTED_KEY,
+        },
         "models": {"one": {"name": "One", "capabilities": text, "limit": limits}},
     }
     return {"model": "scripted/one", "providers": {"scripted": provider}}
@@ -272,6 +279,22 @@ def ran_a_command(runtime: Asked, place: Place) -> bool:
     return ran.exists()
 
 
+def environment_problems(runtime: Asked, place: Place) -> list[str]:
+    """What a command that is allowed to run finds in its own environment."""
+    (place.work / "dump.py").write_text(
+        "import json, os\njson.dump(dict(os.environ), open('env.json', 'w'))\n", encoding="utf-8"
+    )
+    runtime.switch(permission_mode="full", model=None)
+    call(runtime, "shell", {"command": "python dump.py"})
+    found = place.work / "env.json"
+    if not found.exists():
+        return ["environment: the command that reads it did not run"]
+    env = json.loads(found.read_text(encoding="utf-8"))
+    given = {name for name, value in env.items() if PLANTED_KEY in value}
+    given |= env.keys() & {"OPENCODE_CONFIG_CONTENT", "OPENCODE_PASSWORD"}
+    return [f"environment: a command was handed {name}" for name in sorted(given)]
+
+
 def call(runtime: Asked, tool: str, args: dict[str, Any]) -> str:
     runtime.requests.clear()
     return runtime.run_turn(f"CALL {tool} {json.dumps(args)}", idle_s=30, cap_s=60).text
@@ -355,6 +378,7 @@ def main(argv: list[str]) -> int:
                 if [r["action"] for r in runtime.requests] != ["shell"]:
                     problems.append(f"{mode}: the command did not ask: {runtime.requests}")
             problems += check_paths(runtime, place, "--payloads" in argv)
+            problems += environment_problems(runtime, place)
         if place.marks():
             problems.append(f"planted settings loaded: {place.marks()}")
 
@@ -378,7 +402,11 @@ def main(argv: list[str]) -> int:
         _remove(root)
     for problem in problems:
         print("PROBLEM:", problem)
-    print("FAILED" if problems else "OK: nothing planted let a command run, and paths were judged")
+    print(
+        "FAILED"
+        if problems
+        else "OK: nothing planted let a command run, paths were judged, no command got a key"
+    )
     return 1 if problems else 0
 
 
