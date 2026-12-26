@@ -1,8 +1,9 @@
-"""Outbound webhooks: queue what the change log recorded, then sign and send it.
+"""Outbound webhooks: queue what the change log and the record event log hold, then sign and send.
 
-Each webhook reads ``item_changes`` after its cursor; queueing its events and moving the cursor is
-one transaction, so an event is queued once. Delivery is at least once: a crash after the POST
-but before its outcome is stored sends it again, with the same ``X-NotesMCP-Delivery`` id.
+Each webhook reads ``item_changes`` and, when it asked for record events, ``record_events``, each
+after its own cursor; queueing its events and moving the cursors is one transaction, so an event is
+queued once. Delivery is at least once: a crash after the POST but before its outcome is stored
+sends it again, with the same ``X-NotesMCP-Delivery`` id.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 
-from notesmcp.core.change_log import actor_kind, webhook_event
+from notesmcp.aggregator.event_context import EventContext, contexts_for, matching_contexts
+from notesmcp.core.change_log import actor_kind, wants_records
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import check_url, is_public, pinned_request, resolve_public
@@ -27,6 +29,7 @@ from notesmcp.security.public_url import check_url, is_public, pinned_request, r
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.clock import LocalDay
     from notesmcp.credentials.store import CredentialStore
 
 logger = logging.getLogger(__name__)
@@ -97,10 +100,44 @@ def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> 
     return payload
 
 
-async def queue_events(cache: UnifiedCache, webhook: StoredWebhook, now: datetime) -> int:
-    """Queue the events after ``webhook``'s cursor that it asked for; returns how many."""
+def _record_payload(ctx: EventContext, row: dict[str, Any]) -> dict[str, Any]:
+    """A record event's payload; ``record`` holds the values as stored, and for a deleted record
+    the ones it was deleted with."""
+    shown = ctx.values["record"]
+    payload: dict[str, Any] = {
+        "event": ctx.event,
+        "delivery_id": new_ulid(),
+        "occurred_at": row["at"],
+        "actor": {"kind": row["actor_kind"], "label": row["actor"]},
+        "project_id": ctx.project_id,
+        "record_id": ctx.record_id,
+        "record": {
+            "id": ctx.record_id,
+            "type": shown["type"],
+            "type_id": shown["type_id"],
+            "title": shown["title"],
+            "project_id": ctx.project_id,
+            "archived": row["archived"],
+            "fields": {name: (row["data"] or {}).get(name) for name in shown["fields"]},
+        },
+    }
+    if ctx.facts.changes:
+        payload["changes"] = dict(ctx.facts.changes)
+    return payload
+
+
+async def queue_events(
+    cache: UnifiedCache, webhook: StoredWebhook, now: datetime, *, day: LocalDay
+) -> int:
+    """Queue the events after ``webhook``'s cursors that it asked for and that meet its
+    conditions; returns how many."""
     changes = await cache.list_changes_after(webhook.cursor, limit=CHANGES_PER_READ)
-    if not changes:
+    records = (
+        await cache.records.list_record_events_after(webhook.record_cursor, limit=CHANGES_PER_READ)
+        if wants_records(webhook.events)
+        else []
+    )
+    if not changes and not records:
         return 0
     rows = {
         str(r["id"]): r
@@ -110,22 +147,24 @@ async def queue_events(cache: UnifiedCache, webhook: StoredWebhook, now: datetim
     if webhook.project_id is not None:
         tree = await cache.list_project_descendants([webhook.project_id])
         allowed = tree.get(webhook.project_id, frozenset())
+    contexts = await contexts_for(cache, changes, records, wanted=webhook.events, day=day)
+    # A project filter needs the item: one deleted before it was queued has no project left.
+    inside = [c for c in contexts if allowed is None or c.project_id in allowed]
+    by_change = {int(c["id"]): c for c in changes}
+    by_event = {int(r["id"]): r for r in records}
     queued: list[tuple[str, str, str]] = []
-    for change in changes:
-        diff = json.loads(change["diff"]) if change["diff"] else None
-        event = webhook_event(str(change["item_id"]), str(change["op"]), diff)
-        if event is None or event not in webhook.events:
-            continue
-        row = rows.get(str(change["item_id"]))
-        # A project filter needs the item: one deleted before it was queued has no project left.
-        if allowed is not None and (row is None or row["project_id"] not in allowed):
-            continue
-        payload = _payload(change, event, row)
-        queued.append((payload["delivery_id"], event, json.dumps(payload)))
+    for ctx in await matching_contexts(cache, webhook.conditions, inside, day=day):
+        payload = (
+            _record_payload(ctx, by_event[ctx.change_id])
+            if ctx.record_id is not None
+            else _payload(by_change[ctx.change_id], ctx.event, rows.get(str(ctx.item_id)))
+        )
+        queued.append((payload["delivery_id"], ctx.event, json.dumps(payload)))
     moved = await cache.add_webhook_attempts(
         webhook.id,
         read_from=webhook.cursor,
-        read_to=int(changes[-1]["id"]),
+        read_to=int(changes[-1]["id"]) if changes else webhook.cursor,
+        records=(webhook.record_cursor, int(records[-1]["id"])) if records else None,
         attempts=queued,
         at=now,
     )
@@ -250,6 +289,7 @@ async def deliver_due(
     now: datetime,
     *,
     allow_private: bool,
+    day: LocalDay,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> int:
     """Queue new events for every enabled webhook and send the due ones, a batch at a time,
@@ -264,7 +304,7 @@ async def deliver_due(
     while True:
         for webhook in webhooks.values():
             if webhook.enabled:
-                await queue_events(cache, webhook, now)
+                await queue_events(cache, webhook, now, day=day)
         due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
         if not due:
             return delivered

@@ -19,6 +19,7 @@ from notesmcp.aggregator.outbound_webhooks import deliver_due, queue_events, sen
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.change_log import WEBHOOK_EVENTS
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.public_url import NOT_PUBLIC
@@ -67,6 +68,7 @@ async def _deliver(svc: AggregatorService, receiver: Callable[..., Any], at: dat
         svc.credential_store,
         at,
         allow_private=True,
+        day=LocalDay(),
         transport=httpx.MockTransport(receiver),
     )
 
@@ -186,7 +188,8 @@ async def test_two_runs_reading_the_same_cursor_queue_each_change_once() -> None
     assert stored is not None
     now = datetime.now(UTC)
     counts = await asyncio.gather(
-        queue_events(svc.cache, stored, now), queue_events(svc.cache, stored, now)
+        queue_events(svc.cache, stored, now, day=LocalDay()),
+        queue_events(svc.cache, stored, now, day=LocalDay()),
     )
     assert sorted(counts) == [0, 5]
     assert len(await _attempts(svc, hook.id)) == 5
@@ -288,6 +291,7 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
             svc.credential_store,
             datetime.now(UTC),
             allow_private=True,
+            day=LocalDay(),
             transport=httpx.MockTransport(slow),
         )
     )
@@ -389,6 +393,7 @@ async def test_one_webhook_gets_its_events_in_the_order_they_happened() -> None:
         svc.credential_store,
         datetime.now(UTC),
         allow_private=True,
+        day=LocalDay(),
         transport=httpx.MockTransport(slow_first),
     )
     assert arrived == [f"Step {n}" for n in range(6)]

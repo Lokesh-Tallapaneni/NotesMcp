@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
@@ -21,6 +23,8 @@ class WebhookResponse(WireModel):
     created_at: str
     # Change-log rows a turned-off webhook holds back from pruning, when that is many.
     held_changes: int | None
+    # Groups of rules an event must meet, as automations have ({}: every event is sent).
+    conditions: dict[str, Any]
 
 
 class WebhooksResponse(PageFields):

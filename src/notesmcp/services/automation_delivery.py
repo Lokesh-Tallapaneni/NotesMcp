@@ -1,7 +1,8 @@
 """Automation delivery: queue what each enabled automation matched, then send the due runs.
 
-Each automation reads the change log after its cursor; its runs are rendered when queued (secrets
-as markers with a mark of their own) and the cursor moves in the same step, so a change is queued
+Each automation reads the change log after its cursor and, when it asks for record events, the
+record event log after a second one; its runs are rendered when queued (secrets as markers with a
+mark of their own) and both cursors move in the same step, so a change is queued
 once. Past the burst limit the rest folds into one "and N more" run per minute, which grows while
 it waits and is rendered when it is sent. Sending fills in the secrets and retries after 1, 5, 15
 and 30 minutes; while one run waits for a retry its automation's later runs wait too, so one
@@ -30,6 +31,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
 from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import trigger_label
+from notesmcp.core.change_log import wants_records
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.services import automation_channels as channels
@@ -92,24 +94,33 @@ async def _fold(
 
 
 async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: datetime) -> int:
-    """Queue the runs ``automation`` matched after its cursor; returns how many."""
+    """Queue the runs ``automation`` matched after its cursors; returns how many."""
     store = agg.cache.automations
     changes = await agg.cache.list_changes_after(automation.cursor, limit=CHANGES_PER_READ)
-    if not changes:
+    records = (
+        await agg.cache.records.list_record_events_after(
+            automation.record_cursor, limit=CHANGES_PER_READ
+        )
+        if wants_records(automation.events)
+        else []
+    )
+    if not changes and not records:
         return 0
     channel = await store.get_channel(automation.channel_id)
     if channel is None:
         return 0
-    read_to = int(changes[-1]["id"])
+    read_to = int(changes[-1]["id"]) if changes else automation.cursor
+    records_read = (automation.record_cursor, int(records[-1]["id"])) if records else None
     if not channel.enabled:
         # Nothing waits for a channel that is off: turning it on sends from then on.
         await store.add_automation_runs(automation.id, channel.id, read_from=automation.cursor,
                                         read_to=read_to, runs=[], at=now,
-                                        revision=automation.updated_at)  # fmt: skip
+                                        revision=automation.updated_at,
+                                        records=records_read)  # fmt: skip
         return 0
     draft = Draft(automation.events, automation.conditions, automation.message, channel)
     try:
-        matched = await matching(agg, draft, changes)
+        matched = await matching(agg, draft, changes, records)
     except ValidationError as exc:
         reason = f"The condition could not be checked: {exc.reason}"
         await store.mark_automation_failed(automation.id, reason, at=now.isoformat(),
@@ -124,7 +135,8 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     for ctx in matched[:room]:
         rendered = await render_for(agg, draft, ctx)
         runs.append(NewRun(new_ulid(), ctx.event, ctx.item_id,
-                           _request_json(rendered.request, rendered.error)))  # fmt: skip
+                           _request_json(rendered.request, rendered.error),
+                           record_id=ctx.record_id))  # fmt: skip
     grow = None
     if over := [c.event for c in matched[room:]]:
         folded, grow = await _fold(agg, automation, channel, over, now)
@@ -132,7 +144,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     moved = await store.add_automation_runs(
         automation.id, channel.id,
         read_from=automation.cursor, read_to=read_to, runs=runs, at=now, grow=grow,
-        revision=automation.updated_at,
+        revision=automation.updated_at, records=records_read,
     )  # fmt: skip
     return len(runs) if moved else 0
 

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.cache._protocols import writes
+from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -34,6 +35,9 @@ class StoredWebhook:
     last_delivered_at: str | None
     created_at: str
     updated_at: str
+    # Its joined conditions (core.conditions) and its cursor in the record event log.
+    conditions: dict[str, Any] = field(default_factory=dict)
+    record_cursor: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +69,15 @@ def _webhook(row: Any) -> StoredWebhook:
         last_delivered_at=row["last_delivered_at"],
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        conditions=json.loads(row["conditions"]),
+        record_cursor=int(row["record_cursor"]),
     )
+
+
+_SELECT: Final[str] = (
+    "SELECT w.*, r.conditions, r.record_cursor FROM webhooks w "
+    "JOIN webhook_rules r ON r.webhook_id = w.id"
+)
 
 
 def _attempt(row: Any) -> StoredAttempt:
@@ -76,7 +88,7 @@ class WebhooksMixin(CacheHost):
     """Webhooks and their attempts; sending and signing live in ``aggregator.outbound_webhooks``."""
 
     async def list_webhooks(self) -> list[StoredWebhook]:
-        async with self._db.query("SELECT * FROM webhooks ORDER BY created_at, id") as cur:
+        async with self._db.query(f"{_SELECT} ORDER BY w.created_at, w.id") as cur:
             return [_webhook(r) async for r in cur]
 
     async def has_enabled_webhook(self) -> bool:
@@ -84,7 +96,7 @@ class WebhooksMixin(CacheHost):
             return await cur.fetchone() is not None
 
     async def get_webhook(self, webhook_id: str) -> StoredWebhook | None:
-        async with self._db.query("SELECT * FROM webhooks WHERE id = ?", (webhook_id,)) as cur:
+        async with self._db.query(f"{_SELECT} WHERE w.id = ?", (webhook_id,)) as cur:
             row = await cur.fetchone()
         return _webhook(row) if row is not None else None
 
@@ -97,13 +109,19 @@ class WebhooksMixin(CacheHost):
         events: list[str],
         project_id: str | None,
         at: datetime,
+        conditions: dict[str, Any] | None = None,
     ) -> StoredWebhook:
-        """A new webhook starts at the end of the change log: it sends what happens from now on."""
+        """A new webhook starts at the end of both logs: it sends what happens from now on."""
         db = self._db
         await db.execute(
             "INSERT INTO webhooks (id, url, events, project_id, cursor, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), ?, ?)",
             (webhook_id, url, json.dumps(events), project_id, at.isoformat(), at.isoformat()),
+        )
+        await db.execute(
+            "INSERT INTO webhook_rules (webhook_id, conditions, record_cursor) "
+            "VALUES (?, ?, (SELECT COALESCE(MAX(id), 0) FROM record_events))",
+            (webhook_id, json.dumps(conditions or {})),
         )
         found = await self.get_webhook(webhook_id)
         assert found is not None
@@ -119,10 +137,23 @@ class WebhooksMixin(CacheHost):
         project_id: str | None,
         enabled: bool,
         at: datetime,
+        conditions: dict[str, Any],
     ) -> None:
         """Turning a webhook on clears its failure count, makes its waiting retries due at ``at``
-        and resumes from its cursor."""
+        and resumes from its cursors. One that asks for record events for the first time gets
+        those from now on."""
         db = self._db
+        before = await self.get_webhook(webhook_id)
+        if before is not None and wants_records(events) and not wants_records(before.events):
+            await db.execute(
+                "UPDATE webhook_rules SET record_cursor = "
+                "(SELECT COALESCE(MAX(id), 0) FROM record_events) WHERE webhook_id = ?",
+                (webhook_id,),
+            )
+        await db.execute(
+            "UPDATE webhook_rules SET conditions = ? WHERE webhook_id = ?",
+            (json.dumps(conditions), webhook_id),
+        )
         if enabled:
             await db.execute(
                 "UPDATE webhook_attempts SET next_at = ? WHERE status = 'pending' AND webhook_id = "
@@ -169,19 +200,26 @@ class WebhooksMixin(CacheHost):
         read_to: int,
         attempts: list[tuple[str, str, str]],
         at: datetime,
+        records: tuple[int, int] | None = None,
     ) -> bool:
-        """Queue ``(delivery_id, event, payload)`` rows and move the cursor, as one step.
+        """Queue ``(delivery_id, event, payload)`` rows and move the cursors, as one step.
 
-        Only when the cursor is still ``read_from``; False when another run moved it first, so
-        two runs never queue the same change twice.
+        ``records`` is where this pass read the record log from and to (None: it did not). Only
+        when both cursors are still where the pass read from; False when another run moved one
+        first, so two runs never queue the same change twice.
         """
         db = self._db
-        moved = await db.execute(
-            "UPDATE webhooks SET cursor = ? WHERE id = ? AND cursor = ?",
-            (read_to, webhook_id, read_from),
-        )
-        if moved == 0:
+        now = await self.get_webhook(webhook_id)
+        if now is None or now.cursor != read_from:
             return False
+        if records is not None:
+            if now.record_cursor != records[0]:
+                return False
+            await db.execute(
+                "UPDATE webhook_rules SET record_cursor = ? WHERE webhook_id = ?",
+                (records[1], webhook_id),
+            )
+        await db.execute("UPDATE webhooks SET cursor = ? WHERE id = ?", (read_to, webhook_id))
         await db.executemany(
             "INSERT INTO webhook_attempts "
             "(webhook_id, delivery_id, event, payload, next_at, status) "

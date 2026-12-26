@@ -228,6 +228,10 @@ class AggregatorService:
                 older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
             )
 
+        async def prune_change_logs(at: datetime) -> None:
+            await cache.prune_change_log(at)
+            await cache.records.prune_record_events(at)
+
         async def prune_agent_messages(at: datetime) -> int:
             return await messaging.prune_messages(cache, now=at)
 
@@ -237,6 +241,7 @@ class AggregatorService:
                 self._credential_store,
                 at,
                 allow_private=settings.webhooks_allow_private,
+                day=self._local_day,
             )
             # Read after the run: one turned off for failing stops waking delivery as well.
             self._webhooks_wanted = await cache.has_enabled_webhook()
@@ -259,7 +264,7 @@ class AggregatorService:
             now=now,
             maintenance=Maintenance(
                 purge_archived=purge_archived,
-                prune_change_log=cache.prune_change_log,
+                prune_change_log=prune_change_logs,
                 purge_idempotency_keys=purge_idempotency_keys,
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
@@ -387,6 +392,7 @@ class AggregatorService:
         if record_id is not None:
             event["record_id"] = record_id
         self._events.publish_nowait(event)
+        self.deliver_webhooks_soon()
 
     async def event_for(
         self, event: dict[str, Any], fence: Fence | None, *, agent_events: bool

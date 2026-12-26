@@ -701,8 +701,11 @@
    "response": [
     "channels",
     "conditions",
+    "fields",
     "filters",
+    "operators",
     "presets",
+    "record_types",
     "triggers"
    ]
   },
@@ -2023,12 +2026,14 @@
    ],
    "body": [
     "all_projects",
+    "conditions",
     "enabled",
     "events",
     "project_id",
     "url"
    ],
    "response": [
+    "conditions",
     "consecutive_failures",
     "created_at",
     "disabled_reason",
@@ -3192,6 +3197,7 @@
   "POST /api/v1/webhooks/outbound": {
    "params": [],
    "body": [
+    "conditions",
     "events*",
     "project_id",
     "url*"

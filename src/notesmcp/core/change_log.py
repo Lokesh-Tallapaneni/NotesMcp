@@ -27,6 +27,11 @@ WEBHOOK_EVENTS: Final[tuple[str, ...]] = (
     "item.restored",
     "item.deleted",
     "comment.created",
+    "record.created",
+    "record.updated",
+    "record.archived",
+    "record.restored",
+    "record.deleted",
 )
 # What each op of the record event log is; an op it does not name is no event.
 RECORD_EVENT_OF_OP: Final[Mapping[str, str]] = MappingProxyType(

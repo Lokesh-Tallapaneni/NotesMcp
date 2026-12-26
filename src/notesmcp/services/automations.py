@@ -9,24 +9,33 @@ send nothing, so a rule can be tried on real history before it is turned on.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.event_context import (
+    EventContext,
+    contexts_for,
+    matching_contexts,
+    server_url,
+)
 from notesmcp.cache.automations import StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import (
     TRIGGER_NAMES,
     TRIGGERS,
-    checked_conditions,
-    deleted_item_conflict,
+    TemplateValues,
     fields_for,
-    passes_simple,
+    is_record_event,
 )
+from notesmcp.core.change_log import wants_records
+from notesmcp.core.conditions import Facts, rules_of
 from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
+from notesmcp.core.records import RecordTypeDef
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import (
     current_actor,
@@ -36,9 +45,8 @@ from notesmcp.security.scope import (
     require_scope,
 )
 from notesmcp.services import automation_channels as channels
-from notesmcp.services.automation_context import EventContext, contexts_for
+from notesmcp.services import rule_conditions
 from notesmcp.services.automation_templates import TemplateEngine, mask_secrets
-from notesmcp.services.items import my_name
 from notesmcp.services.pagination import Page, clip_limit, paged_window, query_fingerprint
 
 MAX_AUTOMATIONS: Final[int] = 50
@@ -50,6 +58,7 @@ BACKTEST_SAMPLES: Final[int] = 20
 MATCH_SECONDS: Final[float] = 5.0
 BACKTEST_SECONDS: Final[float] = 15.0
 _PAGE: Final[int] = 500
+_RECORD_FIELD_USE: Final = re.compile(r"record\.fields\.([a-z][a-z0-9_]*)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +84,10 @@ class Catalog:
 
     triggers: list[dict[str, Any]]
     conditions: dict[str, str]
+    # What a rule can check: core.rule_fields and the record types' own fields.
+    fields: list[dict[str, Any]]
+    operators: dict[str, list[str]]
+    record_types: list[dict[str, Any]]
     channels: list[dict[str, str]]
     presets: list[dict[str, Any]]
     filters: dict[str, str]
@@ -98,6 +111,7 @@ class Rendered:
     message: str
     request: Mapping[str, Any] | None
     error: str | None
+    record_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,29 +183,41 @@ _FILTERS: Final[dict[str, str]] = {
 }
 
 
+_CONDITIONS: Final[dict[str, str]] = {
+    "groups": 'a list of {"match": "all" or "any", "rules": [...]}',
+    "match": 'how the groups join: "all" (the default) or "any"',
+    "rules": "each {field, op, value}: a field of `fields` with one of its ops, or "
+    "record.fields.<name> with record_type (an id from `record_types`) and an op of "
+    "`operators` for the field's kind. any_of, all_of and none_of take a list; is_empty, "
+    "not_empty, changed and is_me take no value. A project counts its sub-projects",
+    "missing": 'a field that is not there never matches, "is_not" included; one with no value '
+    "matches only is_empty. Item rules never match record events, nor the other way round",
+    "example": '{"match": "all", "groups": [{"match": "all", "rules": [{"field": '
+    '"record.fields.stage", "record_type": "<id>", "op": "changed_to", "value": "Won"}]}]}',
+    "expression": "beside the groups: a Jinja expression over the message's fields, true to send",
+}
+
+
 async def catalog(agg: AggregatorService) -> Catalog:
-    """The triggers with their template fields, the conditions, the channels (by id and name
-    only), the presets and the filters."""
-    sources = ", ".join(sorted(agg.sources)) or "none"
-    conditions = {
-        "projects": "project ids; their sub-projects count too",
-        "tags_any": "tag names; the item has at least one",
-        "tags_all": "tag names; the item has every one",
-        "who": 'who made the change: any of "person", "agent", "source", "system"',
-        "sources": f"source names, of: {sources}",
-        "kind": '"task" or "note"',
-        "assignee": '"set", "none" or "me"',
-        "changed_fields": "for item.updated: any of title, body, due_at, project_id, done…",
-        "expression": "a Jinja expression over the same fields, true to send",
-    }
+    """The triggers with their template fields, the conditions with the fields rules check,
+    the channels (by id and name only), the presets and the filters."""
     triggers = [
         {"name": t.name, "group": t.group, "label": t.label, "description": t.description,
          "fields": [{"path": f.path, "description": f.description, "example": f.example}
                     for f in fields_for([t.name])]}
         for t in TRIGGERS
     ]  # fmt: skip
-    return Catalog(triggers, conditions, await channels.channel_names(agg), channels.presets(),
-                   dict(_FILTERS))  # fmt: skip
+    rules = await rule_conditions.catalog(agg)
+    return Catalog(
+        triggers=triggers,
+        conditions=dict(_CONDITIONS),
+        fields=rules["fields"],
+        operators=rules["operators"],
+        record_types=rules["record_types"],
+        channels=await channels.channel_names(agg),
+        presets=channels.presets(),
+        filters=dict(_FILTERS),
+    )
 
 
 async def checked_draft(
@@ -211,45 +237,63 @@ async def checked_draft(
                 f" ({unknown[0]} is not one)" if unknown else ""
             )
         )  # fmt: skip
-    checked = checked_conditions(conditions)
-    conflict = deleted_item_conflict(chosen, checked)
-    if conflict:
-        raise ValidationError(
-            field=f"conditions.{conflict}",
-            reason="an item deleted for good keeps only its id, so Item deleted cannot be "
-            "narrowed by project, tag, source, kind or assignee: drop one of the two",
-        )
-    for project_id in checked.get("projects", ()):
-        if await agg.cache.get_project_row(project_id) is None:
-            raise ValidationError(field="conditions.projects", reason=f"no project {project_id}")
+    checked = await rule_conditions.checked(agg, conditions, events=chosen, expression=True)
     eng = channels.engine(agg)
     if "expression" in checked:
         eng.check_expression(checked["expression"], field="conditions.expression")
     if not message.strip():
         raise ValidationError(field="message", reason="write the message to send")
     channel = await _channel(agg, channel_id)
-    # A sample render finds what parsing cannot (an unknown filter, a bad call).
-    await eng.render(message, channels.sample_context(agg, ""), field="message")
-    return Draft(chosen, checked, message, channel)
+    draft = Draft(chosen, dict(checked), message, channel)
+    # A sample render finds what parsing cannot (an unknown filter, a bad call), once for each
+    # kind of event chosen: a message for both must render when there is no item, or no record.
+    for about_records in sorted({is_record_event(e) for e in chosen}):
+        sample = await _sample(agg, draft, about_records=about_records)
+        try:
+            await eng.render(message, sample, field="message")
+        except ValidationError as exc:
+            if not wants_records(chosen):
+                raise
+            kind = "a record" if about_records else "an item"
+            raise ValidationError(
+                field="message", reason=f"for an event about {kind}: {exc.reason}"
+            ) from exc
+    return draft
+
+
+async def _sample(agg: AggregatorService, draft: Draft, *, about_records: bool) -> TemplateValues:
+    if not about_records:
+        return channels.sample_context(agg, "")
+    return channels.sample_record_context(agg, "", await _sample_type(agg, draft))
+
+
+async def _sample_type(agg: AggregatorService, draft: Draft) -> RecordTypeDef | None:
+    """The record type a sample stands for: one the rules name, else the one that has the most of
+    the fields the message uses."""
+    named = {rule.get("record_type") for rule in rules_of(draft.conditions)}
+    used = set(_RECORD_FIELD_USE.findall(draft.message))
+    found = await rule_conditions.active_types(agg)
+
+    def fit(entry: tuple[dict[str, Any], RecordTypeDef]) -> tuple[bool, int]:
+        row, definition = entry
+        return row["id"] in named, len(used & {f.name for f in definition.fields})
+
+    return max(found, key=fit)[1] if found else None
 
 
 async def matching(
-    agg: AggregatorService, draft: Draft, changes: Sequence[Mapping[str, Any]]
+    agg: AggregatorService,
+    draft: Draft,
+    changes: Sequence[Mapping[str, Any]],
+    records: Sequence[Mapping[str, Any]] = (),
 ) -> list[EventContext]:
-    """The events of ``changes`` that ``draft``'s triggers and conditions keep."""
-    contexts = await contexts_for(agg, changes, wanted=draft.events)
-    if not contexts:
-        return []
-    projects = draft.conditions.get("projects")
-    allowed: frozenset[str] | None = None
-    if projects:
-        tree = await agg.cache.list_project_descendants(projects)
-        allowed = frozenset().union(*tree.values())
-    me = (await my_name(agg)).get("name") or None
-    kept = [
-        ctx for ctx in contexts
-        if passes_simple(draft.conditions, ctx.values, allowed_projects=allowed, me=me)
-    ]  # fmt: skip
+    """The events of ``changes`` and of the record events ``records`` that ``draft``'s triggers
+    and conditions keep."""
+    cache, day = agg.cache, agg.local_day
+    contexts = await contexts_for(
+        cache, changes, records, wanted=draft.events, day=day, base=server_url(agg.settings)
+    )
+    kept = await matching_contexts(cache, draft.conditions, contexts, day=day)
     expression = draft.conditions.get("expression")
     if not expression or not kept:
         return kept
@@ -283,8 +327,9 @@ async def render_for(agg: AggregatorService, draft: Draft, ctx: EventContext) ->
         )
     except ValidationError as exc:
         return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, "", None,
-                        f"{exc.field}: {exc.reason}")  # fmt: skip
-    return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, message, request, None)
+                        f"{exc.field}: {exc.reason}", ctx.record_id)  # fmt: skip
+    return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, message, request, None,
+                    ctx.record_id)  # fmt: skip
 
 
 def _masked(rendered: Rendered) -> Rendered:
@@ -307,12 +352,34 @@ def _masked(rendered: Rendered) -> Rendered:
     return replace(rendered, request=request)
 
 
-async def _recent_changes(agg: AggregatorService, since: datetime) -> tuple[list[Any], bool]:
-    """Change-log rows at or after ``since``, oldest first, at most MAX_BACKTEST_CHANGES."""
+@dataclass(frozen=True, slots=True)
+class _Recent:
+    """What the logs ``draft`` reads hold of late, oldest first; ``capped`` when one held more."""
+
+    changes: list[Any]
+    records: list[Any]
+    capped: bool
+
+
+async def _recent(agg: AggregatorService, draft: Draft, since: datetime) -> _Recent:
+    changes: list[Any] = []
+    records: list[Any] = []
+    capped = more = False
+    if any(not is_record_event(e) for e in draft.events):
+        changes, capped = await _newest(agg.cache.list_changes, since)
+    if wants_records(draft.events):
+        records, more = await _newest(agg.cache.records.list_record_events, since)
+    return _Recent(changes, records, capped or more)
+
+
+async def _newest(
+    read: Callable[..., Awaitable[list[dict[str, Any]]]], since: datetime
+) -> tuple[list[Any], bool]:
+    """One log's rows at or after ``since``, oldest first, at most MAX_BACKTEST_CHANGES."""
     rows: list[Any] = []
     before: int | None = None
     while len(rows) < MAX_BACKTEST_CHANGES:
-        page = await agg.cache.list_changes(limit=_PAGE, before_id=before, since=since)
+        page = await read(limit=_PAGE, before_id=before, since=since)
         if not page:
             return list(reversed(rows)), False
         rows.extend(page)
@@ -328,8 +395,8 @@ async def backtest(agg: AggregatorService, draft: Draft, *, days: int) -> Backte
     if not 1 <= days <= MAX_BACKTEST_DAYS:
         raise ValidationError(field="days", reason=f"1 to {MAX_BACKTEST_DAYS}")
     since = agg.local_day.now() - timedelta(days=days)
-    changes, capped = await _recent_changes(agg, since)
-    matched = await matching(agg, draft, changes)
+    recent = await _recent(agg, draft, since)
+    matched = await matching(agg, draft, recent.changes, recent.records)
     per_day = Counter(
         datetime.fromisoformat(str(c.values["event"]["at"])).astimezone(agg.local_day.zone)
         .date().isoformat()
@@ -342,18 +409,21 @@ async def backtest(agg: AggregatorService, draft: Draft, *, days: int) -> Backte
             break
         samples.append(_masked(await render_for(agg, draft, ctx)))
     samples.reverse()
-    return Backtest(days, len(changes), capped, len(matched), dict(sorted(per_day.items())),
+    read = len(recent.changes) + len(recent.records)
+    return Backtest(days, read, recent.capped, len(matched), dict(sorted(per_day.items())),
                     list(reversed(samples)))  # fmt: skip
 
 
 async def preview(agg: AggregatorService, draft: Draft) -> tuple[Rendered, bool]:
     """The message and request for the newest matching event of the last week (True), else for
     a sample event (False)."""
-    changes, _ = await _recent_changes(agg, agg.local_day.now() - timedelta(days=7))
-    matched = await matching(agg, draft, changes)
+    recent = await _recent(agg, draft, agg.local_day.now() - timedelta(days=7))
+    matched = await matching(agg, draft, recent.changes, recent.records)
     if matched:
         return _masked(await render_for(agg, draft, matched[-1])), True
-    sample = EventContext(0, draft.events[0], None, None, channels.sample_context(agg, ""))
+    event = draft.events[0]
+    values = await _sample(agg, draft, about_records=is_record_event(event))
+    sample = EventContext(0, event, None, None, values, Facts(event, {}))
     return _masked(await render_for(agg, draft, sample)), False
 
 
