@@ -8,7 +8,7 @@ import pytest
 
 from notesmcp.agent_sessions.runtime import ToolAnswer, ToolAsk
 from notesmcp.agent_sessions.runtimes._acp import _tool_call as acp_call
-from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
+from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS, ToolCall, answer, decide
 from notesmcp.agent_sessions.runtimes.claude.runtime import _tool_call as claude_call
 
 
@@ -51,6 +51,19 @@ def test_the_person_answers_only_what_the_mode_leaves_to_them() -> None:
     assert answer("allow", person, ask).allow and asked == [ask]
     refused = answer("ask", None, ask)
     assert not refused.allow and "do not allow" in refused.reason
+
+
+def test_what_cannot_be_shown_whole_is_refused_without_asking() -> None:
+    asked: list[ToolAsk] = []
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(allow=True)
+
+    most = ToolAsk("Run it", "x" * MAX_ASK_CHARS)
+    assert answer("ask", person, most).allow and asked == [most]
+    refused = answer("ask", person, ToolAsk("Run it", "x" * (MAX_ASK_CHARS + 1)))
+    assert not refused.allow and "smaller parts" in refused.reason and asked == [most]
 
 
 def test_a_relative_path_is_read_from_the_agents_folder(tmp_path: Path) -> None:

@@ -71,7 +71,6 @@ _DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
 _GRACE_S: Final = 3.0
 _INIT_S: Final = 60.0
 _STOPPED: Final = "stopped by you"
-_DETAIL_CHARS: Final = 2000
 # Helpers run inside the turn, so the turn ends only when they have (see the module docstring).
 _FOREGROUND_HELPERS: Final = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 _HELPER_ENDS: Final[dict[str, StepOutcome]] = {
@@ -417,7 +416,7 @@ def _detail(args: dict[str, Any], call: ToolCall) -> str:
     """What the person needs to judge a tool call: the whole command, else the paths."""
     command = args.get("command")
     if isinstance(command, str) and command:
-        return command[:_DETAIL_CHARS]
+        return command
     return "\n".join(call.paths)
 
 

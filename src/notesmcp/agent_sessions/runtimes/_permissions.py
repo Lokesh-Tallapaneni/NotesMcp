@@ -79,13 +79,31 @@ def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
 def answer(decision: Decision, asker: ToolAsker | None, ask: ToolAsk) -> ToolAnswer:
     """The answer to a tool call: the mode's, or the person's when the mode leaves it to them."""
     if decision == "ask" and asker is not None:
+        if len(ask.detail) > MAX_ASK_CHARS:
+            return ToolAnswer(allow=False, reason=_TOO_LONG)
         return asker(ask)
     if decision == "allow":
         return ToolAnswer(allow=True)
     return ToolAnswer(allow=False, reason=_NOT_ALLOWED)
 
 
+# What a person can still read before allowing it. A longer call is refused rather than shown cut,
+# since allowing it would run the part they did not see.
+MAX_ASK_CHARS: Final = 8000
+_TOO_LONG = (
+    f"This is too long to show the person in full (over {MAX_ASK_CHARS} characters), so it was "
+    "not asked. Do it in smaller parts."
+)
 _NOT_ALLOWED = "This agent's permissions do not allow this tool. Do without it."
 
 
-__all__ = ["Decision", "ToolCall", "ToolKind", "answer", "decide", "inside", "is_tool_config"]
+__all__ = [
+    "MAX_ASK_CHARS",
+    "Decision",
+    "ToolCall",
+    "ToolKind",
+    "answer",
+    "decide",
+    "inside",
+    "is_tool_config",
+]

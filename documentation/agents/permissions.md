@@ -42,7 +42,7 @@ A refused call is answered with "This agent's permissions do not allow this tool
 
 In **Ask me**, a tool call the mode does not settle stops the agent and waits in the chat:
 
-1. The agent's answer in progress shows a card: "*Name* asks to: *what it would do*", for example "Run npm test" or "Edit src/app.py", with the full command or the paths below it when the label does not say it all. A call from a helper agent names the helper.
+1. The agent's answer in progress shows a card: "*Name* asks to: *what it would do*", for example "Run npm test" or "Edit src/app.py", with the full command or the paths below it when the label does not say it all. A call from a helper agent names the helper. A call longer than 8000 characters is refused instead of being shown cut, and the agent is told to do it in smaller parts.
 2. Select **Allow** to let it run, or **Deny** to refuse it. The agent is told "The person denied this tool call in the chat. Do without it."
 3. The agent continues its answer.
 
