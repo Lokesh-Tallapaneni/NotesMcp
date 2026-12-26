@@ -70,7 +70,7 @@ async def settings_keys_list(
     )
 
 
-@router.post("")
+@router.post("", dependencies=[needs_scope("admin")])
 async def settings_keys_mint(
     request: Request,
     svc: Agg,
