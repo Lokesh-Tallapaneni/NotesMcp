@@ -69,6 +69,14 @@ class RecordSearchMixin(CacheHost):
                 )
         return rows
 
+    async def list_active_record_types(self) -> list[dict[str, Any]]:
+        """Every active record type of every readable project, by name."""
+        clauses, params = fence_sql(self._fence, "project_id")
+        where = " AND ".join(["archived = 0", *clauses])
+        sql = f"SELECT * FROM record_types WHERE {where} ORDER BY lower(name), id"
+        async with self._db.query(sql, params) as cur:
+            return [_type_row(r) async for r in cur]
+
     async def search_records_of_types(
         self, searches: Sequence[tuple[str, Sequence[str]]], words: str, *, limit: int, offset: int
     ) -> tuple[list[dict[str, Any]], int]:

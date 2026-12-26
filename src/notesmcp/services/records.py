@@ -385,7 +385,7 @@ async def delete_record(agg: AggregatorService, record_id: str) -> None:
         refusal = await referrer_refusal(agg, record_id)
         if refusal is not None:
             raise refusal
-        await agg.cache.records.delete_record(record_id)
+        await record_changes.delete_logged(agg, record_id)
     agg.announce_record_change(str(record["project_id"]), record_id)
 
 

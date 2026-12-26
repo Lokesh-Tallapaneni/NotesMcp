@@ -130,6 +130,10 @@ NOT_EXPORTED: dict[str, str] = {
     "webhook_attempts": "the outbound delivery queue and call log of this server",
     "automation_channels": "where this server's automations send, with secrets kept here",
     "automations": "a person's rules for what this server sends where",
+    "record_events": "change history stays on this server, as item_changes does",
+    "webhook_rules": "the conditions and record cursor of this server's webhooks",
+    "automation_record_cursors": "how far this server's automations have read the record log",
+    "automation_run_records": "which record each of those runs is about",
     "automation_runs": "the automation delivery queue and history of this server",
 }
 

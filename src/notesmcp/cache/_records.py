@@ -328,7 +328,14 @@ class RecordsMixin(CacheHost):
 
     @writes
     async def delete_record(self, record_id: str) -> None:
-        await self._db.execute("DELETE FROM records WHERE id = ?", (record_id,))
+        """Delete it with its History, and the sent messages that show its values."""
+        db = self._db
+        await db.execute(
+            "DELETE FROM automation_runs WHERE status <> 'pending' AND id IN "
+            "(SELECT run_id FROM automation_run_records WHERE record_id = ?)",
+            (record_id,),
+        )
+        await db.execute("DELETE FROM records WHERE id = ?", (record_id,))
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""
