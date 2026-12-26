@@ -177,3 +177,83 @@ async def test_a_webhook_uses_the_same_rules_on_a_phone(
     assert out["stored"]["match"] == "any"
     assert [g["rules"][0]["op"] for g in out["stored"]["groups"]] == ["is", "any_of"]
     assert "tem.created can never meet this rule" in str(out["refused"])
+
+
+def _editing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        page = _open(pw, server, "automations", 1280)
+        seeded = page.evaluate(SEED)
+        page.evaluate(
+            """async ([url, project, type]) => {
+              for (let n = 0; n < 101; n++) await NM.server.records.create({ project_id: project,
+                type_name: 'Company', values: { name: 'Company ' + n } });
+              const made = await NM.server.automations.addChannel({ name: 'Hook',
+                preset: 'generic', url: url });
+              const save = (name, rules) => NM.server.automations.save({ name: name,
+                events: ['item.created', 'record.created'], message: 'x',
+                channel_id: made.channel.id, conditions: { match: 'any', groups: rules } });
+              await save('Named', [{ rules: [
+                { field: 'item.title', op: 'any_of', value: ['Acme, Inc.', 'Globex'] }] },
+                { rules: [{ field: 'record.fields.company', record_type: type, op: 'is_empty' }]
+              }]);
+            }""",
+            [base + "/hook", seeded["project"], seeded["type"]],
+        )
+        page.reload()
+        dialog = page.locator("#automation-dialog")
+        page.locator("[data-auto-more]").click()
+        page.get_by_role("menuitem", name="Edit").click()
+        # One value goes and one comes; the title with a comma in it is left whole.
+        dialog.get_by_role("button", name="Remove Globex").click()
+        _rb(dialog, "0.0.typed").fill("Initech, LLC")
+        page.keyboard.press("Enter")
+        out["open"] = dialog.evaluate("d => d.open")
+        _rb(dialog, "0.0.typed").fill("Umbrella")
+        # The first page holds 100 of the 102 companies; the box finds the others.
+        _rb(dialog, "1.0.op").select_option(label="is")
+        _rb(dialog, "1.0.find").wait_for()
+        _rb(dialog, "1.0.find").press_sequentially("Company 100", delay=20)
+        dialog.locator("[data-rb='1.0.value'] option", has_text="Company 100").wait_for(
+            state="attached"
+        )
+        out["typing"] = _rb(dialog, "1.0.find").input_value()
+        _rb(dialog, "1.0.value").select_option(label="Company 100")
+        dialog.get_by_role("button", name="Save").click()
+        page.locator(".toast-stack", has_text="Saved: Named").wait_for()
+        out["stored"] = page.evaluate(
+            "NM.server.automations.list().then(r => r.items[0].conditions.groups)"
+        )
+        # A preview refused after its editor was closed says nothing in the next one.
+        held: list[Any] = []
+        page.route("**/automations/try", lambda route: held.append(route))
+        page.locator("[data-auto-more]").click()
+        page.get_by_role("menuitem", name="Edit").click()
+        dialog.get_by_role("button", name="Preview").click()
+        page.wait_for_timeout(200)
+        dialog.get_by_role("button", name="Cancel").click()
+        page.wait_for_timeout(400)
+        page.locator("[data-auto-more]").click()
+        page.get_by_role("menuitem", name="Edit").click()
+        reason = "conditions.groups[0].rules[0].value: old news"
+        held[0].fulfill(
+            status=422,
+            content_type="application/json",
+            body=json.dumps({"error": {"code": "validation", "message": reason}}),
+        )
+        page.wait_for_timeout(400)
+        out["marked"] = dialog.locator("[data-wrong]").count()
+        page.context.browser.close()
+    return out
+
+
+async def test_editing_keeps_whole_values_finds_any_record_and_ignores_a_late_preview(
+    server: Server,  # noqa: F811
+    receiver: tuple[str, Got],  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _editing(server, receiver[0]))
+    assert out["open"] is True and out["typing"] == "Company 100"
+    named, company = (g["rules"][0] for g in out["stored"])
+    assert named["value"] == ["Acme, Inc.", "Initech, LLC", "Umbrella"]
+    assert company["op"] == "is" and company["value"]
+    assert out["marked"] == 0

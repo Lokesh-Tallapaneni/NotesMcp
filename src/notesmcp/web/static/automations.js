@@ -182,7 +182,7 @@
   }
 
   function tryIt(form, mode, btn) {
-    var out = document.getElementById("auto-try"), body = formBody(form);
+    var out = document.getElementById("auto-try"), body = formBody(form), dlg = dialog(), owner = dlg.nmOwner, mine = rules;
     if (!body.events.length) { out.textContent = "Pick at least one event."; return; }
     if (!rules.complete()) { out.textContent = ""; return; }
     btn.disabled = true; out.textContent = mode === "preview" ? "Rendering…" : "Looking at the last 7 days…";
@@ -200,7 +200,7 @@
         (r.capped ? ", from the newest " + r.changes_read + " changes" : "") + ". Nothing was sent; items and records are shown as they are now.</p>" + r.samples.slice(0, 5).map(renderedHtml).join("");
       // The result sits under the form: bring it into view, or the button seems to do nothing.
       out.scrollIntoView({ block: "nearest" });
-    }).catch(function (e) { btn.disabled = false; if (rules.fail(e.message)) { out.textContent = ""; return; } out.innerHTML = '<p class="due-over">' + NM.esc(e.message) + "</p>"; });
+    }).catch(function (e) { btn.disabled = false; if (dlg.nmOwner !== owner) return; if (mine.fail(e.message)) { out.textContent = ""; return; } out.innerHTML = '<p class="due-over">' + NM.esc(e.message) + "</p>"; });
   }
 
   function submitAutomation(form) {

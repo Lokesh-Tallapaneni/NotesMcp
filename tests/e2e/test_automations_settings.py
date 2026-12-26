@@ -149,8 +149,8 @@ def _flow(server: Server, base: str, got: Got) -> dict[str, object]:
         draft.locator("[data-auto-more]").click()
         page.get_by_role("menuitem", name="Edit").click()
         out["rules"] = dialog.locator(".rule-row").count()
-        out["tags"] = dialog.locator("[data-rb='0.0.value']").input_value()
-        out["picked"] = dialog.locator(".rule-picks .pill").inner_text()
+        out["tags"] = dialog.locator(".rule-row").nth(0).locator(".pill").count()
+        out["picked"] = dialog.locator(".rule-row").nth(1).locator(".pill").inner_text()
         dialog.locator("[name=name]").fill("Due dates moved")
         dialog.get_by_role("button", name="Save").click()
         page.locator(".toast-stack", has_text="Saved: Due dates moved").wait_for()
@@ -184,7 +184,7 @@ async def test_a_channel_and_an_automation_are_set_up_tried_and_deliver(
     assert "File taxes" in sent["text"] and "Pay rent" not in sent["text"]
     assert "Delivered" in str(out["history"])
     assert "Turn on Done tasks?" in str(out["review"]) and "completed" in str(out["review"])
-    assert (out["rules"], out["tags"]) == (2, "a, b") and "Due date" in str(out["picked"])
+    assert (out["rules"], out["tags"]) == (2, 2) and "Due date" in str(out["picked"])
     assert out["kept"] == {
         "match": "all",
         "groups": [

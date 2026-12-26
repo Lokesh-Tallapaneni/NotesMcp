@@ -47,7 +47,7 @@
     var kind = valueKind(f);
     if (kind === "project") return NM.projectTree(ctx.projects).map(function (e) { return [e.project.id, e.path]; });
     if (kind === "record_type") return ctx.catalog.record_types.map(function (t) { return [t.id, typeName(ctx.catalog, t)]; });
-    if (kind === "reference") return ctx.refs[f.type.project_id + "|" + f.target] || [];
+    if (kind === "reference") return (ctx.refs[refKey(f)] || { list: [] }).list;
     var options = f.options || [];
     if (f.path === "change.fields") {
       (types || []).forEach(function (t) { t.fields.forEach(function (x) { if (options.indexOf(x.name) < 0) options = options.concat([x.name]); }); });
@@ -58,12 +58,13 @@
     if (value === undefined || value === null || value === "") return "…";
     var list = f && choices(ctx, f), hit = list && list.filter(function (c) { return c[0] === value; })[0];
     if (hit) return hit[1];
-    if (f && valueKind(f) === "reference") return "a chosen record";
+    if (f && valueKind(f) === "reference") return ((ctx.refs[refKey(f)] || {}).names || {})[value] || "a chosen record";
     if (typeof value === "boolean") return value ? "yes" : "no";
     if (f && f.kind === "percent") return shownPercent(value) + "%";
     if (typeof value === "object") return value.amount + " " + value.currency;
     return String(value);
   }
+  function refKey(f) { return f.type.project_id + "|" + f.target; }
   function shownPercent(value) { return value === undefined || value === "" ? "" : String(Math.round(Number(value) * 1e6) / 1e4); }
 
   /* One line of plain words for a card: "Deal stage changed to Won and amount is more than 900 EUR". */
@@ -122,17 +123,24 @@
       rules().forEach(function (r) {
         var f = fieldOf(ctx.catalog, r);
         if (!f || valueKind(f) !== "reference") return;
-        var key = f.type.project_id + "|" + f.target;
-        if (ctx.refs[key]) return;
-        ctx.refs[key] = [];
-        NM.server.records.find({ project_id: f.type.project_id, type_name: f.target, limit: 100, fit: true }).then(function (found) {
-          ctx.refs[key] = found.items.map(function (row) {
-            var name = Object.keys(row).filter(function (k) { return k !== "id" && typeof row[k] === "string" && row[k]; })[0];
-            return [row.id, name ? row[name] : row.id];
-          });
-          draw();
-        }).catch(NM.showError);
+        if (ctx.refs[refKey(f)]) return;
+        ctx.refs[refKey(f)] = { list: [], names: {}, q: "", more: false, asked: 0 };
+        findRefs(f);
       });
+    }
+    /* One page of them; with more than a page a box appears that searches them all on the server. */
+    function findRefs(f) {
+      var held = ctx.refs[refKey(f)], asked = ++held.asked;
+      NM.server.records.find({ project_id: f.type.project_id, type_name: f.target, q: held.q.trim() || null, limit: 100, fit: true }).then(function (found) {
+        if (asked !== held.asked) return;
+        held.list = found.items.map(function (row) {
+          var name = Object.keys(row).filter(function (k) { return k !== "id" && typeof row[k] === "string" && row[k]; })[0];
+          held.names[row.id] = name ? row[name] : row.id;
+          return [row.id, held.names[row.id]];
+        });
+        held.more = held.more || !!found.next_cursor;
+        draw();
+      }).catch(NM.showError);
     }
 
     function fieldSelect(rule, key) {
@@ -154,23 +162,27 @@
       return '<select class="field" data-rb="' + key + 'field" aria-label="Field">' + html + "</select>";
     }
 
+    function pillHtml(word, at) {
+      return '<span class="pill">' + esc(word) + '<button type="button" data-rb-drop="' + at + '" aria-label="Remove ' + esc(word) + '">×</button></span>';
+    }
+
     function valueHtml(rule, f, key) {
       if (!f || VALUELESS.indexOf(rule.op) >= 0) return "";
       var many = MANY.indexOf(rule.op) >= 0, kind = valueKind(f), list = choices(ctx, f, shownTypes()), v = rule.value;
       var at = ' data-rb="' + key + 'value" aria-label="Value"';
       function input(type, shown, more) { return '<input class="field" type="' + type + '"' + at + ' value="' + esc(shown === undefined ? "" : shown) + '"' + (more || "") + ">"; }
-      if (many && list) {
-        var picked = v || [];
-        return '<div class="rule-picks">' + picked.map(function (p, i) {
-          var word = valueWord(ctx, f, p);
-          return '<span class="pill">' + esc(word) + '<button type="button" data-rb-drop="' + key + i + '" aria-label="Remove ' + esc(word) + '">×</button></span>';
-        }).join("") + '<select class="field" data-rb="' + key + 'add" aria-label="Add a value">' + option("", picked.length ? "Add another…" : "Choose…", true) +
+      var held = kind === "reference" ? ctx.refs[refKey(f)] : null;
+      var find = held && held.more ? '<input class="field" type="search" data-rb="' + key + 'find" aria-label="Find a record" placeholder="Find a record…" autocomplete="off" value="' + esc(held.q) + '">' : "";
+      if (many) {
+        var picked = v || [], pills = picked.map(function (p, i) { return pillHtml(valueWord(ctx, f, p), key + i); }).join("");
+        // A typed value is added one at a time, so one with a comma in it stays one value.
+        if (!list) return '<div class="rule-picks">' + pills + '<input class="field" type="' + ({ number: "number", date: "date" }[kind] || "text") + '" data-rb="' + key + 'typed" aria-label="Add a value" placeholder="Type one, then Enter" autocomplete="off" maxlength="500"></div>';
+        return '<div class="rule-picks">' + pills + find + '<select class="field" data-rb="' + key + 'add" aria-label="Add a value">' + option("", picked.length ? "Add another…" : "Choose…", true) +
           list.filter(function (c) { return picked.indexOf(c[0]) < 0; }).map(function (c) { return option(c[0], c[1]); }).join("") + "</select></div>";
       }
-      if (many) return input("text", (v || []).join(", "), ' autocomplete="off" placeholder="Separate with commas"');
       if (list) {
         var known = list.some(function (c) { return c[0] === v; });
-        return '<select class="field"' + at + ">" + (known ? "" : option(v || "", v ? valueWord(ctx, f, v) : "Choose…", true)) + list.map(function (c) { return option(c[0], c[1], c[0] === v); }).join("") + "</select>";
+        return find + '<select class="field"' + at + ">" + (known ? "" : option(v || "", v ? valueWord(ctx, f, v) : "Choose…", true)) + list.map(function (c) { return option(c[0], c[1], c[0] === v); }).join("") + "</select>";
       }
       if (kind === "boolean") return '<select class="field"' + at + ">" + option("true", "Yes", v !== false) + option("false", "No", v === false) + "</select>";
       if (kind === "number") return input("number", v, ' step="any"');
@@ -217,7 +229,10 @@
       }
       host.innerHTML = html;
       var next = at && host.querySelector('[data-rb="' + at + '"]');
-      if (next) next.focus();
+      if (next) {
+        next.focus();
+        if (next.type === "search") next.setSelectionRange(next.value.length, next.value.length);
+      }
       loadRefs();
     }
 
@@ -241,10 +256,6 @@
 
     function readTyped(rule, f, raw) {
       var kind = valueKind(f), number = raw === "" || isNaN(Number(raw)) ? undefined : Number(raw);
-      if (MANY.indexOf(rule.op) >= 0) {
-        var parts = raw.split(",").map(function (p) { return p.trim(); }).filter(Boolean);
-        return kind === "number" ? parts.map(Number) : parts;
-      }
       if (kind === "boolean") return raw === "true";
       if (kind === "number") return number;
       if (kind === "percent") return number === undefined ? undefined : Number((number / 100).toFixed(10));
@@ -271,13 +282,40 @@
         draw(); return;
       }
       if (parts[2] === "add") { if (el.value) rule.value = (rule.value || []).concat([el.value]); draw(); return; }
+      if (parts[2] === "find") {
+        var held = ctx.refs[refKey(f)];
+        if (held.q === el.value) return;
+        held.q = el.value;
+        clearTimeout(held.wait);
+        held.wait = setTimeout(function () { findRefs(f); }, 200);
+        return;
+      }
       if (parts[2] === "currency") { rule.value = { amount: (rule.value && rule.value.amount) || "", currency: el.value.trim().toUpperCase() }; return; }
       rule.value = readTyped(rule, f, el.value.trim());
     }
 
-    host.addEventListener("change", function (e) { if (e.target.matches("[data-rb]")) changed(e.target); });
+    /* A typed value becomes a pill in place, without a redraw: the click that left the box still lands. */
+    function addTyped(el) {
+      var raw = el.value.trim(), key = el.getAttribute("data-rb"), parts = key.split(".");
+      if (!raw) return;
+      var rule = state.groups[parts[0]].rules[parts[1]], f = fieldOf(ctx.catalog, rule), value = valueKind(f) === "number" ? Number(raw) : raw;
+      el.value = "";
+      rule.value = rule.value || [];
+      if (rule.value.indexOf(value) >= 0) return;
+      rule.value.push(value);
+      el.insertAdjacentHTML("beforebegin", pillHtml(valueWord(ctx, f, value), parts[0] + "." + parts[1] + "." + (rule.value.length - 1)));
+    }
+    function isTyped(el) { return el.matches("input[data-rb$='.typed']"); }
+    host.addEventListener("change", function (e) {
+      if (isTyped(e.target)) addTyped(e.target); else if (e.target.matches("[data-rb]")) changed(e.target);
+    });
+    host.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || !isTyped(e.target) || !e.target.value.trim()) return;
+      e.preventDefault(); // adds the value, never saves the form
+      addTyped(e.target);
+    });
     // Typing is read as it goes, so Preview (or Enter) never sees an older value.
-    host.addEventListener("input", function (e) { if (e.target.matches("input[data-rb]")) changed(e.target); });
+    host.addEventListener("input", function (e) { if (e.target.matches("input[data-rb]") && !isTyped(e.target)) changed(e.target); });
     host.addEventListener("click", function (e) {
       var b = e.target.closest("button");
       if (!b) return;
@@ -300,7 +338,8 @@
       } else if (drop !== null) {
         parts = drop.split(".");
         state.groups[parts[0]].rules[parts[1]].value.splice(parts[2], 1);
-        draw(parts[0] + "." + parts[1] + ".add");
+        var back = parts[0] + "." + parts[1] + ".";
+        draw(host.querySelector('[data-rb="' + back + 'add"]') ? back + "add" : back + "typed");
       }
     });
     draw();
