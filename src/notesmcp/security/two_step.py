@@ -90,10 +90,13 @@ class TwoStepStore:
             await self._cache.delete_app_setting(_PENDING)
         return codes
 
-    async def check(self, code: str, *, now: float | None = None) -> bool:
+    async def check(self, code: str, *, now: float | None = None, consume: bool = True) -> bool:
         """Whether ``code`` (an app code or an unused recovery code) passes; it is used up.
 
         With codes off no code passes: a caller that asked for one must not get in without it.
+        ``consume=False`` verifies the code but never uses it up: a caller pairing it with another
+        factor can do the same work (so timing cannot tell the factors apart) without spending a
+        valid code when the other factor was wrong.
         """
         sealed = await self._cache.get_app_setting(_SECRET)
         if sealed is None:
@@ -104,6 +107,8 @@ class TwoStepStore:
             self._open(sealed), code, time.time() if now is None else now, after=last
         )
         if step is not None:
+            if not consume:
+                return True
             # Compare-and-set: of two sign-ins racing with one code, only the first passes.
             return await self._cache.set_app_setting_if_unchanged(
                 _LAST_STEP, str(step), expected=seen
@@ -113,6 +118,8 @@ class TwoStepStore:
         digest = _digest(code)
         if not any(secrets.compare_digest(digest, kept) for kept in left):
             return False
+        if not consume:
+            return True
         return await self._cache.set_app_setting_if_unchanged(
             _RECOVERY, json.dumps([kept for kept in left if kept != digest]), expected=found
         )

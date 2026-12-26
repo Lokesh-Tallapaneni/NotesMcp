@@ -272,9 +272,13 @@ async def phone_sign_in(request: Request) -> Response:
             "in Settings, Sign-in, on the web, or connect this phone with a QR code.",
             409,
         )
-    accepted = await asyncio.to_thread(
-        verify_password, body["password"], password_hash
-    ) and await two_step.check_sign_in_code(agg, mk, body["code"])
+    # Both factors are verified whatever the other says, so the reply takes the same time for a
+    # wrong password as for a wrong code: a guess learns nothing about either. The code is only
+    # used up when the password was right (``consume=password_ok``), so a password guess never
+    # spends a valid code.
+    password_ok = await asyncio.to_thread(verify_password, body["password"], password_hash)
+    code_ok = await two_step.check_sign_in_code(agg, mk, body["code"], consume=password_ok)
+    accepted = password_ok and code_ok
     if not accepted:
         if throttled:
             record_login_failure(ip, _time.monotonic())
