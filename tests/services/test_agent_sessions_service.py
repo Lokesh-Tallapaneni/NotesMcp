@@ -55,6 +55,7 @@ class Env:
                 "claude": lambda cfg: FakeRuntime(cfg, self.script),
                 "codex": lambda cfg: FakeRuntime(cfg, self.codex),
                 "hermes": lambda cfg: SwitchingRuntime(cfg, self.hermes),
+                "opencode": lambda cfg: FakeRuntime(cfg, self.script),
             },
         )
 
@@ -183,14 +184,14 @@ async def test_workdir_must_exist(env: Env) -> None:
 
 @pytest.mark.parametrize(
     ("runtime", "local_only"),
-    [("claude", False), ("codex", True), ("hermes", True)],
+    [("claude", False), ("codex", True), ("hermes", True), ("opencode", False)],
 )
 async def test_only_this_computer_adds_a_runtime_that_runs_commands(
     env: Env, runtime: str, local_only: bool
 ) -> None:
     """Codex and Hermes run commands without asking this server (approvalPolicy "never" /
     code+terminal tools), so only this computer may add one — a remote or phone admin key cannot.
-    Claude asks before each command, so a remote admin key may add it."""
+    Claude and OpenCode ask before each command, so a remote admin key may add them."""
     if local_only:
         with pytest.raises(LocalOnlyError):
             await env.create(name=f"A-{runtime}", runtime=runtime, local=False)

@@ -98,7 +98,7 @@ def test_create_list_and_get(server: Server) -> None:
     assert [a["id"] for a in listed["items"]] == [made["id"]]
     assert listed["running"] is True and listed["can_manage"] is True
     assert listed["pair_limit"] == 7
-    assert {r["runtime"] for r in listed["runtimes"]} == {"claude", "codex", "hermes"}
+    assert {r["runtime"] for r in listed["runtimes"]} == {"claude", "codex", "hermes", "opencode"}
     one = server.local.get(f"{P}/{made['id']}", headers=H).json()
     assert one["attach_command"] == "codex --remote ws://127.0.0.1:1"
 
@@ -230,7 +230,7 @@ def test_resume_pair(server: Server) -> None:
 
 def test_runtimes_route(server: Server) -> None:
     runtimes = server.local.get(f"{P}/runtimes", headers=H).json()["items"]
-    assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
+    assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes", "opencode"]
     assert all(isinstance(r["available"], bool) for r in runtimes)
 
 

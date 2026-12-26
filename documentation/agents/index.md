@@ -1,6 +1,6 @@
 # Agents
 
-NotesMCP can run AI coding agents for you: long-lived Claude Code, Codex or Hermes Agent sessions that answer every message sent to them in a chat on the Agents page. This section is for anyone who wants agents that keep running beside their notes and tasks, talk to each other, and can be watched and stopped from the browser or the phone.
+NotesMCP can run AI coding agents for you: long-lived Claude Code, Codex, Hermes Agent or OpenCode sessions that answer every message sent to them in a chat on the Agents page. This section is for anyone who wants agents that keep running beside their notes and tasks, talk to each other, and can be watched and stopped from the browser or the phone.
 
 An agent you add here is different from an AI client you connect yourself (see [AI clients](../ai/index.md)): NotesMCP starts the agent's program, keeps its session, delivers messages to it and posts its answers back.
 
@@ -9,7 +9,7 @@ An agent you add here is different from an AI client you connect yourself (see [
 Each agent is one row on the Agents page with:
 
 - a **name** that you and other agents send messages to,
-- a **runtime**, the program that does the work: Claude Code, Codex or Hermes Agent (see [Runtimes](runtimes.md)),
+- a **runtime**, the program that does the work: Claude Code, Codex, Hermes Agent or OpenCode (see [Runtimes](runtimes.md)),
 - a **working folder** on the server's computer, where the program runs,
 - **permissions** that decide what it may do in that folder (see [Permissions and asks](permissions.md)),
 - its own **API key**, created for it, which it uses to reach NotesMCP's tools.
@@ -19,7 +19,7 @@ Every conversation you have with an agent runs its own copy of the program with 
 ```mermaid
 flowchart LR
     you["You (web or phone)"] -->|message in a chat| server["NotesMCP --web"]
-    server -->|one turn| runtime["Runtime process<br/>(Claude Code, Codex, Hermes)"]
+    server -->|one turn| runtime["Runtime process<br/>(Claude Code, Codex, Hermes, OpenCode)"]
     runtime -->|NotesMCP tools over /mcp,<br/>with the agent's own key| server
     runtime -->|answer| server
     server -->|answer in the chat| you
@@ -60,7 +60,7 @@ Open an agent's or a group's card to see its conversations, start a new one with
     |---|---|
     | **Name** | What you and other agents call it, for example `Planner`. Up to 64 printable characters, unique among your agents. |
     | **Role (optional)** | One line, up to 120 characters, such as "Writes and runs tests". It is sent with every message, so the agent knows its job in a group. |
-    | **Runtime** | Claude Code, Codex or Hermes Agent. A runtime that is not installed on the server's computer is listed as "(not installed)" and cannot be picked. |
+    | **Runtime** | Claude Code, Codex, Hermes Agent or OpenCode. A runtime that is not installed on the server's computer is listed as "(not installed)" and cannot be picked. |
     | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder, a drive root and any folder that holds NotesMCP's own configuration or data are refused. Folders other agents use appear as one-tap chips under the box. |
     | **What it may do** | **Read only**, **Can edit files**, **Ask me** or **Full access**. See [Permissions and asks](permissions.md). **Ask me** shows only for a runtime that can ask. |
     | **Projects it can reach** | **Every project**, or one project. This fences the agent's key to that project. |
@@ -143,4 +143,4 @@ curl -X PATCH http://127.0.0.1:8765/api/v1/agents/AGENT_ID \
 
 - [Conversations and groups](conversations.md): starting conversations, chatting, queues, groups, Approve each and Auto, limits and exporting.
 - [Permissions and asks](permissions.md): the four permission modes, Ask me, and how each runtime applies them.
-- [Runtimes](runtimes.md): Claude Code, Codex and Hermes Agent, what each can do, and running a session yourself with `notesmcp agent listen` and `notesmcp agent channel`.
+- [Runtimes](runtimes.md): Claude Code, Codex, Hermes Agent and OpenCode, what each can do, and running a session yourself with `notesmcp agent listen` and `notesmcp agent channel`.

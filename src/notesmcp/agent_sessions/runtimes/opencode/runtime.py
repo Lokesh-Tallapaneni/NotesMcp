@@ -1,0 +1,580 @@
+"""OpenCode kept in one session of its own ``opencode serve``, over HTTP and server-sent events.
+
+A turn is one prompt; it ends at the session's ``session.execution.succeeded``, ``failed`` or
+``interrupted`` event, and the reply is the last message with text. OpenCode asks before every
+tool call (isolation.py makes it), and the agent's mode answers here, so a mode change needs no
+restart. ``start`` proves that on the running version before the first turn (checked against
+OpenCode 2.4.5).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Final
+
+from notesmcp.agent_sessions.process import PROCESS_RECORD, ChildProcess, agent_environment
+from notesmcp.agent_sessions.runtime import (
+    MCP_SERVER_NAME,
+    ModelChoice,
+    Progress,
+    ProgressSink,
+    RuntimeConfig,
+    StepOutcome,
+    ToolAsk,
+    ToolAsker,
+    TurnError,
+    TurnResult,
+    ask_label,
+    limited_error,
+    step_label,
+)
+from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
+from notesmcp.agent_sessions.runtimes.opencode.isolation import Home, foreign_settings
+from notesmcp.agent_sessions.runtimes.opencode.server import ApiError, OpenCodeServer
+from notesmcp.agent_sessions.runtimes.opencode.signin import saved_keys
+from notesmcp.agent_sessions.runtimes.opencode.spec import SPEC
+
+logger = logging.getLogger(__name__)
+
+# How OpenCode names this server's tools, and the permission each one asks for.
+_OURS: Final = f"{MCP_SERVER_NAME}_"
+_SEND_TOOL: Final = f"{_OURS}send_message"
+# OpenCode's tools in the names ``step_label`` knows.
+_TOOL_NAMES: Final = {"read": "Read", "edit": "Edit", "write": "Write", "shell": "Bash",
+                      "glob": "Glob", "grep": "Grep", "webfetch": "Web fetch",
+                      "websearch": "Web search"}  # fmt: skip
+_ENDS: Final = frozenset(
+    {"session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"}
+)
+_STOPPED: Final = "stopped by you"
+_TURN_OVER: Final = "The turn this belonged to has ended."
+_DETAIL_CHARS: Final = 2000
+_NO_MODEL: Final = (
+    f"{SPEC.label} has no model to use. Save a provider's API key with opencode auth login; "
+    "browser sign-ins are not shared with agents."
+)
+_SETTLE_S: Final = 10.0
+_MODELS_S: Final = 5.0
+_POLL_S: Final = 0.25
+
+
+class OpenCodeRuntime:
+    """One OpenCode session; see ``runtime.Runtime``."""
+
+    def __init__(self, config: RuntimeConfig) -> None:
+        self._config = config
+        self._child = ChildProcess(record=config.state_dir / PROCESS_RECORD)
+        self._server = OpenCodeServer(self._child)
+        self._home = Home(config.state_dir)
+        self._session_ref = config.session_ref
+        self._fork = config.fork_session
+        self._mode = config.permission_mode
+        self._models: tuple[ModelChoice, ...] = ()
+        self._default_model: str | None = None
+        self._model_wanted = config.model
+        self._model_in_use: str | None = None
+        self._asker: ToolAsker | None = None
+        self._in_turn = False
+        self._stopping = False
+        # A run is going on in the session: ours, or one OpenCode began itself between turns.
+        self._busy = False
+
+    @property
+    def session_ref(self) -> str | None:
+        return self._session_ref
+
+    @property
+    def alive(self) -> bool:
+        return self._child.alive
+
+    @property
+    def pid(self) -> int | None:
+        return self._child.pid
+
+    def forks_on_start(self) -> bool:
+        return self._fork
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        return self._models
+
+    def switch(self, *, permission_mode: str, model: str | None) -> None:
+        self._mode = permission_mode
+        self._model_wanted = model
+
+    def set_asker(self, asker: ToolAsker | None) -> None:
+        self._asker = asker
+
+    def start(self) -> None:
+        cfg = self._config
+        program = SPEC.require_program(cfg.program)
+        self._home.prepare()
+        if self._fork and not self._home.copy_from_owner(str(self._session_ref)):
+            logger.warning("opencode_fork_source_gone", extra={"session_id": self._session_ref})
+            self._session_ref = None
+        self._server.start(program, workdir=cfg.workdir, home=self._home)
+        try:
+            self._refuse_foreign_settings()
+            self._sign_in()
+            self._connect_notesmcp()
+            self._open_session()
+            self._prove_it_asks()
+            self._load_models()
+        except ApiError as e:
+            raise TurnError("refused", f"{SPEC.label}: {e.message}") from e
+        except (KeyError, TypeError) as e:
+            raise TurnError("crashed", f"{SPEC.label} answered setup without {e}") from e
+
+    def _refuse_foreign_settings(self) -> None:
+        found = foreign_settings(self._server.call("GET", "/api/config"), self._home.config)
+        if found is not None:
+            raise TurnError(
+                "refused",
+                f"{SPEC.label} loaded {found}, which can change what this agent may do, "
+                "so NotesMCP did not start it.",
+            )
+
+    def _sign_in(self) -> None:
+        """The person's keys as they are now: one they removed goes from here too."""
+        for old in self._server.call("GET", "/api/credential"):
+            self._server.call("DELETE", f"/api/credential/{old['id']}")
+        for key in saved_keys():
+            self._server.call("POST", "/api/credential", key)
+
+    def _connect_notesmcp(self) -> None:
+        """Added over the API, so the agent's key is in no file, argument or variable."""
+        config = {
+            "type": "remote",
+            "url": self._config.mcp_url,
+            "headers": {"Authorization": f"Bearer {self._config.mcp_token}"},
+            "oauth": False,
+            # Its tools are the agent's own tools, not functions inside ``execute``.
+            "codemode": False,
+        }
+        self._server.call("PUT", f"/api/experimental/mcp/{MCP_SERVER_NAME}", {"config": config})
+        deadline = time.monotonic() + _SETTLE_S
+        while True:
+            servers = {s["name"]: s["status"] for s in self._server.call("GET", "/api/mcp")}
+            others = sorted(servers.keys() - {MCP_SERVER_NAME})
+            if others:
+                raise TurnError("refused", f"{SPEC.label} loaded another MCP server, {others[0]}")
+            status = servers[MCP_SERVER_NAME]
+            if status["status"] == "connected":
+                return
+            if status["status"] != "pending" or time.monotonic() > deadline:
+                logger.warning(
+                    "opencode_mcp_not_connected",
+                    extra={"status": status["status"], "error": status.get("error")},
+                )
+                return
+            time.sleep(_POLL_S)
+
+    def _open_session(self) -> None:
+        session = self._saved_session()
+        if session is None:
+            session = self._server.call(
+                "POST",
+                "/api/session",
+                # A title of its own saves the model call that would write one.
+                {"title": "NotesMCP", "location": {"directory": str(self._config.workdir)}},
+            )
+        self._session_ref = str(session["id"])
+        self._fork = False
+        self._home.note_session(self._session_ref)
+        self._model_in_use = _model_id(session.get("model"))
+        # OpenCode's own folders and settings are its server's; commands get the person's.
+        self._session_call("PUT", "/environment", {"variables": agent_environment()})
+
+    def _saved_session(self) -> dict[str, Any] | None:
+        """The configured session (its copy when forking), or None when it is gone."""
+        if self._session_ref is None:
+            return None
+        try:
+            session: dict[str, Any] = self._session_call("GET", "")
+        except ApiError as e:
+            logger.warning(
+                "opencode_resume_failed",
+                extra={"session_id": self._session_ref, "error": e.message},
+            )
+            return None
+        # A turn cut off by a crash must not go on by itself; its message is sent again.
+        self._session_call("POST", "/interrupt")
+        if self._fork:
+            session = self._session_call("POST", "/fork", {})
+            self._session_ref = str(session["id"])
+        workdir = self._config.workdir
+        if Path(session["location"]["directory"]).resolve() != workdir.resolve():
+            self._session_call("POST", "/move", {"directory": str(workdir)})
+        return session
+
+    def _prove_it_asks(self) -> None:
+        """Refuse an OpenCode that would run a command without asking (an update may read the
+        settings in isolation.py another way): read-only and edit would then mean nothing."""
+        asked = self._session_call(
+            "POST", "/permission", {"action": "shell", "resources": ["notesmcp-check"]}
+        )
+        if asked["effect"] != "ask":
+            raise TurnError(
+                "refused",
+                f"This version of {SPEC.label} would run commands without asking NotesMCP, "
+                "so NotesMCP did not start it.",
+            )
+        self._reply(str(asked["id"]), allow=False, reason=_TURN_OVER)
+
+    def _load_models(self) -> None:
+        """The models on offer, once the list stops changing: OpenCode fills it as it starts."""
+        deadline = time.monotonic() + _MODELS_S
+        found = _models(self._server.call("GET", "/api/model"))
+        while time.monotonic() < deadline:
+            time.sleep(_POLL_S)
+            again = _models(self._server.call("GET", "/api/model"))
+            if again and again == found:
+                break
+            found = again
+        self._models = found
+        self._default_model = _model_id(self._server.call("GET", "/api/model/default"))
+
+    def _session_call(
+        self, method: str, path: str, body: dict[str, Any] | None = None, **limits: float
+    ) -> Any:
+        return self._server.call(method, f"/api/session/{self._session_ref}{path}", body, **limits)
+
+    def _use_wanted_model(self) -> None:
+        """Change to the agent's model before the message, so an unknown one ends the turn in
+        words before OpenCode starts answering it."""
+        if not self._models:
+            self._load_models()
+        if not self._models:
+            raise TurnError("refused", _NO_MODEL)
+        wanted = self._model_wanted
+        target = wanted or (self._default_model if self._model_in_use else None)
+        if target is None or target == self._model_in_use:
+            return
+        provider, _, model = target.partition("/")
+        if target not in {m.id for m in self._models} or not model:
+            raise TurnError("refused", f"{SPEC.label} cannot use the model {target}")
+        self._session_call("POST", "/model", {"model": {"providerID": provider, "id": model}})
+        self._model_in_use = target
+
+    def run_turn(
+        self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
+    ) -> TurnResult:
+        if not self.alive:
+            raise TurnError("crashed", f"{SPEC.label} is not running")
+        turn = _Turn(idle_s, cap_s, on_progress)
+        self._stopping, self._in_turn = False, True
+        try:
+            self._end_stale_run()
+            self._use_wanted_model()
+            sent = self._session_call("POST", "/prompt", {"text": text}, timeout=turn.left())
+            turn.message_id = str(sent["id"])
+            return self._read_turn(turn)
+        except ApiError as e:
+            raise TurnError("refused", f"{SPEC.label}: {e.message}") from e
+        except (KeyError, TypeError) as e:
+            raise TurnError("crashed", f"{SPEC.label} answered without {e}") from e
+        finally:
+            self._in_turn = False
+
+    def _end_stale_run(self) -> None:
+        """Clear what came since the last turn. A command that outlived it can start a run of its
+        own when it ends; nobody would see its answer, so it is stopped and its asks refused."""
+        deadline = time.monotonic() + _SETTLE_S
+        interrupted = False
+        while True:
+            event = self._server.next_event(timeout=_POLL_S if self._busy else 0)
+            if event is not None:
+                data = self._own(event)
+                if event.get("type") == "permission.asked" and data is not None:
+                    self._reply(str(data.get("id")), allow=False, reason=_TURN_OVER)
+            elif not self._busy:
+                return
+            elif time.monotonic() > deadline:
+                raise TurnError("crashed", f"{SPEC.label} did not stop its earlier work")
+            if self._busy and not interrupted:
+                interrupted = True
+                self._session_call("POST", "/interrupt")
+
+    def _own(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        """The event's data when it is about this session, else None."""
+        data = event.get("data")
+        if not isinstance(data, dict):
+            return None
+        form = data.get("form")
+        about = form if isinstance(form, dict) else data
+        if about.get("sessionID") != self._session_ref:
+            return None
+        kind = event.get("type")
+        if kind == "session.execution.started":
+            self._busy = True
+        elif kind in _ENDS:
+            self._busy = False
+        return data
+
+    def _read_turn(self, turn: _Turn) -> TurnResult:
+        while True:
+            event = self._server.next_event(timeout=turn.left())
+            if event is None:
+                turn.check()
+                continue
+            data = self._own(event)
+            if data is None:
+                continue
+            turn.heard()
+            kind = str(event.get("type"))
+            if kind == "permission.asked":
+                turn.paused(self._answer_tool(turn, data))
+            elif kind == "form.created":
+                # A question only a terminal could answer.
+                self._session_call("DELETE", f"/form/{data['form']['id']}")
+            elif kind == "session.inbox.delivered" and data.get("inboxID") == turn.message_id:
+                turn.begun = True
+                if self._stopping:
+                    # The person stopped it before there was a run to interrupt.
+                    self._session_call("POST", "/interrupt")
+            elif kind == "session.retry.scheduled":
+                self._retrying(turn, data.get("error") or {})
+            elif kind in _ENDS:
+                if turn.begun:
+                    return self._ended(turn, kind, data)
+            else:
+                turn.progress(kind, data)
+
+    def _ended(self, turn: _Turn, kind: str, data: dict[str, Any]) -> TurnResult:
+        if self._stopping and kind != "session.execution.succeeded":
+            raise TurnError("stopped", _STOPPED)
+        if kind == "session.execution.failed":
+            raise _failed(data.get("error") or {})
+        if kind == "session.execution.interrupted":
+            raise TurnError("refused", f"{SPEC.label} ended the turn: {data.get('reason')}")
+        return TurnResult(
+            text=turn.text(), session_ref=self._session_ref, sent_to=frozenset(turn.sent_to)
+        )
+
+    def _retrying(self, turn: _Turn, error: dict[str, Any]) -> None:
+        """OpenCode waits and tries again by itself, except that a usage limit will not pass in
+        the time a turn has."""
+        turn.trouble = str(error.get("message") or "")
+        failure = _failed(error)
+        if failure.kind == "limited":
+            self._session_call("POST", "/interrupt")
+            raise failure
+
+    def _answer_tool(self, turn: _Turn, request: dict[str, Any]) -> float:
+        """Answer a permission request from the agent's mode, or the person's word in ask mode;
+        returns the seconds spent waiting for the person."""
+        request_id = str(request["id"])
+        call = _tool_call(request)
+        decision = decide(self._mode, call, self._config.workdir)
+        if decision == "ask" and not self._pending(request_id):
+            return 0.0  # refusing one of a message's calls ends its others
+        began = time.monotonic()
+        decided = answer(decision, self._asker, turn.ask(request, call))
+        waited = time.monotonic() - began
+        self._reply(request_id, allow=decided.allow, reason=decided.reason)
+        return waited
+
+    def _pending(self, request_id: str) -> bool:
+        try:
+            self._session_call("GET", f"/permission/{request_id}")
+        except ApiError as e:
+            if e.status == 404:
+                return False
+            raise
+        return True
+
+    def _reply(self, request_id: str, *, allow: bool, reason: str) -> None:
+        # Never "always": that would save a rule. A refusal always carries a message, since one
+        # without ends the turn instead of telling the agent.
+        body = (
+            {"decision": "once"}
+            if allow
+            else {"decision": "reject", "message": reason or "The person refused this."}
+        )
+        try:
+            self._session_call("POST", f"/permission/{request_id}/reply", body)
+        except ApiError as e:
+            if e.status != 404:  # settled meanwhile, by an interrupt or another refusal
+                raise
+
+    def interrupt(self) -> None:
+        if not self._in_turn:
+            return
+        self._stopping = True
+        try:
+            self._session_call("POST", "/interrupt")
+        except (ApiError, TurnError):
+            logger.debug("opencode_interrupt_failed", exc_info=True)
+
+    def stop(self) -> None:
+        self._server.stop()
+
+
+@dataclass(slots=True)
+class _Tool:
+    name: str
+    args: dict[str, Any] = field(default_factory=dict)
+    label: str = ""
+
+
+class _Turn:
+    """One turn's limits, and what its events have said so far."""
+
+    def __init__(self, idle_s: float, cap_s: float, sink: ProgressSink | None) -> None:
+        self._idle_s, self._cap_s, self._sink = idle_s, cap_s, sink
+        now = time.monotonic()
+        self._quiet_at, self._deadline = now + idle_s, now + cap_s
+        self.message_id = ""
+        # Its message reached the agent: an end before that belongs to an earlier run.
+        self.begun = False
+        self.sent_to: set[str] = set()
+        # What the provider last said when a request failed and is being tried again.
+        self.trouble = ""
+        self._tools: dict[tuple[str, str], _Tool] = {}
+        self._texts: dict[str, list[str]] = {}
+
+    def left(self) -> float:
+        return max(0.0, min(self._quiet_at, self._deadline) - time.monotonic())
+
+    def heard(self) -> None:
+        self._quiet_at = time.monotonic() + self._idle_s
+
+    def paused(self, seconds: float) -> None:
+        """Time spent waiting for the person does not count against the turn."""
+        self._deadline += seconds
+        self.heard()
+
+    def check(self) -> None:
+        now = time.monotonic()
+        why = f" ({self.trouble})" if self.trouble else ""
+        if now >= self._deadline:
+            raise TurnError("cap", f"the turn ran longer than {self._cap_s:.0f} s{why}")
+        if now >= self._quiet_at:
+            raise TurnError("idle", f"no output for {self._idle_s:.0f} s{why}")
+
+    def text(self) -> str:
+        """The last message that has text: earlier ones only introduced tool calls."""
+        return "".join(list(self._texts.values())[-1]) if self._texts else ""
+
+    def progress(self, kind: str, data: dict[str, Any]) -> None:
+        message = str(data.get("assistantMessageID") or "")
+        key = (message, str(data.get("id") or ""))
+        if kind == "session.text.delta" and data.get("delta"):
+            self._report(Progress("text", text=str(data["delta"])))
+        elif kind == "session.reasoning.delta" and data.get("delta"):
+            self._report(Progress("thinking", text=str(data["delta"])))
+        elif kind == "session.text.ended" and data.get("text"):
+            self._texts.setdefault(message, []).append(str(data["text"]))
+        elif kind == "session.tool.input.started":
+            self._tools[key] = _Tool(str(data.get("name") or ""))
+        elif kind == "session.tool.called" and key in self._tools:
+            tool = self._tools[key]
+            given = data.get("input")
+            tool.args = given if isinstance(given, dict) else {}
+            tool.label = _label(tool)
+            self._step(key, tool, "running")
+        elif kind in ("session.tool.success", "session.tool.failed") and key in self._tools:
+            tool = self._tools[key]
+            tool.label = tool.label or _label(tool)
+            done = kind == "session.tool.success"
+            if done and tool.name == _SEND_TOOL and tool.args.get("to_prefix"):
+                self.sent_to.add(str(tool.args["to_prefix"]))
+            self._step(key, tool, "done" if done else "failed")
+
+    def _step(self, key: tuple[str, str], tool: _Tool, outcome: StepOutcome) -> None:
+        # A provider may number its calls from one again in each message.
+        self._report(Progress("step", step_id=":".join(key), label=tool.label, outcome=outcome))
+
+    def _report(self, progress: Progress) -> None:
+        if self._sink is not None:
+            self._sink(progress)
+
+    def ask(self, request: dict[str, Any], call: ToolCall) -> ToolAsk:
+        """What the person is asked: the whole command, or the paths or address it touches."""
+        action = str(request.get("action") or "")
+        resources = "\n".join(_resources(request))
+        source = request.get("source")
+        origin = source if isinstance(source, dict) else {}
+        tool = self._tools.get((str(origin.get("messageID")), str(origin.get("id"))))
+        if action == "external_directory":
+            return ToolAsk(f"Use files in {', '.join(call.paths) or 'another folder'}", resources)
+        if tool is None:
+            tool = _Tool(action, {"command": resources} if action == "shell" else {})
+        detail = "\n".join(call.paths) or resources
+        if action == "shell":
+            detail = str(tool.args.get("command") or resources)
+            if tool.args.get("workdir"):
+                detail += f"\n(in {tool.args['workdir']})"
+        return ToolAsk(ask_label(_label(tool)), detail[:_DETAIL_CHARS])
+
+
+def _label(tool: _Tool) -> str:
+    if tool.name.startswith(_OURS):
+        return step_label(f"mcp__{MCP_SERVER_NAME}__{tool.name[len(_OURS) :]}", {})
+    return step_label(_TOOL_NAMES.get(tool.name, tool.name) or "Tool", tool.args)
+
+
+def _resources(request: dict[str, Any]) -> tuple[str, ...]:
+    """What a request is about; empty when any of it is not text, so it is judged unknown."""
+    found = request.get("resources")
+    if not isinstance(found, list) or not all(isinstance(r, str) and r for r in found):
+        return ()
+    return tuple(found)
+
+
+def _tool_call(request: dict[str, Any]) -> ToolCall:
+    """An OpenCode permission request as the permission policy sees it."""
+    action, resources = request.get("action"), _resources(request)
+    if not isinstance(action, str) or not resources:
+        return ToolCall(kind="other")
+    if action.startswith(_OURS):
+        return ToolCall(kind="other", notesmcp=True)
+    if action == "edit":
+        return ToolCall(kind="edit", paths=resources)
+    if action == "read":
+        return ToolCall(kind="read", paths=resources)
+    if action == "external_directory":
+        # Asked before the tool's own request; "<folder>/*" stands for the folder.
+        return ToolCall(kind="read", paths=tuple(r.removesuffix("/*") or "/" for r in resources))
+    if action in ("glob", "grep"):
+        given = request.get("metadata")
+        about = given if isinstance(given, dict) else {}
+        where = about.get("path") or about.get("root")
+        if not isinstance(where, str):
+            return ToolCall(kind="read")
+        # A glob pattern can reach out of the folder; a grep pattern is text, not a path.
+        return ToolCall(kind="read", paths=(where, *(resources if action == "glob" else ())))
+    return ToolCall(kind="other")
+
+
+def _failed(error: dict[str, Any]) -> TurnError:
+    """The provider's own sentence, ``limited`` when it is about the account's usage."""
+    message = str(error.get("message") or "the turn failed")
+    wait = error.get("retryAfterMs")
+    resume_at = datetime.now(UTC) + timedelta(milliseconds=wait) if isinstance(wait, int) else None
+    if error.get("type") == "provider.quota":
+        return TurnError("limited", message, resume_at=resume_at)
+    return limited_error(message, resume_at) or TurnError("refused", message)
+
+
+def _model_id(model: object) -> str | None:
+    """A model as ``provider/id``, the way OpenCode's own settings write it."""
+    if not isinstance(model, dict) or not model.get("id") or not model.get("providerID"):
+        return None
+    return f"{model['providerID']}/{model['id']}"
+
+
+def _models(listed: object) -> tuple[ModelChoice, ...]:
+    """The enabled models of ``GET /api/model``."""
+    return tuple(
+        ModelChoice(id=model_id, name=str(m.get("name") or model_id),
+                    description=str(m.get("providerID")))
+        for m in (listed if isinstance(listed, list) else [])
+        if (model_id := _model_id(m)) is not None and m.get("enabled")
+    )  # fmt: skip
+
+
+__all__ = ["OpenCodeRuntime"]

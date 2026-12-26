@@ -33,6 +33,7 @@ def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
         f"agents/{_AGENT}/claude-mcp.json",
         f"agents/{_AGENT}/direct_{_AGENT}/claude-mcp.json",
         f"agents/{_AGENT}/direct_{_AGENT}/codex-ws-token",
+        f"agents/{_AGENT}/direct_{_AGENT}/opencode/data/opencode/opencode.db",
     ):
         (data / name).parent.mkdir(parents=True, exist_ok=True)
         (data / name).write_text("x", encoding="utf-8")

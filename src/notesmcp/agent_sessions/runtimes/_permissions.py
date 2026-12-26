@@ -39,7 +39,10 @@ Decision = Literal["allow", "deny", "ask"]
 
 # What the agent tools and git read as configuration: an edit there can give the agent commands
 # its mode refuses (an allow rule, a hook, an MCP server, a git hook) on its next start.
-_TOOL_CONFIG: Final = frozenset({".claude", ".codex", ".hermes", ".git", ".mcp.json"})
+_TOOL_CONFIG: Final = frozenset(
+    {".claude", ".codex", ".hermes", ".opencode", "opencode.json", "opencode.jsonc", ".git",
+     ".mcp.json"}
+)  # fmt: skip
 
 
 def is_tool_config(path: str, folder: Path) -> bool:

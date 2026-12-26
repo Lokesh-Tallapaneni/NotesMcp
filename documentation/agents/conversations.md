@@ -24,7 +24,7 @@ A conversation is one chat between you and an agent, or between you and a group 
 
 5. Select **Start conversation**.
 
-**Remembering** needs a runtime that can copy a session (Claude Code; see [Runtimes](runtimes.md#capabilities)). For any other runtime the choice is disabled with "*Runtime* cannot copy a conversation yet." In a group, each member copies its own latest conversation; members that cannot, or have none yet, start fresh, and the confirmation names them ("Started: *title* (*names* start fresh)").
+**Remembering** needs a runtime that can copy a session (Claude Code or OpenCode; see [Runtimes](runtimes.md#capabilities)). For any other runtime the choice is disabled with "*Runtime* cannot copy a conversation yet." In a group, each member copies its own latest conversation; members that cannot, or have none yet, start fresh, and the confirmation names them ("Started: *title* (*names* start fresh)").
 
 ### How many conversations run at once
 
@@ -88,7 +88,7 @@ Once the answer is done, "Took *time* · *n* steps" opens the step list.
 
 **Stop this answer** (next to an answer in progress) ends it. When two or more agents are answering in the chat, one **Stop all** replaces the individual buttons.
 
-- With a runtime that can interrupt a turn (Claude Code, Hermes Agent), the session is kept. When the answer was for you, what the agent had written by then stays in the chat, marked "stopped by you"; a stopped answer to another agent is dropped. Nothing is tried again.
+- With a runtime that can interrupt a turn (Claude Code, Hermes Agent, OpenCode), the session is kept. When the answer was for you, what the agent had written by then stays in the chat, marked "stopped by you"; a stopped answer to another agent is dropped. Nothing is tried again.
 - With Codex, or when a turn does not end within 10 seconds, that conversation's session is stopped instead; it resumes on its next message, and the messages show as stopped.
 
 ## Approve each and Auto

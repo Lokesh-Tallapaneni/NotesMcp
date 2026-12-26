@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # Caddy keeps everything under the XDG homes NotesMCP gives it, in a folder of its own name.
 _CADDY_TREES: Final = ("data/caddy", "config/caddy")
 _AGENT_FILES: Final = ("claude-mcp.json", "codex-ws-token")
+# An agent's own OpenCode: its settings, its database and a copy of the saved API keys.
+_AGENT_TREE: Final = "opencode"
 _ATTACHMENT_NAME: Final = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
 
@@ -52,6 +54,7 @@ def owned_paths(settings: Settings) -> list[Path]:
     paths += [
         p for name in _AGENT_FILES for p in (*agents.glob(f"*/{name}"), *agents.glob(f"*/*/{name}"))
     ]
+    paths += agents.glob(f"*/*/{_AGENT_TREE}")
     if settings.attachments_path is not None and settings.attachments_path.is_dir():
         paths += [
             p for p in settings.attachments_path.iterdir() if _ATTACHMENT_NAME.fullmatch(p.name)

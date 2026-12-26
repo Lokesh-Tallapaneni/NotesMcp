@@ -1,6 +1,6 @@
 # Runtimes
 
-A runtime is the program an agent runs: Claude Code, Codex or Hermes Agent. This page says what each one needs on the server's computer, what it can and cannot do, how NotesMCP keeps and resumes its sessions, and how to hear NotesMCP messages in a session you run yourself instead of one NotesMCP runs.
+A runtime is the program an agent runs: Claude Code, Codex, Hermes Agent or OpenCode. This page says what each one needs on the server's computer, what it can and cannot do, how NotesMCP keeps and resumes its sessions, and how to hear NotesMCP messages in a session you run yourself instead of one NotesMCP runs.
 
 ## What each runtime needs
 
@@ -11,6 +11,7 @@ Install the runtime's program on the server's computer, under the user account t
 | Claude Code | `claude` on `PATH` | `claude -p --input-format stream-json`, one process per conversation |
 | Codex | `codex` on `PATH` | `codex app-server`, listening on a loopback WebSocket protected by a token, one per conversation |
 | Hermes Agent | `hermes-acp`, else `hermes acp`, on `PATH` | The Agent Client Protocol over standard input and output, one process per conversation |
+| OpenCode | `opencode` on `PATH`, version 2.4 or later | `opencode serve --stdio`, listening on loopback and protected by a password, one per conversation |
 
 When Hermes Agent is not on `PATH`, NotesMCP also looks in `%LOCALAPPDATA%\hermes\bin` (when `LOCALAPPDATA` is set, as on Windows), then `~/.local/bin` and `~/.hermes/bin`.
 
@@ -20,12 +21,12 @@ Each runtime reaches NotesMCP's MCP server on loopback with the agent's own key,
 
 Runtimes differ in four things beyond answering messages. The web dashboard offers a feature only where the runtime has it.
 
-| Capability | What it means for you | Claude Code | Codex | Hermes Agent |
-|---|---|---|---|---|
-| Interrupt | **Stop this answer** ends only the answer and keeps the session and what was written. Without it, stopping an answer stops that conversation's session, which resumes on the next message. | Yes | No | Yes |
-| Switch | The model list comes from the provider, and changing the mode or model needs no restart: the mode applies to the next tool call, the model to the next answer. Without it, a change restarts the agent, which resumes its sessions. | Yes | No | Yes |
-| Ask | The **Ask me** permission mode is available (see [Permissions and asks](permissions.md#ask-me)). | Yes | No | Yes, before file edits only |
-| Fork | A new conversation can start **Remembering** the agent's latest one, from a copy of its session (see [Conversations and groups](conversations.md#start-a-conversation)). | Yes | No | No |
+| Capability | What it means for you | Claude Code | Codex | Hermes Agent | OpenCode |
+|---|---|---|---|---|---|
+| Interrupt | **Stop this answer** ends only the answer and keeps the session and what was written. Without it, stopping an answer stops that conversation's session, which resumes on the next message. | Yes | No | Yes | Yes |
+| Switch | The model list comes from the provider, and changing the mode or model needs no restart: the mode applies to the next tool call, the model to the next answer. Without it, a change restarts the agent, which resumes its sessions. | Yes | No | Yes | Yes |
+| Ask | The **Ask me** permission mode is available (see [Permissions and asks](permissions.md#ask-me)). | Yes | No | Yes, before file edits only | Yes |
+| Fork | A new conversation can start **Remembering** the agent's latest one, from a copy of its session (see [Conversations and groups](conversations.md#start-a-conversation)). | Yes | No | No | Yes |
 
 One more difference matters for safety: Codex and Hermes Agent run commands without asking, whatever the mode, so an agent on either can be added only from the server's computer. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes).
 
@@ -51,10 +52,18 @@ One more difference matters for safety: Codex and Hermes Agent run commands with
 - Helpers run in the background. The step reads "Started a helper", and the helper's result arrives as its own message, posted before the agent's next answer.
 - **Ask me** asks only before file edits; commands and code never ask.
 
+### OpenCode
+
+- **Sign-in.** An agent's OpenCode is separate from yours, so NotesMCP gives it the API keys you saved with `opencode auth login`, read again each time a session starts, and the provider keys in the server's environment. A copy of the saved keys is kept in the agent's private folder. Browser sign-ins (such as a ChatGPT or Copilot account) are not shared, because refreshing a copy could sign you out: save an API key for the agent instead. Free models that need no sign-in are off.
+- **Your OpenCode config is not used**: no custom providers, agents, plugins, skills, commands or MCP servers, and no project `opencode.json`. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes) for why.
+- Models are written `provider/model`, for example `anthropic/claude-haiku-5-5`. The default is the one OpenCode picks for your providers.
+- Helper agents are off.
+- An agent's conversations do not appear in your own OpenCode session list.
+
 ## How sessions are kept
 
-- Each conversation has its own session. NotesMCP stores the session's id, so when a conversation stops (it was idle, you restarted the agent, or the server restarted) its next message resumes the same session: Claude Code with `--resume`, Codex by resuming its thread, Hermes Agent by loading its session.
-- **Remembering** (Claude Code only) starts the new conversation from a copy of the agent's latest session (`--fork-session`); the original conversation is not changed.
+- Each conversation has its own session. NotesMCP stores the session's id, so when a conversation stops (it was idle, you restarted the agent, or the server restarted) its next message resumes the same session: Claude Code with `--resume`, Codex by resuming its thread, Hermes Agent by loading its session, OpenCode by reopening its session.
+- **Remembering** (Claude Code and OpenCode) starts the new conversation from a copy of the agent's latest session; the original conversation is not changed.
 - A message whose answer was cut short because the server or the agent stopped or restarted stays unread and is answered after the restart, with a note telling the agent not to repeat what it already sent. This does not count as a failed try.
 - A hung or crashed turn is tried once more with the session resumed; an answer given on that second try is marked "answered after a restart". See [Time limits for one answer](index.md#time-limits-for-one-answer).
 - When the provider reports a usage limit, the agent shows **Usage limit** and its messages wait until the reset time it named (after 30 minutes when it names none, and never longer than a day).
@@ -63,12 +72,12 @@ One more difference matters for safety: Codex and Hermes Agent run commands with
 
 The **Model (optional)** field in **New agent** takes the model name the runtime understands; leave it empty for the runtime's default.
 
-After that, on the server's computer, the second chip under the message box of a chat with one agent shows the model. It appears while the provider's model list is known (a running Claude Code or Hermes Agent agent) or when a model is set:
+After that, on the server's computer, the second chip under the message box of a chat with one agent shows the model. It appears while the provider's model list is known (a running Claude Code, Hermes Agent or OpenCode agent) or when a model is set:
 
-- For Claude Code and Hermes Agent, it lists the models the provider offered when the session started, plus **Default model** ("Whatever *runtime* uses unless told otherwise") unless the provider's list names its own default. A change applies from the next answer.
+- For Claude Code, Hermes Agent and OpenCode, it lists the models the provider offered when the session started, plus **Default model** ("Whatever *runtime* uses unless told otherwise") unless the provider's list names its own default. A change applies from the next answer.
 - For Codex, which lists no models, the chip appears only when a model is set, and offers that model and **Default model**. A change restarts the agent.
 
-An empty model goes back to the runtime's default. A model the provider refuses ends the answer with "*Label* cannot use the model *name*: ..." for Claude Code.
+An empty model goes back to the runtime's default. A model the provider refuses ends the answer with "*Label* cannot use the model *name*" for Claude Code and OpenCode.
 
 ## Change an agent's runtime
 

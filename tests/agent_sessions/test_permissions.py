@@ -68,6 +68,9 @@ def test_a_relative_path_is_read_from_the_agents_folder(tmp_path: Path) -> None:
         ".git/hooks/pre-commit",
         ".git/config",
         ".codex/config.toml",
+        ".opencode/plugins/x.js",
+        "opencode.json",
+        "opencode.jsonc",
         "sub/../.claude/settings.json",
     ],
 )
