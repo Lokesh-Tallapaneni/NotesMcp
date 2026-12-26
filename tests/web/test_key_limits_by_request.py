@@ -89,7 +89,8 @@ def test_every_read_sent_as_post_is_listed(seed: FenceSeed) -> None:
     assert found == set(READ_BODIES) | set(OTHER_READS)
 
 
-def test_a_key_limited_to_projects_cannot_try_an_automation(seed: FenceSeed) -> None:
+@pytest.mark.parametrize("mode", ["preview", "backtest"])
+def test_a_key_limited_to_projects_cannot_try_an_automation(seed: FenceSeed, mode: str) -> None:
     now = "2026-12-26T09:00:00+00:00"
     channel = StoredChannel(
         id=new_ulid(), name="Receiver", preset="generic", method="POST",
@@ -104,33 +105,39 @@ def test_a_key_limited_to_projects_cannot_try_an_automation(seed: FenceSeed) -> 
         "message": "{{ item.title }} in {{ item.project }}",
         "channel_id": channel.id,
     }
-    for mode in ("preview", "backtest"):
-        body = {**draft, "mode": mode}
-        owner = seed.owner.post("/api/v1/automations/try", json=body, headers=H)
-        assert owner.status_code == 200 and seed.leaks(owner.text), owner.text
-        fenced = seed.fenced.post("/api/v1/automations/try", json=body, headers=H)
-        # Server-wide: the route is not there for a key limited to projects.
-        assert fenced.status_code == 404 and not seed.leaks(fenced.text), (mode, fenced.text)
+    body = {**draft, "mode": mode}
+    owner = seed.owner.post("/api/v1/automations/try", json=body, headers=H)
+    assert owner.status_code == 200 and seed.leaks(owner.text), owner.text
+    fenced = seed.fenced.post("/api/v1/automations/try", json=body, headers=H)
+    # Server-wide: the route is not there for a key limited to projects.
+    assert fenced.status_code == 404 and not seed.leaks(fenced.text), (mode, fenced.text)
 
 
-def test_a_read_sent_as_post_stays_inside_the_fence(seed: FenceSeed) -> None:
+@pytest.mark.parametrize("path", sorted(READ_BODIES))
+def test_a_read_sent_as_post_stays_inside_the_fence(seed: FenceSeed, path: str) -> None:
     ours, theirs = seed.a.ids["project_id"], seed.b.ids["project_id"]
     _deals(seed, ours, "Alpha deal")
     foreign = _deals(seed, theirs, "BRAVO deal")
-    for path, body in READ_BODIES.items():
 
-        def ask(project_id: str, path: str = path, body: dict[str, Any] = body) -> Any:
-            return seed.fenced.post(
-                path, json={**body, "project_id": project_id, "type_name": "Deal"}, headers=H
-            )
+    def ask(project_id: str) -> Any:
+        return seed.fenced.post(
+            path,
+            json={**READ_BODIES[path], "project_id": project_id, "type_name": "Deal"},
+            headers=H,
+        )
 
-        mine = ask(ours)
-        assert mine.status_code == 200 and "Alpha deal" in mine.text, (path, mine.text)
-        assert not seed.leaks(mine.text) and foreign not in mine.text, path
-        missing = new_ulid()
-        refused, unknown = ask(theirs), ask(missing)
-        assert refused.status_code == unknown.status_code == 404, (path, refused.text)
-        assert refused.text.replace(theirs, missing) == unknown.text, path
+    mine = ask(ours)
+    assert mine.status_code == 200 and "Alpha deal" in mine.text, (path, mine.text)
+    assert not seed.leaks(mine.text) and foreign not in mine.text, path
+    missing = new_ulid()
+    refused, unknown = ask(theirs), ask(missing)
+    assert refused.status_code == unknown.status_code == 404, (path, refused.text)
+    assert refused.text.replace(theirs, missing) == unknown.text, path
+
+
+def test_making_a_key_declares_admin_itself(seed: FenceSeed) -> None:
+    # The settings gate refuses other keys first, so a request cannot show a weaker declaration.
+    assert ("POST", "/api/v1/api-keys", "admin") in _routes(seed)
 
 
 def test_a_read_key_makes_no_write(seed: FenceSeed) -> None:
