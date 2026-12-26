@@ -191,4 +191,4 @@ The suite checks that turns share one session, that text and steps stream, that 
 
 To try the real programs on your own computer, `scripts/agent_sessions_live.py` starts a throwaway server and lets pairs of agents talk through chats. It is a manual check, not a test, and it uses your signed-in accounts.
 
-After an OpenCode update, run `scripts/opencode_isolation_check.py`. It drives the installed OpenCode with a scripted model, so it needs no account and costs nothing, and checks that planted settings, plugins, MCP servers and saved permissions cannot let a read-only agent run a command.
+After an OpenCode update, run `uv run python scripts/opencode_isolation_check.py`. It drives the installed OpenCode with a scripted model, so it needs no account and costs nothing, and checks that planted settings, plugins, MCP servers and saved permissions cannot let a read-only agent run a command.

@@ -17,9 +17,11 @@ import pytest
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, ToolAnswer, ToolAsk, TurnError
+from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS
 from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.runtime import OpenCodeRuntime
-from tests.agent_sessions.conftest import fake_program
+from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
+from tests.agent_sessions.conftest import fake_program, pid_alive
 
 TOKEN = "nmcp_abc.secret"
 Open = Callable[..., OpenCodeRuntime]
@@ -203,50 +205,160 @@ def test_commands_get_the_persons_environment_not_opencodes_own(
 # --- sign-in
 
 
-def _save_credentials(data_home: Path, *rows: tuple[str, dict[str, str], int]) -> None:
-    folder = data_home / "opencode"
-    folder.mkdir(parents=True)
-    with closing(sqlite3.connect(folder / "opencode.db")) as db:
-        db.execute("CREATE TABLE credential (integration_id, label, value, active)")
+Sign = tuple[str, dict[str, Any], int | None, int]
+
+
+def _sign_ins(data_home: Path, *rows: Sign) -> Path:
+    """The person's own OpenCode database, with OpenCode 2.4.5's credential table."""
+    path = data_home / "opencode" / "opencode.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA journal_mode = wal")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS credential (id TEXT PRIMARY KEY, integration_id TEXT, "
+            "label TEXT NOT NULL, value TEXT NOT NULL, active INTEGER, "
+            "time_created INTEGER NOT NULL)"
+        )
+        db.execute("DELETE FROM credential")
         db.executemany(
-            "INSERT INTO credential VALUES (?, 'Mine', ?, ?)",
-            [(name, json.dumps(value), active) for name, value, active in rows],
+            "INSERT INTO credential VALUES (?, ?, 'Mine', ?, ?, ?)",
+            [
+                (f"cred_{n}", name, json.dumps(value), active, created)
+                for n, (name, value, active, created) in enumerate(rows)
+            ],
         )
         db.commit()
+    return path
 
 
-def test_saved_api_keys_are_shared_and_browser_sign_ins_are_not(
-    opened: Open,
-    record: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def _key(key: str, **more: Any) -> dict[str, Any]:
+    return {"type": "key", "key": key, **more}
+
+
+def _folder(path: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in path.parent.iterdir()}
+
+
+@pytest.fixture
+def mine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "mine"))
-    _save_credentials(
-        tmp_path / "mine",
-        ("groq", {"type": "key", "key": "gk-1"}, 1),
-        ("groq", {"type": "key", "key": "gk-old"}, 0),
-        ("openai", {"type": "oauth", "refresh": "r-1", "access": "a-1"}, 1),
+    return tmp_path / "mine"
+
+
+def test_saved_keys_are_handed_over_in_memory_only(
+    opened: Open, mine: Path, tmp_path: Path, record: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _sign_ins(
+        mine,
+        ("groq", _key("gk-1"), 1, 1),
+        ("azure", _key("az-1", metadata={"resourceName": "mine"}), 1, 1),
+        ("openai", {"type": "oauth", "refresh": "r-1", "access": "a-1"}, 1, 1),
     )
     with caplog.at_level(logging.DEBUG):
-        opened()
-    posted = [r["body"] for r in _rows(record) if r.get("request") == "POST /api/credential"]
-    assert posted == [
-        {"integrationID": "groq", "label": "Mine", "value": {"type": "key", "key": "gk-1"}}
-    ]
-    # A key the person has since removed does not stay behind in the agent's own store.
-    assert any(r.get("request") == "DELETE /api/credential/cred_old" for r in _rows(record))
+        rt = opened()
+        assert json.loads(_turn(rt, "KEYS")) == {
+            "groq": {"settings": {"apiKey": "gk-1"}},
+            "azure": {"settings": {"resourceName": "mine", "apiKey": "az-1"}},
+        }
+    assert "gk-1" not in json.dumps(_rows(record)[0]["argv"])
+    # Not through OpenCode's own sign-in, which writes the key to its database.
+    assert not [r for r in _rows(record) if "credential" in r.get("request", "")]
+    [commands] = _bodies(record, "/environment")
+    assert "gk-1" not in json.dumps(commands)
     assert "gk-1" not in caplog.text and "r-1" not in caplog.text
+    kept = [p for p in (tmp_path / "state").rglob("*") if p.is_file()]
+    assert kept and not [p for p in kept if b"gk-1" in p.read_bytes()]
 
 
-def test_an_unreadable_sign_in_store_does_not_stop_the_agent(
-    opened: Open, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_sign_in_opencode_uses_is_the_one_shared(mine: Path) -> None:
+    oauth = {"type": "oauth", "refresh": "r", "access": "a"}
+    _sign_ins(
+        mine,
+        ("chosen", _key("older-but-active"), 1, 1),
+        ("chosen", _key("newer"), 0, 2),
+        # A database upgraded from before "active": the newest is in use.
+        ("upgraded", _key("old"), None, 1),
+        ("upgraded", _key("new"), None, 2),
+        # The browser sign-in is in use, so an older key is not brought back.
+        ("replaced", _key("left-over"), 0, 1),
+        ("replaced", oauth, 1, 2),
+    )
+    found = saved_providers()
+    assert found is not None
+    assert {name: p["settings"]["apiKey"] for name, p in found.items()} == {
+        "chosen": "older-but-active",
+        "upgraded": "new",
+    }
+
+
+def test_reading_the_sign_ins_changes_nothing_in_the_persons_folder(mine: Path) -> None:
+    path = _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    before = _folder(path)
+    assert list(before) == ["opencode.db"]
+    assert saved_providers()
+    assert _folder(path) == before
+
+
+def test_a_key_saved_while_opencode_runs_is_found_and_its_files_stay_as_they_are(
+    mine: Path,
 ) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "mine"))
-    (tmp_path / "mine" / "opencode").mkdir(parents=True)
-    (tmp_path / "mine" / "opencode" / "opencode.db").write_text("not a database at all")
+    path = _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    with closing(sqlite3.connect(path)) as theirs:
+        theirs.execute(
+            "INSERT INTO credential VALUES ('cred_9', 'groq', 'Mine', ?, 1, 9)",
+            (json.dumps(_key("gk-2")),),
+        )
+        theirs.commit()  # still only in the -wal file
+        before = _folder(path)
+        found = saved_providers()
+        after = _folder(path)
+    assert found == {"groq": {"settings": {"apiKey": "gk-2"}}}
+    # The -shm file is where every reader registers; the data is in the other two.
+    assert {n: b for n, b in after.items() if n != "opencode.db-shm"} == {
+        n: b for n, b in before.items() if n != "opencode.db-shm"
+    }
+
+
+def test_after_signing_out_the_next_answer_has_no_key_and_the_session_goes_on(
+    opened: Open, mine: Path
+) -> None:
+    _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    rt = opened()
+    assert "gk-1" in _turn(rt, "KEYS")
+    ref, first_pid = rt.session_ref, rt.pid
+    _sign_ins(mine)
+    assert _turn(rt, "KEYS") == "{}"
+    assert rt.session_ref == ref and rt.pid != first_pid
+    assert first_pid is not None and not pid_alive(first_pid)
+    assert _turn(rt, "still here") == "3:still here"
+
+
+def test_sign_ins_that_cannot_be_read_just_now_are_not_a_sign_out(opened: Open, mine: Path) -> None:
+    path = _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    rt = opened()
+    pid = rt.pid
+    path.write_text("not a database at all", encoding="utf-8")
+    assert "gk-1" in _turn(rt, "KEYS") and rt.pid == pid
+
+
+def test_an_unreadable_sign_in_store_does_not_stop_the_agent(opened: Open, mine: Path) -> None:
+    (mine / "opencode").mkdir(parents=True)
+    (mine / "opencode" / "opencode.db").write_text("not a database at all", encoding="utf-8")
     assert _turn(opened(), "hello") == "1:hello"
+
+
+def test_a_stop_while_it_starts_again_leaves_nothing_running(opened: Open, mine: Path) -> None:
+    rt = opened()
+    _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    start = rt.start
+
+    def stopped_meanwhile() -> None:
+        rt.stop()
+        start()
+
+    rt.start = stopped_meanwhile  # type: ignore[method-assign]
+    assert _fails(rt, "hello").kind == "crashed"
+    assert rt.alive is False
 
 
 # --- permissions
@@ -373,6 +485,21 @@ def test_ask_mode_shows_the_whole_command_and_where_a_folder_is(opened: Open) ->
     assert asked[2].detail == "https://example.com/a"
 
 
+def test_a_command_too_long_to_show_whole_is_refused_not_cut(opened: Open) -> None:
+    asked: list[ToolAsk] = []
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(allow=True)
+
+    rt = opened(permission_mode="ask")
+    rt.set_asker(person)
+    whole = "echo " + "x" * 3000 + "; rm -rf build"
+    assert _turn(rt, f"RUN:{whole}") == "ran" and asked[0].detail == whole
+    assert _turn(rt, "RUN:echo " + "x" * MAX_ASK_CHARS + "; rm -rf build") == "refused"
+    assert len(asked) == 1
+
+
 def test_a_call_settled_with_a_refused_one_is_not_put_to_the_person(opened: Open) -> None:
     asked: list[ToolAsk] = []
 
@@ -455,6 +582,23 @@ def test_a_stalled_stream_ends_at_the_cap(opened: Open) -> None:
     assert time.monotonic() - began < 20
 
 
+def test_events_still_waiting_do_not_put_the_cap_off(opened: Open) -> None:
+    rt = opened()
+    began = time.monotonic()
+    with pytest.raises(TurnError) as caught:
+        rt.run_turn("BURST", idle_s=30, cap_s=3, on_progress=lambda _: time.sleep(0.2))
+    assert caught.value.kind == "cap" and time.monotonic() - began < 9
+
+
+def test_an_opencode_without_events_does_not_start(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_EVENTS", "1")
+    with pytest.raises(TurnError) as caught:
+        opened()
+    assert caught.value.kind == "crashed"
+
+
 def test_a_lost_event_stream_ends_the_session_so_nothing_is_missed(opened: Open) -> None:
     rt = opened()
     assert _fails(rt, "LOSE").kind == "crashed"
@@ -491,6 +635,32 @@ def test_a_restart_resumes_and_a_lost_session_starts_fresh(opened: Open) -> None
     again.stop()
     fresh = opened(session_ref="ses_gone")
     assert fresh.session_ref != "ses_gone" and _turn(fresh, "three") == "1:three"
+
+
+def test_a_failed_lookup_does_not_replace_the_saved_session(
+    opened: Open, record: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = opened()
+    _turn(rt, "one")
+    ref = rt.session_ref
+    rt.stop()
+    with monkeypatch.context() as failing:
+        failing.setenv("FAKE_NO_LOOKUP", "1")
+        with pytest.raises(TurnError, match="database is locked"):
+            opened(session_ref=ref)
+    assert len(_bodies(record, "POST /api/session")) == 1
+    assert _turn(opened(session_ref=ref), "two") == "2:two"
+
+
+def test_a_fork_whose_source_cannot_be_copied_does_not_start_empty(
+    opened: Open, tmp_path: Path
+) -> None:
+    first = opened("chat1")
+    first.stop()
+    database = tmp_path / "state" / "chat1" / "opencode" / "data" / "opencode" / "opencode.db"
+    database.write_text("not a database at all", encoding="utf-8")
+    with pytest.raises(TurnError, match="could not copy"):
+        opened("chat2", session_ref=first.session_ref, fork_session=True)
 
 
 def test_a_resumed_session_moves_to_the_agents_new_folder(

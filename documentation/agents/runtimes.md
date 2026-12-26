@@ -54,7 +54,7 @@ One more difference matters for safety: Codex and Hermes Agent run commands with
 
 ### OpenCode
 
-- **Sign-in.** An agent's OpenCode is separate from yours, so NotesMCP gives it the API keys you saved with `opencode auth login`, read again each time a session starts, and the provider keys in the server's environment. A copy of the saved keys is kept in the agent's private folder. Browser sign-ins (such as a ChatGPT or Copilot account) are not shared, because refreshing a copy could sign you out: save an API key for the agent instead. Free models that need no sign-in are off.
+- **Sign-in.** An agent's OpenCode is separate from yours, so NotesMCP gives it the API keys you saved with `opencode auth login`, and the provider keys in the server's environment. The saved keys are held in memory only, and are read again before each answer: after you sign out or change a key, the next answer runs without the old one. Browser sign-ins (such as a ChatGPT or Copilot account) are not shared, because refreshing a copy could sign you out: save an API key for the agent instead. Free models that need no sign-in are off.
 - **Your OpenCode config is not used**: no custom providers, agents, plugins, skills, commands or MCP servers, and no project `opencode.json`. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes) for why.
 - Models are written `provider/model`, for example `anthropic/claude-haiku-5-5`. The default is the one OpenCode picks for your providers.
 - Helper agents are off.
@@ -77,7 +77,7 @@ After that, on the server's computer, the second chip under the message box of a
 - For Claude Code, Hermes Agent and OpenCode, it lists the models the provider offered when the session started, plus **Default model** ("Whatever *runtime* uses unless told otherwise") unless the provider's list names its own default. A change applies from the next answer.
 - For Codex, which lists no models, the chip appears only when a model is set, and offers that model and **Default model**. A change restarts the agent.
 
-An empty model goes back to the runtime's default. A model the provider refuses ends the answer with "*Label* cannot use the model *name*" for Claude Code and OpenCode.
+An empty model goes back to the runtime's default. With Claude Code, a model the provider refuses ends the answer with "Claude Code cannot use the model *name*: *why*". With OpenCode, a model missing from its list ends it with "OpenCode cannot use the model *name*"; one that is listed but refused shows the provider's own message.
 
 ## Change an agent's runtime
 

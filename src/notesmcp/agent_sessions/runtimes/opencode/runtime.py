@@ -10,6 +10,8 @@ OpenCode 2.4.5).
 from __future__ import annotations
 
 import logging
+import sqlite3
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -35,7 +37,7 @@ from notesmcp.agent_sessions.runtime import (
 from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
 from notesmcp.agent_sessions.runtimes.opencode.isolation import Home, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.server import ApiError, OpenCodeServer
-from notesmcp.agent_sessions.runtimes.opencode.signin import saved_keys
+from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
 from notesmcp.agent_sessions.runtimes.opencode.spec import SPEC
 
 logger = logging.getLogger(__name__)
@@ -52,7 +54,6 @@ _ENDS: Final = frozenset(
 )
 _STOPPED: Final = "stopped by you"
 _TURN_OVER: Final = "The turn this belonged to has ended."
-_DETAIL_CHARS: Final = 2000
 _NO_MODEL: Final = (
     f"{SPEC.label} has no model to use. Save a provider's API key with opencode auth login; "
     "browser sign-ins are not shared with agents."
@@ -70,6 +71,11 @@ class OpenCodeRuntime:
         self._child = ChildProcess(record=config.state_dir / PROCESS_RECORD)
         self._server = OpenCodeServer(self._child)
         self._home = Home(config.state_dir)
+        # Guards the swap to a new process against a stop from another thread.
+        self._swap = threading.Lock()
+        self._stopped = False
+        # The person's provider keys this process was started with.
+        self._providers: dict[str, Any] = {}
         self._session_ref = config.session_ref
         self._fork = config.fork_session
         self._mode = config.permission_mode
@@ -112,13 +118,13 @@ class OpenCodeRuntime:
         cfg = self._config
         program = SPEC.require_program(cfg.program)
         self._home.prepare()
-        if self._fork and not self._home.copy_from_owner(str(self._session_ref)):
+        if self._fork and not self._copy_session():
             logger.warning("opencode_fork_source_gone", extra={"session_id": self._session_ref})
             self._session_ref = None
-        self._server.start(program, workdir=cfg.workdir, home=self._home)
+        self._providers = saved_providers() or {}
+        self._server.start(program, workdir=cfg.workdir, home=self._home, providers=self._providers)
         try:
             self._refuse_foreign_settings()
-            self._sign_in()
             self._connect_notesmcp()
             self._open_session()
             self._prove_it_asks()
@@ -137,12 +143,35 @@ class OpenCodeRuntime:
                 "so NotesMCP did not start it.",
             )
 
-    def _sign_in(self) -> None:
-        """The person's keys as they are now: one they removed goes from here too."""
-        for old in self._server.call("GET", "/api/credential"):
-            self._server.call("DELETE", f"/api/credential/{old['id']}")
-        for key in saved_keys():
-            self._server.call("POST", "/api/credential", key)
+    def _copy_session(self) -> bool:
+        try:
+            return self._home.copy_from_owner(str(self._session_ref))
+        except (OSError, sqlite3.Error) as e:
+            # It is there, so starting without it would lose what was to be remembered.
+            raise TurnError("crashed", f"{SPEC.label} could not copy the conversation: {e}") from e
+
+    def _follow_sign_in(self) -> None:
+        """Start again, resuming, when the person signed in or out since: a key they removed must
+        not answer another message."""
+        now = saved_providers()
+        if now is None or now == self._providers:
+            return
+        logger.info("opencode_sign_in_changed", extra={"session_id": self._session_ref})
+        self._server.stop()
+        with self._swap:
+            if self._stopped:
+                raise TurnError("crashed", f"{SPEC.label} is not running")
+            self._child = ChildProcess(record=self._config.state_dir / PROCESS_RECORD)
+            self._server = OpenCodeServer(self._child)
+            self._busy = False
+        try:
+            self.start()
+        except BaseException:
+            self._server.stop()
+            raise
+        if self._stopped:
+            self._server.stop()
+            raise TurnError("crashed", f"{SPEC.label} is not running")
 
     def _connect_notesmcp(self) -> None:
         """Added over the API, so the agent's key is in no file, argument or variable."""
@@ -195,6 +224,8 @@ class OpenCodeRuntime:
         try:
             session: dict[str, Any] = self._session_call("GET", "")
         except ApiError as e:
+            if e.status != 404:
+                raise  # it may well be there: a new session would replace it for good
             logger.warning(
                 "opencode_resume_failed",
                 extra={"session_id": self._session_ref, "error": e.message},
@@ -264,9 +295,10 @@ class OpenCodeRuntime:
     ) -> TurnResult:
         if not self.alive:
             raise TurnError("crashed", f"{SPEC.label} is not running")
-        turn = _Turn(idle_s, cap_s, on_progress)
         self._stopping, self._in_turn = False, True
         try:
+            self._follow_sign_in()
+            turn = _Turn(idle_s, cap_s, on_progress)
             self._end_stale_run()
             self._use_wanted_model()
             turn.message_id = self._send(turn, text)
@@ -329,6 +361,7 @@ class OpenCodeRuntime:
             if event is None:
                 turn.check()
                 continue
+            turn.check_cap()
             data = self._own(event)
             if data is None:
                 continue
@@ -419,6 +452,8 @@ class OpenCodeRuntime:
             logger.debug("opencode_interrupt_failed", exc_info=True)
 
     def stop(self) -> None:
+        with self._swap:
+            self._stopped = True
         self._server.stop()
 
 
@@ -457,12 +492,17 @@ class _Turn:
         self.heard()
 
     def check(self) -> None:
-        now = time.monotonic()
-        why = f" ({self.trouble})" if self.trouble else ""
-        if now >= self._deadline:
-            raise TurnError("cap", f"the turn ran longer than {self._cap_s:.0f} s{why}")
-        if now >= self._quiet_at:
-            raise TurnError("idle", f"no output for {self._idle_s:.0f} s{why}")
+        self.check_cap()
+        if time.monotonic() >= self._quiet_at:
+            raise TurnError("idle", f"no output for {self._idle_s:.0f} s{self._why()}")
+
+    def check_cap(self) -> None:
+        """Events still waiting to be handled do not put the end off."""
+        if time.monotonic() >= self._deadline:
+            raise TurnError("cap", f"the turn ran longer than {self._cap_s:.0f} s{self._why()}")
+
+    def _why(self) -> str:
+        return f" ({self.trouble})" if self.trouble else ""
 
     def text(self) -> str:
         """The last message that has text: earlier ones only introduced tool calls."""
@@ -517,7 +557,7 @@ class _Turn:
             detail = str(tool.args.get("command") or resources)
             if tool.args.get("workdir"):
                 detail += f"\n(in {tool.args['workdir']})"
-        return ToolAsk(ask_label(_label(tool)), detail[:_DETAIL_CHARS])
+        return ToolAsk(ask_label(_label(tool)), detail)
 
 
 def _label(tool: _Tool) -> str:

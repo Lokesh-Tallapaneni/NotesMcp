@@ -13,7 +13,7 @@ import queue
 import secrets
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -49,14 +49,16 @@ class OpenCodeServer:
         self._http: httpx.Client | None = None
         self._events: queue.Queue[object] = queue.Queue()
 
-    def start(self, program: Sequence[str], *, workdir: Path, home: Home) -> None:
+    def start(
+        self, program: Sequence[str], *, workdir: Path, home: Home, providers: Mapping[str, object]
+    ) -> None:
         password = secrets.token_urlsafe(32)
         argv = [*program, "serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"]
         try:
             self._child.start(
                 argv,
                 cwd=workdir,
-                extra_env=home.environment(password),
+                extra_env=home.environment(password, providers),
                 without_env=removed_environment(),
             )
         except OSError as e:
@@ -89,6 +91,7 @@ class OpenCodeServer:
     def _subscribe(self, http: httpx.Client) -> None:
         """Read events into the queue from now on; returns once OpenCode is sending them."""
         ready = threading.Event()
+        subscribed = threading.Event()
 
         def read() -> None:
             try:
@@ -99,6 +102,7 @@ class OpenCodeServer:
                         event = _event(line)
                         if event is not None:
                             self._events.put(event)
+                            subscribed.set()
                             ready.set()
             except (httpx.HTTPError, RuntimeError) as e:  # RuntimeError: the client was closed
                 logger.debug("opencode_events_ended", extra={"error": type(e).__name__})
@@ -109,6 +113,8 @@ class OpenCodeServer:
         threading.Thread(target=read, daemon=True, name="opencode-events").start()
         if not ready.wait(_CALL_S):
             raise TurnError("crashed", f"{SPEC.label} sent no events")
+        if not subscribed.is_set():
+            raise self._gone()
 
     def next_event(self, *, timeout: float) -> dict[str, Any] | None:
         """The next event, None after ``timeout`` seconds without one."""

@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Final
@@ -43,6 +44,7 @@ CONFIG: Final[dict[str, Any]] = {
         _rule("mcp.use", "*", "deny"),
         _rule("mcp.use", MCP_SERVER_NAME, "allow"),
     ],
+    "providers": {},
     # Each of these runs programs or calls a model on its own, outside a turn.
     "automations": False,
     "formatter": False,
@@ -74,11 +76,15 @@ class Home:
         self.config.mkdir()
         self.database.parent.mkdir(parents=True, exist_ok=True)
 
-    def environment(self, password: str) -> dict[str, str]:
+    def environment(self, password: str, providers: Mapping[str, object]) -> dict[str, str]:
+        """``providers`` holds the person's API keys (signin.py): given here, OpenCode keeps them
+        in memory, while a sign-in through its API would write them to ``database``."""
         return {
             "OPENCODE_PASSWORD": password,
             "OPENCODE_CONFIG_DIR": str(self.config),
-            "OPENCODE_CONFIG_CONTENT": json.dumps(CONFIG),
+            "OPENCODE_CONFIG_CONTENT": json.dumps(
+                {**CONFIG, "providers": {**CONFIG["providers"], **providers}}
+            ),
             "OPENCODE_CONFIG_PROJECT_DISABLE": "1",
             "OPENCODE_DISABLE_CLAUDE_CODE": "1",
             # Without a sign-in OpenCode would quietly answer with a free model.

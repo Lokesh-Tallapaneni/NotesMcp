@@ -6,6 +6,7 @@ asks is decided from ``OPENCODE_CONFIG_CONTENT`` as OpenCode does it: only the
 ``experimental.tool.auto`` policy makes every call ask.
 
 Prompts pick a behaviour: ``SILENT`` never ends the turn, ``CRASH`` exits, ``ERROR`` fails it,
+``BURST`` streams 60 pieces at once, ``KEYS`` answers with the provider settings it was given,
 ``FAIL:<json>`` fails it with that error, ``RETRY:<json>`` schedules a retry and goes quiet,
 ``SEND:<prefix>`` calls send_message, ``STREAM`` streams thinking, text and two steps, ``SLOW``
 streams until an interrupt, ``MODEL`` answers with the model in use, ``RUN:<command>`` asks before
@@ -16,7 +17,8 @@ gone, ``LOSE`` cuts the event stream, ``LATE`` answers and then starts a run of 
 else answers ``<n>:<text>``.
 
 ``FAKE_ARGV_FILE`` records the argv, environment and every request; ``FAKE_LOOSE`` runs commands
-without asking; ``FAKE_FOREIGN`` names one more settings file; ``FAKE_OTHER_MCP`` one more server.
+without asking; ``FAKE_FOREIGN`` names one more settings file; ``FAKE_OTHER_MCP`` one more server;
+``FAKE_NO_EVENTS`` and ``FAKE_NO_LOOKUP`` make the event stream or a session lookup fail.
 """
 
 from __future__ import annotations
@@ -45,7 +47,6 @@ stops: dict[str, threading.Event] = {}
 running: set[str] = set()
 forms: set[str] = set()
 mcp: dict[str, Any] = {}
-credentials: list[dict[str, Any]] = [{"id": "cred_old", "integrationID": "removed"}]
 state = {"n": 0, "late": ""}
 MODELS = [
     {"id": n, "providerID": "fake", "name": n.title(), "enabled": True} for n in ("one", "two")
@@ -170,6 +171,10 @@ def act(run: Run, session: dict[str, Any], text: str) -> None:
         run.done(run.tool("shell", {"command": "npm test\nnpm run lint"}), ok=False)
         run.message = new_id("msg")
         run.say("Hel", "lo ", "there")
+    elif text == "BURST":
+        run.say(*["word "] * 60)
+    elif text == "KEYS":
+        run.say(json.dumps(config["providers"]))
     elif text == "SLOW":
         while not stops[run.sid].wait(0.05):
             run.emit("text.delta", ordinal=0, delta="word ")
@@ -230,7 +235,13 @@ class NotFound(Exception):
     pass
 
 
+class Unavailable(Exception):
+    pass
+
+
 def session_route(method: str, sid: str, rest: list[str], body: dict[str, Any]) -> Any:
+    if method == "GET" and not rest and os.environ.get("FAKE_NO_LOOKUP"):
+        raise Unavailable("database is locked")
     session = load(sid)
     if session is None:
         raise NotFound(f"Session not found: {sid}")
@@ -295,12 +306,6 @@ def route(method: str, path: str, body: dict[str, Any]) -> Any:
         if os.environ.get("FAKE_FOREIGN"):
             entries.insert(0, {"type": "document", "path": os.environ["FAKE_FOREIGN"], "info": {}})
         return entries
-    if parts[0] == "credential":
-        if method == "DELETE":
-            credentials[:] = [c for c in credentials if c["id"] != parts[1]]
-        elif method == "POST":
-            credentials.append({"id": new_id("cred"), **body})
-        return list(credentials)
     if parts[:2] == ["experimental", "mcp"]:
         mcp[parts[2]] = body["config"]
         return None
@@ -350,6 +355,9 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(401, {"_tag": "UnauthorizedError", "message": "Unauthorized"})
             return
         note({"request": f"{self.command} {path}", "body": body})
+        if path == "/api/event" and os.environ.get("FAKE_NO_EVENTS"):
+            self.answer(500, {"_tag": "UnknownError", "message": "no events"})
+            return
         if path == "/api/event":
             self.events()
             return
@@ -357,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
             value = route(self.command, path, body)
         except NotFound as e:
             self.answer(404, {"_tag": "NotFoundError", "message": str(e)})
+            return
+        except Unavailable as e:
+            self.answer(500, {"_tag": "UnknownError", "message": str(e)})
             return
         # ``/api/config`` is the one route that answers without ``data``.
         self.answer(200, value if value is None or path == "/api/config" else {"data": value})
