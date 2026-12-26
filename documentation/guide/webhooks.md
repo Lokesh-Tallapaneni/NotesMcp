@@ -14,8 +14,8 @@ To send a readable message to a person instead (Telegram, Slack and so on), use 
 
 1. Open **Settings › Webhooks** and press **New webhook**.
 2. Under **Address**, enter the receiver's URL, such as `https://hooks.example.com/notesmcp`.
-3. Under **Send these events**, tick the events you want.
-4. Optional: under **Project**, pick one project. Its sub-projects are included. **Every project** sends changes from everywhere.
+3. Under **When**, tick the events you want.
+4. Optional: under **Only if**, pick one **Project** (its sub-projects are included; **Every project** sends changes from everywhere), and press **Add a rule** to send only what meets your rules, such as "Stage changed to Won". They are the same rules automations use, in groups joined by "and" or "or": see [Conditions](automations.md#conditions).
 5. Press **Add webhook**.
 6. Copy the **Signing secret** shown now. It is shown only once; your receiver needs it to verify deliveries.
 7. Press **Send test**. NotesMCP sends a `ping` event and shows the result, such as "Test delivered: HTTP 200 in 85 ms".
@@ -34,8 +34,13 @@ A new webhook sends what happens from now on, never earlier changes. Changes mad
 | `item.restored` | Item restored | An archived item was restored |
 | `item.deleted` | Item deleted | An item was deleted for good, here or at its source |
 | `comment.created` | Comment added | A comment was added to an item |
+| `record.created` | Record created | A [record](records.md) was added |
+| `record.updated` | Record changed | A value of a record changed |
+| `record.archived` | Record archived | A record was archived |
+| `record.restored` | Record restored | An archived record was restored |
+| `record.deleted` | Record deleted | A record was deleted for good |
 
-Refused changes and tag-only changes (renaming or deleting a tag) are not sent.
+A webhook added before record events existed sends only what it was set to; tick the record events to add them, and it sends those from then on. Refused changes and tag-only changes (renaming or deleting a tag) are not sent.
 
 !!! note "Deleted items and project filters"
     An item deleted for good has no project left, so `item.deleted` reaches only webhooks set to **Every project**.
@@ -92,6 +97,31 @@ The body:
 | `project_id`, `item_id` | The item and its project |
 | `item` | The item when the event is queued, shortly after the change. `null` for `item.deleted` |
 | `changes` | For edits: each changed field as `[before, after]`. Left out for `item.created` |
+
+A record event has `record_id` and `record` instead of `item_id` and `item`:
+
+```json
+{
+  "event": "record.updated",
+  "delivery_id": "01JF8Q2V5Z3K9T6W1X4Y7N0M2C",
+  "occurred_at": "2026-12-10T09:30:00+00:00",
+  "actor": {"kind": "person", "label": "owner"},
+  "project_id": "01JF8PZ6C0R4H2M8V1Q3S5T7W9",
+  "record_id": "01JF8R1B4E6G8J0K2M4N6P8Q0S",
+  "record": {
+    "id": "01JF8R1B4E6G8J0K2M4N6P8Q0S",
+    "type": "Deal",
+    "type_id": "01JF8R0A3D5F7H9J1K3M5N7P9R",
+    "title": "Acme renewal",
+    "project_id": "01JF8PZ6C0R4H2M8V1Q3S5T7W9",
+    "archived": false,
+    "fields": {"name": "Acme renewal", "stage": "Won", "amount": {"amount": "1200.00", "currency": "EUR"}}
+  },
+  "changes": {"stage": ["New", "Won"]}
+}
+```
+
+`fields` holds every field of the type as it is stored (`null` without a value). `changes` comes with `record.updated` only. For `record.deleted`, `record` holds the values it was deleted with and `archived` is `null`.
 
 The `ping` event from **Send test** has only `event`, `delivery_id`, `occurred_at` and `webhook_id`. It is never retried.
 
@@ -190,13 +220,13 @@ Answer with any `2xx` status within 10 seconds. Do slow work after answering.
 
 Each webhook card shows its host, its events and project, and its state: "On · last delivered 3 minutes ago", "On · last 2 tries failed", or "Off". **Send test** is on the card; the **⋯** menu has:
 
-- **Edit**: change the address, events or project.
+- **Edit**: change the address, events, project or rules.
 - **Turn off** / **Turn on**.
 - **Call log**: the recent deliveries, with when, the event, the result (**Delivered**, **Will retry**, **Gave up**, with the HTTP status and number of tries), how long it took, and the start of the receiver's answer. Delivered entries are kept for a week; the last 100 failed ones are kept.
 - **New secret…**: makes a new signing secret, shown once. The old secret stops working at once, so the receiver rejects deliveries until you give it the new one.
 - **Delete…**: stops all deliveries and deletes the call log and the secret. It cannot be undone.
 
-A turned-off webhook keeps the change history it has not sent yet, so that turning it on can catch up. When that grows past 10,000 entries, the card says so; delete the webhook if you no longer need it.
+A turned-off webhook keeps the change history it has not sent yet, so that turning it on can catch up. If it asked for record events, that includes the values of records deleted meanwhile. When that grows past 10,000 entries, the card says so; delete the webhook if you no longer need it.
 
 ## Operations
 
