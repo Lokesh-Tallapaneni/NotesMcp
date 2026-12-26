@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
+from collections.abc import Iterable
+from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,6 +16,21 @@ from notesmcp.desktop.uninstall import cleaned_folders, delete_data
 
 _ATTACHMENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0DX"
 _AGENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0AG"
+
+
+_OTHER = "01KCZ5Q3W8N2V6R4T9Y7B1M0ZZ"
+
+
+def _database(path: Path, agents: Iterable[str]) -> None:
+    path.unlink(missing_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE managed_agents (id TEXT PRIMARY KEY)")
+        db.executemany("INSERT INTO managed_agents VALUES (?)", [(a,) for a in agents])
+        db.commit()
+
+
+def _tree(data: Path, agent: str) -> Path:
+    return data / "agents" / agent / f"direct_{agent}" / "opencode"
 
 
 @pytest.fixture
@@ -37,6 +57,7 @@ def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
     ):
         (data / name).parent.mkdir(parents=True, exist_ok=True)
         (data / name).write_text("x", encoding="utf-8")
+    _database(data / "notes.db", [_AGENT])
     config.mkdir()
     (config / "config.toml").write_text("web_port = 8765\n", encoding="utf-8")
     (config / "master.key").write_text("key", encoding="utf-8")
@@ -53,20 +74,61 @@ def test_everything_notesmcp_made_is_deleted_with_its_folders(
     assert not data.exists() and not config.exists()
 
 
-def test_a_folder_of_the_same_shape_that_is_not_an_agents_stays(
+def test_another_installations_agents_in_the_same_folder_stay(
     folders: tuple[Path, Path], config_toml: None
 ) -> None:
     data, _ = folders
+    _database(data / "work.db", [_OTHER])
     theirs = [
+        _tree(data, _OTHER) / "data" / "opencode" / "opencode.db",
         data / "agents" / "another-tool" / "project" / "opencode" / "data" / "opencode" / "a.db",
-        data / "agents" / _AGENT / "notes" / "opencode" / "mine.txt",
     ]
     for path in theirs:
         path.parent.mkdir(parents=True)
-        path.write_text("mine", encoding="utf-8")
-    delete_data(Settings())
-    assert all(path.read_text(encoding="utf-8") == "mine" for path in theirs)
-    assert not (data / "agents" / _AGENT / f"direct_{_AGENT}").exists()
+        path.write_text("theirs", encoding="utf-8")
+    assert delete_data(Settings()) == []
+    assert all(path.read_text(encoding="utf-8") == "theirs" for path in theirs)
+    assert not _tree(data, _AGENT).exists()
+
+
+@pytest.mark.parametrize("database", ["missing", "damaged"])
+def test_without_a_readable_database_agent_folders_are_left_and_reported(
+    folders: tuple[Path, Path], config_toml: None, database: str
+) -> None:
+    data, _ = folders
+    (data / "notes.db").unlink()
+    if database == "damaged":
+        (data / "notes.db").write_text("not a database at all", encoding="utf-8")
+    assert delete_data(Settings()) == [_tree(data, _AGENT)]
+    assert (_tree(data, _AGENT) / "data" / "opencode" / "opencode.db").exists()
+    assert not (data / "notes.db").exists()
+
+
+def test_a_second_attempt_finishes_a_half_deleted_agent_folder(
+    folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, _ = folders
+    mine, theirs = _tree(data, _AGENT), _tree(data, _OTHER)
+    log = mine / "state" / "open.log"
+    log.parent.mkdir()
+    log.write_text("x", encoding="utf-8")
+    theirs.mkdir(parents=True)
+    rmtree = shutil.rmtree
+
+    def stuck(path: Path, **kw: Any) -> None:
+        if path == mine:
+            rmtree(mine / "data")  # what told an OpenCode folder from any other
+            raise PermissionError("open.log is in use")
+        rmtree(path, **kw)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(shutil, "rmtree", stuck)
+        assert delete_data(Settings()) == [mine]
+    assert log.exists() and not (data / "notes.db").exists()
+    assert delete_data(Settings()) == []
+    assert not mine.exists() and theirs.exists()
+    # Nothing of the uninstall itself stays behind.
+    assert [p.name for p in data.iterdir()] == ["agents"]
 
 
 def test_other_files_in_the_same_folders_stay(
@@ -84,7 +146,7 @@ def test_a_file_that_cannot_be_deleted_does_not_stop_the_rest(
     folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data, config = folders
-    stuck = data / "notes.db-wal"
+    stuck = data / "runtime.json"
     real_unlink = Path.unlink
 
     def unlink(self: Path, missing_ok: bool = False) -> None:
@@ -95,7 +157,7 @@ def test_a_file_that_cannot_be_deleted_does_not_stop_the_rest(
     monkeypatch.setattr(Path, "unlink", unlink)
     left = delete_data(Settings())
     assert left == [stuck]
-    assert sorted(p.name for p in data.iterdir()) == ["notes.db-wal"]
+    assert sorted(p.name for p in data.iterdir()) == ["runtime.json"]
     assert not config.exists()
 
 

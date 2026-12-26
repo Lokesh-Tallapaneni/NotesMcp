@@ -23,6 +23,7 @@ from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.desktop import autostart
 from notesmcp.desktop.caddy import CADDY_LOG, CADDYFILE, caddy_dir
 from notesmcp.desktop.instance import LOCK_FILE, LOG_FILES, RUNTIME_FILE
+from notesmcp.storage.agent_ids import read_agent_ids
 from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
 
 logger = logging.getLogger(__name__)
@@ -33,12 +34,15 @@ _CADDY_TREES: Final = ("data/caddy", "config/caddy")
 _AGENT_FILES: Final = ("claude-mcp.json", "codex-ws-token")
 # An agent's own OpenCode: its settings, sessions and logs.
 _AGENT_TREE: Final = "opencode"
-# NotesMCP's ids, which name attachments and each agent's folder.
+# Beside the database, named after it: the agents whose folders an uninstall set out to delete.
+# The database is gone by the time a second attempt looks for what the first could not delete.
+_UNFINISHED: Final = ".uninstall-agents"
 _ID: Final = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
 
 def owned_paths(settings: Settings) -> list[Path]:
-    """Every file NotesMCP made for this data folder and config folder, and Caddy's own folders.
+    """Every file NotesMCP made for this data folder and config folder, and Caddy's own folders;
+    the agents' OpenCode folders are :func:`_agent_trees`.
 
     Folders are listed by their files, so a folder that also holds someone else's files keeps
     them: a custom ``NOTESMCP_SQLITE_PATH`` or attachments folder may be a shared one.
@@ -55,16 +59,39 @@ def owned_paths(settings: Settings) -> list[Path]:
     paths += [
         p for name in _AGENT_FILES for p in (*agents.glob(f"*/{name}"), *agents.glob(f"*/*/{name}"))
     ]
-    # Whole folders, so only an agent's own: beside a shared database, "agents" may be anyone's.
-    paths += [
-        tree
-        for tree in agents.glob(f"*/*/{_AGENT_TREE}")
-        if _ID.fullmatch(tree.parent.parent.name) and (tree / "data" / "opencode").is_dir()
-    ]
     if settings.attachments_path is not None and settings.attachments_path.is_dir():
         paths += [p for p in settings.attachments_path.iterdir() if _ID.fullmatch(p.name)]
     paths += [config / "config.toml", config / "master.key"]
     return paths
+
+
+def _unfinished(settings: Settings) -> Path:
+    db = settings.sqlite_path
+    return db.with_name(db.name + _UNFINISHED)
+
+
+def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
+    """The OpenCode folders of this installation's agents, and those nobody can vouch for.
+
+    They are deleted whole, so where they are is not enough: another installation with its database
+    in the same folder keeps its agents there too, and "agents" may be another program's. With the
+    database unreadable and no earlier attempt noted, every folder that looks like one is unknown.
+    """
+    trees = [
+        tree
+        for tree in settings.agent_state_root.glob(f"*/*/{_AGENT_TREE}")
+        if _ID.fullmatch(tree.parent.parent.name)
+    ]
+    if not trees:
+        return [], []
+    known = read_agent_ids(settings.database())
+    try:
+        noted = frozenset(_unfinished(settings).read_text(encoding="utf-8").split())
+    except (OSError, UnicodeDecodeError):
+        noted = frozenset()
+    mine = [t for t in trees if t.parent.parent.name in noted | (known or frozenset())]
+    unknown = [t for t in trees if t not in mine] if known is None and not noted else []
+    return mine, unknown
 
 
 def cleaned_folders(settings: Settings) -> list[Path]:
@@ -109,9 +136,16 @@ def delete_data(settings: Settings) -> list[Path]:
     It carries on past a file it cannot delete, so the uninstall itself always goes ahead.
     """
     _release_log_file(settings.sqlite_path.parent / "logs")
-    left: list[Path] = []
-    paths = owned_paths(settings)
-    for path in paths:
+    # Read before the database goes, and noted for a second attempt after it has.
+    trees, unknown = _agent_trees(settings)
+    left: list[Path] = list(unknown)
+    for tree in unknown:
+        logger.warning("uninstall: left %s: no database says whose it is", tree)
+    note = _unfinished(settings)
+    if trees:
+        with contextlib.suppress(OSError):
+            note.write_text("\n".join({t.parent.parent.name for t in trees}), encoding="utf-8")
+    for path in [*trees, *owned_paths(settings)]:
         try:
             if path.is_dir():
                 shutil.rmtree(path)
@@ -120,6 +154,9 @@ def delete_data(settings: Settings) -> list[Path]:
         except OSError as exc:
             logger.warning("uninstall: could not delete %s: %s", path, exc)
             left.append(path)
+    if not any(tree.exists() for tree in trees):
+        with contextlib.suppress(OSError):
+            note.unlink(missing_ok=True)
     for folder in _folders_to_tidy(settings):
         with contextlib.suppress(OSError):  # not empty (other files live there), or gone
             folder.rmdir()
