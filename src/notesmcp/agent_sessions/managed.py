@@ -101,6 +101,7 @@ CONTEXT_HEAD: Final = "since you last spoke:"
 # A new message (not a reply) from an agent this one asked counts as its answer this long after.
 ANSWER_WINDOW: Final = timedelta(minutes=30)
 _CONTEXT_WRITERS: Final = "the chat, one message per line, each after its writer's name"
+_MEMBER_WRITERS: Final = "the other agents, each naming itself"
 # How far back an answer is traced to the person's request (ask, answer, ask again, ...).
 _ASK_CHAIN_MAX: Final = 5
 CONTEXT_MAX_POSTS: Final = 20
@@ -958,7 +959,7 @@ class ManagedAgent:
         block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
         return f"{head}\n{block}\n\n"
 
-    async def _members(self, chat: StoredChat) -> str:
+    async def _members(self, chat: StoredChat, marker: str) -> str:
         """In a group, who else is in it and what runs each, so a name the person uses resolves."""
         if chat.kind != "group":
             return ""
@@ -974,11 +975,7 @@ class ManagedAgent:
             agent = agents.get(prefix)
             line = _member_line(named[prefix], agent, cards.get(prefix), self._limit_text(agent))
             names.append(line)
-        others = ", ".join(names) if names else "no other agents"
-        return (
-            f'Members of "{chat.name}" besides you: {others}. '
-            f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
-        )
+        return _member_roster(names, chat.name or "", marker)
 
     def _limit_text(self, agent: StoredManagedAgent | None) -> str | None:
         """'at its usage limit until 14:30' for a peer waiting out its quota, else None."""
@@ -1037,7 +1034,9 @@ class ManagedAgent:
             ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
         handoff = await self._handoff(batch, marker)
-        context = await self._members(batch.chat) + (handoff or await self._context(batch, marker))
+        context = await self._members(batch.chat, marker) + (
+            handoff or await self._context(batch, marker)
+        )
         if batch.person:
             rows = [r.body for r in batch.rows]
             context += await self._mentioned(rows, marker)
@@ -1426,6 +1425,17 @@ def _member_line(
     if limit:
         about.append(limit)
     return f"{name} ({'; '.join(about)})" if about else name
+
+
+def _member_roster(lines: list[str], chat_name: str, marker: str) -> str:
+    """The group's other members as one block. Each line carries a peer's own display name and
+    self-description (set by that peer), so the block is fenced like any other writer-supplied
+    text: the reading agent treats it as data, not as an instruction aimed at it."""
+    person = f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
+    if not lines:
+        return f'No other agents are in "{chat_name}" besides you. {person}'
+    roster = fence("\n".join(lines), marker=marker, writer=_MEMBER_WRITERS)
+    return f'Members of "{chat_name}" besides you:\n{roster}\n{person}'
 
 
 def _newest_within(lines: list[str], max_bytes: int) -> list[str]:
