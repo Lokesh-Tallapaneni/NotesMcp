@@ -26,11 +26,37 @@ _EMBEDS_IPV4: Final = tuple(
 )
 NOT_PUBLIC: Final[str] = "that address is not a public web server"
 
+# Reserved, private and metadata ranges rejected explicitly, so the guard does not depend on the
+# running interpreter's ``is_global`` being current: CPython before 3.11.9 / 3.12.3 (CVE-2024-4032)
+# classified 100.64.0.0/10 as global, and some clouds expose instance metadata inside that
+# range and at the link-local 169.254.0.0/16 (AWS/GCP/Azure).
+_FORBIDDEN_NETS: Final = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "240.0.0.0/4",
+        "::1/128",
+        "::/128",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+
 
 def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _EMBEDS_IPV4):
         ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if any(ip in net for net in _FORBIDDEN_NETS):
+        return False
     return ip.is_global and not ip.is_multicast
 
 
