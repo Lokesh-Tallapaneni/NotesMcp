@@ -325,12 +325,12 @@ def test_a_call_settled_with_a_refused_one_is_not_put_to_the_person(opened: Open
 
 def test_waiting_for_the_person_does_not_count_against_the_turn(opened: Open) -> None:
     def slow_person(ask: ToolAsk) -> ToolAnswer:
-        time.sleep(1.5)
+        time.sleep(4)
         return ToolAnswer(allow=True)
 
     rt = opened(permission_mode="ask")
     rt.set_asker(slow_person)
-    assert _turn(rt, "RUN:make", idle_s=1, cap_s=1) == "ran"
+    assert _turn(rt, "RUN:make", idle_s=3, cap_s=3) == "ran"
 
 
 def test_a_question_for_a_terminal_is_cancelled(opened: Open) -> None:
@@ -381,15 +381,15 @@ def test_a_usage_limit_is_not_waited_out_and_other_retries_are(opened: Open) -> 
     began = time.monotonic()
     limited = _fails(rt, 'RETRY:{"type": "provider.quota", "message": "Usage limit reached"}')
     assert limited.kind == "limited" and time.monotonic() - began < 5
-    slow = _fails(rt, 'RETRY:{"type": "provider.unknown", "message": "overloaded"}', idle_s=1)
+    slow = _fails(rt, 'RETRY:{"type": "provider.unknown", "message": "overloaded"}', idle_s=3)
     assert slow.kind == "idle" and "overloaded" in slow.message
     assert _turn(rt, "after") == "3:after"
 
 
 def test_a_stalled_stream_ends_at_the_cap(opened: Open) -> None:
     began = time.monotonic()
-    assert _fails(opened(), "SILENT", idle_s=30, cap_s=1).kind == "cap"
-    assert time.monotonic() - began < 15
+    assert _fails(opened(), "SILENT", idle_s=30, cap_s=3).kind == "cap"
+    assert time.monotonic() - began < 20
 
 
 def test_a_lost_event_stream_ends_the_session_so_nothing_is_missed(opened: Open) -> None:

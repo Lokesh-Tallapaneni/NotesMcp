@@ -269,8 +269,7 @@ class OpenCodeRuntime:
         try:
             self._end_stale_run()
             self._use_wanted_model()
-            sent = self._session_call("POST", "/prompt", {"text": text}, timeout=turn.left())
-            turn.message_id = str(sent["id"])
+            turn.message_id = self._send(turn, text)
             return self._read_turn(turn)
         except ApiError as e:
             raise TurnError("refused", f"{SPEC.label}: {e.message}") from e
@@ -278,6 +277,16 @@ class OpenCodeRuntime:
             raise TurnError("crashed", f"{SPEC.label} answered without {e}") from e
         finally:
             self._in_turn = False
+
+    def _send(self, turn: _Turn, text: str) -> str:
+        """Queue the message; its id marks where this turn begins in the events."""
+        try:
+            sent = self._session_call("POST", "/prompt", {"text": text}, timeout=turn.left())
+        except TurnError as e:
+            if e.kind == "idle":
+                turn.check()  # the limit that ran out names itself
+            raise
+        return str(sent["id"])
 
     def _end_stale_run(self) -> None:
         """Clear what came since the last turn. A command that outlived it can start a run of its
