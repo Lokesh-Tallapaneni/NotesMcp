@@ -60,6 +60,7 @@ _PUBLIC_IN_FORBIDDEN: Final = frozenset(
 )
 # This computer and the networks a person runs: loopback, private, link-local and the shared
 # range VPNs such as Tailscale hand out.
+_LOOPBACK_V6: Final = ipaddress.IPv6Address("::1")
 _LOCAL_NETS: Final = tuple(
     ipaddress.ip_network(n)
     for n in (
@@ -80,7 +81,7 @@ def _unwrapped(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     """The address, or the IPv4 one an IPv6 address carries (``::1`` stays itself)."""
     ip = ipaddress.ip_address(address)
     carries = isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _EMBEDS_IPV4)
-    if carries and not ip.is_loopback:
+    if carries and ip != _LOOPBACK_V6:
         return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip
 

@@ -248,6 +248,7 @@ def test_a_reserved_address_is_refused_even_if_is_global_is_wrong(
         ("100.64.0.1", True),
         ("fd00::1", True),
         ("::ffff:10.0.0.5", True),
+        ("::ffff:127.0.0.1", True),
         (PUBLIC, False),
         # Neither public nor on the person's network: no plain http with secrets.
         ("192.0.0.9", False),  # personal-scan: allow

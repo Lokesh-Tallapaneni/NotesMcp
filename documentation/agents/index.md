@@ -61,7 +61,7 @@ Open an agent's or a group's card to see its conversations, start a new one with
     | **Name** | What you and other agents call it, for example `Planner`. Up to 64 printable characters, unique among your agents. |
     | **Role (optional)** | One line, up to 120 characters, such as "Writes and runs tests". It is sent with every message, so the agent knows its job in a group. |
     | **Runtime** | Claude Code, Codex or Hermes Agent. A runtime that is not installed on the server's computer is listed as "(not installed)" and cannot be picked. |
-    | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder, a drive root and any folder that holds NotesMCP's own configuration or data are refused. Folders other agents use appear as one-tap chips under the box. |
+    | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder itself, a drive root, and NotesMCP's configuration or data folder or any folder above them are refused. A project folder inside your home folder is fine. Folders other agents use appear as one-tap chips under the box. |
     | **What it may do** | **Read only**, **Can edit files**, **Ask me** or **Full access**. See [Permissions and asks](permissions.md). **Ask me** shows only for a runtime that can ask. |
     | **Projects it can reach** | **Every project**, or one project. This fences the agent's key to that project. |
     | **Model (optional)** | A model name for the runtime. Leave it empty for the runtime's default. |
@@ -75,9 +75,9 @@ NotesMCP creates the agent's key (labelled "Agent session: *name*"), registers t
 
 | Action | From the server's computer | From another device or the phone |
 |---|---|---|
-| Add an agent with Read only, Can edit files or Ask me | Yes | Yes, except a Hermes Agent agent |
+| Add an agent with Read only, Can edit files or Ask me | Yes | Yes, except a Codex or Hermes Agent agent |
 | Add an agent with Full access | Yes | No |
-| Add a Hermes Agent agent (it runs commands without asking) | Yes | No |
+| Add a Codex or Hermes Agent agent (they run commands without asking) | Yes | No |
 | Change name, folder, permissions, model, role, runtime or time limits | Yes | No |
 | Start, stop, restart, Stop this answer | Yes | Yes |
 | Delete an agent | Yes | Yes, from the web dashboard (the phone app has no Delete) |
