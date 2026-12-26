@@ -30,6 +30,7 @@ import ast
 import asyncio
 import contextlib
 import functools
+import html
 import importlib
 import inspect
 import json
@@ -1182,6 +1183,19 @@ def _operation_summary(op: Mapping[str, Any], *, fallback: bool = True) -> str:
     return summary.strip("_").replace("_", " ")
 
 
+def _schema_link(path: str, tag: str, op: Mapping[str, Any]) -> str:
+    """The path, linked to its operation on the schema page.
+
+    Raw HTML on purpose: Redoc draws its anchors in the browser, so MkDocs cannot check them and
+    would refuse a Markdown link to one.
+    """
+    operation_id = op.get("operationId")
+    if not operation_id:
+        raise GenerationError(f"{path} has no operationId to link to")
+    href = f"../rest-api-schema/#{schema_operation_anchor(tag, str(operation_id))}"
+    return f'<a href="{html.escape(href)}"><code>{html.escape(path)}</code></a>'
+
+
 def rest_api_page() -> str:
     """reference/rest-api.md"""
     from notesmcp.core.paths import API_PREFIX, UI_PREFIX
@@ -1222,7 +1236,7 @@ def rest_api_page() -> str:
                 api.setdefault(tag, []).append(
                     [
                         method.upper(),
-                        md_code(path.removeprefix(API_PREFIX)),
+                        _schema_link(path.removeprefix(API_PREFIX), tag, op),
                         summary,
                         scope,
                         md_cell(group),
@@ -1299,6 +1313,8 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \\
 
 ## Reading the tables
 
+- **Path** opens the route's parameters, request body and answers on
+  [REST API schema](rest-api-schema.md).
 - **Scope** is the lowest key scope (`read`, `write` or `admin`) the route declares. A dash means
   the route declares none; the service behind it may still refuse a key (by project, kind or
   source). **server-wide** marks a route a key fenced to some projects cannot use: it answers
@@ -1310,6 +1326,150 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \\
 - **MCP tool** names the tool that runs the same code (see [MCP tools](mcp-tools.md)).
 """
     return page("REST API", lead, intro, body)
+
+
+# --------------------------------------------------------------------------------------------
+# REST API schema (the OpenAPI document, rendered by a copy of Redoc served from this site)
+# --------------------------------------------------------------------------------------------
+
+SCHEMA_FILE = "reference/openapi.json"
+SCHEMA_PAGE = "reference/rest-api-schema.md"
+_REDOC_SCRIPT = "redoc-2.5.4.standalone.js"
+_SCHEMA_REF_PREFIX = "#/components/schemas/"
+
+# The page loads Redoc and the document from this site only. Redoc 2.5.4 sends no telemetry, but
+# it shows its logo from its own server: img-src keeps that (and anything else) off the page.
+SCHEMA_PAGE_POLICY = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'"
+)
+
+
+def _schema_refs(node: Any) -> Iterator[str]:
+    """Every ``$ref`` inside an OpenAPI fragment."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref" and isinstance(value, str):
+                yield value
+            else:
+                yield from _schema_refs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _schema_refs(value)
+
+
+def public_openapi() -> dict[str, Any]:
+    """The OpenAPI document of the ``/api/v1`` routes, as ``reference/openapi.json`` publishes it.
+
+    The page read models under ``/api/ui`` and the HTML pages are left out (only the server's own
+    pages and the Android app read them), and so is every model no published route refers to.
+    """
+    from notesmcp.core.paths import API_PREFIX
+
+    full = app_snapshot().openapi
+    paths = {
+        path: item
+        for path, item in sorted(full.get("paths", {}).items())
+        if path.startswith(f"{API_PREFIX}/")
+    }
+    if not paths:
+        raise GenerationError("the OpenAPI document has no /api/v1 routes")
+    unknown = set(full.get("components", {})) - {"schemas"}
+    if unknown:
+        raise GenerationError(f"OpenAPI components the schema page does not publish: {unknown}")
+    available = full.get("components", {}).get("schemas", {})
+    kept: dict[str, Any] = {}
+    pending = list(_schema_refs(paths))
+    while pending:
+        ref = pending.pop()
+        if not ref.startswith(_SCHEMA_REF_PREFIX):
+            raise GenerationError(f"OpenAPI reference {ref} is not a shared model")
+        name = ref.removeprefix(_SCHEMA_REF_PREFIX)
+        if name in kept:
+            continue
+        if name not in available:
+            raise GenerationError(f"OpenAPI reference {ref} does not resolve")
+        kept[name] = available[name]
+        pending.extend(_schema_refs(available[name]))
+    tags = {tag for item in paths.values() for op in item.values() for tag in op.get("tags", [])}
+    description = f"""
+Every `{API_PREFIX}` route of the NotesMCP web server (`notesmcp --web`), generated from its code.
+
+Send an API key as `Authorization: Bearer YOUR_TOKEN` or `X-NotesMCP-API-Key: YOUR_TOKEN`. A
+caller on the same computer may leave it out, with the limits the
+[REST API page](../rest-api/#calling-the-api) lists. An error answers with the body described in
+[error codes](../errors/).
+"""
+    return {
+        "openapi": full["openapi"],
+        "info": {
+            "title": "NotesMCP REST API",
+            "version": full["info"]["version"],
+            "description": description.strip(),
+        },
+        "security": [{"bearer": []}, {"apiKeyHeader": []}],
+        "tags": [{"name": tag, "x-displayName": _tag_title(tag)} for tag in sorted(tags)],
+        "paths": paths,
+        "components": {
+            "schemas": dict(sorted(kept.items())),
+            "securitySchemes": {
+                "bearer": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "An API key from Settings, as `nmcp_<prefix>.<secret>`.",
+                },
+                "apiKeyHeader": {
+                    "type": "apiKey",
+                    "in": "header",
+                    "name": "X-NotesMCP-API-Key",
+                    "description": "The same key, for clients that drop `Authorization`.",
+                },
+            },
+        },
+    }
+
+
+def schema_operation_anchor(tag: str, operation_id: str) -> str:
+    """Where Redoc puts an operation on the schema page."""
+    return f"tag/{tag}/operation/{operation_id}"
+
+
+def public_openapi_text() -> str:
+    """``reference/openapi.json``: stable key order, so a rebuild without changes is identical."""
+    return json.dumps(public_openapi(), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def rest_api_schema_page() -> str:
+    """reference/rest-api-schema.md"""
+    spec = public_openapi()
+    count = sum(1 for item in spec["paths"].values() for method in _HTTP_METHODS if method in item)
+    models = len(spec["components"]["schemas"])
+    lead = f"""
+The full schema of the server's {count} `/api/v1` operations: each one's parameters, request
+body and answers, field by field, with {models} shared models. [REST API](rest-api.md) lists
+the same routes with the key scope and action group each needs.
+"""
+    intro = """
+Download the document as [openapi.json](openapi.json) to generate a client or load it into an API
+tool. The running server serves the same routes at `/openapi.json` (with its page read models as
+well), behind the API-key gate.
+"""
+    front = f"""---
+hide:
+  - navigation
+  - toc
+csp: "{SCHEMA_PAGE_POLICY}"
+---
+"""
+    mount = f"""
+<div id="redoc-schema" data-spec="../openapi.json"></div>
+<noscript>This page needs JavaScript. Download <a href="../openapi.json">openapi.json</a>
+instead.</noscript>
+<script src="../../assets/vendor/{_REDOC_SCRIPT}"></script>
+<script src="../../assets/redoc-init.js"></script>
+"""
+    return front + page("REST API schema", lead, intro, [mount])
 
 
 # --------------------------------------------------------------------------------------------
@@ -1628,6 +1788,7 @@ PAGES: Mapping[str, Callable[[], str]] = {
     "reference/cli.md": cli_page,
     "reference/mcp-tools.md": mcp_tools_page,
     "reference/rest-api.md": rest_api_page,
+    SCHEMA_PAGE: rest_api_schema_page,
     "reference/sources.md": sources_page,
     "reference/errors.md": errors_page,
 }
@@ -1647,6 +1808,10 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
         if existing is not None:
             files.remove(existing)
         files.append(File.generated(config, uri, content=content))
+    existing = files.get_file_from_path(SCHEMA_FILE)
+    if existing is not None:
+        files.remove(existing)
+    files.append(File.generated(config, SCHEMA_FILE, content=public_openapi_text()))
     return files
 
 
@@ -1659,3 +1824,7 @@ if __name__ == "__main__":
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         print(target)
+    schema = out / SCHEMA_FILE
+    schema.parent.mkdir(parents=True, exist_ok=True)
+    schema.write_text(public_openapi_text(), encoding="utf-8")
+    print(schema)

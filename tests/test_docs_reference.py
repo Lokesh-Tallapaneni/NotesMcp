@@ -1,6 +1,7 @@
 """The documentation's generated Reference pages build from the code and carry what they promise.
 
-``documentation/_hooks/reference.py`` builds six pages on every ``mkdocs build``; these tests run
+``documentation/_hooks/reference.py`` builds seven pages and ``reference/openapi.json`` on
+every ``mkdocs build``; these tests run
 its generators directly, so a code change that breaks a page fails here, in the normal test run,
 not only when someone builds the site.
 """
@@ -8,6 +9,7 @@ not only when someone builds the site.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -48,14 +50,23 @@ def test_every_nav_page_is_generated(pages: dict[str, str]) -> None:
         "reference/cli.md",
         "reference/errors.md",
         "reference/mcp-tools.md",
+        "reference/rest-api-schema.md",
         "reference/rest-api.md",
         "reference/settings.md",
         "reference/sources.md",
     ]
     for uri, text in pages.items():
-        assert text.startswith("# "), uri
-        assert "Generated from the code" in text, uri
-        assert len(text) > 2000, uri
+        body = _without_front_matter(text)
+        assert body.startswith("# "), uri
+        assert "Generated from the code" in body, uri
+        # The schema page is a short introduction above the rendered document.
+        assert len(body) > (500 if uri == "reference/rest-api-schema.md" else 2000), uri
+
+
+def _without_front_matter(text: str) -> str:
+    if not text.startswith("---\n"):
+        return text
+    return text.split("\n---\n", 1)[1].lstrip("\n")
 
 
 @pytest.mark.parametrize(
@@ -71,7 +82,7 @@ def test_every_nav_page_is_generated(pages: dict[str, str]) -> None:
         ("reference/mcp-tools.md", "### find_items"),
         ("reference/mcp-tools.md", "### create_item"),
         ("reference/mcp-tools.md", "`GET /api/v1/queries/find-items`"),
-        ("reference/rest-api.md", "`/queries/find-items`"),
+        ("reference/rest-api.md", "<code>/queries/find-items</code>"),
         ("reference/rest-api.md", "`/api/ui/today/view`"),
         ("reference/rest-api.md", "`/healthz`"),
         ("reference/sources.md", "`NOTESMCP_TODOIST_TOKEN`"),
@@ -157,6 +168,14 @@ def test_the_site_builds_strict_with_the_generated_pages(
         page = tmp_path / "site" / uri.removesuffix(".md") / "index.html"
         assert page.is_file(), uri
     assert "find_items" in (tmp_path / "site/reference/mcp-tools/index.html").read_text("utf-8")
+    published = json.loads((tmp_path / "site" / hook_module().SCHEMA_FILE).read_text("utf-8"))
+    assert "/api/v1/queries/find-items" in published["paths"]
+    schema_page = (tmp_path / "site/reference/rest-api-schema/index.html").read_text("utf-8")
+    assert '<meta http-equiv="Content-Security-Policy"' in schema_page
+    for src in re.findall(r'<script[^>]+src="([^"]+)"', schema_page):
+        assert not re.match(r"(https?:)?//", src), src
+    for src in re.findall(r'<script[^>]+src="(\.\./\.\./assets/[^"]+)"', schema_page):
+        assert (tmp_path / "site" / src.removeprefix("../../")).is_file(), src
 
 
 def test_generating_a_page_leaves_the_callers_provider_registry_in_place(
@@ -201,3 +220,96 @@ def test_a_failure_while_setting_up_leaves_the_callers_process_as_it_was(
     assert os.environ.get("NOTESMCP_DOCS_PROBE") == "kept"
     assert Path.cwd() == before_cwd
     assert lookup._SPECS is marker
+
+
+def hook_module() -> ModuleType:
+    """The hook as MkDocs loaded it (the ``hook`` fixture's module)."""
+    return sys.modules["notesmcp_docs_reference"]
+
+
+def _refs(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [
+            ref
+            for key, value in node.items()
+            for ref in ([value] if key == "$ref" else _refs(value))
+        ]
+    if isinstance(node, list):
+        return [ref for value in node for ref in _refs(value)]
+    return []
+
+
+@pytest.fixture(scope="module")
+def schema(hook: ModuleType) -> dict[str, object]:
+    published: dict[str, object] = json.loads(hook.public_openapi_text())
+    return published
+
+
+def test_the_schema_publishes_every_api_route_and_nothing_else(
+    hook: ModuleType, schema: dict[str, object]
+) -> None:
+    """Every /api/v1 operation of the real app is in openapi.json; page read models are not."""
+    full = hook.app_snapshot().openapi["paths"]
+    expected = {
+        (path, method)
+        for path, item in full.items()
+        if path.startswith("/api/v1/")
+        for method in item
+    }
+    paths = schema["paths"]
+    assert isinstance(paths, dict)
+    published = {(path, method) for path, item in paths.items() for method in item}
+    assert published == expected
+    assert not any(path.startswith("/api/ui/") for path in paths)
+
+
+def test_every_schema_reference_resolves_and_every_model_is_used(
+    schema: dict[str, object],
+) -> None:
+    components = schema["components"]
+    assert isinstance(components, dict)
+    models = components["schemas"]
+    names = {ref.removeprefix("#/components/schemas/") for ref in _refs(schema)}
+    assert names <= set(models), names - set(models)
+    assert set(models) <= names, set(models) - names
+
+
+def test_the_schema_names_how_to_send_a_key(schema: dict[str, object]) -> None:
+    components = schema["components"]
+    assert isinstance(components, dict)
+    schemes = components["securitySchemes"]
+    assert schemes["bearer"] == {**schemes["bearer"], "type": "http", "scheme": "bearer"}
+    assert schemes["apiKeyHeader"]["name"] == "X-NotesMCP-API-Key"
+
+
+def test_every_rest_table_path_links_to_its_operation_in_the_schema(
+    hook: ModuleType, pages: dict[str, str], schema: dict[str, object]
+) -> None:
+    paths = schema["paths"]
+    assert isinstance(paths, dict)
+    anchors = {
+        hook.schema_operation_anchor(op["tags"][0], op["operationId"])
+        for item in paths.values()
+        for op in item.values()
+    }
+    linked = re.findall(r'href="\.\./rest-api-schema/#([^"]+)"', pages["reference/rest-api.md"])
+    assert linked
+    assert set(linked) == anchors
+
+
+def test_the_schema_page_keeps_other_sites_out(hook: ModuleType, pages: dict[str, str]) -> None:
+    """Redoc and the document come from this site; the page policy blocks anything else."""
+    text = pages["reference/rest-api-schema.md"]
+    policy = hook.SCHEMA_PAGE_POLICY
+    assert f'csp: "{policy}"' in text
+    for directive in ("default-src 'self'", "img-src 'self' data:", "connect-src 'self'"):
+        assert directive in policy
+    assert "http" not in policy
+    vendored = HOOK.parents[1] / "assets" / "vendor" / hook._REDOC_SCRIPT
+    assert vendored.is_file()
+    assert (HOOK.parents[1] / "assets" / "vendor" / "LICENSE-redoc.txt").is_file()
+    assert f"../../assets/vendor/{hook._REDOC_SCRIPT}" in text
+
+
+def test_the_schema_file_is_deterministic(hook: ModuleType, schema: dict[str, object]) -> None:
+    assert json.loads(hook.public_openapi_text()) == schema
