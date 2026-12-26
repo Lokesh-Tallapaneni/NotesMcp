@@ -12,7 +12,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.record_model import split_hidden
-from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef
+from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, record_title
 
 # Not a field: named in ``fields``, a compact row carries the version a write checks against.
 VERSION_FIELD = "updated_at"
@@ -86,11 +86,7 @@ class RecordReader:
     async def title(self, record: Mapping[str, Any]) -> str:
         """The first summary field of the record that has text, else its id."""
         definition = await self.definition(record["type_id"])
-        for name in definition.shown_fields() if definition else ():
-            value = record["data"].get(name)
-            if isinstance(value, str) and value:
-                return value if len(value) <= CLIP_CHARS else value[:CLIP_CHARS]
-        return str(record["id"])
+        return record_title(definition, record["data"], clip=CLIP_CHARS) or str(record["id"])
 
     async def title_of(self, record_id: str) -> str:
         record = await self.record(record_id)
