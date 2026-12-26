@@ -18,7 +18,7 @@ import pytest
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, ToolAnswer, ToolAsk, TurnError
 from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS
-from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, foreign_settings
+from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, Home, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.runtime import OpenCodeRuntime
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
 from tests.agent_sessions.conftest import fake_program, pid_alive
@@ -699,6 +699,23 @@ def test_a_fork_remembers_and_leaves_the_first_conversation_alone(opened: Open) 
     assert _turn(first, "also two") == "2:also two"
     copy.stop()
     assert _turn(opened("chat2", session_ref=copy.session_ref), "three") == "3:three"
+
+
+def test_a_relative_state_folder_still_finds_the_conversation_to_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As NOTESMCP_SQLITE_PATH=dev.db gives it.
+    monkeypatch.chdir(tmp_path)
+    first, second = Home(Path("agent/chat1")), Home(Path("agent/chat2"))
+    for home in (first, second):
+        home.prepare()
+    with closing(sqlite3.connect(first.database)) as db:
+        db.execute("CREATE TABLE kept (word TEXT)")
+        db.commit()
+    first.note_session("ses_1")
+    assert second.copy_from_owner("ses_1")
+    with closing(sqlite3.connect(second.database)) as db:
+        assert db.execute("SELECT name FROM sqlite_master").fetchall() == [("kept",)]
 
 
 def test_a_fork_of_a_deleted_conversation_starts_fresh(opened: Open) -> None:

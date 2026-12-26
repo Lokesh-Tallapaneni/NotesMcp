@@ -130,6 +130,19 @@ def _release_log_file(logs: Path) -> None:
     stream.close()
 
 
+def _delete(paths: list[Path], left: list[Path]) -> None:
+    """Delete each path, adding what stays to ``left``."""
+    for path in paths:
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("uninstall: could not delete %s: %s", path, exc)
+            left.append(path)
+
+
 def delete_data(settings: Settings) -> list[Path]:
     """Delete NotesMCP's files, then its folders if nothing else is in them; what stayed.
 
@@ -142,18 +155,22 @@ def delete_data(settings: Settings) -> list[Path]:
     for tree in unknown:
         logger.warning("uninstall: left %s: no database says whose it is", tree)
     note = _unfinished(settings)
+    noted = True
     if trees:
-        with contextlib.suppress(OSError):
-            note.write_text("\n".join({t.parent.parent.name for t in trees}), encoding="utf-8")
-    for path in [*trees, *owned_paths(settings)]:
         try:
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink(missing_ok=True)
+            note.write_text("\n".join({t.parent.parent.name for t in trees}), encoding="utf-8")
         except OSError as exc:
-            logger.warning("uninstall: could not delete %s: %s", path, exc)
-            left.append(path)
+            logger.warning("uninstall: could not note whose folders these are: %s", exc)
+            noted = False
+    _delete(trees, left)
+    owned = owned_paths(settings)
+    if not noted and any(tree.exists() for tree in trees):
+        # Then only the database can tell a second attempt that what is left is ours.
+        db = str(settings.sqlite_path)
+        kept = [p for p in owned if str(p) in {db, f"{db}-wal", f"{db}-shm"} and p.exists()]
+        left += kept
+        owned = [p for p in owned if p not in kept]
+    _delete(owned, left)
     if not any(tree.exists() for tree in trees):
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)

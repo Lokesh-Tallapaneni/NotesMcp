@@ -7050,10 +7050,9 @@ button.ac-folder::after {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Shown whole, however long: Allow comes after it, so nothing allowed is left out of sight. */
 .ac-ask-detail {
   margin: 6px 0 0;
-  max-height: 160px;
-  overflow: auto;
   padding: 6px 8px;
   border-radius: var(--r-sm);
   background: var(--surface);

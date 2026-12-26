@@ -131,6 +131,31 @@ def test_a_second_attempt_finishes_a_half_deleted_agent_folder(
     assert [p.name for p in data.iterdir()] == ["agents"]
 
 
+def test_without_a_note_the_database_stays_to_say_whose_the_rest_is(
+    folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, _ = folders
+    mine, db = _tree(data, _AGENT), data / "notes.db"
+    # A folder where the note goes: it cannot be written.
+    note = data / "notes.db.uninstall-agents"
+    note.mkdir()
+    rmtree = shutil.rmtree
+
+    def stuck(path: Path, **kw: Any) -> None:
+        if path == mine:
+            raise PermissionError("open.log is in use")
+        rmtree(path, **kw)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(shutil, "rmtree", stuck)
+        left = delete_data(Settings())
+    assert mine in left and db in left and db.exists()
+    assert not (data / "runtime.json").exists()
+    note.rmdir()
+    assert delete_data(Settings()) == []
+    assert not data.exists()
+
+
 def test_other_files_in_the_same_folders_stay(
     folders: tuple[Path, Path], config_toml: None
 ) -> None:

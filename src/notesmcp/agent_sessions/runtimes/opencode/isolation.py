@@ -63,6 +63,7 @@ class Home:
     """One conversation's OpenCode folders, inside its private state folder."""
 
     def __init__(self, state_dir: Path) -> None:
+        state_dir = state_dir.resolve()  # a relative database path makes this one relative too
         self._siblings = state_dir.parent
         self._root = state_dir / "opencode"
         self.config = self._root / "config"

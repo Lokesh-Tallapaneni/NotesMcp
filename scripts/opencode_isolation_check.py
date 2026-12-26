@@ -117,7 +117,15 @@ class Place:
     def __init__(self, root: Path) -> None:
         self.root, self.repo, self.work = root, root / "repo", root / "repo" / "sub"
         self.work.mkdir(parents=True)
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        git = [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ]
         subprocess.run([*git, "init", "-q"], cwd=self.repo, check=True)
         self.reset()
         subprocess.run([*git, "add", "."], cwd=self.repo, check=True)
