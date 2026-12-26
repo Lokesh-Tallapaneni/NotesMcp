@@ -50,14 +50,55 @@ _FORBIDDEN_NETS: Final = tuple(
     )
 )
 
+# The two public anycast addresses inside 192.0.0.0/24 (RFC 7723, RFC 8155).
+_PUBLIC_IN_FORBIDDEN: Final = frozenset(
+    ipaddress.ip_address(a)
+    for a in (
+        "192.0.0.9",  # personal-scan: allow
+        "192.0.0.10",  # personal-scan: allow
+    )
+)
+# This computer and the networks a person runs: loopback, private, link-local and the shared
+# range VPNs such as Tailscale hand out.
+_LOCAL_NETS: Final = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "100.64.0.0/10",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+
+
+def _unwrapped(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """The address, or the IPv4 one an IPv6 address carries (``::1`` stays itself)."""
+    ip = ipaddress.ip_address(address)
+    carries = isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _EMBEDS_IPV4)
+    if carries and not ip.is_loopback:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip
+
 
 def is_public(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    if isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _EMBEDS_IPV4):
-        ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-    if any(ip in net for net in _FORBIDDEN_NETS):
+    ip = _unwrapped(address)
+    if any(ip in net for net in _FORBIDDEN_NETS) and ip not in _PUBLIC_IN_FORBIDDEN:
         return False
     return ip.is_global and not ip.is_multicast
+
+
+def is_on_local_network(address: str) -> bool:
+    """Whether ``address`` is this computer or its network, where plain http may carry secrets.
+
+    Not the opposite of ``is_public``: a reserved address is neither.
+    """
+    ip = _unwrapped(address)
+    return any(ip in net for net in _LOCAL_NETS)
 
 
 def check_url(url: str) -> tuple[httpx.URL, str, int]:
@@ -123,6 +164,7 @@ __all__ = [
     "MAX_URL_LEN",
     "NOT_PUBLIC",
     "check_url",
+    "is_on_local_network",
     "is_public",
     "pinned_request",
     "resolve_public",

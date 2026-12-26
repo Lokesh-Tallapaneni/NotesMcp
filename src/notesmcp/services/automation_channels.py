@@ -30,7 +30,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import (
     NOT_PUBLIC,
     check_url,
-    is_public,
+    is_on_local_network,
     resolve_addresses,
     resolve_public,
 )
@@ -238,7 +238,7 @@ async def check_tls(agg: AggregatorService, channel: StoredChannel, url: str) ->
         except NotFoundError:
             return True  # the send itself reports an address that cannot be found
         # Every address, not just some: a send goes to the first, which may be the public one.
-        if addresses and not any(is_public(a) for a in addresses):
+        if addresses and all(is_on_local_network(a) for a in addresses):
             return True  # a receiver on this computer or its network
     raise ValidationError(field="url", reason=_TLS_REASON)
 

@@ -200,7 +200,16 @@ def test_an_ipv6_address_carrying_an_internal_ipv4_is_not_public(address: str) -
     assert public_url.is_public(address) is False
 
 
-@pytest.mark.parametrize("address", ["64:ff9b::808:808", "2606:4700::1111", PUBLIC])
+@pytest.mark.parametrize(
+    "address",
+    [
+        "64:ff9b::808:808",
+        "2606:4700::1111",
+        PUBLIC,
+        "192.0.0.9",  # personal-scan: allow
+        "192.0.0.10",  # personal-scan: allow
+    ],
+)
 def test_a_public_address_stays_public(address: str) -> None:
     assert public_url.is_public(address) is True
 
@@ -228,6 +237,27 @@ def test_a_reserved_address_is_refused_even_if_is_global_is_wrong(
     assert public_url.is_public(address) is False
     # A genuinely public address is still allowed.
     assert public_url.is_public("8.8.8.8") is True
+
+
+@pytest.mark.parametrize(
+    ("address", "local"),
+    [
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("192.168.1.20", True),
+        ("100.64.0.1", True),
+        ("fd00::1", True),
+        ("::ffff:10.0.0.5", True),
+        (PUBLIC, False),
+        # Neither public nor on the person's network: no plain http with secrets.
+        ("192.0.0.9", False),  # personal-scan: allow
+        ("198.18.0.1", False),  # personal-scan: allow
+        ("240.0.0.1", False),  # personal-scan: allow
+        ("224.0.0.1", False),
+    ],
+)
+def test_only_this_computer_and_its_network_are_local(address: str, local: bool) -> None:
+    assert public_url.is_on_local_network(address) is local
 
 
 async def test_the_image_is_asked_for_uncompressed(public_host: list[str]) -> None:

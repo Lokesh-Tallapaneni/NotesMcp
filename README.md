@@ -177,7 +177,10 @@ working folder on the server's computer, what it may do there, the projects it c
 optional model.
 
 - Runtimes: Claude Code (`claude`), Codex (`codex app-server`) and Hermes (`hermes-acp`). One that
-  is not installed is offered but disabled, with why.
+  is not installed is offered but disabled, with why. Codex and Hermes run commands without
+  asking, so an agent on either can be added only on the server's computer.
+- The working folder cannot be your home folder, a drive root, or a folder that holds NotesMCP's
+  own configuration or data: an agent can read everything in it.
 - What it may do: **Read only**, **Can edit files** or **Full access**. This limits files and the
   shell; NotesMCP's own tools are always allowed, through a `write` key minted for the agent, so
   its edits wait in Inbox review like any agent's.

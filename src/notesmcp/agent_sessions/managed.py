@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.conversation_limits import read_limits
-from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
+from notesmcp.agent_sessions.fence import clean_name, fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
@@ -973,7 +973,9 @@ class ManagedAgent:
         names: list[str] = []
         for prefix in peers:
             agent = agents.get(prefix)
-            line = _member_line(named[prefix], agent, cards.get(prefix), self._limit_text(agent))
+            line = _member_line(
+                clean_name(named[prefix]), agent, cards.get(prefix), self._limit_text(agent)
+            )
             names.append(line)
         return _member_roster(names, chat.name or "", marker)
 
@@ -1369,10 +1371,14 @@ class ManagedAgent:
             if m.prefix not in (self._prefix, besides)
         ]  # fmt: skip
         names = await self._names(others)
-        mentions = chat_routing.parse_mentions(body, names)
-        if mentions == "all":
-            return others
-        return [p for p in others if isinstance(mentions, list) and p in mentions]
+        tagged: set[str] = set()
+        # By its own name, or as this agent was shown it: a prompt spaces out "<<" in a name.
+        for shown in (names, {p: clean_name(n) for p, n in names.items()}):
+            mentions = chat_routing.parse_mentions(body, shown)
+            if mentions == "all":
+                return others
+            tagged.update(mentions or [])
+        return [p for p in others if p in tagged]
 
     async def _post(
         self, to: list[str], body: str, batch: Batch, *, reply_to: str | None

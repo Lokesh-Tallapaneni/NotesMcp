@@ -22,7 +22,12 @@ import httpx
 from notesmcp.core.change_log import actor_kind, webhook_event
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.public_url import check_url, is_public, pinned_request, resolve_public
+from notesmcp.security.public_url import (
+    check_url,
+    is_on_local_network,
+    pinned_request,
+    resolve_public,
+)
 
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook
@@ -184,9 +189,12 @@ async def send_request(
     try:
         target, host, port = check_url(url)
         address = await resolve_public(host, port, allow_private=allow_private or only_private)
-        if only_private and is_public(address):
+        if only_private and not is_on_local_network(address):
             return done(
-                None, "", "the receiver's address is public: secrets go to it over https only"
+                None,
+                "",
+                "the receiver is not on this computer or its network: secrets go to it over "
+                "https only",
             )
         async with (
             asyncio.timeout(SEND_SECONDS),

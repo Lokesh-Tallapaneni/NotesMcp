@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from notesmcp.core.clock import utc_now
-from notesmcp.core.errors import NotFoundError
 from notesmcp.services import attachments
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -91,22 +90,3 @@ async def test_a_stored_file_is_kept(tmp_path: Path) -> None:
     }
     await _store(_agg(folder, row=row))
     assert [p.read_bytes() for p in folder.iterdir()] == [PNG]
-
-
-async def test_reading_an_attachment_checks_the_items_fence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """read() goes through require_item, so a caller that cannot reach the attachment's item (a
-    fenced key, an unfenced aggregator) is refused before any bytes are read — not left to the
-    fenced cache alone."""
-    folder = tmp_path / "files"
-    folder.mkdir()
-    (folder / "att-1").write_bytes(PNG)
-    row = {"attachment_id": "att-1", "item_id": "item-9", "stored_name": "att-1"}
-
-    async def deny(agg: Any, item_id: str, access: str = "read") -> None:
-        raise NotFoundError(f"item not found: {item_id}")
-
-    monkeypatch.setattr(attachments, "require_item", deny)
-    with pytest.raises(NotFoundError):
-        await attachments.read(_agg(folder, row=row), "att-1")

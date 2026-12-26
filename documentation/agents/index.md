@@ -61,7 +61,7 @@ Open an agent's or a group's card to see its conversations, start a new one with
     | **Name** | What you and other agents call it, for example `Planner`. Up to 64 printable characters, unique among your agents. |
     | **Role (optional)** | One line, up to 120 characters, such as "Writes and runs tests". It is sent with every message, so the agent knows its job in a group. |
     | **Runtime** | Claude Code, Codex or Hermes Agent. A runtime that is not installed on the server's computer is listed as "(not installed)" and cannot be picked. |
-    | **Working folder** | The full path of an existing folder on the server's computer. Folders other agents use appear as one-tap chips under the box. |
+    | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder, a drive root and any folder that holds NotesMCP's own configuration or data are refused. Folders other agents use appear as one-tap chips under the box. |
     | **What it may do** | **Read only**, **Can edit files**, **Ask me** or **Full access**. See [Permissions and asks](permissions.md). **Ask me** shows only for a runtime that can ask. |
     | **Projects it can reach** | **Every project**, or one project. This fences the agent's key to that project. |
     | **Model (optional)** | A model name for the runtime. Leave it empty for the runtime's default. |
