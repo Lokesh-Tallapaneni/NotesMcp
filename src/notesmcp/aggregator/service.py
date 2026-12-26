@@ -295,6 +295,10 @@ class AggregatorService:
         ``only_wanted`` runs just those, checking no other job (a wake that asked for one)."""
         return await self._jobs.run_due(now, wanted=wanted, only_wanted=only_wanted)
 
+    def take_held_jobs(self) -> frozenset[str]:
+        """The jobs a write asked for while they were running, free to run again now."""
+        return self._jobs.take_held()
+
     async def drain_hooks(self) -> None:
         """Wait for the sync hooks started so far (tests, and before a clean shutdown)."""
         await self._hooks.drain()

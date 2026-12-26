@@ -40,7 +40,7 @@ class ScheduledJobs:
         self._context = context
         self.failures: Counter[str] = Counter()
         self._running: set[str] = set()
-        # Early runs asked for while another tick held the job: honoured by the next tick.
+        # Early runs asked for while another tick held the job: honoured once it ends (take_held).
         self._wanted_later: set[str] = set()
 
     @property
@@ -82,6 +82,12 @@ class ScheduledJobs:
         self._running.difference_update(spec.name for spec in candidates if spec not in due)
         await asyncio.gather(*(self._run_one(spec, now) for spec in due))
         return [spec.name for spec in due]
+
+    def take_held(self) -> frozenset[str]:
+        """The jobs asked for early while they ran and now free to run again, handed over once."""
+        held = frozenset(self._wanted_later & set(self.names) - self._running)
+        self._wanted_later -= held
+        return held
 
     async def _run_one(self, spec: JobSpec, now: datetime) -> None:
         try:
