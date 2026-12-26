@@ -339,6 +339,15 @@ class AutomationStore(CacheRepository):
             (status, code, excerpt, failure, duration_ms, at.isoformat(),
              (retry_at or at).isoformat(), run.id, run.attempt),
         )  # fmt: skip
+        if stored and status != "pending":
+            # A run about a record deleted while it waited keeps its values no longer than this.
+            await db.execute(
+                "UPDATE automation_runs SET request = '{}', response_excerpt = NULL, "
+                "failure = NULL WHERE id = ? AND EXISTS (SELECT 1 FROM automation_run_records l "
+                "WHERE l.run_id = automation_runs.id AND NOT EXISTS "
+                "(SELECT 1 FROM records r WHERE r.id = l.record_id))",
+                (run.id,),
+            )
         if not stored or (failure is not None and not channel_failed):
             return False
         if failure is None:

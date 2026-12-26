@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.event_context import in_time_order
 from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
 from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import trigger_label
@@ -104,6 +105,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
         if wants_records(automation.events)
         else []
     )
+    changes, records = in_time_order(changes, records, limit=CHANGES_PER_READ)
     if not changes and not records:
         return 0
     channel = await store.get_channel(automation.channel_id)
@@ -246,8 +248,10 @@ async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: floa
     return sum(await asyncio.gather(*(in_order(q) for q in queues.values())))
 
 
-async def _queue_all(agg: AggregatorService, now: datetime) -> None:
-    for automation in await agg.cache.automations.list_automations():
+async def _queue_all(agg: AggregatorService, now: datetime) -> dict[str, tuple[int, int]]:
+    """Queue what every enabled automation matched; answers where each one's cursors were."""
+    found = await agg.cache.automations.list_automations()
+    for automation in found:
         if not automation.enabled:
             continue
         try:
@@ -255,6 +259,7 @@ async def _queue_all(agg: AggregatorService, now: datetime) -> None:
         except Exception:
             # One automation's fault must not stop the others; it is logged with its id.
             logger.exception("automation_queue_failed", extra={"automation_id": automation.id})
+    return {a.id: (a.cursor, a.record_cursor) for a in found}
 
 
 async def deliver_due(agg: AggregatorService, now: datetime) -> int:
@@ -262,11 +267,15 @@ async def deliver_due(agg: AggregatorService, now: datetime) -> int:
     none is due or ``DRAIN_SECONDS`` pass; returns how many were delivered."""
     started = time.monotonic()
     handled = 0
+    read_to: dict[str, tuple[int, int]] = {}
     while True:
-        await _queue_all(agg, now)
+        before, read_to = read_to, await _queue_all(agg, now)
         due = await agg.cache.automations.list_due_runs(now, limit=SENDS_PER_RUN)
         if not due:
-            return handled
+            # A page may have held nothing to send with more behind it: go on while one moves.
+            if read_to == before or time.monotonic() - started >= DRAIN_SECONDS:
+                return handled
+            continue
         handled += await _send_due(agg, due, started + DRAIN_SECONDS)
         if time.monotonic() - started >= DRAIN_SECONDS:
             return handled

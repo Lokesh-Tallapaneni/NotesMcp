@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS record_events (
 );
 CREATE INDEX IF NOT EXISTS idx_record_events_record ON record_events (record_id, id);
 CREATE INDEX IF NOT EXISTS idx_record_events_at ON record_events (at);
+-- Each event read looks up whether its record was deleted since.
+CREATE INDEX IF NOT EXISTS idx_record_events_deleted ON record_events (record_id) WHERE op = 'delete';
 
 -- What each record's History still holds, so "Last 7 days" has something to look at.
 INSERT INTO record_events (record_id, type_id, project_id, op, actor, actor_kind, diff_json, at)
@@ -45,7 +47,7 @@ INSERT INTO automation_record_cursors (automation_id, cursor)
 SELECT id, (SELECT COALESCE(MAX(id), 0) FROM record_events) FROM automations WHERE true
 ON CONFLICT (automation_id) DO NOTHING;
 
--- Which record a run is about: its rendered text goes when the record is deleted for good.
+-- Which record a run is about: its rendered text is erased once the record is deleted for good.
 CREATE TABLE IF NOT EXISTS automation_run_records (
     run_id    BIGINT PRIMARY KEY REFERENCES automation_runs (id) ON DELETE CASCADE,
     record_id TEXT NOT NULL

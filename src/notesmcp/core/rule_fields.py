@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
@@ -213,10 +213,19 @@ def readers(day: LocalDay) -> dict[str, Callable[[Any], Any]]:
     }
 
 
+def _start(at: date, later: int, day: LocalDay) -> datetime:
+    """When the day ``later`` days after ``at`` starts; the calendar's first and last days have
+    no instant before or after them, so those stop at its ends."""
+    try:
+        return day.start_of(at + timedelta(days=later))
+    except OverflowError:
+        return (datetime.max if at.year > 1 else datetime.min).replace(tzinfo=UTC)
+
+
 def _span(value: Day | datetime, day: LocalDay) -> tuple[datetime, datetime]:
     """The first instant of ``value`` and the first one after it (an instant is its own span)."""
     if isinstance(value, Day):
-        return day.start_of(value.date), day.start_of(value.date + timedelta(days=1))
+        return _start(value.date, 0, day), _start(value.date, 1, day)
     return value, value
 
 

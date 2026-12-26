@@ -14,14 +14,20 @@ import hmac
 import json
 import logging
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 
-from notesmcp.aggregator.event_context import EventContext, contexts_for, matching_contexts
-from notesmcp.core.change_log import actor_kind, wants_records
+from notesmcp.aggregator.event_context import (
+    EventContext,
+    contexts_for,
+    in_time_order,
+    matching_contexts,
+)
+from notesmcp.core.change_log import actor_kind, wants_records, webhook_events
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import check_url, is_public, pinned_request, resolve_public
@@ -78,13 +84,13 @@ def signature(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-def _item(row: dict[str, Any] | None) -> dict[str, Any] | None:
+def _item(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {f: bool(row[f]) if f in _BOOLEANS else row.get(f) for f in _ITEM_FIELDS}
 
 
-def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> dict[str, Any]:
+def _payload(change: dict[str, Any], event: str, row: Mapping[str, Any] | None) -> dict[str, Any]:
     diff = json.loads(change["diff"]) if change["diff"] else None
     payload: dict[str, Any] = {
         "event": event,
@@ -100,10 +106,10 @@ def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> 
     return payload
 
 
-def _record_payload(ctx: EventContext, row: dict[str, Any]) -> dict[str, Any]:
+def _record_payload(ctx: EventContext) -> dict[str, Any]:
     """A record event's payload; ``record`` holds the values as stored, and for a deleted record
     the ones it was deleted with."""
-    shown = ctx.values["record"]
+    shown, row = ctx.values["record"], ctx.row or {}
     payload: dict[str, Any] = {
         "event": ctx.event,
         "delivery_id": new_ulid(),
@@ -137,27 +143,25 @@ async def queue_events(
         if wants_records(webhook.events)
         else []
     )
+    changes, records = in_time_order(changes, records, limit=CHANGES_PER_READ)
     if not changes and not records:
         return 0
-    rows = {
-        str(r["id"]): r
-        for r in await cache.get_item_rows_by_ids(list({str(c["item_id"]) for c in changes}))
-    }
     allowed: frozenset[str] | None = None
     if webhook.project_id is not None:
         tree = await cache.list_project_descendants([webhook.project_id])
         allowed = tree.get(webhook.project_id, frozenset())
-    contexts = await contexts_for(cache, changes, records, wanted=webhook.events, day=day)
+    contexts = await contexts_for(
+        cache, changes, records, wanted=webhook.events, day=day, classify=webhook_events
+    )
     # A project filter needs the item: one deleted before it was queued has no project left.
     inside = [c for c in contexts if allowed is None or c.project_id in allowed]
     by_change = {int(c["id"]): c for c in changes}
-    by_event = {int(r["id"]): r for r in records}
     queued: list[tuple[str, str, str]] = []
     for ctx in await matching_contexts(cache, webhook.conditions, inside, day=day):
         payload = (
-            _record_payload(ctx, by_event[ctx.change_id])
+            _record_payload(ctx)
             if ctx.record_id is not None
-            else _payload(by_change[ctx.change_id], ctx.event, rows.get(str(ctx.item_id)))
+            else _payload(by_change[ctx.change_id], ctx.event, ctx.row)
         )
         queued.append((payload["delivery_id"], ctx.event, json.dumps(payload)))
     moved = await cache.add_webhook_attempts(
@@ -167,6 +171,7 @@ async def queue_events(
         records=(webhook.record_cursor, int(records[-1]["id"])) if records else None,
         attempts=queued,
         at=now,
+        revision=webhook.updated_at,
     )
     return len(queued) if moved else 0
 
@@ -298,16 +303,27 @@ async def deliver_due(
     A failed send is rescheduled after ``now``, so it is not due again in this run and the
     loop ends. Delivery is at least once, and after a retry not in log order.
     """
-    webhooks = {w.id: w for w in await cache.list_webhooks()}
     started = time.monotonic()
     delivered = 0
+    read_to: dict[str, tuple[int, int]] = {}
     while True:
+        # Read again for each batch: the cursors have moved, and an edit counts from here on.
+        webhooks = {w.id: w for w in await cache.list_webhooks()}
+        before, read_to = read_to, {w.id: (w.cursor, w.record_cursor) for w in webhooks.values()}
         for webhook in webhooks.values():
-            if webhook.enabled:
+            if not webhook.enabled:
+                continue
+            try:
                 await queue_events(cache, webhook, now, day=day)
+            except Exception:
+                # One webhook's fault must not stop the others; its cursors stay where they were.
+                logger.exception("webhook_queue_failed", extra={"webhook_id": webhook.id})
         due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
         if not due:
-            return delivered
+            # A page may have held nothing to send with more behind it: go on while one moves.
+            if read_to == before or time.monotonic() - started >= DRAIN_SECONDS:
+                return delivered
+            continue
         delivered += await _send_due(
             cache, credentials, webhooks, due, now, allow_private=allow_private, transport=transport
         )

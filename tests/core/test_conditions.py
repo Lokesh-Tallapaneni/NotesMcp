@@ -21,6 +21,7 @@ from notesmcp.core.conditions import (
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.core.rule_fields import OPERATORS
 
 KOLKATA = LocalDay(zone=ZoneInfo("Asia/Kolkata"))
 SCOPE = Scope(KOLKATA, {"p1": frozenset({"p1", "p1a"}), "p2": frozenset({"p2"})}, "Sam")
@@ -255,6 +256,8 @@ R = "conditions.groups[0].rules[0]"
         ({"projects": ["p1"]}, "conditions", "unknown key projects"),
         ({"match": "some", "groups": [{"rules": []}]}, "conditions.match", '"all" or "any"'),
         ({"groups": "x"}, "conditions.groups", "a list of 1"),
+        ({"groups": {}}, "conditions.groups", "a list of 1"),
+        ({"groups": False}, "conditions.groups", "a list of 1"),
         ({"groups": [{"rules": []}]}, "conditions.groups[0].rules", "a list of 1"),
         ({"groups": [7]}, "conditions.groups[0]", "an object"),
         ({"groups": [{"rules": [7]}]}, R, "an object"),
@@ -376,3 +379,46 @@ def test_a_clock_change_day_is_a_whole_day() -> None:
         at = datetime(2026, 10, 25, hour, 30, tzinfo=UTC).isoformat()
         assert holds(_one("record.fields.call", "is", "2026-10-25"), _record({"call": at}),
                      berlin) is same  # fmt: skip
+
+
+ODD = [None, "", "x", "1", "2026-12-09", "2026-12-09T20:00:00Z", "9999-12-31", "0001-01-01", 0, 9,
+       -1.5, 10**400, True, [], ["x", None, 3, {}], {}, {"amount": "1", "currency": "EUR"},
+       {"amount": [], "currency": 5}]  # fmt: skip
+
+
+@pytest.mark.parametrize("zone", ["Asia/Kolkata", "America/New_York"])
+@pytest.mark.parametrize("kind", list(FieldKind))
+def test_no_saved_rule_raises_whatever_the_field_and_its_values_became(
+    kind: FieldKind, zone: str
+) -> None:
+    """A type edit may change a field's kind under a saved rule: one that raised stopped its
+    automation, and every webhook, from delivering."""
+    field = FieldDef("f", kind, options=("x",), item=FieldDef("i", FieldKind.TEXT))
+    now = RecordTypeDef("Deal", "", (field,))
+    scope = Scope(LocalDay(zone=ZoneInfo(zone)))
+    ops = sorted({op for found in OPERATORS.values() for op in found})
+    for op in ops:
+        for value in ODD:
+            for stored in ODD:
+                facts = _record({"f": stored}, {"f": [stored, stored]}, definition=now)
+                assert holds(_one("record.fields.f", op, value), facts, scope) in (True, False)
+
+
+def test_a_rule_its_field_no_longer_takes_does_not_hold() -> None:
+    now = RecordTypeDef("Deal", "", (FieldDef("f", FieldKind.NUMBER),))
+    for op, value in (("contains", "1"), ("not_contains", "9"), ("none_of", ["x"])):
+        assert not holds(
+            _one("record.fields.f", op, value), _record({"f": 12}, definition=now), SCOPE
+        )
+    tags = RecordTypeDef(
+        "Deal", "", (FieldDef("f", FieldKind.LIST, item=FieldDef("i", FieldKind.NUMBER)),)
+    )
+    listed = _record({"f": [12]}, definition=tags)
+    assert not holds(_one("record.fields.f", "none_of", ["cold"]), listed, SCOPE)
+
+
+def test_the_last_day_of_the_calendar_compares() -> None:
+    last = _record({"closes": "9999-12-31", "seats": 1})
+    assert holds(_one("record.fields.closes", "is", "9999-12-31"), last, SCOPE)
+    assert holds(_one("record.fields.closes", "after", "2026-12-31"), last, SCOPE)
+    assert not holds(_one("record.fields.closes", "after", "9999-12-31"), last, SCOPE)

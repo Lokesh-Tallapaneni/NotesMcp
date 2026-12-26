@@ -10,8 +10,9 @@ says so.
 from __future__ import annotations
 
 import heapq
+import itertools
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from notesmcp.config import Settings
 
 Row = Mapping[str, Any]
+Classify = Callable[[str, str, Mapping[str, Any] | None], frozenset[str]]
 # The item fields a blank item fills with empty text (see core.automation_events).
 _ITEM_TEXT_FIELDS: Final = (
     "id", "title", "ref", "url", "kind", "project", "due", "due_text", "assignee", "priority",
@@ -55,6 +57,8 @@ class EventContext:
     values: TemplateValues
     facts: Facts
     record_id: str | None = None
+    # The item as this pass read it (None once deleted), or the record event's own row.
+    row: Row | None = None
 
 
 def blank_item() -> dict[str, Any]:
@@ -136,14 +140,32 @@ async def contexts_for(
     wanted: Collection[str],
     day: LocalDay,
     base: str = "",
+    classify: Classify = events_of_change,
 ) -> list[EventContext]:
     """Every event of ``changes`` (the change log's rows) and ``records`` (the record event log's)
     among the ``wanted`` triggers, each log in its order and the two merged by time. ``base`` is
-    this server's address, for the links in a message."""
-    items = await _item_contexts(cache, changes, frozenset(wanted), day, base)
+    this server's address, for the links in a message; ``classify`` names an item change's events
+    (webhooks and automations differ on a new assignee)."""
+    items = await _item_contexts(cache, changes, frozenset(wanted), day, base, classify)
     kept = [r for r in records if RECORD_EVENT_OF_OP.get(str(r["op"])) in wanted]
     about_records = await _record_contexts(cache, kept, day, base)
     return list(heapq.merge(items, about_records, key=lambda c: str(c.values["event"]["at"])))
+
+
+def in_time_order(
+    changes: list[dict[str, Any]], records: list[dict[str, Any]], *, limit: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The two pages cut so that nothing kept happened after a row not read yet: when a page is
+    full, the other keeps only what is no later than its end, and the rest waits for the next
+    pass. A full page is kept whole (the earlier-ending one of two), so a pass always moves on."""
+    full = [page for page in (changes, records) if len(page) >= limit]
+    if not full:
+        return changes, records
+    whole = min(full, key=lambda page: str(page[-1]["at"]))
+    end = str(whole[-1]["at"])
+    other = records if whole is changes else changes
+    kept = list(itertools.takewhile(lambda row: str(row["at"]) <= end, other))
+    return (changes, kept) if whole is changes else (kept, records)
 
 
 async def matching_contexts(
@@ -170,12 +192,17 @@ def _event_values(event: str, at: str, day: LocalDay) -> dict[str, Any]:
 
 
 async def _item_contexts(
-    cache: UnifiedCache, changes: Sequence[Row], wanted: frozenset[str], day: LocalDay, base: str
+    cache: UnifiedCache,
+    changes: Sequence[Row],
+    wanted: frozenset[str],
+    day: LocalDay,
+    base: str,
+    classify: Classify,
 ) -> list[EventContext]:
     found: list[tuple[Row, str, dict[str, Any] | None]] = []
     for change in changes:
         diff = json.loads(change["diff"]) if change.get("diff") else None
-        for event in sorted(events_of_change(str(change["item_id"]), str(change["op"]), diff)):
+        for event in sorted(classify(str(change["item_id"]), str(change["op"]), diff)):
             if event in wanted:
                 found.append((change, event, diff))
     if not found:
@@ -218,7 +245,7 @@ async def _item_contexts(
             values["comment"] = {"body": comments.get((item_id, str(change["at"])), "")}
         facts = Facts(event, who, pairs, item=_item_facts(item) if item_id in rows else None)
         out.append(EventContext(int(change["id"]), event, item_id, item.get("project_id"), values,
-                                facts))  # fmt: skip
+                                facts, row=rows.get(item_id)))  # fmt: skip
     return out
 
 
@@ -263,7 +290,7 @@ async def _record_contexts(
             ),
         )
         out.append(EventContext(int(row["id"]), event, None, project_id, values, facts,
-                                record_id=str(row["record_id"])))  # fmt: skip
+                                record_id=str(row["record_id"]), row=row))  # fmt: skip
     return out
 
 
@@ -279,6 +306,7 @@ __all__ = [
     "EventContext",
     "blank_item",
     "contexts_for",
+    "in_time_order",
     "matching_contexts",
     "server_url",
 ]

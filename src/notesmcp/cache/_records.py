@@ -328,10 +328,12 @@ class RecordsMixin(CacheHost):
 
     @writes
     async def delete_record(self, record_id: str) -> None:
-        """Delete it with its History, and the sent messages that show its values."""
+        """Delete it with its History, and erase its values from the runs already finished (the
+        runs stay: they count toward an automation's messages a minute)."""
         db = self._db
         await db.execute(
-            "DELETE FROM automation_runs WHERE status <> 'pending' AND id IN "
+            "UPDATE automation_runs SET request = '{}', response_excerpt = NULL, failure = NULL "
+            "WHERE status <> 'pending' AND id IN "
             "(SELECT run_id FROM automation_run_records WHERE record_id = ?)",
             (record_id,),
         )

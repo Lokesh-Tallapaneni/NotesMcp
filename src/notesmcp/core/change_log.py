@@ -110,6 +110,13 @@ def webhook_event(item_id: str, op: str, diff: Mapping[str, Any] | None) -> str 
     return _EVENT_OF_OP.get(op, "item.updated")
 
 
+def webhook_events(item_id: str, op: str, diff: Mapping[str, Any] | None) -> frozenset[str]:
+    """:func:`webhook_event` as a set. A webhook has no "assigned" event, as an automation has: a
+    new assignee is ``item.updated`` to it."""
+    event = webhook_event(item_id, op, diff)
+    return frozenset() if event is None else frozenset({event})
+
+
 def wants_records(events: Iterable[str]) -> bool:
     """Whether someone asking for ``events`` reads the record event log at all."""
     return any(e.startswith("record.") for e in events)
@@ -124,4 +131,5 @@ __all__ = [
     "ops_of_kind",
     "wants_records",
     "webhook_event",
+    "webhook_events",
 ]

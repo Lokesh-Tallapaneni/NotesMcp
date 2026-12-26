@@ -139,7 +139,7 @@ async def test_an_automation_starts_at_the_end_when_turned_on_or_first_given_rec
     assert again is not None and again.record_cursor == end + 1
 
 
-async def test_a_deleted_record_takes_its_sent_runs_and_leaves_its_waiting_ones(
+async def test_a_deleted_records_values_leave_its_runs_once_they_are_finished(
     cache: UnifiedCache,
 ) -> None:
     store = cache.automations
@@ -147,13 +147,47 @@ async def test_a_deleted_record_takes_its_sent_runs_and_leaves_its_waiting_ones(
     await store.save_automation(_automation())
     rid = await _record(cache)
     at = (await store.get_automation("a1")).cursor  # type: ignore[union-attr]
-    runs = [NewRun(f"d{n}", "record.updated", None, "{}", record_id=rid) for n in range(2)]
+    runs = [NewRun(f"d{n}", "record.updated", None, '{"body": "Won"}', record_id=rid)
+            for n in range(2)]  # fmt: skip
     assert await store.add_automation_runs("a1", "ch1", read_from=at, read_to=at, runs=runs, at=NOW)
     first, waiting = await store.list_due_runs(NOW, limit=5)
-    await store.record_run(first, code=200, excerpt="", duration_ms=1, at=NOW, retry_at=None,
-                           failure=None)  # fmt: skip
+
+    async def sent(run: Any) -> None:
+        await store.record_run(run, code=200, excerpt="Won", duration_ms=1, at=NOW, retry_at=None,
+                               failure=None)  # fmt: skip
+
+    async def shown() -> dict[int, tuple[str, str | None]]:
+        return {r.id: (r.request, r.response_excerpt) for r in await store.list_runs("a1", limit=5)}
+
+    await sent(first)
+    assert (await shown())[first.id] == ('{"body": "Won"}', "Won")
     await _delete(cache, rid)
-    assert [r.id for r in await store.list_runs("a1", limit=5)] == [waiting.id]
+    # The finished one is erased, not removed: it counts toward the messages a minute.
+    assert await shown() == {first.id: ("{}", None), waiting.id: ('{"body": "Won"}', None)}
+    assert await store.count_runs_since("a1", NOW - timedelta(minutes=1)) == 2
+    await sent(waiting)
+    assert (await shown())[waiting.id] == ("{}", None)
+
+
+async def test_a_preview_reads_no_values_of_a_deleted_record_a_reader_still_holds(
+    cache: UnifiedCache,
+) -> None:
+    await _webhook(cache, ["record.deleted"])
+    await _delete(cache, await _record(cache, stage="Won"))
+    assert all(r["data"] == {"stage": "Won"} for r in await _all(cache))
+    recent = await cache.records.list_record_events(since=NOW - timedelta(days=9), limit=50)
+    assert [(r["op"], r["data"], r["diff"]) for r in recent] == [
+        ("delete", None, None),
+        ("create", None, None),
+    ]
+
+
+@pytest.mark.sqlite_only(reason="reads SQLite's query plan; the parity test compares the indexes")
+async def test_the_lookup_of_a_deletion_reads_an_index_of_deletions(cache: UnifiedCache) -> None:
+    from notesmcp.cache._record_events import _READ
+
+    plan = await cache._db.fetch_all(f"EXPLAIN QUERY PLAN {_READ} WHERE e.id > 0")
+    assert any("idx_record_events_deleted" in str(r["detail"]) for r in plan)
 
 
 async def test_a_fenced_reader_sees_only_its_projects_records(cache: UnifiedCache) -> None:

@@ -201,16 +201,21 @@ class WebhooksMixin(CacheHost):
         attempts: list[tuple[str, str, str]],
         at: datetime,
         records: tuple[int, int] | None = None,
+        revision: str = "",
     ) -> bool:
         """Queue ``(delivery_id, event, payload)`` rows and move the cursors, as one step.
 
         ``records`` is where this pass read the record log from and to (None: it did not). Only
         when both cursors are still where the pass read from; False when another run moved one
-        first, so two runs never queue the same change twice.
+        first, so two runs never queue the same change twice. With ``revision`` (the
+        ``updated_at`` the events were chosen under) also only while it is that and on: an edit
+        meanwhile reads those changes again under its own events, project and conditions.
         """
         db = self._db
         now = await self.get_webhook(webhook_id)
         if now is None or now.cursor != read_from:
+            return False
+        if revision and (now.updated_at != revision or not now.enabled):
             return False
         if records is not None:
             if now.record_cursor != records[0]:

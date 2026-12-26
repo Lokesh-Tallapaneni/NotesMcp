@@ -47,6 +47,15 @@ def _event_row(row: Any) -> dict[str, Any]:
     return data
 
 
+# For a preview or a backtest: a deleted record shows no values, even while a reader that has
+# still to send them keeps them.
+_RECENT: Final[str] = (
+    "SELECT e.id, e.record_id, e.type_id, e.project_id, e.op, e.actor, e.actor_kind, "
+    "CASE WHEN r.id IS NULL THEN NULL ELSE e.diff_json END AS diff_json, e.at, r.data_json, "
+    "r.archived FROM record_events e LEFT JOIN records r ON r.id = e.record_id"
+)
+
+
 class RecordEventsMixin(CacheHost):
     """SQL for ``record_events``."""
 
@@ -61,13 +70,14 @@ class RecordEventsMixin(CacheHost):
     async def list_record_events(
         self, *, since: datetime, limit: int, before_id: int | None = None
     ) -> list[dict[str, Any]]:
-        """Rows at or after ``since``, newest first, below ``before_id`` when given."""
+        """Rows at or after ``since``, newest first, below ``before_id`` when given, as a preview
+        or a backtest shows them: without a deleted record's values."""
         fence, fence_params = fence_sql(self._fence, "e.project_id")
         clauses, params = ["e.at >= ?", *fence], [utc_iso(since), *fence_params]
         if before_id is not None:
             clauses.append("e.id < ?")
             params.append(before_id)
-        sql = f"{_READ} WHERE {' AND '.join(clauses)} ORDER BY e.id DESC LIMIT ?"
+        sql = f"{_RECENT} WHERE {' AND '.join(clauses)} ORDER BY e.id DESC LIMIT ?"
         async with self._db.query(sql, (*params, limit)) as cur:
             return [_event_row(r) async for r in cur]
 

@@ -24,6 +24,7 @@ from notesmcp.core.rule_fields import (
     CHANGE_OPS,
     MANY_VALUES,
     MAX_VALUES,
+    OPERATORS,
     RECORD_FIELD_PREFIX,
     RULE_FIELDS,
     VALUELESS,
@@ -157,6 +158,8 @@ def _holds(rule: Mapping[str, Any], facts: Facts, scope: Scope) -> bool:
         if change is None or op == "changed":
             return change is not None
         raw, op = change[1 if op == "changed_to" else 0], "is"
+    if op not in OPERATORS[kind]:
+        return False  # the field changed its kind since the rule was saved
     if kind == "list":
         return _list_holds(op, raw, want, definition, scope)
     if kind == "object":
@@ -173,7 +176,10 @@ def _holds(rule: Mapping[str, Any], facts: Facts, scope: Scope) -> bool:
         within = [have in scope.projects.get(str(w), ()) for w in _several(want)]
         return any(within) == (op in {"is", "any_of"})
     if op in MANY_VALUES:
-        return any(have == read(w) for w in _several(want)) == (op == "any_of")
+        wants = [read(w) for w in _several(want)]
+        if op == "none_of" and None in wants:
+            return False  # a value of another kind: the field is neither it nor "not it"
+        return (have in wants) == (op == "any_of")
     wanted = read(want)
     return wanted is not None and compare(op, kind, have, wanted, scope.day)
 
@@ -191,6 +197,8 @@ def _list_holds(op: str, raw: Any, want: Any, definition: FieldDef | None, scope
     read = readers(scope.day)["reference" if kind == "list" else kind]
     have = {read(v) for v in raw} - {None}
     wanted = {read(w) for w in _several(want)}
+    if op != "any_of" and None in wanted:
+        return False
     if op == "all_of":
         return wanted <= have
     return bool(wanted & have) == (op == "any_of")
@@ -332,6 +340,8 @@ def checked_conditions(
     keys = ("match", "groups", "expression") if expression else ("match", "groups")
     given = _known(raw, keys, "conditions")
     out: Conditions = {}
+    if not isinstance(given.get("groups", []), list):
+        raise _fail("conditions.groups", f"a list of 1 to {MAX_GROUPS} groups")
     if given.get("groups"):
         out["match"] = _match(given, "conditions")
         out["groups"] = []

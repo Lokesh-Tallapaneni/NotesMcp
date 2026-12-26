@@ -298,7 +298,7 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
     await asyncio.sleep(0.05)
     await asyncio.wait_for(svc.add_item(title="Second", is_task=True), timeout=2)
     release.set()
-    assert await delivering == 1
+    assert await delivering == 2, "the run goes on to the one added while it sent"
 
 
 async def test_two_creates_at_once_cannot_pass_the_limit_together(

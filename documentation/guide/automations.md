@@ -246,7 +246,7 @@ Neither of these sends anything:
 - **Preview** renders the message for your newest matching event of the last week, or for a sample event when none matched ("No matching event this week; a sample:").
 - **Last 7 days** shows how many messages the automation would have sent over the last 7 days, per day, with the newest of them. An agent can backtest up to 30 days, and 5,000 changes to items and as many to records.
 
-Both show items and records as they are now, not as they were when the event happened, and a deleted record as "(a deleted record)": its values are erased once every automation and webhook that asked for them has read them. Your admin access also sees the channel's full request, with secrets shown as `{{ secrets.name }}`.
+Both show items and records as they are now, not as they were when the event happened, and a deleted record as "(a deleted record)" without its values, though the message really sent for it has them. Its values are erased once every automation and webhook that asked for them has read them. Your admin access also sees the channel's full request, with secrets shown as `{{ secrets.name }}`.
 
 ## Step 4: turn it on
 

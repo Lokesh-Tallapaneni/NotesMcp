@@ -270,7 +270,11 @@ async def _sample(agg: AggregatorService, draft: Draft, *, about_records: bool) 
 async def _sample_type(agg: AggregatorService, draft: Draft) -> RecordTypeDef | None:
     """The record type a sample stands for: one the rules name, else the one that has the most of
     the fields the message uses."""
-    named = {rule.get("record_type") for rule in rules_of(draft.conditions)}
+    named: set[Any] = set()
+    for rule in rules_of(draft.conditions):
+        named.add(rule.get("record_type"))
+        if rule["field"] == "record.type" and rule["op"] in {"is", "any_of"}:
+            named.update(rule["value"] if rule["op"] == "any_of" else [rule["value"]])
     used = set(_RECORD_FIELD_USE.findall(draft.message))
     found = await rule_conditions.active_types(agg)
 

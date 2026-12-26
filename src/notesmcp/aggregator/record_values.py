@@ -58,11 +58,14 @@ async def read_related(cache: UnifiedCache, rows: Sequence[Mapping[str, Any]]) -
 
 
 def _shown(field: FieldDef | None, value: Any, titles: Mapping[str, str]) -> Any:
-    """One value as a message shows it: money as text, a link as the other record's title."""
+    """One value as a message shows it: money as text, a link as the other record's title,
+    a group of fields with each of its own the same way."""
     if field is None or value is None:
         return value
     if isinstance(value, list) and (field.many or field.item is not None):
         return [_shown(field.item or field, v, titles) for v in value]
+    if field.kind is FieldKind.OBJECT and isinstance(value, Mapping):
+        return {f.name: _shown(f, value.get(f.name), titles) for f in field.fields}
     if field.kind is FieldKind.MONEY and isinstance(value, Mapping):
         return f"{value.get('amount', '')} {value.get('currency', '')}".strip()
     if field.kind is FieldKind.REFERENCE:

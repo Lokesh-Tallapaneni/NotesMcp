@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
+from notesmcp.aggregator import outbound_webhooks as sending
 from notesmcp.aggregator.outbound_webhooks import deliver_due
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -369,3 +370,160 @@ async def test_record_values_are_not_logged(
     await _bodies(svc)
     ours = [r for r in caplog.records if r.name.startswith("notesmcp")]
     assert "Very private deal" not in " ".join(str(r.__dict__) for r in ours)
+
+
+async def test_a_new_assignee_is_still_an_item_update_to_a_webhook(svc: AggregatorService) -> None:
+    item = await svc.add_item(title="Pay rent", is_task=True)
+    await _hook(svc, ["item.updated"])
+    await svc.set_assignee(item.id, "Sam")
+    (body,) = await _bodies(svc)
+    assert body["event"] == "item.updated" and body["item_id"] == str(item.id)
+
+
+async def test_one_webhook_that_cannot_be_read_stops_no_other_and_loses_nothing(
+    svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = await _hook(svc, ["record.created"], conditions=sales.when("stage", "is", "Won"))
+    await _hook(svc, ["record.created"])
+    await sales.write(name="Acme", stage="Won")
+    real = sending.matching_contexts
+
+    async def failing(cache: Any, conditions: Any, contexts: Any, **kw: Any) -> Any:
+        if conditions:
+            raise RuntimeError("broken")
+        return await real(cache, conditions, contexts, **kw)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(sending, "matching_contexts", failing)
+        assert len(await _bodies(svc)) == 1
+        assert await _bodies(svc) == []
+    (late,) = await _bodies(svc)
+    assert late["record"]["title"] == "Acme"
+    assert len(await svc.cache.list_webhook_attempts(bad.id, limit=9)) == 1
+
+
+async def test_an_edit_during_a_pass_is_read_again_under_the_new_rules(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    await sales.write(name="Lost", stage="Lost")
+    old = await svc.cache.get_webhook(hook.id)
+    assert old is not None
+    await webhooks.update_webhook(svc, hook.id, conditions=sales.when("stage", "is", "Won"))
+    assert await sending.queue_events(svc.cache, old, svc.clock(), day=svc.local_day) == 0
+    await sales.write(name="Won", stage="Won")
+    assert [b["record"]["title"] for b in await _bodies(svc)] == ["Won"]
+
+
+async def test_an_items_payload_is_the_item_the_filter_saw(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = [(await svc.create_project(n)).id for n in ("A", "B")]
+    await _hook(svc, ["item.created"], project_id=str(second))
+    item = await svc.add_item(title="Moves", is_task=True, project_id=first)
+    real, moved = svc.cache.get_item_rows_by_ids, []
+
+    async def then_moved(ids: Any) -> Any:
+        rows = await real(ids)
+        if not moved:
+            moved.append(1)
+            await svc.update_item(item.id, project_id=second)
+        return rows
+
+    monkeypatch.setattr(svc.cache, "get_item_rows_by_ids", then_moved)
+    assert all(b["item"]["project_id"] == str(second) for b in await _bodies(svc))
+
+
+@pytest.mark.parametrize("record_first", [False, True])
+async def test_events_keep_their_order_when_one_log_is_pages_behind(
+    svc: AggregatorService,
+    receiver: Receiver,
+    sales: Sales,
+    monkeypatch: pytest.MonkeyPatch,
+    record_first: bool,
+) -> None:
+    for module in (sending, delivery):
+        monkeypatch.setattr(module, "CHANGES_PER_READ", 2)
+    events = ["item.created", "record.created"]
+    await _hook(svc, events)
+    await _automation(svc, events=events, message="{{ item.title or record.title }}")
+    names = [f"{'R' if (n == 5) != record_first else 'I'}{n}" for n in range(6)]
+    for name in names:
+        if name.startswith("R"):
+            await sales.write(name=name)
+        else:
+            await svc.add_item(title=name)
+    bodies = await _bodies(svc)
+    assert [(b.get("item") or b["record"])["title"] for b in bodies] == names
+    assert await _texts(svc, receiver) == names
+
+
+async def test_an_event_behind_pages_nobody_asked_for_is_not_a_minute_late(
+    svc: AggregatorService, receiver: Receiver, sales: Sales, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in (sending, delivery):
+        monkeypatch.setattr(module, "CHANGES_PER_READ", 2)
+    await _hook(svc, ["record.created"])
+    await _automation(svc, events=["record.created"])
+    for n in range(7):
+        await svc.add_item(title=f"I{n}")
+    await sales.write(name="Acme")
+    assert len(await _bodies(svc)) == 1
+    assert await _texts(svc, receiver) == ["record.created Acme"]
+
+
+async def test_money_inside_a_group_of_fields_reads_as_text_in_a_message(
+    svc: AggregatorService, receiver: Receiver, sales: Sales
+) -> None:
+    order = RecordTypeDef(
+        "Order", "",
+        (FieldDef("name", FieldKind.TEXT),
+         FieldDef("total", FieldKind.OBJECT, fields=(FieldDef("due", FieldKind.MONEY),))),
+    )  # fmt: skip
+    made = await record_types.define_type(svc, sales.project, order, author="t")
+    rule = {"field": "record.type", "op": "is", "value": str(made["id"])}
+    await _automation(svc, events=["record.created", "record.updated"],
+                      conditions={"groups": [{"rules": [rule]}]},
+                      message="{{ record.fields.total.due + ' due' }} "
+                      "{{ change.after }}")  # fmt: skip
+    total = {"due": {"amount": "5.00", "currency": "EUR"}}
+    done = await records.write_record(svc, sales.project, "Order", {"name": "A", "total": total},
+                                      author="t")  # fmt: skip
+    total = {"due": {"amount": "7.00", "currency": "EUR"}}
+    await records.write_record(svc, sales.project, "Order", {"total": total}, author="t",
+                               record_id=str(done.record["id"]))  # fmt: skip
+    assert await _texts(svc, receiver) == [
+        "7.00 EUR due {}",
+        "7.00 EUR due {'total': {'due': '7.00 EUR'}}",
+    ]
+
+
+async def test_the_sample_is_of_the_type_the_rules_keep(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    ids = {}
+    for name, kind in (("Aaa", FieldKind.TEXT), ("Bbb", FieldKind.NUMBER)):
+        made = RecordTypeDef(name, "", (FieldDef("size", kind),))
+        ids[name] = str(
+            (await record_types.define_type(svc, sales.project, made, author="t"))["id"]
+        )
+    fields: dict[str, Any] = {"events": ["record.created"],
+                              "message": "{{ record.fields.size + 1 }}"}  # fmt: skip
+
+    def of(op: str, name: str) -> dict[str, Any]:
+        return {"groups": [{"rules": [{"field": "record.type", "op": op, "value": ids[name]}]}]}
+
+    assert (await _automation(svc, conditions=of("is", "Bbb"), **fields)).enabled
+    with pytest.raises(ValidationError):
+        await _automation(svc, conditions=of("is", "Aaa"), **fields)
+
+
+async def test_deleting_a_record_does_not_make_room_for_more_messages_a_minute(
+    svc: AggregatorService, receiver: Receiver, sales: Sales
+) -> None:
+    await _automation(svc, events=["record.created", "record.deleted"], per_minute=1)
+    rid = await sales.write(name="Acme")
+    assert await _texts(svc, receiver) == ["record.created Acme"]
+    await records.delete_record(svc, rid)
+    (text,) = await _texts(svc, receiver)
+    assert text.startswith("…and 1 more")
