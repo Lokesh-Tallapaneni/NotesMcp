@@ -333,12 +333,26 @@ def test_after_signing_out_the_next_answer_has_no_key_and_the_session_goes_on(
     assert _turn(rt, "still here") == "3:still here"
 
 
-def test_sign_ins_that_cannot_be_read_just_now_are_not_a_sign_out(opened: Open, mine: Path) -> None:
+def test_keys_are_not_used_while_the_sign_ins_cannot_be_checked(opened: Open, mine: Path) -> None:
     path = _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
     rt = opened()
-    pid = rt.pid
+    _turn(rt, "one")
     path.write_text("not a database at all", encoding="utf-8")
-    assert "gk-1" in _turn(rt, "KEYS") and rt.pid == pid
+    failed = _fails(rt, "two")
+    assert failed.kind == "refused" and "sign-ins" in failed.message
+    path.unlink()
+    _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    # The refused message never reached OpenCode, and the session goes on.
+    assert _turn(rt, "three") == "2:three"
+
+
+def test_a_sign_in_store_that_is_busy_for_a_moment_is_tried_again(opened: Open, mine: Path) -> None:
+    path = _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    rt = opened()
+    whole = path.read_bytes()
+    path.write_bytes(b"half written")
+    threading.Timer(0.3, path.write_bytes, args=(whole,)).start()
+    assert _turn(rt, "hello") == "1:hello"
 
 
 def test_an_unreadable_sign_in_store_does_not_stop_the_agent(opened: Open, mine: Path) -> None:
@@ -347,7 +361,7 @@ def test_an_unreadable_sign_in_store_does_not_stop_the_agent(opened: Open, mine:
     assert _turn(opened(), "hello") == "1:hello"
 
 
-def test_a_stop_while_it_starts_again_leaves_nothing_running(opened: Open, mine: Path) -> None:
+def test_nothing_launches_after_a_stop(opened: Open, mine: Path, record: Path) -> None:
     rt = opened()
     _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
     start = rt.start
@@ -359,6 +373,7 @@ def test_a_stop_while_it_starts_again_leaves_nothing_running(opened: Open, mine:
     rt.start = stopped_meanwhile  # type: ignore[method-assign]
     assert _fails(rt, "hello").kind == "crashed"
     assert rt.alive is False
+    assert len([r for r in _rows(record) if "argv" in r]) == 1
 
 
 # --- permissions

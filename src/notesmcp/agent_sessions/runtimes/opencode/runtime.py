@@ -58,6 +58,13 @@ _NO_MODEL: Final = (
     f"{SPEC.label} has no model to use. Save a provider's API key with opencode auth login; "
     "browser sign-ins are not shared with agents."
 )
+_NOT_RUNNING: Final = f"{SPEC.label} is not running"
+_KEYS_UNREADABLE: Final = (
+    f"NotesMCP could not check your saved {SPEC.label} sign-ins just now, so it did not use the "
+    "keys it had. Try again in a moment."
+)
+_KEY_TRIES: Final = 3
+_KEY_WAIT_S: Final = 0.5
 _SETTLE_S: Final = 10.0
 _MODELS_S: Final = 5.0
 _POLL_S: Final = 0.25
@@ -71,8 +78,8 @@ class OpenCodeRuntime:
         self._child = ChildProcess(record=config.state_dir / PROCESS_RECORD)
         self._server = OpenCodeServer(self._child)
         self._home = Home(config.state_dir)
-        # Guards the swap to a new process against a stop from another thread.
-        self._swap = threading.Lock()
+        # Held to launch and to stop, so nothing launches once ``stop`` has been called.
+        self._launching = threading.Lock()
         self._stopped = False
         # The person's provider keys this process was started with.
         self._providers: dict[str, Any] = {}
@@ -117,12 +124,18 @@ class OpenCodeRuntime:
     def start(self) -> None:
         cfg = self._config
         program = SPEC.require_program(cfg.program)
-        self._home.prepare()
-        if self._fork and not self._copy_session():
-            logger.warning("opencode_fork_source_gone", extra={"session_id": self._session_ref})
-            self._session_ref = None
         self._providers = saved_providers() or {}
-        self._server.start(program, workdir=cfg.workdir, home=self._home, providers=self._providers)
+        with self._launching:
+            if self._stopped:
+                raise TurnError("crashed", _NOT_RUNNING)
+            self._home.prepare()
+            if self._fork and not self._copy_session():
+                logger.warning("opencode_fork_source_gone", extra={"session_id": self._session_ref})
+                self._session_ref = None
+            self._server.launch(
+                program, workdir=cfg.workdir, home=self._home, providers=self._providers
+            )
+        self._server.connect(workdir=cfg.workdir)
         try:
             self._refuse_foreign_settings()
             self._connect_notesmcp()
@@ -154,13 +167,21 @@ class OpenCodeRuntime:
         """Start again, resuming, when the person signed in or out since: a key they removed must
         not answer another message."""
         now = saved_providers()
+        for _ in range(_KEY_TRIES - 1):
+            if now is not None or not self._providers:
+                break
+            time.sleep(_KEY_WAIT_S)
+            now = saved_providers()
+        if now is None and self._providers:
+            # The keys it holds may be ones the person has removed.
+            raise TurnError("refused", _KEYS_UNREADABLE)
         if now is None or now == self._providers:
             return
         logger.info("opencode_sign_in_changed", extra={"session_id": self._session_ref})
         self._server.stop()
-        with self._swap:
+        with self._launching:
             if self._stopped:
-                raise TurnError("crashed", f"{SPEC.label} is not running")
+                raise TurnError("crashed", _NOT_RUNNING)
             self._child = ChildProcess(record=self._config.state_dir / PROCESS_RECORD)
             self._server = OpenCodeServer(self._child)
             self._busy = False
@@ -169,9 +190,6 @@ class OpenCodeRuntime:
         except BaseException:
             self._server.stop()
             raise
-        if self._stopped:
-            self._server.stop()
-            raise TurnError("crashed", f"{SPEC.label} is not running")
 
     def _connect_notesmcp(self) -> None:
         """Added over the API, so the agent's key is in no file, argument or variable."""
@@ -294,7 +312,7 @@ class OpenCodeRuntime:
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
     ) -> TurnResult:
         if not self.alive:
-            raise TurnError("crashed", f"{SPEC.label} is not running")
+            raise TurnError("crashed", _NOT_RUNNING)
         self._stopping, self._in_turn = False, True
         try:
             self._follow_sign_in()
@@ -452,7 +470,7 @@ class OpenCodeRuntime:
             logger.debug("opencode_interrupt_failed", exc_info=True)
 
     def stop(self) -> None:
-        with self._swap:
+        with self._launching:
             self._stopped = True
         self._server.stop()
 

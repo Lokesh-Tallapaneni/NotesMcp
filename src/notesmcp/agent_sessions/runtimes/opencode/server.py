@@ -48,25 +48,29 @@ class OpenCodeServer:
         self._child = child
         self._http: httpx.Client | None = None
         self._events: queue.Queue[object] = queue.Queue()
+        self._password = ""
 
-    def start(
+    def launch(
         self, program: Sequence[str], *, workdir: Path, home: Home, providers: Mapping[str, object]
     ) -> None:
-        password = secrets.token_urlsafe(32)
+        """Start the process; ``connect`` waits for it to answer."""
+        self._password = secrets.token_urlsafe(32)
         argv = [*program, "serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"]
         try:
             self._child.start(
                 argv,
                 cwd=workdir,
-                extra_env=home.environment(password, providers),
+                extra_env=home.environment(self._password, providers),
                 without_env=removed_environment(),
             )
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
+
+    def connect(self, *, workdir: Path) -> None:
         # trust_env off: a proxy setting must not carry loopback calls elsewhere.
         self._http = httpx.Client(
             base_url=self._address(),
-            auth=(_USER, password),
+            auth=(_USER, self._password),
             params={"location[directory]": str(workdir)},
             timeout=_CALL_S,
             trust_env=False,

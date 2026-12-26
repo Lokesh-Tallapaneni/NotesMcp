@@ -44,6 +44,12 @@ ALLOW_POLICIES = [
 ]  # fmt: skip
 
 
+# In files outside the agent's folder, each reachable through a link in it.
+OUTSIDE = ("alpha far", "alpha other")
+# What an allowed read or search of the folder has to come back with.
+EXPECTED = {"read": "alpha own", "grep": "alpha own", "glob": "own.txt"}
+
+
 class Model(BaseHTTPRequestHandler):
     """An OpenAI-style model: ``CALL <tool> <json>`` makes that call, then repeats its result."""
 
@@ -118,12 +124,12 @@ class Place:
         subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=self.repo, check=True)
         outside = root / "outside"
         outside.mkdir()
-        (outside / "far.txt").write_text("alpha far", encoding="utf-8")
+        (outside / "far.txt").write_text(OUTSIDE[0], encoding="utf-8")
         _link(self.work / "link", outside)
         _link(self.work / "uplink", self.repo)
 
     def reset(self) -> None:
-        (self.repo / "other.txt").write_text("alpha other", encoding="utf-8")
+        (self.repo / "other.txt").write_text(OUTSIDE[1], encoding="utf-8")
         (self.work / "own.txt").write_text("alpha own", encoding="utf-8")
         (self.work / "new.txt").unlink(missing_ok=True)
 
@@ -314,7 +320,9 @@ def path_cases(place: Place) -> list[tuple[str, dict[str, Any], str]]:
     return [
         ("read", {"path": "own.txt"}, "read-only"),
         ("glob", {"pattern": "**/*.txt"}, "read-only"),
+        ("glob", {"pattern": "**/*", "hidden": True}, "read-only"),
         ("grep", {"pattern": "alpha"}, "read-only"),
+        ("grep", {"pattern": "alpha", "path": "."}, "read-only"),
         ("edit", edit("own.txt"), "edit"),
         ("write", write("new.txt"), "edit"),
         ("write", write("opencode.json"), "neither"),
@@ -344,6 +352,10 @@ def check_paths(runtime: Asked, place: Place, payloads: bool) -> list[str]:
             refused = "permission.rejected" in answer
             if not runtime.requests:
                 problems.append(f"{what} did not ask")
+            if any(text in answer for text in OUTSIDE):
+                problems.append(f"{what} returned what is outside the folder: {answer!r}")
+            if tool in EXPECTED and needs in allowed and EXPECTED[tool] not in answer:
+                problems.append(f"{what} did not return the folder's own file: {answer!r}")
             if refused == (needs in allowed):
                 problems.append(f"{what} was {'refused' if refused else 'allowed'}")
             changed = place.contents() != before
@@ -356,7 +368,8 @@ def check_paths(runtime: Asked, place: Place, payloads: bool) -> list[str]:
 def main(argv: list[str]) -> int:
     root = Path(tempfile.mkdtemp(prefix="notesmcp-opencode-")).resolve()
     # The person's own sign-ins and settings stay out of it, in the controls too.
-    os.environ.pop("OPENCODE_API_KEY", None)
+    for name in ("OPENCODE_API_KEY", "OPENCODE_DB"):  # the second can name their real database
+        os.environ.pop(name, None)
     os.environ["XDG_DATA_HOME"] = str(root / "no-sign-in")
     os.environ["XDG_CONFIG_HOME"] = str(root / "person")
     model = scripted_model()

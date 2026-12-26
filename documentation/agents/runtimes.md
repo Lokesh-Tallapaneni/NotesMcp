@@ -6,6 +6,8 @@ A runtime is the program an agent runs: Claude Code, Codex, Hermes Agent or Open
 
 Install the runtime's program on the server's computer, under the user account that runs `notesmcp --web`, and sign it in to its provider the way its own documentation describes. NotesMCP looks for the program when the Agents page loads; a missing one shows in **New agent** as "(not installed)", with "*Label* (*program*) is not installed on this computer". NotesMCP does not check that the program is signed in: a runtime that is not shows its own error in the agent's state or on the message.
 
+Anyone allowed to add agents can use the accounts signed in on the server's computer.
+
 | Runtime | Program NotesMCP looks for | How NotesMCP runs it |
 |---|---|---|
 | Claude Code | `claude` on `PATH` | `claude -p --input-format stream-json`, one process per conversation |
@@ -54,7 +56,7 @@ One more difference matters for safety: Codex and Hermes Agent run commands with
 
 ### OpenCode
 
-- **Sign-in.** An agent's OpenCode is separate from yours, so NotesMCP gives it the API keys you saved with `opencode auth login`, and the provider keys in the server's environment. The saved keys are held in memory only, and are read again before each answer: after you sign out or change a key, the next answer runs without the old one. Browser sign-ins (such as a ChatGPT or Copilot account) are not shared, because refreshing a copy could sign you out: save an API key for the agent instead. Free models that need no sign-in are off.
+- **Sign-in.** An agent's OpenCode is separate from yours, so NotesMCP gives it the API keys you saved with `opencode auth login`, and the provider keys in the server's environment. The saved keys are held in memory only, and are read again before each answer: after you sign out or change a key, the next answer runs without the old one. If the saved sign-ins cannot be read just then, that answer is refused with a message saying so, rather than using a key you may have removed. Browser sign-ins (such as a ChatGPT or Copilot account) are not shared, because refreshing a copy could sign you out: save an API key for the agent instead. Free models that need no sign-in are off.
 - **Your OpenCode config is not used**: no custom providers, agents, plugins, skills, commands or MCP servers, and no project `opencode.json`. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes) for why.
 - Models are written `provider/model`, for example `anthropic/claude-haiku-5-5`. The default is the one OpenCode picks for your providers.
 - Helper agents are off.
