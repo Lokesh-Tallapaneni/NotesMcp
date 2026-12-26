@@ -239,7 +239,7 @@ def _editing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
         held[0].fulfill(
             status=422,
             content_type="application/json",
-            body=json.dumps({"error": {"code": "validation", "message": reason}}),
+            body=json.dumps({"code": "validation", "message": reason, "details": {}}),
         )
         page.wait_for_timeout(400)
         out["marked"] = dialog.locator("[data-wrong]").count()
