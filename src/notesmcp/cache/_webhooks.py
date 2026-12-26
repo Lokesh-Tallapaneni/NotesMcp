@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -135,16 +136,23 @@ class WebhooksMixin(CacheHost):
         url: str,
         events: list[str],
         project_id: str | None,
-        enabled: bool,
+        enabled: bool | None,
         at: datetime,
         conditions: dict[str, Any],
-    ) -> None:
-        """Turning a webhook on clears its failure count, makes its waiting retries due at ``at``
-        and resumes from its cursors. One that asks for record events for the first time gets
-        those from now on."""
+        seen: str,
+    ) -> bool:
+        """Replace its settings only while its ``updated_at`` is still ``seen``, the one they were
+        worked out from: False when it changed (or is gone). ``enabled`` None leaves it on or off
+        as it is now, failures since included. Turning a webhook on clears its failure count,
+        makes its waiting retries due at ``at`` and resumes from its cursors. One that asks for
+        record events for the first time gets those from now on."""
         db = self._db
         before = await self.get_webhook(webhook_id)
-        if before is not None and wants_records(events) and not wants_records(before.events):
+        if before is None or before.updated_at != seen:
+            return False
+        if enabled is None:
+            enabled = before.enabled
+        if wants_records(events) and not wants_records(before.events):
             await db.execute(
                 "UPDATE webhook_rules SET record_cursor = "
                 "(SELECT COALESCE(MAX(id), 0) FROM record_events) WHERE webhook_id = ?",
@@ -169,6 +177,7 @@ class WebhooksMixin(CacheHost):
             (url, json.dumps(events), project_id, at.isoformat(), int(enabled), int(enabled),
              int(enabled), webhook_id),
         )  # fmt: skip
+        return True
 
     @writes
     async def delete_webhook(self, webhook_id: str) -> bool:
@@ -202,8 +211,10 @@ class WebhooksMixin(CacheHost):
         at: datetime,
         records: tuple[int, int] | None = None,
         revision: str = "",
+        about: Mapping[str, str] | None = None,
     ) -> bool:
-        """Queue ``(delivery_id, event, payload)`` rows and move the cursors, as one step.
+        """Queue ``(delivery_id, event, payload)`` rows and move the cursors, as one step;
+        ``about`` names the record of each delivery that is about one.
 
         ``records`` is where this pass read the record log from and to (None: it did not). Only
         when both cursors are still where the pass read from; False when another run moved one
@@ -225,12 +236,20 @@ class WebhooksMixin(CacheHost):
                 (records[1], webhook_id),
             )
         await db.execute("UPDATE webhooks SET cursor = ? WHERE id = ?", (read_to, webhook_id))
+        last = await db.fetch_one("SELECT COALESCE(MAX(id), 0) FROM webhook_attempts")
         await db.executemany(
             "INSERT INTO webhook_attempts "
             "(webhook_id, delivery_id, event, payload, next_at, status) "
             "VALUES (?, ?, ?, ?, ?, 'pending')",
             [(webhook_id, d, e, p, at.isoformat()) for d, e, p in attempts],
         )
+        await db.executemany(
+            "INSERT INTO webhook_attempt_records (attempt_id, record_id) "
+            "SELECT id, ? FROM webhook_attempts WHERE webhook_id = ? AND id > ? "
+            "AND delivery_id = ?",
+            [(record_id, webhook_id, int(last[0]) if last else 0, delivery_id)
+             for delivery_id, record_id in (about or {}).items()],
+        )  # fmt: skip
         return True
 
     async def list_due_webhook_attempts(self, now: datetime, *, limit: int) -> list[StoredAttempt]:
@@ -281,6 +300,15 @@ class WebhooksMixin(CacheHost):
         )  # fmt: skip
         if not stored:
             return False
+        if status != "pending":
+            # One about a record deleted while it waited keeps its values no longer than this.
+            await db.execute(
+                "UPDATE webhook_attempts SET payload = '{}', response_excerpt = NULL "
+                "WHERE id = ? AND EXISTS (SELECT 1 FROM webhook_attempt_records l "
+                "WHERE l.attempt_id = webhook_attempts.id AND NOT EXISTS "
+                "(SELECT 1 FROM records r WHERE r.id = l.record_id))",
+                (attempt.id,),
+            )
         if failure is None:
             await db.execute(
                 "UPDATE webhooks SET consecutive_failures = 0, last_delivered_at = ? WHERE id = ?",

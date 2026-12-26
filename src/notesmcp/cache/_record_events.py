@@ -8,6 +8,7 @@ once every reader has passed them.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -80,6 +81,37 @@ class RecordEventsMixin(CacheHost):
         sql = f"{_RECENT} WHERE {' AND '.join(clauses)} ORDER BY e.id DESC LIMIT ?"
         async with self._db.query(sql, (*params, limit)) as cur:
             return [_event_row(r) async for r in cur]
+
+    async def get_log_ends(self) -> tuple[int, int]:
+        """The last id of the item change log and of this one, as one statement sees them: the
+        moment a reader of both reads up to."""
+        row = await self._db.fetch_one(
+            "SELECT (SELECT COALESCE(MAX(id), 0) FROM item_changes), "
+            "(SELECT COALESCE(MAX(id), 0) FROM record_events)"
+        )
+        return (int(row[0]), int(row[1])) if row else (0, 0)
+
+    async def list_event_values_of_type(
+        self, type_id: str, *, after_id: int, limit: int
+    ) -> list[dict[str, Any]]:
+        """The rows of a type that hold values, in log order: ``id``, ``diff`` and ``data``."""
+        fence, params = fence_sql(self._fence, "project_id")
+        where = " AND ".join(["type_id = ?", "id > ?", *fence])
+        sql = (
+            f"SELECT id, diff_json, data_json, NULL AS archived FROM record_events WHERE {where} "
+            "AND (diff_json IS NOT NULL OR data_json IS NOT NULL) ORDER BY id LIMIT ?"
+        )
+        async with self._db.query(sql, (type_id, after_id, *params, limit)) as cur:
+            return [_event_row(r) async for r in cur]
+
+    @writes
+    async def update_event_values(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Store what is left of rows' ``diff`` and ``data`` after a type edit deleted values."""
+        await self._db.executemany(
+            "UPDATE record_events SET diff_json = ?, data_json = ? WHERE id = ?",
+            [(*(None if r[k] is None else json.dumps(r[k]) for k in ("diff", "data")), r["id"])
+             for r in rows],
+        )  # fmt: skip
 
     async def count_record_events_after(self, after_id: int) -> int:
         fence, params = fence_sql(self._fence, "project_id")

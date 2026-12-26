@@ -257,3 +257,36 @@ async def test_editing_keeps_whole_values_finds_any_record_and_ignores_a_late_pr
     assert named["value"] == ["Acme, Inc.", "Initech, LLC", "Umbrella"]
     assert company["op"] == "is" and company["value"]
     assert out["marked"] == 0
+
+
+def _typing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        page = _open(pw, server, "webhooks", 1280)
+        page.evaluate(SEED)
+        page.reload()
+        page.get_by_role("button", name="New webhook").click()
+        dialog = page.locator("#webhook-dialog")
+        _rb(dialog, "type").select_option(label="Deal")
+        held: list[Any] = []
+        page.route("**/records/find", lambda route: held.append(route))
+        dialog.get_by_role("button", name="Add a rule").click()
+        _rb(dialog, "0.0.field").select_option(label="Company")
+        dialog.get_by_role("button", name="Add rule").click()
+        _rb(dialog, "0.1.field").select_option(label="Name")
+        _rb(dialog, "0.1.op").select_option(label="is any of")
+        _rb(dialog, "0.1.typed").press_sequentially("Acme, In")
+        held[0].continue_()
+        dialog.locator("[data-rb='0.0.value'] option", has_text="Acme").wait_for(state="attached")
+        page.keyboard.type("c.")
+        out["typed"] = _rb(dialog, "0.1.typed").input_value()
+        page.context.browser.close()
+    return out
+
+
+async def test_a_half_typed_value_survives_another_rules_lookup(
+    server: Server,  # noqa: F811
+    receiver: tuple[str, Got],  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _typing(server, receiver[0]))
+    assert out["typed"] == "Acme, Inc."

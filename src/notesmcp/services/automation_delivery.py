@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.event_context import in_time_order
+from notesmcp.aggregator.event_context import read_logs
 from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
 from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import trigger_label
@@ -97,15 +97,10 @@ async def _fold(
 async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: datetime) -> int:
     """Queue the runs ``automation`` matched after its cursors; returns how many."""
     store = agg.cache.automations
-    changes = await agg.cache.list_changes_after(automation.cursor, limit=CHANGES_PER_READ)
-    records = (
-        await agg.cache.records.list_record_events_after(
-            automation.record_cursor, limit=CHANGES_PER_READ
-        )
-        if wants_records(automation.events)
-        else []
+    from_records = automation.record_cursor if wants_records(automation.events) else None
+    changes, records = await read_logs(
+        agg.cache, automation.cursor, from_records, limit=CHANGES_PER_READ
     )
-    changes, records = in_time_order(changes, records, limit=CHANGES_PER_READ)
     if not changes and not records:
         return 0
     channel = await store.get_channel(automation.channel_id)

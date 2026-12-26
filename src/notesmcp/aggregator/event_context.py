@@ -23,6 +23,8 @@ from notesmcp.aggregator.record_values import (
     read_related,
     record_values,
     shown_change,
+    shown_data,
+    shown_diff,
 )
 from notesmcp.core.automation_events import TemplateValues, events_of_change, trigger_label
 from notesmcp.core.change_log import RECORD_EVENT_OF_OP, actor_kind
@@ -156,16 +158,38 @@ def in_time_order(
     changes: list[dict[str, Any]], records: list[dict[str, Any]], *, limit: int
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The two pages cut so that nothing kept happened after a row not read yet: when a page is
-    full, the other keeps only what is no later than its end, and the rest waits for the next
-    pass. A full page is kept whole (the earlier-ending one of two), so a pass always moves on."""
-    full = [page for page in (changes, records) if len(page) >= limit]
+    full, the other keeps only what is no later than its latest row (an item's row is dated again
+    when the same request edits it more), and the rest waits for the next pass. A full page is
+    kept whole (the earlier-ending one of two), so a pass always moves on."""
+    full = [
+        (max(str(row["at"]) for row in page), page)
+        for page in (changes, records)
+        if len(page) >= limit
+    ]
     if not full:
         return changes, records
-    whole = min(full, key=lambda page: str(page[-1]["at"]))
-    end = str(whole[-1]["at"])
+    end, whole = min(full, key=lambda ended: ended[0])
     other = records if whole is changes else changes
     kept = list(itertools.takewhile(lambda row: str(row["at"]) <= end, other))
     return (changes, kept) if whole is changes else (kept, records)
+
+
+async def read_logs(
+    cache: UnifiedCache, after: int, records_after: int | None, *, limit: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The next rows of the change log and of the record event log (``records_after`` None: not
+    read) for one reader, as both stood at one moment: a row written between the two reads waits
+    for the next pass, so it is not taken before an earlier one of the other log."""
+    if records_after is None:
+        return await cache.list_changes_after(after, limit=limit), []
+    end, records_end = await cache.records.get_log_ends()
+    changes = await cache.list_changes_after(after, limit=limit)
+    records = await cache.records.list_record_events_after(records_after, limit=limit)
+    return in_time_order(
+        [c for c in changes if int(c["id"]) <= end],
+        [r for r in records if int(r["id"]) <= records_end],
+        limit=limit,
+    )
 
 
 async def matching_contexts(
@@ -270,7 +294,7 @@ async def _record_contexts(
         path = project_path(project_id, projects) if project_id in projects else ""
         shown = record_values(row, related, project=path, base=base)
         # Only an edit changes values: a new record's log entry lists every one of them.
-        changes = (row["diff"] or {}) if event == "record.updated" else {}
+        changes = shown_diff(row["diff"], definition) if event == "record.updated" else {}
         who = {"name": "You" if row["actor_kind"] == "person" else str(row["actor"]),
                "kind": str(row["actor_kind"])}  # fmt: skip
         values: TemplateValues = {
@@ -286,7 +310,12 @@ async def _record_contexts(
             who,
             changes,
             record=RecordFacts(
-                type_id, project_id, shown["title"], row["archived"], row["data"], definition
+                type_id,
+                project_id,
+                shown["title"],
+                row["archived"],
+                shown_data(row["data"], definition),
+                definition,
             ),
         )
         out.append(EventContext(int(row["id"]), event, None, project_id, values, facts,
@@ -308,5 +337,6 @@ __all__ = [
     "contexts_for",
     "in_time_order",
     "matching_contexts",
+    "read_logs",
     "server_url",
 ]

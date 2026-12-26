@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -12,7 +12,7 @@ import pytest
 from notesmcp.aggregator import outbound_webhooks as sending
 from notesmcp.aggregator.outbound_webhooks import deliver_due
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import StaleWriteError, ValidationError
 from notesmcp.core.fence import Fence
 from notesmcp.core.limits import MAX_RECORD_CHANGES
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
@@ -527,3 +527,129 @@ async def test_deleting_a_record_does_not_make_room_for_more_messages_a_minute(
     await records.delete_record(svc, rid)
     (text,) = await _texts(svc, receiver)
     assert text.startswith("…and 1 more")
+
+
+async def test_a_partial_edit_never_undoes_a_save_made_meanwhile(
+    svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    real, narrow = webhooks._checked_url, sales.when("stage", "is", "Won")
+
+    async def slow(agg: AggregatorService, url: str) -> str:
+        monkeypatch.setattr(webhooks, "_checked_url", real)
+        await webhooks.update_webhook(svc, hook.id, conditions=narrow)
+        return await real(agg, url)
+
+    monkeypatch.setattr(webhooks, "_checked_url", slow)
+    with pytest.raises(StaleWriteError) as err:
+        await webhooks.update_webhook(svc, hook.id, url=URL + "/new")
+    assert err.value.kind == "webhook"
+    now = await svc.cache.get_webhook(hook.id)
+    assert now is not None and now.url == URL and now.conditions["groups"]
+
+
+async def test_an_edit_does_not_turn_on_a_webhook_that_failed_off_meanwhile(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook = await _hook(svc, ["item.created"])
+    for n in range(10):
+        await svc.add_item(title=f"I{n}")
+    real = webhooks._checked_url
+
+    async def slow(agg: AggregatorService, url: str) -> str:
+        down = httpx.MockTransport(lambda _: httpx.Response(500))
+        await deliver_due(svc.cache, svc.credential_store, datetime.now(UTC), allow_private=True,
+                          day=svc.local_day, transport=down)  # fmt: skip
+        return await real(agg, url)
+
+    monkeypatch.setattr(webhooks, "_checked_url", slow)
+    view = await webhooks.update_webhook(svc, hook.id, url=URL + "/new")
+    assert view.host and not view.enabled and view.disabled_reason
+
+
+async def test_a_deleted_records_values_leave_the_webhook_call_log(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    other = await sales.write(name="Kept")
+    sent = await sales.write(name="Private one")
+    assert len(await _bodies(svc)) == 2
+    waiting = await sales.write(name="Private two")
+    now = datetime.now(UTC)
+
+    async def fail(at: datetime) -> None:
+        down = httpx.MockTransport(lambda _: httpx.Response(500, text="echo Private two"))
+        await deliver_due(svc.cache, svc.credential_store, at, allow_private=True,
+                          day=svc.local_day, transport=down)  # fmt: skip
+
+    await fail(now)
+    for rid in (sent, waiting):
+        await records.delete_record(svc, rid)
+    texts = {r.id: (r.status, r.payload) for r in await webhooks.list_attempts(svc, hook.id)}
+    assert ("sent", "{}") in texts.values()
+    pending = [p for status, p in texts.values() if status == "pending"]
+    assert len(pending) == 1 and "Private two" in pending[0], "still needed to send it"
+    # It gives up after its last retry: nothing of either record is left, the other's stays.
+    for n in range(1, 6):
+        await fail(now + timedelta(hours=n))
+    rows = await webhooks.list_attempts(svc, hook.id)
+    assert {r.status for r in rows} == {"sent", "failed"}
+    assert not [r for r in rows if "Private" in r.payload + (r.response_excerpt or "")]
+    assert [r for r in rows if other in r.payload] and all(r.at and r.response_code for r in rows)
+
+
+def _without_stage() -> RecordTypeDef:
+    company = FieldDef("company", FieldKind.REFERENCE, target_type="Company")
+    amount = FieldDef("amount", FieldKind.MONEY, currency="EUR")
+    return RecordTypeDef("Deal", "", (FieldDef("name", FieldKind.TEXT), amount, company))
+
+
+@pytest.mark.parametrize("removed", ["keep", "delete"])
+async def test_a_removed_fields_values_reach_no_message_and_deleting_them_empties_the_log(
+    svc: AggregatorService, receiver: Receiver, sales: Sales, removed: Any
+) -> None:
+    await _hook(svc, ["record.updated", "record.deleted"])
+    await _automation(svc, events=["record.updated"], message="{{ change.after }} {{ record }}")
+    rid = await sales.write(name="Acme", stage="New")
+    gone = await sales.write(name="Gone", stage="Lost")
+    await sales.write(rid, stage="Won", name="Acme 2")
+    await records.delete_record(svc, gone)
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values=removed)  # fmt: skip
+    rows = await svc.cache.records.list_record_events_after(0, limit=50)
+    assert ("Won" in str(rows)) is (removed == "keep")
+    assert ("Lost" in str(rows)) is (removed == "keep")
+    updated, deleted = await _bodies(svc)
+    assert updated["changes"] == {"name": ["Acme", "Acme 2"]}
+    (text,) = await _texts(svc, receiver)
+    for shown in (str(updated), str(deleted), text):
+        assert "stage" not in shown and "Won" not in shown and "Lost" not in shown
+
+
+async def test_a_row_written_between_the_two_reads_waits_for_the_next_pass(
+    svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.aggregator.event_context import read_logs
+
+    await svc.add_item(title="First")
+    real = svc.cache.list_changes_after
+
+    async def then_more(after: int, *, limit: int) -> Any:
+        rows = await real(after, limit=limit)
+        await svc.add_item(title="Second")
+        await sales.write(name="Third")
+        return rows
+
+    monkeypatch.setattr(svc.cache, "list_changes_after", then_more)
+    changes, events = await read_logs(svc.cache, 0, 0, limit=50)
+    assert len(changes) == 1 and events == []
+
+
+async def test_a_page_ends_at_its_latest_row_not_its_last() -> None:
+    from notesmcp.aggregator.event_context import in_time_order
+
+    # The first item's row was dated again by a later edit of the same request.
+    changes = [{"id": 1, "at": "12:00:30"}, {"id": 2, "at": "12:00:20"}]
+    events = [{"id": 1, "at": "12:00:25"}, {"id": 2, "at": "12:00:40"}]
+    assert in_time_order(changes, events[:1], limit=2) == (changes, events[:1])
+    assert in_time_order(changes, events, limit=2) == (changes, events[:1])

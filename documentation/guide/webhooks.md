@@ -211,7 +211,7 @@ Answer with any `2xx` status within 10 seconds. Do slow work after answering.
 - **Retries.** A failed delivery is retried after 1, 5, 15 and 30 minutes, then given up.
 - **Turned off after 10 failures.** Ten failed deliveries in a row turn the webhook off, and Settings shows the reason ("Off after 10 failed deliveries: …"). **Turn on** resumes from where it stopped, so it sends what happened in the meantime.
 - **At least once.** A delivery can arrive more than once (for example after a restart mid-send). A retry keeps the same `X-NotesMCP-Delivery` id, so store the ids you have handled and skip repeats. Read the id from the body's `delivery_id` after checking the signature: the signature covers the body, not the header, so a replayed request could carry a changed header.
-- **Order.** One webhook gets its new events in the order they happened, but a retried delivery can arrive after later ones. Use `occurred_at` if order matters.
+- **Order.** One webhook normally gets its new events in the order they happened, but a retried delivery can arrive after later ones, and an item event and a record event within the same moment can swap. Use `occurred_at` if order matters.
 
 !!! note "Two servers on one Postgres database"
     During a Postgres handoff (`NOTESMCP_DATABASE_HANDOFF_WAIT_S`), the old and the new server can both send a delivery that was in flight. Deduplicating on the delivery id covers this too.
@@ -222,7 +222,7 @@ Each webhook card shows its host, its events and project, and its state: "On · 
 
 - **Edit**: change the address, events, project or rules.
 - **Turn off** / **Turn on**.
-- **Call log**: the recent deliveries, with when, the event, the result (**Delivered**, **Will retry**, **Gave up**, with the HTTP status and number of tries), how long it took, and the start of the receiver's answer. Delivered entries are kept for a week; the last 100 failed ones are kept.
+- **Call log**: the recent deliveries, with when, the event, the result (**Delivered**, **Will retry**, **Gave up**, with the HTTP status and number of tries), how long it took, and the start of the receiver's answer. Delivered entries are kept for a week; the last 100 failed ones are kept. Deleting a record for good erases its values from the entries about it; their time, event and result stay.
 - **New secret…**: makes a new signing secret, shown once. The old secret stops working at once, so the receiver rejects deliveries until you give it the new one.
 - **Delete…**: stops all deliveries and deletes the call log and the secret. It cannot be undone.
 

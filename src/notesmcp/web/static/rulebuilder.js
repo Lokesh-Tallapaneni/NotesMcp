@@ -118,7 +118,8 @@
       return all.filter(function (t) { return ids.indexOf(t.id) >= 0; });
     }
 
-    /* A reference's records arrive after the first drawing; the builder is drawn again with their names. */
+    /* A reference's records arrive after the first drawing: only the values picked from them are drawn again, so
+       whatever is being typed in another rule stays. */
     function loadRefs() {
       rules().forEach(function (r) {
         var f = fieldOf(ctx.catalog, r);
@@ -139,8 +140,22 @@
           return [row.id, held.names[row.id]];
         });
         held.more = held.more || !!found.next_cursor;
-        draw();
+        state.groups.forEach(function (g, i) {
+          g.rules.forEach(function (r, n) {
+            var of = fieldOf(ctx.catalog, r), key = i + "." + n + ".";
+            if (of && valueKind(of) === "reference" && refKey(of) === refKey(f)) drawValue(r, of, key);
+          });
+        });
       }).catch(NM.showError);
+    }
+    function drawValue(rule, f, key) {
+      var cell = host.querySelector('[data-rb="' + key + 'field"]').closest(".rule-row").querySelector(".rule-value");
+      var on = cell.contains(document.activeElement) ? document.activeElement : null, caret = on && on.type === "search" ? on.selectionStart : null;
+      cell.innerHTML = valueHtml(rule, f, key);
+      var next = on && cell.querySelector('[data-rb="' + on.getAttribute("data-rb") + '"]');
+      if (!next) return;
+      next.focus();
+      if (caret !== null) next.setSelectionRange(caret, caret);
     }
 
     function fieldSelect(rule, key) {
@@ -229,10 +244,7 @@
       }
       host.innerHTML = html;
       var next = at && host.querySelector('[data-rb="' + at + '"]');
-      if (next) {
-        next.focus();
-        if (next.type === "search") next.setSelectionRange(next.value.length, next.value.length);
-      }
+      if (next) next.focus();
       loadRefs();
     }
 

@@ -57,6 +57,26 @@ async def read_related(cache: UnifiedCache, rows: Sequence[Mapping[str, Any]]) -
     return Related(definitions, titles)
 
 
+def shown_data(
+    data: Mapping[str, Any] | None, definition: RecordTypeDef | None
+) -> dict[str, Any] | None:
+    """A record's values without what a field since removed from the type left behind."""
+    if data is None:
+        return None
+    return split_hidden(definition.fields, data)[0] if definition else {}
+
+
+def shown_diff(
+    diff: Mapping[str, Sequence[Any]] | None, definition: RecordTypeDef | None
+) -> dict[str, list[Any]]:
+    """A logged change without the fields since removed from the type, in a group too."""
+    before, after = (
+        shown_data({k: v[side] for k, v in (diff or {}).items()}, definition) or {}
+        for side in (0, 1)
+    )
+    return {k: [before[k], after[k]] for k in before if before[k] != after[k]}
+
+
 def _shown(field: FieldDef | None, value: Any, titles: Mapping[str, str]) -> Any:
     """One value as a message shows it: money as text, a link as the other record's title,
     a group of fields with each of its own the same way."""
@@ -107,4 +127,12 @@ def record_values(
     }
 
 
-__all__ = ["Related", "blank_record", "read_related", "record_values", "shown_change"]
+__all__ = [
+    "Related",
+    "blank_record",
+    "read_related",
+    "record_values",
+    "shown_change",
+    "shown_data",
+    "shown_diff",
+]

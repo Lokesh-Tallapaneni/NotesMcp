@@ -24,8 +24,8 @@ import httpx
 from notesmcp.aggregator.event_context import (
     EventContext,
     contexts_for,
-    in_time_order,
     matching_contexts,
+    read_logs,
 )
 from notesmcp.core.change_log import actor_kind, wants_records, webhook_events
 from notesmcp.core.errors import NotesMCPError, ValidationError
@@ -110,6 +110,7 @@ def _record_payload(ctx: EventContext) -> dict[str, Any]:
     """A record event's payload; ``record`` holds the values as stored, and for a deleted record
     the ones it was deleted with."""
     shown, row = ctx.values["record"], ctx.row or {}
+    data = (ctx.facts.record.data if ctx.facts.record else None) or {}
     payload: dict[str, Any] = {
         "event": ctx.event,
         "delivery_id": new_ulid(),
@@ -124,7 +125,7 @@ def _record_payload(ctx: EventContext) -> dict[str, Any]:
             "title": shown["title"],
             "project_id": ctx.project_id,
             "archived": row["archived"],
-            "fields": {name: (row["data"] or {}).get(name) for name in shown["fields"]},
+            "fields": {name: data.get(name) for name in shown["fields"]},
         },
     }
     if ctx.facts.changes:
@@ -137,13 +138,8 @@ async def queue_events(
 ) -> int:
     """Queue the events after ``webhook``'s cursors that it asked for and that meet its
     conditions; returns how many."""
-    changes = await cache.list_changes_after(webhook.cursor, limit=CHANGES_PER_READ)
-    records = (
-        await cache.records.list_record_events_after(webhook.record_cursor, limit=CHANGES_PER_READ)
-        if wants_records(webhook.events)
-        else []
-    )
-    changes, records = in_time_order(changes, records, limit=CHANGES_PER_READ)
+    from_records = webhook.record_cursor if wants_records(webhook.events) else None
+    changes, records = await read_logs(cache, webhook.cursor, from_records, limit=CHANGES_PER_READ)
     if not changes and not records:
         return 0
     allowed: frozenset[str] | None = None
@@ -157,6 +153,7 @@ async def queue_events(
     inside = [c for c in contexts if allowed is None or c.project_id in allowed]
     by_change = {int(c["id"]): c for c in changes}
     queued: list[tuple[str, str, str]] = []
+    about: dict[str, str] = {}
     for ctx in await matching_contexts(cache, webhook.conditions, inside, day=day):
         payload = (
             _record_payload(ctx)
@@ -164,6 +161,8 @@ async def queue_events(
             else _payload(by_change[ctx.change_id], ctx.event, ctx.row)
         )
         queued.append((payload["delivery_id"], ctx.event, json.dumps(payload)))
+        if ctx.record_id is not None:
+            about[payload["delivery_id"]] = ctx.record_id
     moved = await cache.add_webhook_attempts(
         webhook.id,
         read_from=webhook.cursor,
@@ -172,6 +171,7 @@ async def queue_events(
         attempts=queued,
         at=now,
         revision=webhook.updated_at,
+        about=about,
     )
     return len(queued) if moved else 0
 

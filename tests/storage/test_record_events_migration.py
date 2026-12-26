@@ -14,7 +14,13 @@ from tests.cache.test_automations_store import NOW, _automation, _channel
 from tests.cache.test_record_events import _record
 from tests.databases import make_cache
 
-_NEW = ("automation_run_records", "automation_record_cursors", "webhook_rules", "record_events")
+_NEW = (
+    "webhook_attempt_records",
+    "automation_run_records",
+    "automation_record_cursors",
+    "webhook_rules",
+    "record_events",
+)
 FLAT = {"kind": "task", "tags_all": ["a", "b"], "changed_fields": ["due_at"]}
 
 

@@ -479,10 +479,46 @@ async def edit_type(
                 continue
             # The stamp covers this type's records only; a target may have been deleted since.
             await _refuse_lost_references(agg, plan.project_id, plan.returned)
+            before = await _require_row(agg, type_id)
             updated = await _apply_edit(agg, type_id, type_def, plan, author)
+            if removed_values == "delete":
+                old = _renamed(RecordTypeDef.from_json(before["schema"]), renames or {})
+                await _delete_logged_values(agg, type_id, old, type_def, renames or {})
         agg.announce_record_change(plan.project_id)
         return updated
     raise ConflictError("the type or its records kept changing while it was edited; try again")
+
+
+async def _delete_logged_values(
+    agg: AggregatorService,
+    type_id: str,
+    old: RecordTypeDef,
+    type_def: RecordTypeDef,
+    renames: Mapping[str, str],
+) -> None:
+    """Take the values of the fields this edit deletes out of the record event log as well,
+    which an automation or a webhook may still have to read; ``old`` is under the new names."""
+
+    def left(data: Mapping[str, Any]) -> dict[str, Any]:
+        stored = _rename_values(data, renames)
+        _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
+        return without_hidden(type_def.fields, stored, removed)
+
+    store, after = agg.cache.records, 0
+    while page := await store.list_event_values_of_type(type_id, after_id=after, limit=_PAGE):
+        after = int(page[-1]["id"])
+        rows = []
+        for row in page:
+            diff = row["diff"]
+            if diff is not None:
+                was, now = (left({k: v[side] for k, v in diff.items()}) for side in (0, 1))
+                diff = {
+                    k: [was.get(k), now.get(k)] for k in {**was, **now} if was.get(k) != now.get(k)
+                }
+            data = None if row["data"] is None else left(row["data"])
+            if (diff, data) != (row["diff"], row["data"]):
+                rows.append({"id": row["id"], "diff": diff, "data": data})
+        await store.update_event_values(rows)
 
 
 @dataclass(frozen=True, slots=True)

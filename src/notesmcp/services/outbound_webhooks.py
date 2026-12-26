@@ -20,7 +20,7 @@ from notesmcp.aggregator.outbound_webhooks import (
 )
 from notesmcp.cache import StoredAttempt, StoredWebhook
 from notesmcp.core.change_log import WEBHOOK_EVENTS, wants_records
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.security.scope import require_person
@@ -181,15 +181,22 @@ async def update_webhook(
     rules = hook.conditions
     if conditions is not None or events is not None:  # new events must be able to meet the rules
         rules = await _checked_rules(agg, rules if conditions is None else conditions, chosen)
-    await agg.cache.update_webhook(
+    saved = await agg.cache.update_webhook(
         webhook_id,
         url=await _checked_url(agg, url) if url is not None else hook.url,
         events=chosen,
         conditions=rules,
         project_id=project,
-        enabled=hook.enabled if enabled is None else enabled,
+        enabled=enabled,
         at=agg.clock(),
+        seen=hook.updated_at,
     )
+    if not saved:
+        # What was not given came from ``hook``: another save since would be undone.
+        now = await _webhook(agg, webhook_id)
+        raise StaleWriteError(
+            resource_id=webhook_id, current_updated_at=now.updated_at, kind="webhook"
+        )
     if enabled and not hook.enabled:
         agg.webhook_enabled()
     return await _view(agg, await _webhook(agg, webhook_id))

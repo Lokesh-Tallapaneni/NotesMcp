@@ -53,3 +53,11 @@ CREATE TABLE IF NOT EXISTS automation_run_records (
     record_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_automation_run_records_record ON automation_run_records (record_id);
+
+-- And which record a webhook delivery is about, for the same reason.
+CREATE TABLE IF NOT EXISTS webhook_attempt_records (
+    attempt_id INTEGER PRIMARY KEY REFERENCES webhook_attempts (id) ON DELETE CASCADE,
+    record_id  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_attempt_records_record
+    ON webhook_attempt_records (record_id);
