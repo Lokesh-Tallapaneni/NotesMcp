@@ -6,6 +6,7 @@
   var NM = window.NM;
   var MODES = { "read-only": "Read only", edit: "Can edit files", ask: "Ask me", full: "Full access" };
   var FULL_HERE_ONLY = "Full access (run any command) can be given only on the server's computer.";
+  var FULL_ELSEWHERE = "Warning: it may run any command on the server's computer, without asking. It can read, change or delete any file there and use saved passwords and keys. Anyone who can sign in to this NotesMCP, from any device, can then tell it to.";
   var MODE_NOTES = {
     "read-only": "It reads files and answers; it changes nothing in the folder.",
     edit: "It may edit files in the working folder, without asking, but not the folder's agent or git settings.",
@@ -94,11 +95,12 @@
         '<label class="s-fae00db"><span>Role (optional)</span><input class="field" name="role" maxlength="120" autocomplete="off" placeholder="Writes and runs tests"><span class="meta">Sent with every message, so it knows its job in a group.</span></label>' +
         '<label class="s-fae00db"><span>Runtime</span><select class="field" name="runtime">' + choices + "</select>" + (missing ? '<span class="meta">' + missing + ".</span>" : "") + "</label>" +
         '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="' + NM.esc(data.workdir_example) + '"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' + folderChips() +
+        (data.full_here ? '<button type="button" class="btn as-browse" data-as-browse aria-expanded="false" aria-controls="as-folders">Browse folders</button><div id="as-folders" class="as-folders" hidden></div>' : "") +
         '<fieldset class="as-field"><legend class="s-22f4c29">What it may do</legend><div class="seg" role="group" aria-label="What it may do">' +
         Object.keys(MODES).map(function (m) { return '<button type="button" data-as-mode="' + m + '" aria-pressed="' + (m === "read-only") + '">' + MODES[m] + "</button>"; }).join("") +
         '</div><p class="meta" data-as-mode-note>' + MODE_NOTES["read-only"] + "</p>" +
         (data.full_here ? "" : '<p class="meta">' + FULL_HERE_ONLY + "</p>") +
-        '<label class="as-full-ok" hidden><input type="checkbox" name="full_ok"> I trust it to run any command on this computer</label></fieldset>' +
+        '<label class="as-full-ok" hidden><input type="checkbox" name="full_ok"> I trust it to run any command on ' + (data.can_manage ? "this" : "the server's") + ' computer</label></fieldset>' +
         '<label class="s-fae00db"><span>Projects it can reach</span><select class="field" name="project"><option value="">Every project</option></select></label>' +
         '<label class="s-fae00db"><span>Model (optional)</span><input class="field" name="model" autocomplete="off" placeholder="The runtime\'s default"></label>' +
         '<p class="due-over" id="as-form-err" role="alert"></p>' +
@@ -122,6 +124,43 @@
         return '<button type="button" class="chip mono" data-as-workdir="' + NM.esc(d) + '" title="' + NM.esc(d) + '">' + NM.esc(NM.agentDirectory ? NM.agentDirectory.shortPath(d) : d) + "</button>";
       }).join("") + "</div>";
     }
+    /* The server computer's folders, one level at a time: a folder opens on a tap, Use this folder picks it. */
+    var opening = 0;
+    function openFolder(path) {
+      var box = document.getElementById("as-folders"), mine = ++opening;
+      return NM.server.agentSessions.folders(path).then(function (d) {
+        if (mine !== opening || !box.isConnected) return;
+        var had = box.contains(document.activeElement);
+        box.innerHTML = folderList(d);
+        if (had) box.querySelector(".as-folder-path").focus();
+      }, function (e) {
+        if (mine !== opening || !box.isConnected) return;
+        // The folder that was open stays, so another can be tried.
+        if (!box.querySelector(".as-folder-path")) box.innerHTML = '<p class="due-over" role="alert"></p>';
+        var line = box.querySelector("[role=alert]");
+        line.textContent = e.message;
+        line.hidden = false;
+      });
+    }
+    function folderList(d) {
+      function open(path, label, cls) { return '<button type="button" class="' + cls + '" data-as-open="' + NM.esc(path) + '">' + label + "</button>"; }
+      return '<div class="as-chips" role="group" aria-label="Start from">' + d.places.map(function (p) { return open(p.path, NM.esc(p.name), "chip"); }).join("") + "</div>" +
+        '<p class="mono as-folder-path" tabindex="-1">' + NM.esc(d.path) + "</p>" +
+        '<div class="as-folder-list" role="group" aria-label="Folders in ' + NM.esc(d.path) + '">' +
+        (d.parent ? open(d.parent, "\u2191 Up one folder", "as-folder") : "") +
+        d.folders.map(function (f) { return open(f.path, NM.esc(f.name), "as-folder"); }).join("") + "</div>" +
+        (d.folders.length ? "" : '<p class="meta">No folders inside this one.</p>') +
+        (d.total > d.folders.length ? '<p class="meta">Only the first ' + d.folders.length + " folders are listed. Type the path to use another.</p>" : "") +
+        '<p class="due-over" role="alert" hidden></p>' +
+        (d.refusal ? '<p class="meta">' + NM.esc(d.refusal) + "</p>" : "") +
+        '<button type="button" class="btn" data-as-use="' + NM.esc(d.path) + '"' + (d.refusal ? " disabled" : "") + ">Use this folder</button>";
+    }
+    function toggleFolders(show) {
+      var box = document.getElementById("as-folders");
+      box.hidden = !show;
+      dialog.querySelector("[data-as-browse]").setAttribute("aria-expanded", String(show));
+      if (show && !box.querySelector(".as-folder-path")) openFolder("");
+    }
     /* Ask me only for a runtime that can put a tool call to you; picking another falls back to Read only. */
     function fitModes() {
       var form = document.getElementById("agent-session-form");
@@ -131,7 +170,7 @@
       form.querySelectorAll("[data-as-mode]").forEach(function (b) {
         var ok = allowed.indexOf(b.getAttribute("data-as-mode")) >= 0;
         b.hidden = !ok;
-        // Full access is given only on the server's computer: elsewhere it shows, switched off.
+        // Full access is given on the server's computer or by a signed-in person: else it shows, switched off.
         b.disabled = b.getAttribute("data-as-mode") === "full" && !data.full_here;
         if (!ok && b.getAttribute("aria-pressed") === "true") form.querySelector('[data-as-mode="read-only"]').click();
       });
@@ -159,6 +198,14 @@
       var btn = e.target.closest("button");
       if (!btn) return;
       if (btn.hasAttribute("data-as-cancel")) { dialog.close(); return; }
+      if (btn.hasAttribute("data-as-browse")) { toggleFolders(document.getElementById("as-folders").hidden); return; }
+      if (btn.hasAttribute("data-as-open")) { openFolder(btn.getAttribute("data-as-open")); return; }
+      if (btn.hasAttribute("data-as-use")) {
+        dialog.querySelector("[name=workdir]").value = btn.getAttribute("data-as-use");
+        toggleFolders(false);
+        dialog.querySelector("[data-as-browse]").focus();
+        return;
+      }
       if (btn.hasAttribute("data-as-workdir")) {
         var box = dialog.querySelector("[name=workdir]");
         box.value = btn.getAttribute("data-as-workdir");
@@ -170,7 +217,7 @@
         var mode = btn.getAttribute("data-as-mode");
         dialog.querySelectorAll("[data-as-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
         var note = dialog.querySelector("[data-as-mode-note]"), full = mode === "full";
-        note.textContent = MODE_NOTES[mode];
+        note.textContent = full && !data.can_manage ? FULL_ELSEWHERE : MODE_NOTES[mode];
         // Full access runs any command: it reads as a warning and needs a tick before Create agent works.
         note.className = full ? "due-over" : "meta";
         var ok = dialog.querySelector(".as-full-ok");

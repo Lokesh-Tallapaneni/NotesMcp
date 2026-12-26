@@ -23,7 +23,14 @@ from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import AdapterError, LocalOnlyError, SignInRequiredError, ValidationError
+from notesmcp.core.errors import (
+    AdapterError,
+    LocalOnlyError,
+    SignedInOnlyError,
+    SignInRequiredError,
+    ValidationError,
+)
+from notesmcp.security.request_context import has_valid_session
 from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.security.trust import request_policy
 from notesmcp.web import state as app_state
@@ -58,6 +65,14 @@ def is_local_caller(request: Request) -> bool:
     return request_policy(request).is_local(request.client, request.headers)
 
 
+async def is_signed_in_page(request: Request) -> bool:
+    """Whether a person signed in to the web pages makes the call, from any device; a call that
+    carries an API key acts as the key, whatever cookie it also sends."""
+    if getattr(request.state, "api_key_prefix", None) is not None:
+        return False
+    return await has_valid_session(request)
+
+
 def require_local(request: Request, action: str) -> None:
     """Refuse a caller on another device; ``action`` completes "You can ..."."""
     if not is_local_caller(request):
@@ -69,6 +84,16 @@ def needs_local(action: str) -> Any:
 
     def check(request: Request) -> None:
         require_local(request, action)
+
+    return Depends(check)
+
+
+def needs_local_or_signed_in(action: str) -> Any:
+    """Route dependency: this computer, or a person signed in to the web pages from any device."""
+
+    async def check(request: Request) -> None:
+        if not is_local_caller(request) and not await is_signed_in_page(request):
+            raise SignedInOnlyError(action)
 
     return Depends(check)
 

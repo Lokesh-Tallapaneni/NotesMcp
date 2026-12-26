@@ -104,9 +104,9 @@ The toast reads "Permissions changed for *name*: *mode*". With Claude Code and H
 
 | | From the server's computer | From another device or the phone |
 |---|---|---|
-| Add an agent with Read only, Can edit files or Ask me | Yes | Yes (not Codex or Hermes Agent) |
-| Add an agent with Full access | Yes, after ticking **I trust it to run any command on this computer** | No: "Full access (run any command) can be given only on the server's computer." |
+| Add an agent with Read only, Can edit files or Ask me | Yes | Yes (Codex or Hermes Agent only when signed in to the web dashboard) |
+| Add an agent with Full access | Yes, after ticking **I trust it to run any command on this computer** | Signed in to the web dashboard: yes, after a warning and ticking **I trust it to run any command on the server's computer**. With an API key, the phone app included: no |
 | Change an agent's mode | Yes | No |
 | Stop an answer, stop or delete an agent | Yes | Yes |
 
-Anything that can raise what an agent may do is kept to the server's computer, while anything that takes power away works from anywhere. See [Security checklist](../deploy/security.md) for exposing the server beyond your computer.
+Changing what an existing agent may do is kept to the server's computer, while anything that takes power away works from anywhere. Because a signed-in person can add a Full access agent from any device, your dashboard password protects the whole computer: use a strong one and turn on sign-in codes. See [Security checklist](../deploy/security.md) for exposing the server beyond your computer.

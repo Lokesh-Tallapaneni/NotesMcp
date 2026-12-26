@@ -109,7 +109,8 @@ Managed agents (the Agents page) can run commands on the computer that runs Note
 Whatever the number of agents:
 
 - adding an agent needs a signed-in browser or a key, not only a call from this computer;
-- giving an agent full access, adding one whose runtime runs commands without asking, and changing an agent work only from this computer;
+- changing an agent works only from this computer;
+- giving an agent full access, adding one whose runtime runs commands without asking, and browsing this computer's folders to pick its working folder also work from another device when you are signed in to the web dashboard, never with an API key. Your dashboard password then protects the whole computer: use a strong one and turn on sign-in codes;
 - deleting an agent works from any device, since it only takes power away.
 
 Deleting the last agent restores the earlier behaviour. See [Agents](../agents/index.md) and [Permissions](../agents/permissions.md).

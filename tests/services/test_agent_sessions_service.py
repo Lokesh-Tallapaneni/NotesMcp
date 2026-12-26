@@ -213,17 +213,17 @@ def test_a_workdir_cannot_hold_the_servers_own_keys_or_data(tmp_path: Path) -> N
     # as is the data directory itself: an agent reads everything under its workdir.
     for bad in (tmp_path, data):
         with pytest.raises(ValidationError) as caught:
-            svc._checked_workdir(str(bad), settings)
+            svc.checked_workdir(str(bad), settings)
         assert caught.value.field == "workdir"
     # A drive root and the home folder are too broad (they hold ~/.ssh, ~/.aws, etc.).
     with pytest.raises(ValidationError):
-        svc._checked_workdir(str(Path(tmp_path.anchor)), settings)
+        svc.checked_workdir(str(Path(tmp_path.anchor)), settings)
     with pytest.raises(ValidationError):
-        svc._checked_workdir(str(Path.home()), settings)
+        svc.checked_workdir(str(Path.home()), settings)
     # A plain project folder beside the data directory is fine.
     proj = tmp_path / "proj"
     proj.mkdir()
-    assert svc._checked_workdir(str(proj), settings) == str(proj.resolve())
+    assert svc.checked_workdir(str(proj), settings) == str(proj.resolve())
 
 
 async def test_duplicate_name_in_any_case_is_a_conflict(env: Env) -> None:

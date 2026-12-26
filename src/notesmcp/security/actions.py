@@ -83,6 +83,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "agent_sessions_list",
         "agent_sessions_restart",
         "agent_sessions_resume_pair",
+        "agent_sessions_folders",
         "agent_sessions_runtimes",
         "agent_sessions_start",
         "agent_sessions_stop",

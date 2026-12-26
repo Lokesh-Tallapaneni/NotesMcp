@@ -1,0 +1,84 @@
+"""Browsing this computer's folders to pick an agent's working folder."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from notesmcp.config import Settings
+from notesmcp.core.errors import ValidationError
+from notesmcp.services import agent_folders
+from notesmcp.services.agent_folders import list_folders
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return Settings(sqlite_path=tmp_path / "server" / "notes.db")
+
+
+def test_it_lists_folders_only_by_name_without_hidden_ones(
+    tmp_path: Path, settings: Settings
+) -> None:
+    for name in ("beta", "Alpha", ".git", "$Recycle"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "secret.txt").write_text("x", encoding="utf-8")
+    found = list_folders(str(tmp_path), settings)
+    assert [f.name for f in found.folders] == ["Alpha", "beta"]
+    assert found.folders[0].path == str(tmp_path.resolve() / "Alpha")
+    assert found.parent == str(tmp_path.resolve().parent)
+    assert found.total == 2
+
+
+def test_it_starts_at_the_home_folder_which_an_agent_may_not_use(settings: Settings) -> None:
+    found = list_folders(None, settings)
+    assert found.path == str(Path.home().resolve())
+    assert found.places[0].name == "Home"
+    assert found.refusal is not None
+
+
+def test_the_top_of_a_drive_has_no_folder_above(tmp_path: Path, settings: Settings) -> None:
+    assert list_folders(tmp_path.anchor, settings).parent is None
+
+
+def test_it_says_which_folders_an_agent_may_use(tmp_path: Path, settings: Settings) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "server").mkdir()
+    assert list_folders(str(tmp_path / "work"), settings).refusal is None
+    assert list_folders(str(tmp_path / "server"), settings).refusal is not None
+
+
+def test_a_long_list_is_cut_and_says_so(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_folders, "MAX_FOLDERS", 2)
+    for name in "abc":
+        (tmp_path / name).mkdir()
+    found = list_folders(str(tmp_path), settings)
+    assert ([f.name for f in found.folders], found.total) == (["a", "b"], 3)
+
+
+@pytest.mark.parametrize(
+    "path", [r"\\host\share", "//host/share", r"\/host\share", "work", "../work", " "]
+)
+def test_a_network_or_relative_path_is_refused(path: str, settings: Settings) -> None:
+    with pytest.raises(ValidationError) as caught:
+        list_folders(path, settings)
+    assert caught.value.field == "path"
+
+
+def test_a_missing_folder_or_a_file_is_refused(tmp_path: Path, settings: Settings) -> None:
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    for name in ("nope", "a.txt"):
+        with pytest.raises(ValidationError, match="cannot open"):
+            list_folders(str(tmp_path / name), settings)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="making a link needs a privilege on Windows")
+def test_a_link_to_the_servers_data_is_still_refused(tmp_path: Path, settings: Settings) -> None:
+    (tmp_path / "server").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "server")
+    found = list_folders(str(tmp_path / "link"), settings)
+    assert found.path == str(tmp_path.resolve() / "server")
+    assert found.refusal is not None

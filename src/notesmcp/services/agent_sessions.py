@@ -27,8 +27,8 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import (
     ConfigError,
     ConflictError,
-    LocalOnlyError,
     NotFoundError,
+    SignedInOnlyError,
     ValidationError,
 )
 from notesmcp.core.ulid import new_ulid
@@ -304,7 +304,8 @@ def _protected_dirs(settings: Settings) -> list[Path]:
     return [d.expanduser().resolve() for d in dirs]
 
 
-def _checked_workdir(workdir: str, settings: Settings) -> str:
+def checked_workdir(workdir: str, settings: Settings) -> str:
+    """The resolved working folder, refused when an agent may not work there."""
     path = Path(workdir.strip()).expanduser()
     if not workdir.strip() or not path.is_absolute():
         raise ValidationError(field="workdir", reason="Give the full path of a folder.")
@@ -372,21 +373,24 @@ async def create_agent(
     role: str | None = None,
     known_actions: frozenset[str],
     local: bool,
+    signed_in: bool = False,
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents); ``local``
     is whether the caller is this computer, the only one shown how to attach to its session.
 
-    Only this computer may add an agent that runs any command: one with full access, or one
-    whose runtime runs commands without asking whatever its mode.
+    Only this computer, or a person signed in to the web pages from any device (``signed_in``),
+    may add an agent that runs any command: one with full access, or one whose runtime runs
+    commands without asking whatever its mode. An API key from another device may not.
     """
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
     mode = _checked_mode(permission_mode, runtime)
-    if not local and mode == "full":
-        raise LocalOnlyError("give an agent full access")
-    if not local and not _asks_before_commands(runtime):
-        raise LocalOnlyError("add an agent that runs commands without asking")
-    folder = _checked_workdir(workdir, agg.settings)
+    trusted = local or signed_in
+    if not trusted and mode == "full":
+        raise SignedInOnlyError("give an agent full access")
+    if not trusted and not _asks_before_commands(runtime):
+        raise SignedInOnlyError("add an agent that runs commands without asking")
+    folder = checked_workdir(workdir, agg.settings)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
@@ -454,7 +458,7 @@ async def update_agent(
         fields["name"] = _checked_name(name)
         await _require_free_name(agg, fields["name"], other_than=agent_id)
     if workdir is not None:
-        fields["workdir"] = _checked_workdir(workdir, agg.settings)
+        fields["workdir"] = checked_workdir(workdir, agg.settings)
     switch = runtime is not None and _checked_runtime(runtime) != row.runtime
     if switch:
         fields.update(runtime=runtime, session_ref=None)

@@ -1,0 +1,108 @@
+"""The folders on this computer a new agent may work in, one level at a time (names only)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import stat
+import string
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from notesmcp.config import Settings
+from notesmcp.core.errors import ValidationError
+from notesmcp.services.agent_sessions import checked_workdir
+
+logger = logging.getLogger(__name__)
+
+MAX_FOLDERS = 500
+
+
+@dataclass(slots=True, frozen=True)
+class Folder:
+    """One folder: its name and its full path."""
+
+    name: str
+    path: str
+
+
+@dataclass(slots=True, frozen=True)
+class FolderListing:
+    """An open folder and the folders in it."""
+
+    path: str
+    parent: str | None
+    folders: list[Folder]
+    # How many folders are in it; past MAX_FOLDERS the rest are not listed (a path can be typed).
+    total: int
+    # Where browsing can start: the home folder and each drive.
+    places: list[Folder]
+    # Why an agent may not work in the open folder, or None when it may.
+    refusal: str | None
+
+
+def list_folders(path: str | None, settings: Settings) -> FolderListing:
+    """The folders in ``path`` (the home folder when not given). Blocking: run it in a thread."""
+    here = _checked_path(path) if path else Path.home().resolve()
+    try:
+        with os.scandir(here) as entries:
+            found = [Folder(e.name, str(here / e.name)) for e in entries if _is_shown(e)]
+    except OSError as e:
+        logger.info("agent_folder_unreadable", extra={"error": type(e).__name__})
+        raise ValidationError(
+            field="path", reason=f"NotesMCP cannot open {here} on this computer."
+        ) from e
+    found.sort(key=lambda f: f.name.casefold())
+    return FolderListing(
+        path=str(here),
+        parent=str(here.parent) if here.parent != here else None,
+        folders=found[:MAX_FOLDERS],
+        total=len(found),
+        places=_places(),
+        refusal=_refusal(here, settings),
+    )
+
+
+def _checked_path(path: str) -> Path:
+    # Opening \\host\share would sign this computer in to a host the caller names.
+    if path.strip().replace("/", "\\").startswith("\\\\"):
+        raise ValidationError(field="path", reason="Network folders cannot be browsed here.")
+    here = Path(path.strip())
+    if not here.is_absolute():
+        raise ValidationError(field="path", reason="Give the full path of a folder.")
+    return here.resolve()
+
+
+def _is_shown(entry: os.DirEntry[str]) -> bool:
+    """A folder that is neither hidden nor the system's; one that cannot be read is left out."""
+    if entry.name.startswith((".", "$")):
+        return False
+    try:
+        if not entry.is_dir():
+            return False
+        if sys.platform == "win32":
+            marks = entry.stat(follow_symlinks=False).st_file_attributes
+            return not marks & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)
+    except OSError:
+        return False
+    return True
+
+
+def _places() -> list[Folder]:
+    home = Folder("Home", str(Path.home().resolve()))
+    if sys.platform == "win32":
+        roots = [f"{letter}:\\" for letter in string.ascii_uppercase]
+        return [home, *(Folder(r[:2], r) for r in roots if os.path.exists(r))]
+    return [home, Folder("/", "/")]
+
+
+def _refusal(here: Path, settings: Settings) -> str | None:
+    try:
+        checked_workdir(str(here), settings)
+    except ValidationError as e:
+        return e.reason
+    return None
+
+
+__all__ = ["MAX_FOLDERS", "Folder", "FolderListing", "list_folders"]

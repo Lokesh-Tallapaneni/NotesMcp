@@ -81,6 +81,24 @@ class AgentRuntimesResponse(PageFields):
     items: list[AgentRuntimeResponse]
 
 
+class AgentFolderResponse(WireModel):
+    name: str
+    path: str
+
+
+class AgentFoldersResponse(WireModel):
+    # The open folder, and the one above it (null at the top of a drive).
+    path: str
+    parent: str | None
+    folders: list[AgentFolderResponse]
+    # How many folders it holds; an answer lists the first 500.
+    total: int
+    # Where browsing can start: the home folder and each drive.
+    places: list[AgentFolderResponse]
+    # Why an agent may not work in the open folder; null when it may.
+    refusal: str | None
+
+
 class AgentSessionsResponse(PageFields):
     items: list[AgentSessionResponse]
     runtimes: list[AgentRuntimeResponse]
@@ -92,7 +110,8 @@ class AgentSessionsResponse(PageFields):
     pair_limit: int
     # A working-folder hint in the server's own path style (the form's placeholder).
     workdir_example: str
-    # Whether the caller may give an agent full access (only on the server's computer).
+    # Whether the caller may give an agent full access and browse folders: on the server's
+    # computer, or signed in to the web pages from any device.
     full_here: bool
     # The folders agents already work in, most recently changed first (New agent offers them).
     workdirs: list[str]
