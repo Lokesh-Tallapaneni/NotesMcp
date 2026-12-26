@@ -53,6 +53,22 @@ def test_everything_notesmcp_made_is_deleted_with_its_folders(
     assert not data.exists() and not config.exists()
 
 
+def test_a_folder_of_the_same_shape_that_is_not_an_agents_stays(
+    folders: tuple[Path, Path], config_toml: None
+) -> None:
+    data, _ = folders
+    theirs = [
+        data / "agents" / "another-tool" / "project" / "opencode" / "data" / "opencode" / "a.db",
+        data / "agents" / _AGENT / "notes" / "opencode" / "mine.txt",
+    ]
+    for path in theirs:
+        path.parent.mkdir(parents=True)
+        path.write_text("mine", encoding="utf-8")
+    delete_data(Settings())
+    assert all(path.read_text(encoding="utf-8") == "mine" for path in theirs)
+    assert not (data / "agents" / _AGENT / f"direct_{_AGENT}").exists()
+
+
 def test_other_files_in_the_same_folders_stay(
     folders: tuple[Path, Path], config_toml: None
 ) -> None:
