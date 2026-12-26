@@ -1,5 +1,6 @@
 // Renders reference/openapi.json with the copy of Redoc served from this site, in the site's fonts
-// and colours, and draws it again when the reader switches between light and dark.
+// and colours. Redoc cannot change its theme or be unmounted, so switching between light and dark
+// loads the page again; the address keeps the operation the reader was on.
 (function () {
   "use strict";
   var mount = document.getElementById("redoc-schema");
@@ -48,40 +49,29 @@
     };
   }
 
-  function render(done) {
-    mount.style.backgroundColor = token("--md-default-bg-color");
-    mount.style.color = token("--md-default-fg-color");
-    window.Redoc.init(
-      mount.getAttribute("data-spec"),
-      {
-        theme: theme(),
-        scrollYOffset: ".md-header",
-        hideDownloadButton: true,
-        hideHostname: true,
-        expandResponses: "200,201",
-        jsonSampleExpandLevel: 2,
-        requiredPropsFirst: true,
-        pathInMiddlePanel: true,
-      },
-      mount,
-      done
-    );
-  }
-
-  render();
+  mount.style.backgroundColor = token("--md-default-bg-color");
+  mount.style.color = token("--md-default-fg-color");
+  window.Redoc.init(
+    mount.getAttribute("data-spec"),
+    {
+      theme: theme(),
+      scrollYOffset: ".md-header",
+      hideDownloadButton: true,
+      hideHostname: true,
+      expandResponses: "200,201",
+      jsonSampleExpandLevel: 2,
+      requiredPropsFirst: true,
+      pathInMiddlePanel: true,
+    },
+    mount
+  );
   var scheme = document.body.getAttribute("data-md-color-scheme");
-  new MutationObserver(function () {
-    var now = document.body.getAttribute("data-md-color-scheme");
-    if (now !== scheme) {
-      scheme = now;
-      // Drawing again starts at the top: return to the operation the reader was on.
-      var place = window.location.hash;
-      render(function () {
-        if (place) {
-          window.location.hash = "";
-          window.location.hash = place;
-        }
-      });
+  var watcher = new MutationObserver(function () {
+    if (document.body.getAttribute("data-md-color-scheme") !== scheme) {
+      watcher.disconnect();
+      // After this event, so the theme has stored the reader's choice.
+      setTimeout(function () { window.location.reload(); }, 0);
     }
-  }).observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
+  });
+  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
 })();

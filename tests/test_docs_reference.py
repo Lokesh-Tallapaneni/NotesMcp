@@ -308,7 +308,24 @@ def test_the_schema_page_keeps_other_sites_out(hook: ModuleType, pages: dict[str
     vendored = HOOK.parents[1] / "assets" / "vendor" / hook._REDOC_SCRIPT
     assert vendored.is_file()
     assert (HOOK.parents[1] / "assets" / "vendor" / "LICENSE-redoc.txt").is_file()
+    # The bundle's first line points to the notices of the libraries inside it.
+    notices = vendored.with_name("redoc.standalone.js.LICENSE.txt")
+    assert notices.name in vendored.read_text("utf-8")[:120] and "React" in notices.read_text(
+        "utf-8"
+    )
     assert f"../../assets/vendor/{hook._REDOC_SCRIPT}" in text
+
+
+def test_the_schema_names_a_server_so_a_key_never_goes_to_the_docs_host(
+    schema: dict[str, object], pages: dict[str, str]
+) -> None:
+    from notesmcp.config import Settings
+
+    port = Settings.model_fields["web_port"].default
+    servers = schema["servers"]
+    assert isinstance(servers, list)
+    assert [s["url"] for s in servers] == [f"http://127.0.0.1:{port}"]
+    assert servers[0]["url"] in pages["reference/rest-api-schema.md"]
 
 
 def test_the_schema_file_is_deterministic(hook: ModuleType, schema: dict[str, object]) -> None:

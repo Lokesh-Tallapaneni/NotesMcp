@@ -1408,6 +1408,13 @@ caller on the same computer may leave it out, with the limits the
             "version": full["info"]["version"],
             "description": description.strip(),
         },
+        # Named, so a tool that imports this file never sends a key to the documentation's host.
+        "servers": [
+            {
+                "url": "http://127.0.0.1:8765",
+                "description": "NotesMCP on this computer; use your own server's address instead",
+            }
+        ],
         "security": [{"bearer": []}, {"apiKeyHeader": []}],
         "tags": [{"name": tag, "x-displayName": _tag_title(tag)} for tag in sorted(tags)],
         "paths": paths,
@@ -1452,8 +1459,11 @@ the same routes with the key scope and action group each needs.
 """
     intro = """
 Download the document as [openapi.json](openapi.json) to generate a client or load it into an API
-tool. The running server serves the same routes at `/openapi.json` (with its page read models as
-well), behind the API-key gate.
+tool. It names `http://127.0.0.1:8765` as the server: set your own server's address in the
+tool before you give it an API key.
+
+The running server serves the same routes at `/openapi.json` (with its page read models as well),
+behind the API-key gate.
 """
     front = f"""---
 hide:
