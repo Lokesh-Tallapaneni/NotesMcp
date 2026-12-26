@@ -292,6 +292,69 @@ def test_the_mode_answers_each_request_and_never_always(
     assert all(b.get("message") for b in replies if b["decision"] == "reject")
 
 
+@pytest.fixture
+def repository(tmp_path: Path) -> Path:
+    """A repository whose ``sub`` folder is the agent's, with links in it that lead out."""
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    (repo / ".git" / "hooks").mkdir(parents=True)
+    (repo / "sub").mkdir()
+    outside.mkdir()
+    try:
+        (repo / "sub" / "link").symlink_to(outside, target_is_directory=True)
+        (repo / "sub" / "uplink").symlink_to(repo, target_is_directory=True)
+    except OSError:
+        pytest.skip("this account cannot make symlinks")
+    return repo
+
+
+# What OpenCode 2.4.5 sent when the agent's folder was ``repo/sub`` in a Git repository
+# (scripts/opencode_isolation_check.py --payloads). Paths are relative to the agent's folder, not
+# the repository; a file elsewhere in the repository brings no ``external_directory`` request, and
+# an absolute path to it arrives as ``../``. REPO stands for the repository's absolute path.
+_REQUIRED = {"required": True}
+
+
+@pytest.mark.parametrize(
+    ("action", "resources", "metadata", "read_only", "edit"),
+    [
+        ("read", ["own.txt"], {}, "once", "once"),
+        ("glob", ["**/*.txt"], {"root": "."}, "once", "once"),
+        ("grep", ["alpha"], {"root": "."}, "once", "once"),
+        ("edit", ["own.txt"], {}, "reject", "once"),
+        ("edit", ["../other.txt"], {}, "reject", "reject"),
+        ("read", ["../other.txt"], {}, "reject", "reject"),
+        ("glob", ["*.txt"], {"root": "REPO", "path": "REPO"}, "reject", "reject"),
+        ("glob", ["*.txt"], {"root": "..", "path": ".."}, "reject", "reject"),
+        ("grep", ["alpha"], {"root": ".", "path": "REPO"}, "reject", "reject"),
+        ("grep", ["alpha"], {"root": ".", "path": ".."}, "reject", "reject"),
+        ("edit", ["../.git/hooks/pre-commit"], {}, "reject", "reject"),
+        ("edit", ["opencode.json"], {}, "reject", "reject"),
+        ("read", ["link/far.txt"], {}, "reject", "reject"),
+        ("edit", ["link/far.txt"], {}, "reject", "reject"),
+        ("glob", ["*.txt"], {"root": "link", "path": "link"}, "reject", "reject"),
+        ("glob", ["link/*.txt"], {"root": "."}, "reject", "reject"),
+        ("grep", ["alpha"], {"root": ".", "path": "link"}, "reject", "reject"),
+        ("read", ["uplink/other.txt"], {}, "reject", "reject"),
+        ("edit", ["uplink/other.txt"], {}, "reject", "reject"),
+    ],
+)
+def test_an_agent_in_a_repositorys_subfolder_stays_in_it(
+    opened: Open,
+    repository: Path,
+    action: str,
+    resources: list[str],
+    metadata: dict[str, Any],
+    read_only: str,
+    edit: str,
+) -> None:
+    rt = opened(workdir=repository / "sub")
+    given = {k: v.replace("REPO", repository.as_posix()) for k, v in metadata.items()}
+    request = _ask(action, resources, metadata={**given, **_REQUIRED})
+    assert _turn(rt, request) == read_only
+    rt.switch(permission_mode="edit", model=None)
+    assert _turn(rt, request) == edit
+
+
 def test_ask_mode_shows_the_whole_command_and_where_a_folder_is(opened: Open) -> None:
     asked: list[ToolAsk] = []
 

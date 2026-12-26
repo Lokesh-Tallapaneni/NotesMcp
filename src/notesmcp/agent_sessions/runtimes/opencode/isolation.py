@@ -5,7 +5,8 @@ agents, plugins, and permissions saved with "always". Any of them can let a comm
 and a policy in an earlier file beats a later one, so none may load. Each conversation therefore
 has its own config and data folders, project files are off, and the only settings are ``CONFIG``.
 Its ``experimental.tool.auto`` policy makes every tool call a question to this server, whatever a
-rule or a saved permission says (checked against OpenCode 2.4.5).
+rule or a saved permission says (checked against OpenCode 2.4.5; run
+``scripts/opencode_isolation_check.py`` after an update).
 """
 
 from __future__ import annotations
