@@ -18,6 +18,10 @@ SPEC = RuntimeSpec(
     program_name="codex",
     program=ProgramSearch(commands=(("codex", ()),)),
     load=load_codex,
+    # Codex runs with approvalPolicy "never" (see runtime.py): it executes commands without
+    # asking this server, so read-only and edit limit only its file writes, not what it runs.
+    # This keeps adding a Codex agent local-only, the same as Hermes.
+    asks_before_commands=False,
 )
 
 __all__ = ["SPEC"]
