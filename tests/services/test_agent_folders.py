@@ -97,13 +97,18 @@ def test_on_windows_a_link_is_never_followed(
     (tmp_path / "work").mkdir()
     share = str(tmp_path / "share")
     # Windows alone lets a link point at another host; stand in for one by name.
-    monkeypatch.setattr(
-        agent_folders, "_may_leave_this_computer", lambda path: os.fspath(path) == share
-    )
+    looked: list[str] = []
+
+    def leaves(path: str | Path | os.DirEntry[str]) -> bool:
+        looked.append(os.fspath(path))
+        return looked[-1] == share
+
+    monkeypatch.setattr(agent_folders, "_may_leave_this_computer", leaves)
     assert [f.name for f in list_folders(str(tmp_path), settings).folders] == ["work"]
     for path in (share, str(Path(share) / "inside")):
         with pytest.raises(ValidationError, match="Links"):
             list_folders(path, settings)
+    assert str(Path(share) / "inside") not in looked, "looking there would follow the link"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="making a link needs a privilege on Windows")

@@ -77,7 +77,8 @@ def _checked_path(path: str) -> Path:
     if _is_network_drive(here.drive):
         raise ValidationError(field="path", reason=_NETWORK_REFUSAL)
     try:
-        if any(_may_leave_this_computer(p) for p in (here, *here.parents)):
+        # From the root down: looking at what is behind a link would already follow it.
+        if any(_may_leave_this_computer(p) for p in (*reversed(here.parents), here)):
             raise ValidationError(field="path", reason="Links to other folders cannot be browsed.")
         return here.resolve()
     except (OSError, RuntimeError, ValueError) as e:  # a link to itself, a NUL in the name
