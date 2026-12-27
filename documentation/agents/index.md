@@ -61,12 +61,12 @@ Open an agent's or a group's card to see its conversations, start a new one with
     | **Name** | What you and other agents call it, for example `Planner`. Up to 64 printable characters, unique among your agents. |
     | **Role (optional)** | One line, up to 120 characters, such as "Writes and runs tests". It is sent with every message, so the agent knows its job in a group. |
     | **Runtime** | Claude Code, Codex or Hermes Agent. A runtime that is not installed on the server's computer is listed as "(not installed)" and cannot be picked. |
-    | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder itself, a drive root, and NotesMCP's configuration or data folder or any folder above them are refused. A project folder inside your home folder is fine. Folders other agents use appear as one-tap chips under the box. |
+    | **Working folder** | The full path of an existing folder on the server's computer. An agent can read everything in it, so your home folder itself, a drive root, and NotesMCP's configuration or data folder or any folder above them are refused. A project folder inside your home folder is fine. **Browse folders** opens the folders on that computer (on this computer, or signed in to the web dashboard from another device): tap a folder to open it, then **Use this folder**. Hidden folders and files are not listed. Folders other agents use appear as one-tap chips under the box. |
     | **What it may do** | **Read only**, **Can edit files**, **Ask me** or **Full access**. See [Permissions and asks](permissions.md). **Ask me** shows only for a runtime that can ask. |
     | **Projects it can reach** | **Every project**, or one project. This fences the agent's key to that project. |
     | **Model (optional)** | A model name for the runtime. Leave it empty for the runtime's default. |
 
-3. If you picked **Full access**, tick **I trust it to run any command on this computer**.
+3. If you picked **Full access**, or a runtime that runs commands without asking in every mode (Codex, Hermes Agent), tick **I trust it to run any command on this computer**.
 4. Select **Create agent**.
 
 NotesMCP creates the agent's key (labelled "Agent session: *name*"), registers the name so other agents can message it, and starts the agent at once. From then on the agent starts with the server.
@@ -75,9 +75,9 @@ NotesMCP creates the agent's key (labelled "Agent session: *name*"), registers t
 
 | Action | From the server's computer | From another device or the phone |
 |---|---|---|
-| Add an agent with Read only, Can edit files or Ask me | Yes | Yes, except a Codex or Hermes Agent agent |
-| Add an agent with Full access | Yes | No |
-| Add a Codex or Hermes Agent agent (they run commands without asking) | Yes | No |
+| Add an agent with Read only, Can edit files or Ask me | Yes | Yes; a Codex or Hermes Agent agent only when signed in to the web dashboard |
+| Add an agent with Full access | Yes | Only when signed in to the web dashboard, after a warning; not with an API key, so not from the phone app |
+| Add a Codex or Hermes Agent agent (they run commands without asking) | Yes | Only when signed in to the web dashboard |
 | Change name, folder, permissions, model, role, runtime or time limits | Yes | No |
 | Start, stop, restart, Stop this answer | Yes | Yes |
 | Delete an agent | Yes | Yes, from the web dashboard (the phone app has no Delete) |
