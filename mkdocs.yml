@@ -13,6 +13,8 @@ validation:
 
 theme:
   name: material
+  # One template: a page may set its own Content-Security-Policy (the REST API schema page does).
+  custom_dir: documentation/_overrides
   language: en
   # The app's own mark (src/notesmcp/web/static/favicon.svg).
   logo: assets/logo.svg
@@ -92,6 +94,7 @@ markdown_extensions:
 
 exclude_docs: |
   _hooks/
+  _overrides/
 
 nav:
   - Home: index.md
@@ -145,6 +148,7 @@ nav:
       - Command line: reference/cli.md
       - MCP tools: reference/mcp-tools.md
       - REST API: reference/rest-api.md
+      - REST API schema: reference/rest-api-schema.md
       - Sources: reference/sources.md
       - Error codes: reference/errors.md
   - Develop:

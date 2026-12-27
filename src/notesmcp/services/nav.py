@@ -84,12 +84,13 @@ async def nav_counts(agg: AggregatorService, sup: Supervisor | None = None) -> N
 
 
 async def pages_in_use(agg: AggregatorService) -> list[str]:
-    """Agents once an AI tool is connected or one runs here; Review also once an agent changed
-    something; Records once a record type exists."""
+    """The pages the menus show: Agents always, since it is where the first one is added; Review
+    once an AI tool is connected, an agent runs here or one changed something; Records once a
+    record type exists."""
     cache = agg.cache
     agents = await cache.has_active_agent_key() or await cache.agents.has_managed_agents()
     in_use = {
-        "agents": agents,
+        "agents": True,
         "records": bool(await cache.records.list_record_type_projects()),
         "review": agents or await cache.has_agent_changes(),
     }
