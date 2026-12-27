@@ -81,14 +81,16 @@ def test_the_scanner_catches_a_prefixed_route(tmp_path: Path) -> None:
 # The path scheme in the ``notesmcp.web.api`` docstring. A new root is a new domain: add it here
 # only when it is a plural noun that owns its routes, not a verb or a second home for an old one.
 API_ROOTS = {
-    "agent-chats", "agent-groups", "agent-rules", "agents", "api-keys", "archive", "attachments",
+    "agent-chats", "agent-groups", "agent-rules", "agent-runs", "agents", "api-keys", "archive",
+    "attachments",
     "automations", "changes", "comments", "events", "export", "health", "items",
     "links", "media", "messages", "projects", "queries", "record-history",
     "record-types", "records", "saved-views", "settings", "sources", "tags", "webhooks",
 }  # fmt: skip
 UI_ROOTS = {
-    "agent-chats", "agent-groups", "agents", "dates", "graph", "items", "map", "nav", "palette",
-    "projects", "record-search", "record-types", "records", "tasks", "today", "tree",
+    "agent-chats", "agent-groups", "agent-runs", "agents", "automations", "dates", "graph",
+    "items", "map", "nav", "palette", "projects", "record-search", "record-types", "records",
+    "tasks", "today", "tree",
 }  # fmt: skip
 # Names from before the verb_noun rule. Each is an MCP tool or a stored key action, so renaming
 # one needs a migration of api_key_limits.actions; they leave as their routes are consolidated.
@@ -169,6 +171,7 @@ def test_the_agents_domain_has_one_root_per_resource(served_paths: list[str]) ->
         "agent-chats",
         "agent-groups",
         "agent-rules",
+        "agent-runs",
     }
     # Managed agents and the agent-to-agent inbox are different resources with different roots.
     assert f"{API_PREFIX}/agents/{{agent_id}}/conversations" in served_paths

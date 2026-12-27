@@ -22,6 +22,7 @@ import app.notesmcp.android.domain.model.AgentsView
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.GroupCard
 import app.notesmcp.android.domain.model.GroupsView
+import app.notesmcp.android.domain.model.RunsView
 import app.notesmcp.android.domain.model.Usage
 import app.notesmcp.android.domain.model.UsageReadings
 import app.notesmcp.android.ui.common.ErrorState
@@ -35,14 +36,15 @@ import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 
-/** Which list the Agents screen shows: the agents this server runs, or the groups of them. */
-enum class DirectoryTab { AGENTS, GROUPS }
+/** Which list the Agents screen shows: the agents this server runs, the groups of them, or what automations ran. */
+enum class DirectoryTab { AGENTS, GROUPS, RUNS }
 
-/** The Agents | Groups lists: what they show, and where a card leads. */
+/** The Agents | Groups | Runs lists: what they show, and where a card leads. */
 internal class DirectoryContent(
     val tab: DirectoryTab,
     val agents: ResourceState<AgentsView>,
     val groups: ResourceState<GroupsView>,
+    val runs: ResourceState<RunsView>,
     /** The latest live reading; it replaces the numbers the lists were read with while it lasts. */
     val readings: UsageReadings?,
     val actions: DirectoryActions
@@ -56,6 +58,7 @@ internal class DirectoryActions(
     val onOpenAgent: (String) -> Unit,
     val onOpenGroup: (String) -> Unit,
     val onRestoreGroup: (GroupCard) -> Unit,
+    val runs: RunListActions,
     val onRetry: () -> Unit
 )
 
@@ -71,6 +74,20 @@ internal fun conversationsLine(total: Int, running: Int): String {
     return if (running > 0) stringResource(R.string.agents_conversations_running, count, running) else count
 }
 
+/** Runs names what waits for you, else this week's runs, as the web does. */
+@Composable
+private fun runsTab(state: ResourceState<RunsView>): TabItem {
+    val view = (state as? ResourceState.Content)?.value
+    val waiting = view?.waiting ?: 0
+    val week = view?.groups?.sumOf { it.runsThisWeek }?.takeIf { it > 0 }
+    return TabItem(
+        DirectoryTab.RUNS.name,
+        stringResource(R.string.agents_tab_runs),
+        if (waiting > 0) waiting else week,
+        if (waiting > 0) stringResource(R.string.agents_runs_waiting_for_you, waiting) else null
+    )
+}
+
 /** The tab strip, each tab named with how many it holds; the search box and that tab's add button sit under it. */
 internal fun LazyListScope.directoryTabs(content: DirectoryContent, search: ChatSearchState?) {
     item(key = "directory-tabs", contentType = "tabs") {
@@ -79,7 +96,8 @@ internal fun LazyListScope.directoryTabs(content: DirectoryContent, search: Chat
         TabStrip(
             tabs = listOf(
                 TabItem(DirectoryTab.AGENTS.name, stringResource(R.string.agents_tab_agents), agents),
-                TabItem(DirectoryTab.GROUPS.name, stringResource(R.string.agents_tab_groups), groups)
+                TabItem(DirectoryTab.GROUPS.name, stringResource(R.string.agents_tab_groups), groups),
+                runsTab(content.runs)
             ),
             selectedKey = content.tab.name,
             onSelect = { content.actions.onTab(DirectoryTab.valueOf(it)) },
@@ -91,17 +109,18 @@ internal fun LazyListScope.directoryTabs(content: DirectoryContent, search: Chat
         ListTools(
             search = search,
             placeholder = stringResource(
-                if (tab == DirectoryTab.GROUPS) R.string.agents_search_groups else R.string.agents_search_agents
-            ),
-            add = stringResource(
-                if (tab ==
-                    DirectoryTab.GROUPS
-                ) {
-                    R.string.agents_group_new
-                } else {
-                    R.string.agents_add_agent
+                when (tab) {
+                    DirectoryTab.AGENTS -> R.string.agents_search_agents
+                    DirectoryTab.GROUPS -> R.string.agents_search_groups
+                    DirectoryTab.RUNS -> R.string.agents_search_runs
                 }
             ),
+            // A run is added by its automation, never here.
+            add = when (tab) {
+                DirectoryTab.AGENTS -> stringResource(R.string.agents_add_agent)
+                DirectoryTab.GROUPS -> stringResource(R.string.agents_group_new)
+                DirectoryTab.RUNS -> null
+            },
             onAdd = { content.actions.onAdd(tab) }
         )
     }
@@ -110,8 +129,10 @@ internal fun LazyListScope.directoryTabs(content: DirectoryContent, search: Chat
 /** The search box and, beside it, the one add button of what the list shows. */
 @Composable
 internal fun ListTools(search: ChatSearchState?, placeholder: String, add: String?, onAdd: () -> Unit) {
+    // The button brings its own padding; a search box alone ends where the rows do.
+    val end = if (add == null) Spacing.lg else Spacing.sm
     Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs),
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = end, top = Spacing.xs, bottom = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -125,47 +146,49 @@ internal fun LazyListScope.directory(content: DirectoryContent, folds: ChatFolds
     when (content.tab) {
         DirectoryTab.AGENTS -> agentCards(content, folds, actions)
         DirectoryTab.GROUPS -> groupCards(content, folds, actions)
+        DirectoryTab.RUNS -> runList(content.runs, content.actions.runs, content.actions.onRetry)
     }
 }
 
-/** While searching: the agents or groups of the tab whose names match [query], under a count. */
-internal fun LazyListScope.directoryMatches(content: DirectoryContent, query: String): Int {
+/** While searching: the agents, groups or runs of the tab whose names match [query], under a count. */
+internal fun LazyListScope.directoryMatches(content: DirectoryContent, query: String): Int = when (content.tab) {
+    DirectoryTab.AGENTS -> agentMatches(content, query)
+    DirectoryTab.GROUPS -> groupMatches(content, query)
+    DirectoryTab.RUNS -> (content.runs as? ResourceState.Content)?.value
+        ?.let { runMatches(it, query, content.actions.runs) } ?: 0
+}
+
+private fun LazyListScope.agentMatches(content: DirectoryContent, query: String): Int {
     val readings = content.readings
-    return when (content.tab) {
-        DirectoryTab.AGENTS -> {
-            val view = (content.agents as? ResourceState.Content)?.value ?: return 0
-            val found = view.agents.filter { nameMatches(query, it.agent.name, it.agent.role, it.runtimeLabel) }
-            if (found.isNotEmpty()) {
-                item(key = "match-agents") { MatchLabel(stringResource(R.string.agents_tab_agents), found.size) }
-            }
-            items(found.size, key = { "match-agent:${found[it].agent.prefix}" }, contentType = { "agent" }) {
-                val card = found[it]
-                val usage = if (readings != null) card.agent.agentId?.let(readings.byAgent::get) else card.usage
-                AgentCardRow(
-                    card,
-                    usage,
-                    onOpen = card.agent.agentId?.let { id ->
-                        { content.actions.onOpenAgent(id) }
-                    }
-                )
-            }
-            found.size
-        }
-        DirectoryTab.GROUPS -> {
-            val view = (content.groups as? ResourceState.Content)?.value ?: return 0
-            val found = view.groups.filter { g ->
-                nameMatches(query, g.name) ||
-                    g.members.any { nameMatches(query, it.name) }
-            }
-            if (found.isNotEmpty()) {
-                item(key = "match-groups") { MatchLabel(stringResource(R.string.agents_tab_groups), found.size) }
-            }
-            items(found.size, key = { "match-group:${found[it].id}" }, contentType = { "group" }) {
-                GroupCardRow(found[it]) { content.actions.onOpenGroup(found[it].id) }
-            }
-            found.size
-        }
+    val view = (content.agents as? ResourceState.Content)?.value ?: return 0
+    val found = view.agents.filter { nameMatches(query, it.agent.name, it.agent.role, it.runtimeLabel) }
+    if (found.isNotEmpty()) {
+        item(key = "match-agents") { MatchLabel(stringResource(R.string.agents_tab_agents), found.size) }
     }
+    items(found.size, key = { "match-agent:${found[it].agent.prefix}" }, contentType = { "agent" }) {
+        val card = found[it]
+        val usage = if (readings != null) card.agent.agentId?.let(readings.byAgent::get) else card.usage
+        AgentCardRow(
+            card,
+            usage,
+            onOpen = card.agent.agentId?.let { id -> { content.actions.onOpenAgent(id) } }
+        )
+    }
+    return found.size
+}
+
+private fun LazyListScope.groupMatches(content: DirectoryContent, query: String): Int {
+    val view = (content.groups as? ResourceState.Content)?.value ?: return 0
+    val found = view.groups.filter { g ->
+        nameMatches(query, g.name) || g.members.any { nameMatches(query, it.name) }
+    }
+    if (found.isNotEmpty()) {
+        item(key = "match-groups") { MatchLabel(stringResource(R.string.agents_tab_groups), found.size) }
+    }
+    items(found.size, key = { "match-group:${found[it].id}" }, contentType = { "group" }) {
+        GroupCardRow(found[it]) { content.actions.onOpenGroup(found[it].id) }
+    }
+    return found.size
 }
 
 private fun LazyListScope.agentCards(content: DirectoryContent, folds: ChatFolds, actions: ChatListActions) {

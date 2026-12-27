@@ -23,7 +23,9 @@ internal object BackStack {
     /** Opens [route] on top; beside the list (two panes) another item replaces the open one instead of stacking. */
     fun push(stack: List<DetailRoute>, route: DetailRoute, twoPane: Boolean): List<DetailRoute> {
         val replace = twoPane && route is DetailRoute.Item && stack.all { it is DetailRoute.Item }
-        return if (replace) listOf(route) else stack + route
+        // A run that started is its chat: the chat takes the run's place, so Back leaves both.
+        val started = route is DetailRoute.AgentChat && stack.lastOrNull() is DetailRoute.AgentRun
+        return if (replace) listOf(route) else (if (started) stack.dropLast(1) else stack) + route
     }
 
     fun pop(stack: List<DetailRoute>): List<DetailRoute> = stack.dropLast(1)
@@ -68,6 +70,12 @@ sealed interface DetailRoute {
     /** One agent's conversations ([group] false) or one group's, opened from its card on the Agents screen. */
     data class Conversations(val id: String, val group: Boolean) : DetailRoute
 
+    /** One run of an automation that has not started: what it will tell its agent, with Run and Skip. */
+    data class AgentRun(val id: String) : DetailRoute
+
+    /** What one automation that asks an agent did. */
+    data class Automation(val id: String) : DetailRoute
+
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
@@ -88,6 +96,8 @@ sealed interface DetailRoute {
         AgentAdmin -> "agentadmin"
         is AgentChat -> postId?.let { listOf("agentchatpost", it, id).joinToString(FIELD) } ?: "agentchat:$id"
         is Conversations -> (if (group) "groupconversations:" else "agentconversations:") + id
+        is AgentRun -> "agentrun:$id"
+        is Automation -> "automation:$id"
         is Record -> "record:$id"
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
@@ -106,6 +116,8 @@ sealed interface DetailRoute {
             text.startsWith("agentchatpost$FIELD") -> text.split(FIELD, limit = 3).let { AgentChat(it[2], it[1]) }
             text.startsWith("agentconversations:") -> Conversations(text.removePrefix("agentconversations:"), false)
             text.startsWith("groupconversations:") -> Conversations(text.removePrefix("groupconversations:"), true)
+            text.startsWith("agentrun:") -> AgentRun(text.removePrefix("agentrun:"))
+            text.startsWith("automation:") -> Automation(text.removePrefix("automation:"))
             text.startsWith("record:") -> Record(text.removePrefix("record:"))
             text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
             text.startsWith("recordform$FIELD") -> recordFormOf(text)

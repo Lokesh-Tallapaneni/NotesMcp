@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.agent_chats import AutomationAgentRunResponse
 from notesmcp.web.schemas.common import PageFields
 
 
@@ -41,6 +42,13 @@ class AutomationPresetResponse(WireModel):
     hint: str
 
 
+class AutomationAgentNameResponse(WireModel):
+    id: str
+    name: str
+    # What it may do without asking: its permission mode.
+    permission_mode: str
+
+
 class AutomationCatalogResponse(WireModel):
     triggers: list[AutomationTriggerResponse]
     # The parts of `conditions`, each with what it holds.
@@ -53,9 +61,26 @@ class AutomationCatalogResponse(WireModel):
     record_types: list[dict[str, Any]]
     # The channels a message can go to (a person sets them up; an agent picks one by id).
     channels: list[AutomationChannelNameResponse]
+    # The agents an automation can ask.
+    agents: list[AutomationAgentNameResponse]
     presets: list[AutomationPresetResponse]
     # Jinja filters beyond the standard ones, with what each does.
     filters: dict[str, str]
+
+
+class AutomationAgentActionResponse(WireModel):
+    agent_id: str
+    name: str
+    # "ask" (each run waits for your Run or Skip) or "auto".
+    start: str
+    # "new" conversation for each run, or "one" that goes on.
+    chat: str
+    per_hour: int
+    # Null once the agent was deleted.
+    permission_mode: str | None
+    # Runs that wait for you, and runs started in the last 7 days.
+    waiting: int
+    runs_this_week: int
 
 
 class AutomationResponse(WireModel):
@@ -64,16 +89,21 @@ class AutomationResponse(WireModel):
     enabled: bool
     events: list[str]
     conditions: dict[str, Any]
+    # The message to send, or the prompt for the agent.
     message: str
-    channel_id: str
-    channel_name: str
+    # Where the message goes; null when it asks an agent.
+    channel_id: str | None
+    channel_name: str | None
     per_minute: int
     # "you", or "agent:<name>" for a draft an agent wrote.
     created_by: str
     updated_by: str
     updated_at: str
-    # Why it went off on its own (a condition that cannot be checked); None otherwise.
+    # Why it went off on its own (a condition that cannot be checked, its agent was
+    # deleted); None otherwise.
     disabled_reason: str | None
+    # The agent it asks; null when it sends a message.
+    agent: AutomationAgentActionResponse | None
 
 
 class AutomationsResponse(PageFields):
@@ -90,6 +120,11 @@ class AutomationRequestResponse(WireModel):
     body: str
 
 
+class AutomationSubjectResponse(WireModel):
+    title: str
+    about: str
+
+
 class AutomationRenderedResponse(WireModel):
     event: str
     at: str
@@ -99,6 +134,8 @@ class AutomationRenderedResponse(WireModel):
     # Why this event could not be rendered (field: reason); null when it rendered.
     error: str | None
     record_id: str | None
+    # What an agent gets beside the prompt, as information only; null for a message.
+    subject: AutomationSubjectResponse | None
 
 
 class AutomationTryResponse(WireModel):
@@ -111,7 +148,10 @@ class AutomationTryResponse(WireModel):
     changes_read: int | None = None
     capped: bool | None = None
     matched: int | None = None
+    # By date, the quiet days too; today is the last.
     per_day: dict[str, int] | None = None
+    # The most in one hour when it asks an agent, in one minute when it sends a message.
+    busiest: int | None = None
     samples: list[AutomationRenderedResponse] | None = None
     # Items are shown as they are now, not as they were then.
     note: str | None = None
@@ -177,6 +217,64 @@ class AutomationRunResponse(WireModel):
 
 class AutomationRunsResponse(PageFields):
     items: list[AutomationRunResponse]
+
+
+class AutomationOngoingChatResponse(WireModel):
+    chat_id: str
+    runs: int
+    status: str
+    status_text: str
+    asking: str | None
+    at: str
+
+
+class AutomationRunGroupResponse(WireModel):
+    automation_id: str
+    name: str
+    enabled: bool
+    waiting: int
+    runs_this_week: int
+    # The one conversation of an automation that keeps one, holding the runs that started.
+    ongoing: AutomationOngoingChatResponse | None
+    runs: list[AutomationAgentRunResponse]
+    # Ended runs past the listed ones; ask with automation_id for them.
+    more: int
+
+
+class AutomationRunsViewResponse(WireModel):
+    groups: list[AutomationRunGroupResponse]
+    waiting: int
+
+
+class AutomationDayResponse(WireModel):
+    date: str
+    ran: int
+    skipped: int
+
+
+class AutomationDidResponse(WireModel):
+    label: str
+    count: int
+
+
+class AutomationOverviewResponse(WireModel):
+    automation_id: str
+    name: str
+    enabled: bool
+    agent_name: str
+    start: str | None
+    waiting: int
+    ran: int
+    skipped: int
+    # Median seconds from start to end; null before a run ended.
+    usual_seconds: int | None
+    # One entry per day, oldest first.
+    days: list[AutomationDayResponse]
+    # What its runs changed, the most frequent first.
+    did: list[AutomationDidResponse]
+    changes: int
+    # The run that waits longest, else the newest; null when there is none.
+    open_run: AutomationAgentRunResponse | None
 
 
 class AutomationDescribeResponse(WireModel):

@@ -36,7 +36,9 @@ data class AgentChatDto(
     val unread: Boolean = false,
     @SerialName("unread_answer") val unreadAnswer: AgentUnreadAnswerDto? = null,
     /** A tool call here waits for your Allow or Deny. */
-    val asking: AgentChatAskingDto? = null
+    val asking: AgentChatAskingDto? = null,
+    /** Set on the conversation of a run. */
+    val automation: AgentChatAutomationDto?
 )
 
 @Serializable
@@ -98,7 +100,9 @@ data class AgentChatPostDto(
     @SerialName("after_restart") val afterRestart: Boolean = false,
     val stopped: Boolean = false,
     @SerialName("took_s") val tookS: Long? = null,
-    @SerialName("hop_limit") val hopLimit: Boolean = false
+    @SerialName("hop_limit") val hopLimit: Boolean = false,
+    /** This post is what a run told its agent. */
+    val run: AgentRunPageDto?
 )
 
 @Serializable

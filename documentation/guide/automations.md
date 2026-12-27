@@ -1,6 +1,6 @@
 # Automations
 
-An automation sends a message you write when something happens in NotesMCP, for example "when a task in Work is completed, send me its title and link on Telegram". This page shows how to set up a channel, write an automation and its message, try it on past events, turn it on, and what happens when delivery fails.
+When something happens in NotesMCP, an automation sends a message you write or asks one of your agents to do something. For example: "when a task in Work is completed, send me its title and link on Telegram", or "when a bug is created, ask Triage bot to look for duplicates". This page shows how to set up a channel, write an automation, try it on past events, turn it on, and what happens afterwards.
 
 !!! info "Automations or webhooks?"
     An automation sends a **sentence to a person** through a chat or notification service. An [outbound webhook](webhooks.md) sends this server's **raw change events** to another program. Use whichever fits; they work independently.
@@ -11,7 +11,9 @@ flowchart LR
     W -- no --> X[Nothing sent]
     W -- yes --> O{Only if: do the conditions hold?}
     O -- no --> X
-    O -- yes --> M[Render the message]
+    O -- yes --> T{Then}
+    T -- ask an agent --> G[A run on the Agents page]
+    T -- send a message --> M[Render the message]
     M --> R{Over the per-minute limit?}
     R -- no --> S[Send through the channel]
     R -- yes --> F["Fold into one …and N more message"]
@@ -26,7 +28,7 @@ flowchart LR
 
 ## Step 1: add a channel
 
-A channel is where messages go. It holds the request NotesMCP sends (address, headers, body) and any secrets it needs.
+Skip this step if the automation only asks an agent. A channel is where messages go. It holds the request NotesMCP sends (address, headers, body) and any secrets it needs.
 
 1. In **Settings › Automations**, press **Add a channel** (shown while you have none) or, once you have one, **Add channel** under **Channels**.
 2. Pick the **Kind**. Each kind fills in a ready request:
@@ -63,7 +65,7 @@ Deleting a channel also deletes its secrets and every automation that sends thro
 
 ## Step 2: write an automation
 
-1. At the top of **Settings › Automations**, press **New automation**. It appears once you have a channel. You can have up to 50 automations.
+1. At the top of **Settings › Automations**, press **New automation**. It appears once you have a channel or an agent. You can have up to 50 automations.
 2. **Name** it (up to 80 characters).
 3. Under **When**, tick one or more events:
 
@@ -87,9 +89,13 @@ Deleting a channel also deletes its secrets and every automation that sends thro
     An edit of a record **type** (a renamed field, a new default) is not a change to its records.
 
 4. Under **Only if**, press **Add a rule** to narrow it down (optional; see [Conditions](#conditions)).
-5. Under **Then send**, pick the channel under **Through** and write the **Message** (see [Write the message](#write-the-message)). **Fields you can use** lists every field the chosen events offer.
-6. Set **At most per minute** (1 to 120, default 20). More than that in one minute is folded into one message.
-7. Press **Preview** and **Last 7 days** to try it (see [Step 3](#step-3-try-it-on-real-events)).
+5. Under **Then**, choose what it does:
+    - **Send a message**: pick the channel under **Through** and write the **Message** (see [Write the message](#write-the-message)). Set **At most per minute** (1 to 120, default 20); more than that is folded into one message.
+    - **Ask an agent**: pick the **Agent** and write the **Prompt** (see [Ask an agent](#ask-an-agent)).
+
+    **Fields you can use** lists every field the chosen events offer, for both.
+6. Look at the graph: how often these rules matched on each of the last 7 days.
+7. Press **Preview** to see the text for a real event (see [Step 3](#step-3-try-it-on-real-events)).
 8. Press **Save, off**. A new automation is always saved off.
 
 ## Conditions
@@ -239,12 +245,43 @@ Templates run in a sandbox with limits, so a template cannot hold up the server:
 | Time to render one message | 2 seconds |
 | Condition expression | 500 characters |
 
+## Ask an agent
+
+The agent is one you set up on the **Agents** page. It gets your prompt, filled in like a message, and the item or record that started it, marked as information and not as instructions.
+
+| Setting | Choices |
+|---|---|
+| **Start** | **Ask me first** (the default): each run waits for you. **Automatic**: it starts at once |
+| **Chat** | **New for each run** (the default), or **One ongoing chat**, where the agent keeps what it learned in earlier runs |
+| **At most per hour** | 1 to 60, default 10. The rest wait their turn; none is dropped |
+
+!!! warning "An agent with full access that starts by itself"
+    It can change anything on this computer without asking you, and text in an item, such as a GitHub issue somebody else wrote, could mislead it. The form says so. Use **Ask me first**, or an agent with fewer rights.
+
+### Answer a run
+
+A run that waits shows under **Agents › Runs**, on the web and in the Android app, with a badge. Open it to read exactly what the agent will be told, then press **Run** or **Skip**. A run nobody answers within 24 hours is skipped.
+
+Once it starts, a run is a normal conversation: watch the steps, stop it, or write back. Under its answer, **See its changes in Review** leads to what it changed, where you can undo it.
+
+### See what an automation did
+
+Press the automation's name in **Runs**: how many runs there were, how long they usually take, the runs of each of the last 14 days and what they changed.
+
+### Limits to know
+
+- What a run changes never starts another run, of this automation or any other. Changes are matched by agent and time, so work the same agent does in another conversation during a run counts as the run's too. A change that reaches this server later through a source's sync, or that another agent makes on its behalf, is not recognised; the hourly limit bounds it.
+- One item has one run at a time; the next waits.
+- A field you place in the prompt itself reads to the agent as your own words. Prefer the item it gets anyway over `{{ item.body }}` in the prompt.
+- If its agent is deleted, the automation turns off and says why.
+- Runs need this server to be the one that runs your agents. While an agent is stopped, its runs wait.
+
 ## Step 3: try it on real events
 
-Neither of these sends anything:
+Neither of these sends anything or starts an agent:
 
-- **Preview** renders the message for your newest matching event of the last week, or for a sample event when none matched ("No matching event this week; a sample:").
-- **Last 7 days** shows how many messages the automation would have sent over the last 7 days, per day, with the newest of them. An agent can backtest up to 30 days, and 5,000 changes to items and as many to records.
+- **Preview** renders the message, or the prompt and the item the agent would get, for your newest matching event of the last week, or for a sample event when none matched ("No matching event this week; a sample:").
+- **The graph in the form** shows how many messages or runs these rules would have caused on each of the last 7 days, and the most in one minute or hour. It follows the rules as you change them. An agent can backtest up to 30 days, and 5,000 changes to items and as many to records.
 
 Both show items and records as they are now, not as they were when the event happened, and a deleted record as "(a deleted record)" without its values, though the message really sent for it has them. Its values are erased once every automation and webhook that asked for them has read them. Your admin access also sees the channel's full request, with secrets shown as `{{ secrets.name }}`.
 
@@ -254,7 +291,7 @@ Press **Turn on** on the automation. From then on it sends what happens; it neve
 
 If an agent changed a draft after you opened it, turning it on is refused (`409`), so what goes live is always what you read. Reload and check it again.
 
-**Turn off** stops it. **History** shows its last 50 runs and their results (**Delivered**, **Will retry**, **Gave up**).
+**Turn off** stops it. For an automation that sends messages, **History** shows its last 50 sends and their results (**Delivered**, **Will retry**, **Gave up**).
 
 ## Delivery and failures
 
@@ -282,4 +319,4 @@ What an agent saves is always a draft:
 - It cannot see or change channels or secrets; it picks a channel by name.
 - Its previews show the message, not the channel's request.
 
-A draft by an agent reads "Draft by *name* · turn it on to start". Check it with **Preview** and **Last 7 days**, then turn it on yourself.
+A draft by an agent reads "Draft by *name* · turn it on to start". Check it with **Preview** and the graph, then turn it on yourself. An agent can draft an automation that asks an agent, but only you can turn it on and press **Run** or **Skip**.

@@ -60,13 +60,17 @@ import app.notesmcp.android.ui.feature.lists.AgentChatRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatsInput
 import app.notesmcp.android.ui.feature.lists.AgentConversationsRoute
 import app.notesmcp.android.ui.feature.lists.AgentKeysRoute
+import app.notesmcp.android.ui.feature.lists.AgentRunRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
+import app.notesmcp.android.ui.feature.lists.AutomationRoute
 import app.notesmcp.android.ui.feature.lists.ChatSearchInput
 import app.notesmcp.android.ui.feature.lists.ConversationsInput
 import app.notesmcp.android.ui.feature.lists.DirectoryInput
 import app.notesmcp.android.ui.feature.lists.GroupConversationsRoute
 import app.notesmcp.android.ui.feature.lists.NewAgentInput
+import app.notesmcp.android.ui.feature.lists.RunLinks
+import app.notesmcp.android.ui.feature.lists.RunListActions
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
 import app.notesmcp.android.ui.feature.lists.TagsRoute
 import app.notesmcp.android.ui.feature.map.MapClusterRoute
@@ -158,8 +162,29 @@ internal fun DetailScreen(
             catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
             onBack = onBack,
             onAdded = onAdded,
+            links = runLinks(onOpen, onJump),
             focusPost = route.postId,
             exportChat = container::exportChat
+        )
+        is DetailRoute.AgentRun -> AgentRunRoute(
+            viewModel = resourceModel("agent-run:${route.id}", scope, container, container.agentRuns.run(route.id)),
+            catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
+            changes = container.live.chatChanges(),
+            links = runLinks(onOpen, onJump),
+            onOpenChat = { onOpen(DetailRoute.AgentChat(it)) },
+            onBack = onBack
+        )
+        is DetailRoute.Automation -> AutomationRoute(
+            viewModel = resourceModel(
+                "automation:${route.id}",
+                scope,
+                container,
+                container.agentRuns.overview(route.id)
+            ),
+            changes = container.live.chatChanges(),
+            runs = runActions(container, onOpen),
+            links = runLinks(onOpen, onJump),
+            onBack = onBack
         )
         is DetailRoute.Conversations -> {
             val input = ConversationsInput(
@@ -521,7 +546,9 @@ internal fun TopLevelScreen(
                     groups = resourceModel("groups-view", scope, container, container.agentSessions.groupsView()),
                     usage = container.live.usage(),
                     onOpenAgent = { onOpen(DetailRoute.Conversations(it, group = false)) },
-                    onOpenGroup = { onOpen(DetailRoute.Conversations(it, group = true)) }
+                    onOpenGroup = { onOpen(DetailRoute.Conversations(it, group = true)) },
+                    runs = resourceModel("agent-runs", scope, container, container.agentRuns.runs()),
+                    runActions = runActions(container, onOpen)
                 ),
                 search = ChatSearchInput(container.agentSessions::searchChats) { chat, post ->
                     onOpen(DetailRoute.AgentChat(chat, post))
@@ -544,6 +571,20 @@ internal fun TopLevelScreen(
         )
     }
 }
+
+/** Where a run and its conversation lead. */
+private fun runLinks(onOpen: (DetailRoute) -> Unit, onJump: (JumpTarget) -> Unit) = RunLinks(
+    onItem = { onOpen(DetailRoute.Item(it)) },
+    onAutomation = { onOpen(DetailRoute.Automation(it)) },
+    onReview = { onJump(JumpTarget.Screen("/review")) }
+)
+
+private fun runActions(container: AccountContainer, onOpen: (DetailRoute) -> Unit) = RunListActions(
+    onOpenChat = { onOpen(DetailRoute.AgentChat(it)) },
+    onOpenRun = { onOpen(DetailRoute.AgentRun(it)) },
+    onOpenAutomation = { onOpen(DetailRoute.Automation(it)) },
+    onEarlier = container.agentRuns::showEarlier
+)
 
 @Composable
 private fun <D> resourceModel(

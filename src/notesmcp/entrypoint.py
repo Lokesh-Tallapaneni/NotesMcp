@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import functools
 import logging
 import os
 import signal
@@ -453,6 +454,7 @@ async def serve_web(
 async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) -> Any:
     """Run the managed agents (web mode only); they reach this server's /mcp on loopback."""
     from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.services.automation_agent_runs import run_loop
     from notesmcp.storage.agent_ids import database_mark
     from notesmcp.web.state import wake_registry
 
@@ -468,6 +470,7 @@ async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) ->
     )
     app.state.agent_supervisor = supervisor
     await supervisor.start()
+    supervisor.also_run(functools.partial(run_loop, service, wake, supervisor))
     return supervisor
 
 

@@ -73,6 +73,12 @@ sealed interface CatalogAction {
     /** Admin only: start, stop or restart an agent NotesMCP runs; [name] is for the toast. */
     data class RunAgent(val id: String, val name: String, val action: AgentMainAction) : CatalogAction
 
+    /** Admin only: let a run of an automation start; [title] is for the toast. */
+    data class StartRun(val runId: String, val title: String) : CatalogAction
+
+    /** Admin only: don't run it. */
+    data class SkipRun(val runId: String, val title: String) : CatalogAction
+
     /** Admin only: archive a chat with agents; [title] is for the toast, whose Undo restores it. */
     data class ArchiveChat(val chatId: String, val title: String) : CatalogAction
 

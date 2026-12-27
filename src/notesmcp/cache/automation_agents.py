@@ -1,0 +1,321 @@
+"""Automations that ask an agent: their runs and conversations, as ``cache.automation_agents``.
+
+A run is one matching event for one agent. It waits for the person (``waiting``) or for its turn
+(``queued``), is ``working`` once its prompt is posted in a conversation, and ends ``done``,
+``skipped`` or ``failed``. Every step is one statement that names the state it leaves, so two
+passes never start or answer a run twice. The rules live in ``services.automation_agent_runs``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Sequence
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Final
+
+from notesmcp.cache._automation_agent_steps import UNSTARTED
+from notesmcp.cache._automation_rows import NewAgentRun, RunWindow, StoredAgentRun
+from notesmcp.cache._automation_rows import agent_run_row as _run
+from notesmcp.cache._host import CacheRepository
+from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_events import LINKED_RECORD
+
+if TYPE_CHECKING:
+    from notesmcp.storage.contract import Database
+
+# Ended runs are kept this long, up to this many per automation.
+_ENDED_KEPT: Final = timedelta(days=90)
+_ENDED_KEPT_MAX: Final[int] = 500
+_ENDED: Final[str] = "status IN ('done', 'skipped', 'failed')"
+# A run about a record deleted for good keeps none of its values once nothing needs them.
+_ERASE_ENDED: Final[str] = (
+    "UPDATE automation_agent_runs SET title = '(a deleted record)', prompt = '', about = '' "
+    f"WHERE record_id IS NOT NULL AND {_ENDED} "
+    "AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id = automation_agent_runs.record_id)"
+)
+
+
+class AutomationAgentStore(CacheRepository):
+    """Every query over agent runs; reached as ``cache.automation_agents``."""
+
+    def __init__(self, *, database: Database) -> None:
+        super().__init__(database=database)
+
+    @writes
+    async def add_agent_runs(self, runs: Sequence[NewAgentRun], *, at: datetime) -> None:
+        await self._db.executemany(
+            "INSERT INTO automation_agent_runs (id, automation_id, agent_id, agent_name, "
+            "agent_prefix, event, item_id, record_id, title, prompt, about, status, reason, "
+            "queued_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+            f"CASE WHEN ? = '' THEN NULL ELSE {LINKED_RECORD} END, ?, ?, ?, ?, ?, ?, ?)",
+            [(r.id, r.automation_id, r.agent_id, r.agent_name, r.agent_prefix, r.event, r.item_id,
+              r.record_id or "", r.record_id or "", r.record_id or "", r.record_id or "",
+              r.title, r.prompt, r.about, r.status, r.reason, at.isoformat(),
+              at.isoformat() if r.status == "failed" else None) for r in runs],
+        )  # fmt: skip
+
+    async def get_agent_run(self, run_id: str) -> StoredAgentRun | None:
+        async with self._db.query(
+            "SELECT * FROM automation_agent_runs WHERE id = ?", (run_id,)
+        ) as cur:
+            return _run(row) if (row := await cur.fetchone()) is not None else None
+
+    async def list_open_agent_runs(self, status: str, *, limit: int) -> list[StoredAgentRun]:
+        """The ``waiting``, ``queued`` or ``working`` runs, oldest first."""
+        async with self._db.query(
+            "SELECT * FROM automation_agent_runs WHERE status = ? ORDER BY id LIMIT ?",
+            (status, limit),
+        ) as cur:
+            return [_run(r) async for r in cur]
+
+    async def count_unstarted(self, automation_id: str) -> int:
+        row = await self._db.fetch_one(
+            f"SELECT COUNT(*) FROM automation_agent_runs WHERE automation_id = ? AND {UNSTARTED}",
+            (automation_id,),
+        )
+        return int(row[0]) if row else 0
+
+    async def count_waiting_runs(self) -> int:
+        """Runs that wait for the person's Run or Skip, across automations."""
+        row = await self._db.fetch_one(
+            "SELECT COUNT(*) FROM automation_agent_runs WHERE status = 'waiting'"
+        )
+        return int(row[0]) if row else 0
+
+    async def has_open_agent_runs(self) -> bool:
+        row = await self._db.fetch_one(
+            "SELECT 1 FROM automation_agent_runs "
+            "WHERE status IN ('waiting', 'queued', 'working') LIMIT 1"
+        )
+        return row is not None
+
+    async def count_runs_by_automation(self, since: datetime) -> dict[str, tuple[int, int, int]]:
+        """Per automation: runs that wait for the person, those started since ``since``, and all
+        that are kept."""
+        async with self._db.query(
+            "SELECT automation_id, SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS waits, "
+            "SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END) AS ran, COUNT(*) AS kept "
+            "FROM automation_agent_runs GROUP BY automation_id",
+            (since.isoformat(),),
+        ) as cur:
+            return {
+                str(r["automation_id"]): (int(r["waits"]), int(r["ran"]), int(r["kept"]))
+                async for r in cur
+            }
+
+    async def count_started_since(self, automation_id: str, since: datetime) -> int:
+        row = await self._db.fetch_one(
+            "SELECT COUNT(*) FROM automation_agent_runs WHERE automation_id = ? "
+            "AND started_at >= ?",
+            (automation_id, since.isoformat()),
+        )
+        return int(row[0]) if row else 0
+
+    async def list_recent_agent_runs(
+        self, *, per_automation: int, automation_id: str | None = None
+    ) -> list[StoredAgentRun]:
+        """Each automation's open runs and its newest ended ones (or one automation's), newest
+        first."""
+        async with self._db.query(
+            "SELECT * FROM (SELECT r.*, ROW_NUMBER() OVER (PARTITION BY automation_id "
+            f"ORDER BY CASE WHEN {_ENDED} THEN 1 ELSE 0 END, id DESC) AS n "
+            "FROM automation_agent_runs r WHERE automation_id = COALESCE(?, automation_id)) "
+            "AS ranked WHERE n <= ? OR status IN ('waiting', 'queued', 'working') "
+            "ORDER BY id DESC",
+            (automation_id, per_automation),
+        ) as cur:
+            return [_run(r) async for r in cur]
+
+    async def list_agent_runs_since(
+        self, automation_id: str, since: datetime
+    ) -> list[StoredAgentRun]:
+        """One automation's runs started or skipped since ``since``, oldest first."""
+        async with self._db.query(
+            "SELECT * FROM automation_agent_runs WHERE automation_id = ? "
+            "AND COALESCE(started_at, ended_at) >= ? ORDER BY id",
+            (automation_id, since.isoformat()),
+        ) as cur:
+            return [_run(r) async for r in cur]
+
+    async def get_runs_of_messages(self, message_ids: Collection[str]) -> dict[str, StoredAgentRun]:
+        """The run whose prompt each of these messages is, for those that are one."""
+        if not message_ids:
+            return {}
+        marks = ", ".join("?" for _ in message_ids)
+        async with self._db.query(
+            f"SELECT * FROM automation_agent_runs WHERE message_id IN ({marks})",
+            list(message_ids),
+        ) as cur:
+            return {str(r["message_id"]): _run(r) async for r in cur}
+
+    async def list_run_windows(self, since: str) -> list[RunWindow]:
+        """When each agent worked on a run, for runs not over by ``since``, with the names its
+        key is logged under."""
+        async with self._db.query(
+            "SELECT r.agent_prefix, k.label, r.started_at, r.ended_at "
+            "FROM automation_agent_runs r LEFT JOIN api_keys k ON k.prefix = r.agent_prefix "
+            "WHERE r.started_at IS NOT NULL AND (r.ended_at IS NULL OR r.ended_at >= ?)",
+            (since,),
+        ) as cur:
+            return [
+                RunWindow(
+                    prefix=str(r["agent_prefix"]),
+                    label=r["label"],
+                    started_at=str(r["started_at"]),
+                    ended_at=r["ended_at"],
+                )
+                async for r in cur
+            ]
+
+    async def count_changes_in_runs(self, run_ids: Collection[str]) -> dict[str, dict[str, int]]:
+        """Per run, how many changes its agent logged while it worked on it, by op. An agent that
+        worked in another conversation at the same moment has those counted too."""
+        if not run_ids:
+            return {}
+        marks = ", ".join("?" for _ in run_ids)
+        found: dict[str, dict[str, int]] = {}
+        async with self._db.query(
+            "SELECT r.id AS run, c.op AS op, COUNT(*) AS n FROM automation_agent_runs r "
+            "JOIN item_changes c ON c.actor_prefix = r.agent_prefix AND c.by_agent = 1 "
+            "AND c.at >= r.started_at AND (r.ended_at IS NULL OR c.at <= r.ended_at) "
+            f"WHERE r.id IN ({marks}) AND c.op NOT LIKE 'refused:%' GROUP BY r.id, c.op",
+            list(run_ids),
+        ) as cur:
+            async for row in cur:
+                found.setdefault(str(row["run"]), {})[str(row["op"])] = int(row["n"])
+        return found
+
+    @writes
+    async def approve_agent_run(self, run_id: str) -> bool:
+        """The person's Run: it takes its turn now. False when it no longer waits for them."""
+        return await self._db.execute(
+            "UPDATE automation_agent_runs SET status = 'queued', by_person = 1 "
+            "WHERE id = ? AND status = 'waiting'",
+            (run_id,),
+        ) > 0  # fmt: skip
+
+    @writes
+    async def hold_agent_run(self, run_id: str, reason: str | None) -> bool:
+        """Say what a queued run waits for; False when it already says so."""
+        return await self._db.execute(
+            "UPDATE automation_agent_runs SET reason = ? WHERE id = ? AND status = 'queued' "
+            "AND COALESCE(reason, '') <> COALESCE(?, '')",
+            (reason, run_id, reason),
+        ) > 0  # fmt: skip
+
+    @writes
+    async def begin_agent_run(self, run_id: str, *, at: datetime) -> bool:
+        """Take a queued run to start it; False when another pass (or a Skip) got there first."""
+        return await self._db.execute(
+            "UPDATE automation_agent_runs SET status = 'working', reason = NULL, started_at = ? "
+            "WHERE id = ? AND status = 'queued'",
+            (at.isoformat(), run_id),
+        ) > 0  # fmt: skip
+
+    @writes
+    async def set_agent_run_message(self, run_id: str, *, chat_id: str, message_id: str) -> None:
+        await self._db.execute(
+            "UPDATE automation_agent_runs SET chat_id = ?, message_id = ? WHERE id = ?",
+            (chat_id, message_id, run_id),
+        )
+
+    @writes
+    async def end_agent_run(
+        self, run_id: str, status: str, *, was: Collection[str], reason: str | None, at: str
+    ) -> bool:
+        """End a run that is still in one of ``was``."""
+        marks = ", ".join("?" for _ in was)
+        ended = await self._db.execute(
+            "UPDATE automation_agent_runs SET status = ?, reason = ?, ended_at = ? "
+            f"WHERE id = ? AND status IN ({marks})",
+            (status, reason, at, run_id, *was),
+        )
+        if ended:
+            await self._db.execute(f"{_ERASE_ENDED} AND id = ?", (run_id,))
+        return ended > 0
+
+    @writes
+    async def expire_agent_runs(self, before: datetime, *, reason: str, at: datetime) -> int:
+        """Skip what waited for the person since before ``before``; answers how many."""
+        expired = await self._db.execute(
+            "UPDATE automation_agent_runs SET status = 'skipped', reason = ?, ended_at = ? "
+            "WHERE status = 'waiting' AND queued_at < ?",
+            (reason, at.isoformat(), before.isoformat()),
+        )
+        if expired:
+            await self._db.execute(_ERASE_ENDED)
+        return expired
+
+    @writes
+    async def disable_automations_of_agent(self, agent_id: str, reason: str, *, at: str) -> int:
+        """Turn off every automation that asks a deleted agent and skip what waited for it."""
+        db = self._db
+        await db.execute(
+            "UPDATE automation_agent_runs SET status = 'skipped', reason = ?, ended_at = ? "
+            "WHERE agent_id = ? AND status IN ('waiting', 'queued')",
+            (reason, at, agent_id),
+        )
+        return await db.execute(
+            "UPDATE automations SET enabled = 0, disabled_reason = ?, updated_at = ? "
+            "WHERE id IN (SELECT automation_id FROM automation_agents WHERE agent_id = ?)",
+            (reason, at, agent_id),
+        )
+
+    # Conversations --------------------------------------------------------------------------
+
+    async def get_ongoing_chat(self, automation_id: str, agent_prefix: str) -> str | None:
+        """The newest open conversation this automation has with the agent."""
+        row = await self._db.fetch_one(
+            "SELECT c.id FROM automation_chats a JOIN agent_chats c ON c.id = a.chat_id "
+            "JOIN agent_chat_members m ON m.chat_id = c.id AND m.prefix = ? "
+            "WHERE a.automation_id = ? AND c.archived_at IS NULL "
+            "ORDER BY c.created_at DESC, c.id DESC LIMIT 1",
+            (agent_prefix, automation_id),
+        )
+        return str(row[0]) if row else None
+
+    @writes
+    async def add_automation_chat(self, chat_id: str, automation_id: str) -> None:
+        await self._db.execute(
+            "INSERT INTO automation_chats (chat_id, automation_id) VALUES (?, ?) "
+            "ON CONFLICT (chat_id) DO NOTHING",
+            (chat_id, automation_id),
+        )
+
+    async def get_automations_of_chats(
+        self, chat_ids: Collection[str]
+    ) -> dict[str, tuple[str, str]]:
+        """``(id, name)`` of the automation behind each of these conversations that has one."""
+        if not chat_ids:
+            return {}
+        marks = ", ".join("?" for _ in chat_ids)
+        async with self._db.query(
+            "SELECT c.chat_id, a.id, a.name FROM automation_chats c "
+            f"JOIN automations a ON a.id = c.automation_id WHERE c.chat_id IN ({marks})",
+            list(chat_ids),
+        ) as cur:
+            return {str(r["chat_id"]): (str(r["id"]), str(r["name"])) async for r in cur}
+
+    @writes
+    async def prune_agent_runs(self, now: datetime) -> None:
+        """Drop runs that ended 90 days ago and those past the newest 500 of an automation. A
+        conversation left with no run is archived, under its agent."""
+        db = self._db
+        await db.execute(
+            f"DELETE FROM automation_agent_runs WHERE {_ENDED} AND (ended_at < ? OR id IN ("
+            "SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
+            "(PARTITION BY automation_id ORDER BY id DESC) AS n FROM automation_agent_runs "
+            f"WHERE {_ENDED}) AS kept WHERE n > ?))",
+            ((now - _ENDED_KEPT).isoformat(), _ENDED_KEPT_MAX),
+        )
+        gone = (
+            "SELECT c.chat_id FROM automation_chats c WHERE NOT EXISTS "
+            "(SELECT 1 FROM automation_agent_runs r WHERE r.chat_id = c.chat_id)"
+        )
+        await db.execute(
+            f"UPDATE agent_chats SET archived_at = ? WHERE archived_at IS NULL AND id IN ({gone})",
+            (now.isoformat(),),
+        )
+        await db.execute(f"DELETE FROM automation_chats WHERE chat_id IN ({gone})")
+
+
+__all__ = ["AutomationAgentStore", "NewAgentRun", "RunWindow", "StoredAgentRun"]

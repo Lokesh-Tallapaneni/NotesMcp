@@ -31,6 +31,7 @@ import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.TreeApi
+import app.notesmcp.android.data.repository.AgentRunsRepository
 import app.notesmcp.android.data.repository.AgentSessionsRepository
 import app.notesmcp.android.data.repository.AppearanceRepository
 import app.notesmcp.android.data.repository.AttachmentFiles
@@ -121,16 +122,11 @@ class AccountContainer(val phone: AppContainer, val id: String, private val file
 
     val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings, scope) }
 
-    val agentSessions: AgentSessionsRepository by lazy {
-        AgentSessionsRepository(
-            notesApi.agents,
-            outbox.agentPosts,
-            database.snapshotDao(),
-            ApiClient.defaultJson,
-            clock,
-            dispatchers.default
-        )
+    private val agentsModule: AgentsModule by lazy {
+        AgentsModule(notesApi, outbox.agentPosts, database.snapshotDao(), clock, dispatchers.default)
     }
+    val agentSessions: AgentSessionsRepository get() = agentsModule.sessions
+    val agentRuns: AgentRunsRepository get() = agentsModule.runs
 
     /** The chat as a Markdown file in this app's cache, ready to share. */
     suspend fun exportChat(chat: Chat): AppResult<File> =

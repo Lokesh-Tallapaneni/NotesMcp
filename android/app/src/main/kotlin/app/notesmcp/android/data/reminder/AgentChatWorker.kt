@@ -16,6 +16,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.di.AccountContainer
 import app.notesmcp.android.di.announce
 import app.notesmcp.android.domain.reminder.AgentChatNotices
+import app.notesmcp.android.domain.reminder.AgentRunNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
@@ -28,9 +29,9 @@ private const val SOON_SECONDS = 60L
 
 /**
  * Every 15 minutes, with a connection, and every minute while an agent is answering: reads the chat list and
- * announces answers you have not opened, messages waiting for your approval and tool calls waiting for your Allow
- * or Deny (refused after 30 minutes unanswered). The server has no push, so this is as soon as Android lets the app
- * look; Doze can still stretch the minute.
+ * announces answers you have not opened, messages waiting for your approval, runs of automations waiting for your
+ * Run or Skip, and tool calls waiting for your Allow or Deny (refused after 30 minutes unanswered). The server has no
+ * push, so this is as soon as Android lets the app look; Doze can still stretch the minute.
  */
 class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -47,6 +48,7 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
         // Held from the account check to the last write, so a sign-out never lands in the middle.
         return container.accountWork.withLock {
             if (container.sessionRepository.account.value?.canAdmin != true) return false
+            announceRuns(container)
             val chats = container.agentSessions.chatList()
             // Capped like the reminder check's refresh: the sign-out lock is held.
             if (withTimeoutOrNull(BACKGROUND_REFRESH_MS) {
@@ -62,6 +64,21 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
             AgentChatNotices.checkSoon(list)
         }
+    }
+}
+
+/** Says that runs of automations wait for you, and takes the notice off once none does. */
+private suspend fun announceRuns(container: AccountContainer) {
+    val runs = container.agentRuns.runs()
+    val read = withTimeoutOrNull(BACKGROUND_REFRESH_MS) { runs.refresh() }
+    val view = runs.observe().first()?.value?.takeIf { read is AppResult.Success } ?: return
+    if (view.waiting == 0) {
+        container.phone.agentRunNotifier.clear(container.id)
+        return
+    }
+    val notice = AgentRunNotices.plan(view, container.settings.notified()) ?: return
+    if (container.announce { container.phone.agentRunNotifier.show(it, notice) }) {
+        container.settings.markNotified(notice.keys)
     }
 }
 

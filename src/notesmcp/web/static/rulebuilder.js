@@ -362,6 +362,17 @@
       var row = host.querySelector("[data-wrong]"), control = row && (row.querySelector(".rule-value .field") || row.querySelector(".field"));
       if (control) control.focus();
     }
+    /* The first rule that still needs its value, as [group, rule], or null. */
+    function unfinished() {
+      for (var g = 0; g < state.groups.length; g++) {
+        for (var r = 0; r < state.groups[g].rules.length; r++) {
+          var rule = state.groups[g].rules[r], v = rule.value;
+          var missing = v === undefined || v === null || v.length === 0 || (typeof v === "object" && !Array.isArray(v) && (!v.amount || !v.currency));
+          if (VALUELESS.indexOf(rule.op) < 0 && missing) return [g, r];
+        }
+      }
+      return null;
+    }
     return {
       /* The groups as the server takes them, {} for none. */
       value: function () { return state.groups.length ? JSON.parse(JSON.stringify(state)) : {}; },
@@ -369,15 +380,12 @@
       types: shownTypes,
       /* False, with the rule marked, when one still needs its value. */
       complete: function () {
-        for (var g = 0; g < state.groups.length; g++) {
-          for (var r = 0; r < state.groups[g].rules.length; r++) {
-            var rule = state.groups[g].rules[r], v = rule.value;
-            var missing = v === undefined || v === null || v.length === 0 || (typeof v === "object" && !Array.isArray(v) && (!v.amount || !v.currency));
-            if (VALUELESS.indexOf(rule.op) < 0 && missing) { point(g, r, "Give this rule a value."); return false; }
-          }
-        }
-        return true;
+        var at = unfinished();
+        if (at) point(at[0], at[1], "Give this rule a value.");
+        return !at;
       },
+      /* The same question without marking anything, for a page that asks while you are still choosing. */
+      finished: function () { return !unfinished(); },
       /* The server's refusal shown on the rule it names; false when it names none. */
       fail: function (message) {
         var at = /^conditions\.groups\[(\d+)\]\.rules\[(\d+)\]\S*: ([\s\S]*)$/.exec(message || "");

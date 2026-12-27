@@ -67,12 +67,11 @@ def _channel(view: channels.ChannelView) -> AutomationChannelResponse:
     expose_as_mcp_tool=True,
     summary="Automation catalog",
     mcp_description=(
-        "Start here to draft an automation (when an event happens, send a message): the "
-        "triggers (items, comments, records) with the fields a message template can use "
-        "({{ item.title }}, {{ record.fields.stage }}…), the conditions with the fields and "
-        "operators a rule takes, each record type's fields, the channels a message can go to (by "
-        "id), the presets and the filters. "
-        "Templates are Jinja."
+        "Start here to draft an automation (when an event happens, send a message or ask an "
+        "agent): the triggers (items, comments, records) with the fields a message template can "
+        "use ({{ item.title }}, {{ record.fields.stage }}…), the conditions with the fields and "
+        "operators a rule takes, each record type's fields, the channels a message can go to and "
+        "the agents that can be asked (by id), the presets and the filters. Templates are Jinja."
     ),
 )
 async def automation_catalog(agg: Agg) -> AutomationCatalogResponse:
@@ -106,9 +105,9 @@ async def find_automations(
     mcp_description=(
         "Create an automation, or replace one by automation_id. events: trigger names; "
         "conditions: {match, groups: [{match, rules: [{field, op, value}]}], expression}, see "
-        "automation_catalog; message: a Jinja template; channel_id: one of the "
-        "catalog's channels. An agent saves a draft (enabled false): the person reviews it and "
-        "turns it on. Run try_automation first."
+        "automation_catalog; message: a Jinja template, sent to channel_id or asked of agent: "
+        "{agent_id, start: ask|auto, chat: new|one, per_hour}. An agent saves a draft (enabled "
+        "false): the person reviews it and turns it on. Run try_automation first."
     ),
 )
 async def write_automation(
@@ -116,7 +115,8 @@ async def write_automation(
     name: Annotated[str, Body(embed=True)],
     events: Annotated[list[str], Body(embed=True)],
     message: Annotated[str, Body(embed=True)],
-    channel_id: Annotated[str, Body(embed=True)],
+    channel_id: Annotated[str | None, Body(None, embed=True)] = None,
+    agent: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     conditions: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     per_minute: Annotated[int, Body(20, embed=True)] = 20,
     automation_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -130,6 +130,7 @@ async def write_automation(
         conditions=conditions or {},
         message=message,
         channel_id=channel_id,
+        agent=agent,
         per_minute=per_minute,
         enabled=read_flag(enabled, "enabled", False),
     )
@@ -145,9 +146,10 @@ async def write_automation(
     summary="Try automation",
     mcp_description=(
         "Render an automation without sending anything. mode preview: the message and request "
-        "for the newest matching event of the week. mode backtest: how often it would have "
-        "fired over the last days (1-30) and the newest messages it would have sent. Give "
-        "automation_id, or events, conditions, message and channel_id for one not saved yet."
+        "for the newest matching event of the week. mode backtest: how often it would have fired "
+        "over the last days (1-30) and the newest messages it would have sent. Give "
+        "automation_id, or events, conditions, message and channel_id or agent for one not saved "
+        "yet."
     ),
 )
 async def try_automation(
@@ -158,6 +160,7 @@ async def try_automation(
     conditions: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     message: Annotated[str | None, Body(None, embed=True)] = None,
     channel_id: Annotated[str | None, Body(None, embed=True)] = None,
+    agent: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
     days: Annotated[int, Body(7, embed=True)] = 7,
 ) -> AutomationTryResponse:
     if mode not in {"preview", "backtest"}:
@@ -165,14 +168,15 @@ async def try_automation(
     if automation_id:
         draft = await service.draft_of(agg, automation_id)
     else:
-        if not (events and message and channel_id):
+        if not (events and message and (channel_id or agent)):
             raise ValidationError(
                 field="automation_id",
-                reason="give automation_id, or events, message and channel_id",
+                reason="give automation_id, or events, message and channel_id or agent",
             )
         draft = await service.checked_draft(
-            agg, events=events, conditions=conditions or {}, message=message, channel_id=channel_id
-        )
+            agg, events=events, conditions=conditions or {}, message=message,
+            channel_id=channel_id, agent=agent,
+        )  # fmt: skip
     if mode == "preview":
         rendered, real = await service.preview(agg, draft)
         return AutomationTryResponse(mode=mode, real_event=real, preview=_rendered(rendered))
@@ -184,6 +188,7 @@ async def try_automation(
         capped=result.capped,
         matched=result.matched,
         per_day=result.per_day,
+        busiest=result.busiest,
         samples=[_rendered(s) for s in result.samples],
         note="Items and records are shown as they are now, not as they were when each change "
         "happened.",

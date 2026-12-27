@@ -25,6 +25,9 @@ sealed interface LiveEvent {
         val asking: ToolAsk? = null
     ) : LiveEvent
 
+    /** A run of an automation began to wait, started, ended or was skipped. */
+    data class AgentRunChanged(val runId: String, val status: String) : LiveEvent
+
     data class AgentSession(val id: String, val state: String) : LiveEvent
 
     /** What each running conversation uses now, every two seconds while one runs, once more when none does. */

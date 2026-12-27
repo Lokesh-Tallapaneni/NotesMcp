@@ -74,6 +74,9 @@ data class UnreadAnswer(val id: String, val at: Instant, val author: String, val
 /** An agent in the chat waiting since [at] for your Allow or Deny on a tool call ("Run npm test"); [id] answers it. */
 data class ChatAsking(val id: String, val author: String, val label: String, val at: Instant)
 
+/** The automation whose runs a conversation holds. */
+data class ChatAutomation(val id: String, val name: String)
+
 data class Chat(
     val id: String,
     val kind: ChatKind,
@@ -94,7 +97,9 @@ data class Chat(
     /** You paused it (Pause in the chat's menu), rather than the reply limit. */
     val pausedByYou: Boolean = false,
     /** A tool call waiting for your answer: it needs you like a message to approve. */
-    val asking: ChatAsking? = null
+    val asking: ChatAsking? = null,
+    /** Set when this is the conversation of a run: it is listed under its automation, in Runs. */
+    val automation: ChatAutomation? = null
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }
@@ -172,7 +177,9 @@ data class ChatPost(
     /** Whole seconds the turn behind an agent's answer took; null for anything else. */
     val tookS: Long? = null,
     /** Held because the agents kept answering each other, not because the chat asks first. */
-    val hopLimit: Boolean = false
+    val hopLimit: Boolean = false,
+    /** This post is what a run told its agent, which nobody typed. */
+    val run: RunPage? = null
 ) {
     /** An agent's answer to you: not yours, not a notice, not a message between agents, and on the server. */
     val isAnswer: Boolean get() = !mine && !notice && recipients.isEmpty() && queuedOnPhone == null

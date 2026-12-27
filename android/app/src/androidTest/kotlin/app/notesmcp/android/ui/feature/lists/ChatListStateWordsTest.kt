@@ -39,8 +39,9 @@ class ChatListStateWordsTest {
         DirectoryTab.AGENTS,
         ResourceState.Loading,
         ResourceState.Loading,
+        ResourceState.Loading,
         null,
-        DirectoryActions({}, {}, {}, {}, {}, {})
+        DirectoryActions({}, {}, {}, {}, {}, noRunActions, {})
     )
 
     /** A group chat's row, as the directory lists the chats that are neither an agent's nor a group's. */

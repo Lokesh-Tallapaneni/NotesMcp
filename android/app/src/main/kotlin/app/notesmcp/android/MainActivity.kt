@@ -158,6 +158,7 @@ class MainActivity : FragmentActivity() {
             Intent.ACTION_VIEW -> when (val link = DeepLink.parse(intent.dataString)) {
                 is DeepLink.Item -> container.openItem.value = ToOpen(link.id, accountOf(intent))
                 is DeepLink.Chat -> container.openChat.value = ToOpen(link.id, accountOf(intent))
+                is DeepLink.Run -> container.openRun.value = ToOpen(link.id, accountOf(intent))
                 is DeepLink.Go -> container.openScreen.value = link.screen
                 is DeepLink.Connect -> container.connectLink.value = link
                 null -> AppLog.warn("refused a link that is not an item or connect link")

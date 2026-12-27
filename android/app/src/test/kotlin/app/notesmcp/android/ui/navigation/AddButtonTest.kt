@@ -43,6 +43,8 @@ class AddButtonTest {
     @Test
     fun `an item page hides it whatever is underneath`() {
         assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.Item("a")))
+        assertFalse(Destination.showsAddButton(Destination.AGENTS, DetailRoute.AgentRun("r")))
+        assertFalse(Destination.showsAddButton(Destination.AGENTS, DetailRoute.Automation("a")))
     }
 
     @Test

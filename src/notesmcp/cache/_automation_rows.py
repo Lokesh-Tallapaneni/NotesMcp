@@ -32,14 +32,28 @@ class StoredChannel:
 
 
 @dataclass(frozen=True, slots=True)
+class AgentAction:
+    """Which agent an automation asks, how a run starts and in which conversation."""
+
+    agent_id: str
+    agent_name: str
+    # "ask" (the person presses Run or Skip) or "auto".
+    start: str
+    # "new" conversation for each run, or "one" that goes on.
+    chat: str
+    per_hour: int
+
+
+@dataclass(frozen=True, slots=True)
 class StoredAutomation:
     id: str
     name: str
     enabled: bool
     events: tuple[str, ...]
     conditions: dict[str, Any]
+    # The message to send, or the prompt when ``agent`` is asked.
     message: str
-    channel_id: str
+    channel_id: str | None
     per_minute: int
     cursor: int
     created_by: str
@@ -50,6 +64,8 @@ class StoredAutomation:
     ever_enabled: bool = False
     # Its cursor in the record event log, beside ``cursor`` in the change log.
     record_cursor: int = 0
+    # Set when it asks an agent instead of sending through a channel.
+    agent: AgentAction | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +101,59 @@ class NewRun:
     record_id: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class NewAgentRun:
+    """A run for an agent: ``prompt`` is the person's, ``about`` what the item or record says."""
+
+    id: str
+    automation_id: str
+    agent_id: str
+    agent_name: str
+    agent_prefix: str
+    event: str
+    item_id: str | None
+    record_id: str | None
+    title: str
+    prompt: str
+    about: str
+    status: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredAgentRun:
+    id: str
+    automation_id: str
+    agent_id: str
+    agent_name: str
+    agent_prefix: str
+    event: str
+    item_id: str | None
+    record_id: str | None
+    title: str
+    prompt: str
+    about: str
+    status: str
+    # What a queued run waits for, or why a run was skipped or failed.
+    reason: str | None
+    by_person: bool
+    chat_id: str | None
+    message_id: str | None
+    queued_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RunWindow:
+    """When one agent worked on a run: its changes then are the run's."""
+
+    prefix: str
+    label: str | None
+    started_at: str
+    ended_at: str | None
+
+
 def channel_row(row: Any) -> StoredChannel:
     return StoredChannel(
         id=str(row["id"]),
@@ -117,7 +186,7 @@ def automation_row(row: Any) -> StoredAutomation:
         # One saved before joined conditions reads as the groups of rules it means.
         conditions=from_flat(json.loads(row["conditions"]), events),
         message=str(row["message"]),
-        channel_id=str(row["channel_id"]),
+        channel_id=row["channel_id"],
         per_minute=int(row["per_minute"]),
         cursor=int(row["cursor"]),
         created_by=str(row["created_by"]),
@@ -127,6 +196,19 @@ def automation_row(row: Any) -> StoredAutomation:
         disabled_reason=row["disabled_reason"],
         ever_enabled=bool(row["ever_enabled"]),
         record_cursor=int(row["record_cursor"]),
+        agent=_agent_action(row),
+    )
+
+
+def _agent_action(row: Any) -> AgentAction | None:
+    if row["agent_id"] is None:
+        return None
+    return AgentAction(
+        agent_id=str(row["agent_id"]),
+        agent_name=str(row["agent_name"]),
+        start=str(row["start_mode"]),
+        chat=str(row["chat_mode"]),
+        per_hour=int(row["per_hour"]),
     )
 
 
@@ -134,11 +216,21 @@ def run_row(row: Any) -> StoredRun:
     return StoredRun(**{name: row[name] for name in StoredRun.__slots__})
 
 
+def agent_run_row(row: Any) -> StoredAgentRun:
+    values = {name: row[name] for name in StoredAgentRun.__slots__}
+    return StoredAgentRun(**{**values, "by_person": bool(values["by_person"])})
+
+
 __all__ = [
+    "AgentAction",
+    "NewAgentRun",
     "NewRun",
+    "RunWindow",
+    "StoredAgentRun",
     "StoredAutomation",
     "StoredChannel",
     "StoredRun",
+    "agent_run_row",
     "automation_row",
     "channel_row",
     "run_row",

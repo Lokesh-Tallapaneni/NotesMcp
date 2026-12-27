@@ -44,8 +44,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # write_comment deleting and restoring (105,874 measured), to 106,500 when update_record_type
 # took renames, removed_values and expected_version, so an edit loses no record's values (106,427),
 # and to 116,000 for the four automation tools agents draft with (automation_catalog,
-# find_automations, write_automation, try_automation).
-LISTING_MAX_CHARS = 116_000
+# find_automations, write_automation, try_automation), and to 118,500 when an automation could ask
+# an agent, not only send a message (118,144 measured).
+LISTING_MAX_CHARS = 118_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -91,6 +92,9 @@ NEW_TOOL_MAX_CHARS = 3_000
 # duplicate_item 2,785, find_items 7,558, get_agent_context 5,313, the full listing 103,783.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
+    # the agents an automation can ask, beside the channels (3,227), and what each is given
+    "automation_catalog": 3_400,
+    "try_automation": 3_550,
     "broadcast_message": 950,
     "bulk_records": 3_000,
     "bulk_update_items": 5_000,

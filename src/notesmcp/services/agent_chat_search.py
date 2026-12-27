@@ -54,21 +54,23 @@ class SearchHit:
 _ONE_AGENT_KINDS: Final = ("direct", "pair")
 
 
-WITHIN_HELP: Final = "within is agents, groups, agent:<id> or group:<id>"
+WITHIN_HELP: Final = "within is agents, groups, runs, agent:<id> or group:<id>"
 
 
 async def _scope(cache: UnifiedCache, within: str | None) -> dict[str, Any]:
-    """The search filters for a tab ("agents", "groups") or a page ("agent:<id>", "group:<id>")."""
+    """The search filters of a tab (agents, groups, runs) or a page ("agent:<id>", "group:<id>")."""
     if within is None:
         return {}
     if within == "agents":
-        return {"kinds": _ONE_AGENT_KINDS}
+        return {"kinds": _ONE_AGENT_KINDS, "runs": False}
+    if within == "runs":
+        return {"runs": True}
     if within == "groups":
         return {"kinds": ("group",)}
     kind, _, ref = within.partition(":")
     if kind == "agent" and ref:
         row = await require_managed_agent(cache, ref)
-        return {"kinds": _ONE_AGENT_KINDS, "member": row.key_prefix}
+        return {"kinds": _ONE_AGENT_KINDS, "member": row.key_prefix, "runs": False}
     if kind == "group" and ref:
         await require_group(cache, ref)
         return {"group_id": ref}

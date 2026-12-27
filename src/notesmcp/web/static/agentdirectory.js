@@ -1,4 +1,5 @@
-/* Agents page › Chats: the Agents | Groups lists, then one agent's or one group's conversations.
+/* Agents page › Chats: the Agents | Groups | Runs lists, then one agent's or one group's conversations.
+   The rows of Runs are drawn by agentruns.js.
    agentchats.js opens a conversation in its chat pane; this draws three parts of the list pane (the tabs
    or a page's header, the add button beside the search box, and the rows), keeps the search box's words
    right for what it searches, starts new conversations and keeps each running conversation's CPU and
@@ -11,7 +12,8 @@
   // States in which a card says "n of m running" instead of the agent's state.
   var BUSY = { idle: true, working: true };
 
-  function storedTab() { try { return sessionStorage.getItem(TAB_KEY) === "groups" ? "groups" : "agents"; } catch (e) { return "agents"; } }
+  var TABS = ["agents", "groups", "runs"];
+  function storedTab() { try { var t = sessionStorage.getItem(TAB_KEY); return TABS.indexOf(t) < 0 ? "agents" : t; } catch (e) { return "agents"; } }
   function keepTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: the tab resets on reload */ } }
 
   /* The readings of one live event, summed per agent and per conversation (a group's conversation runs
@@ -30,8 +32,10 @@
   }
 
   /* Where a chat lives in these lists: its group's page, or its agent's (the first one this server runs,
-     for a chat between two agents); null for a chat on the Other chats shelf. */
+     for a chat between two agents), or Runs for one an automation started; null for a chat on the Other
+     chats shelf. */
   function homeOf(chat) {
+    if (chat.automation) return { kind: "runs", id: "runs" };
     if (chat.kind === "group" && chat.group_id) return { kind: "group", id: chat.group_id };
     var run = chat.members.filter(function (m) { return m.agent_id && m.state !== "removed"; })[0];
     return run ? { kind: "agent", id: run.agent_id } : null;
@@ -44,11 +48,13 @@
   }
 
   /* hosts: top (tabs, or a page's header), add (the add button's slot), search (the search box), body (rows).
-     hooks: rowHtml(chat, opts), archivedRow(chat), openChat(), archivedOpen(), open(id), changed(),
+     hooks: rowHtml(chat, opts), archivedRow(chat), openChat(), openPane(), archivedOpen(), open(id), changed(),
      scopeChanged(), newAgent(), newGroup() */
   function create(hosts, hooks) {
     var tab = storedTab(), at = null;
-    var agents = null, groups = null, page = null, live = null;
+    var agents = null, groups = null, runs = null, page = null, live = null;
+    // Automations whose earlier runs you asked for: read whole on every refresh, so they stay listed.
+    var allRuns = {};
     var dialog = document.createElement("dialog");
     dialog.className = "panel dialog-box";
     dialog.setAttribute("aria-labelledby", "dir-new-h");
@@ -56,16 +62,26 @@
     document.body.appendChild(dialog);
 
     // A list a chat change skipped (it was not on screen): read again when it is shown.
-    var stale = { agents: false, groups: false };
+    var stale = { agents: false, groups: false, runs: false };
+    function loadRuns() {
+      return Promise.all([NM.server.agentRuns.list()].concat(Object.keys(allRuns).map(function (id) {
+        return NM.server.agentRuns.list(id).catch(function (err) { if (err.status !== 404) throw err; delete allRuns[id]; return { groups: [] }; });
+      }))).then(function (r) {
+        var whole = {};
+        r.slice(1).forEach(function (v) { v.groups.forEach(function (g) { whole[g.automation_id] = g; }); });
+        r[0].groups = r[0].groups.map(function (g) { return whole[g.automation_id] || g; });
+        return r[0];
+      });
+    }
     function load() {
-      stale = { agents: false, groups: false };
+      stale = { agents: false, groups: false, runs: false };
       // The page asked for; an answer for one the person has since left is not shown.
       var target = at;
-      var calls = [NM.server.agentConversations.agents(), NM.server.agentGroups.view()];
+      var calls = [NM.server.agentConversations.agents(), NM.server.agentGroups.view(), loadRuns()];
       if (target) calls.push(target.kind === "agent" ? NM.server.agentConversations.agent(target.id) : NM.server.agentGroups.page(target.id));
       return Promise.all(calls).then(function (r) {
-        agents = r[0]; groups = r[1];
-        if (at === target) page = target ? r[2] : null;
+        agents = r[0]; groups = r[1]; runs = r[2];
+        if (at === target) page = target ? r[3] : null;
         live = null;
       }, function (err) {
         // The agent or group was deleted while open: back to the list it was on.
@@ -74,24 +90,24 @@
         throw err;
       });
     }
-    /* A chat changed: its marks show only on what is on screen, so read that and leave the other list for later. */
+    /* A chat changed: its marks show only on what is on screen, so read that and leave the other lists for later. */
     function refresh() {
       if (!agents || !groups) return load();
       if (at) {
         var where = at;
-        stale = { agents: true, groups: true };
+        stale = { agents: true, groups: true, runs: true };
         return (where.kind === "agent" ? NM.server.agentConversations.agent(where.id) : NM.server.agentGroups.page(where.id)).then(function (p) {
           if (at === where) { page = p; live = null; }
         }, function (err) { if (err.status === 404) { at = null; return load(); } throw err; });
       }
       var which = tab;
-      stale[which === "groups" ? "agents" : "groups"] = true;
+      TABS.forEach(function (t) { if (t !== which) stale[t] = true; });
       return readList(which);
     }
     function readList(which) {
       stale[which] = false;
-      return (which === "groups" ? NM.server.agentGroups.view() : NM.server.agentConversations.agents()).then(function (v) {
-        if (which === "groups") groups = v; else agents = v;
+      return (which === "groups" ? NM.server.agentGroups.view() : which === "runs" ? loadRuns() : NM.server.agentConversations.agents()).then(function (v) {
+        if (which === "groups") groups = v; else if (which === "runs") runs = v; else agents = v;
         live = null;
       });
     }
@@ -160,12 +176,17 @@
     }
     function tabsHtml() {
       var t = function (key, label, n) {
-        return '<button type="button" class="tab" role="tab" data-dir-tab="' + key + '" aria-selected="' + (tab === key) + '">' + label +
-          ' <span class="ac-tab-count">' + n + "</span></button>";
+        return '<button type="button" class="tab" role="tab" data-dir-tab="' + key + '" aria-selected="' + (tab === key) + '">' + label + " " + n + "</button>";
       };
-      return '<div class="tabs ink ac-dir-tabs" role="tablist" aria-label="Agents or groups">' +
-        t("agents", "Agents", agents.agents.length) + t("groups", "Groups", groups.groups.length) + "</div>";
+      var count = function (n) { return '<span class="ac-tab-count">' + n + "</span>"; };
+      // Runs that wait for you show from every tab; otherwise the week's runs, like the other counts.
+      var week = runs.groups.reduce(function (n, g) { return n + g.runs_this_week; }, 0);
+      var waits = runs.waiting ? '<span class="ac-badge">' + runs.waiting + '<span class="sr-only"> waiting for you</span></span>' : week ? count(week) : "";
+      return '<div class="tabs ink ac-dir-tabs" role="tablist" aria-label="Agents, groups or runs">' +
+        t("agents", "Agents", count(agents.agents.length)) + t("groups", "Groups", count(groups.groups.length)) + t("runs", "Runs", waits) + "</div>";
     }
+    function runsHtml() { return NM.agentRuns.listHtml(runs, hooks.openPane()); }
+    function tabHtml() { return tab === "groups" ? groupsHtml() : tab === "runs" ? runsHtml() : agentsHtml(); }
     function groupsHtml() {
       var rows = groups.groups.map(groupRow).join("");
       var archived = groups.archived.length ? '<details class="ac-older"><summary class="meta">Archived groups (' + groups.archived.length + ")</summary>" +
@@ -209,30 +230,31 @@
       if (!chat || !NM.atLeast("panes").matches) return "";
       if (hosts.body.querySelector('[aria-current="true"]')) return "";
       var home = homeOf(chat);
-      var where = !home ? "In Other conversations" : home.kind === "group" ? "In Groups" : "In Agents";
+      var where = !home ? "In Other conversations" : home.kind === "group" ? "In Groups" : home.kind === "runs" ? "In Runs" : "In Agents";
       return '<button type="button" class="ac-row ac-open-line" data-dir-reveal>' +
         '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">Open: ' + NM.esc(chat.title) + "</span></span>" +
         '<span class="meta ac-row-where">' + NM.esc(where) + "</span></span></button>";
     }
     function addHtml() {
       if (at) return page && !(at.kind === "group" && page.group.archived) ? '<button type="button" class="btn" data-dir-new>+ New conversation</button>' : "";
+      if (tab === "runs") return "";
       return tab === "groups" ? '<button type="button" class="btn" data-dir-new-group>+ New group</button>'
         : hooks.canAddAgent() ? '<button type="button" class="btn" data-dir-new-agent>+ New agent</button>' : "";
     }
     function searchLabel() {
       if (at && page) return "Search " + (at.kind === "agent" ? page.agent.agent.name : page.group.name) + "'s conversations";
-      return tab === "groups" ? "Search groups" : "Search agents";
+      return "Search " + tab;
     }
     /* direction: -1 or 1 slides the rows in from that side (a tab picked, a page opened or left);
        nothing for a reload, which must not move the list. */
     function paint(direction) {
-      if (!agents || !groups) { hosts.body.innerHTML = '<div class="empty">Loading…</div>'; return; }
+      if (!agents || !groups || !runs) { hosts.body.innerHTML = '<div class="empty">Loading…</div>'; return; }
       var onPage = !!(at && page);
       hosts.top.innerHTML = onPage ? pageTopHtml() : tabsHtml();
       hosts.add.innerHTML = addHtml();
       var box = hosts.search;
       if (box && box.placeholder !== searchLabel()) { box.placeholder = searchLabel(); box.setAttribute("aria-label", searchLabel()); }
-      hosts.body.innerHTML = onPage ? pageBodyHtml() : tab === "groups" ? groupsHtml() : agentsHtml();
+      hosts.body.innerHTML = onPage ? pageBodyHtml() : tabHtml();
       hosts.body.insertAdjacentHTML("beforeend", openLineHtml());
       var strip = hosts.top.querySelector(".tabs.ink");
       if (strip && NM.ink) NM.ink.sync(strip, true);
@@ -240,7 +262,7 @@
     }
     /* A tab picked: the strip's indicator slides from the old tab, the rows enter from the new tab's side. */
     function pickTab(next) {
-      var strip = hosts.top.querySelector(".tabs.ink");
+      var strip = hosts.top.querySelector(".tabs.ink"), direction = TABS.indexOf(next) > TABS.indexOf(tab) ? 1 : -1;
       tab = next;
       keepTab(tab);
       if (!strip) { paint(); return; }
@@ -249,9 +271,9 @@
       hosts.add.innerHTML = addHtml();
       hosts.search.placeholder = searchLabel();
       hosts.search.setAttribute("aria-label", searchLabel());
-      hosts.body.innerHTML = tab === "groups" ? groupsHtml() : agentsHtml();
+      hosts.body.innerHTML = tabHtml();
       hosts.body.insertAdjacentHTML("beforeend", openLineHtml());
-      NM.swapIn(hosts.body, tab === "groups" ? 1 : -1);
+      NM.swapIn(hosts.body, direction);
       catchUp();
     }
     var picks = 0;
@@ -265,14 +287,21 @@
       return NM.dimWhile(hosts.body, load()).then(function () { if (pick === picks) paint(direction); }, function (err) { if (pick === picks) NM.showError(err); });
     }
 
+    /* Leaves an agent's or group's page and shows ``next``, a tab. */
+    function showTab(next) {
+      if (!at && tab === next) { paint(); return; }
+      var direction = !at && TABS.indexOf(next) > TABS.indexOf(tab) ? 1 : -1;
+      at = null; page = null; tab = next; keepTab(tab);
+      paint(direction);
+      catchUp();
+    }
+
     /* Shows the page that holds ``chat`` (the Open line, a search hit or a link asked for it). */
     function reveal(chat) {
       var target = homeOf(chat);
-      if (!target) {
-        // A chat on the Other chats shelf: back to the cards, where the shelf opens to show it.
-        var moved = !!at || tab !== "agents";
-        at = null; page = null; tab = "agents"; keepTab(tab);
-        paint(moved ? -1 : 0);
+      if (!target || target.kind === "runs") {
+        // A chat on the Other chats shelf: back to the cards, where the shelf opens to show it. A run: its list.
+        showTab(target ? "runs" : "agents");
         return Promise.resolve();
       }
       if (at && at.kind === target.kind && at.id === target.id) { paint(); return Promise.resolve(); }
@@ -294,6 +323,9 @@
       } else if (tab === "groups") {
         rows = groups.groups.filter(function (g) { return has(g.name) || g.members.some(function (m) { return has(m.name); }); }).map(groupRow);
         label = "Groups";
+      } else if (tab === "runs") {
+        rows = NM.agentRuns.matches(runs, has, hooks.openPane());
+        label = "Runs";
       } else {
         rows = agents.agents.filter(function (a) { return has(a.agent.name, a.agent.role, a.runtime_label); }).map(agentRow);
         label = "Agents";
@@ -356,7 +388,7 @@
     });
 
     function onClick(e) {
-      var t = e.target.closest("[data-dir-tab],[data-dir-agent],[data-dir-group],[data-dir-back],[data-dir-new],[data-dir-restore-group],[data-dir-reveal],[data-dir-copy],[data-dir-new-agent],[data-dir-new-group]");
+      var t = e.target.closest("[data-dir-tab],[data-dir-agent],[data-dir-group],[data-dir-back],[data-dir-new],[data-dir-restore-group],[data-dir-reveal],[data-dir-copy],[data-dir-new-agent],[data-dir-new-group],[data-run-more]");
       if (!t) return;
       if (t.hasAttribute("data-dir-tab")) {
         var next = t.getAttribute("data-dir-tab");
@@ -384,6 +416,10 @@
         hooks.newAgent();
       } else if (t.hasAttribute("data-dir-new-group")) {
         hooks.newGroup();
+      } else if (t.hasAttribute("data-run-more")) {
+        allRuns[t.getAttribute("data-run-more")] = true;
+        t.disabled = true;
+        readList("runs").then(function () { paint(); }, function (err) { t.disabled = false; NM.showError(err); });
       } else {
         var id = t.getAttribute("data-dir-restore-group"), name = t.getAttribute("data-title");
         t.disabled = true;
@@ -410,7 +446,7 @@
     }
 
     return {
-      load: load, refresh: refresh, paint: paint, onUsage: onUsage, reveal: reveal, within: within, matchesHtml: matchesHtml, click: onClick,
+      load: load, refresh: refresh, paint: paint, onUsage: onUsage, reveal: reveal, showTab: showTab, within: within, matchesHtml: matchesHtml, click: onClick,
       ready: function () { return !!agents; }
     };
   }

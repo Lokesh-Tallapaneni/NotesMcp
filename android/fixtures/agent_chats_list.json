@@ -3,6 +3,7 @@
     {
       "id": "pair:0W2UFm9F:s5XyitYJ",
       "kind": "pair",
+      "automation": null,
       "title": "Builder and Reviewer",
       "mode": "approve",
       "paused": false,
@@ -27,6 +28,7 @@
     {
       "id": "direct:Kp3Lr7Qa",
       "kind": "direct",
+      "automation": null,
       "title": "Planner",
       "mode": "auto",
       "paused": false,
@@ -45,6 +47,7 @@
     {
       "id": "direct:Zz9OldHq",
       "kind": "direct",
+      "automation": null,
       "title": "Old helper",
       "mode": "auto",
       "paused": false,
@@ -63,6 +66,7 @@
     {
       "id": "group:01JF0GROUPLAUNCH0000000000",
       "kind": "group",
+      "automation": null,
       "title": "Launch",
       "mode": "approve",
       "paused": true, "paused_by_you": true,

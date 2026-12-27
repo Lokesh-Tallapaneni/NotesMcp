@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var W = NM.agentChatWords;
+  var W = NM.agentChatWords, R = NM.agentRuns;
   var MARK = W.MARK, HOP_LIMIT = W.HOP_LIMIT, MODE_WORDS = W.MODE_WORDS, hasTag = W.hasTag, statusLine = W.statusLine;
   var noAnswer = W.noAnswer, worstStatus = W.worstStatus, folderName = W.folderName, previewText = W.previewText;
   var switchQuestion = W.switchQuestion, waitingText = W.waitingText, clock = W.clock, when = W.when, chipColours = W.chipColours;
@@ -40,6 +40,7 @@
     var directory = NM.agentDirectory.create({ top: dirTop, add: dirAdd, search: searchBox, body: dirHost }, {
       rowHtml: rowHtml,
       openChat: openChat,
+      openPane: function () { return runPane.shown() || { kind: "chat", id: openId }; },
       scopeChanged: function () { if (searching()) runSearch(); },
       canAddAgent: canAddAgent,
       newAgent: function () { sessions.newAgent(); },
@@ -137,7 +138,7 @@
       directory.paint();
       // The chat a link names wins over the newest one; the list stays on the cards beside it.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
-      if (!openId && first && NM.atLeast("panes").matches) open(first, { replace: true });
+      if (!openId && !runPane.shown() && first && NM.atLeast("panes").matches) open(first, { replace: true });
     }
 
     /* ---------------- search: across chats, or in one ---------------- */
@@ -168,16 +169,7 @@
       return '<button type="button" class="ac-row" data-ac-hit="' + NM.esc(h.post_id) + '" data-ac-hit-chat="' + NM.esc(h.chat_id) + '"><span class="ac-row-text">' +
         '<span class="ac-row-top"><span class="ac-row-title">' + NM.esc(h.chat_title) + "</span>" + (h.archived ? '<span class="meta"> · archived</span>' : "") +
         '<span class="meta ac-row-when">' + NM.esc(when(h.created_at)) + "</span></span>" +
-        '<span class="ac-row-bottom"><span class="meta ac-hit-text"><b>' + NM.esc(h.author) + ":</b> " + markMatches(h.snippet, search.q) + "</span></span></span></button>";
-    }
-    /* ``text`` escaped, with each case-insensitive match of ``q`` in a <mark>. */
-    function markMatches(text, q) {
-      var lower = text.toLowerCase(), want = q.toLowerCase(), out = "", at = 0, i;
-      while (want && (i = lower.indexOf(want, at)) !== -1) {
-        out += NM.esc(text.slice(at, i)) + "<mark>" + NM.esc(text.slice(i, i + want.length)) + "</mark>";
-        at = i + want.length;
-      }
-      return out + NM.esc(text.slice(at));
+        '<span class="ac-row-bottom"><span class="meta ac-hit-text"><b>' + NM.esc(h.author) + ":</b> " + W.markMatches(h.snippet, search.q) + "</span></span></span></button>";
     }
     function setScope(chat) {
       search.chat = chat;
@@ -233,6 +225,7 @@
       if (openId === id && paintedId === id) { root.setAttribute("data-view", "chat"); markRead(); return Promise.resolve(); }
       if (openId !== id) { replyTo = null; unseen = 0; progress = {}; paintedAnswering = false; view = null; paintedId = null; chatHost.innerHTML = '<div class="empty">Loading…</div>'; }
       openId = id;
+      runPane.close();
       // The chat a link named is opened once; after that the list picks as it always does.
       start = null;
       root.setAttribute("data-view", "chat");
@@ -249,8 +242,28 @@
       else if (directory.ready() && !searching()) directory.paint();
       return loadView(true);
     }
+    /* The Runs tab opens on what waits for you, else on the newest automation; on a phone, on its list. */
+    function showRuns(v) {
+      var waits = [].concat.apply([], v.groups.map(function (g) { return g.runs; })).filter(function (r) { return r.status === "waiting"; })[0];
+      if (!NM.atLeast("panes").matches || !v.groups.length) return null;
+      return waits ? openSide("run", waits.id, { replace: true }) : openSide("automation", v.groups[0].automation_id, { replace: true });
+    }
+    var runPane = R.pane(chatHost, {
+      openChat: function (id) { open(id, { replace: true }); },
+      openRun: function (id) { openSide("run", id, { replace: true }); },
+      changed: function () { loadList(true); }
+    });
+    /* A run that has not started ("run") or what an automation did ("automation"), in the chat's place. */
+    function openSide(kind, id, o) {
+      replyTo = null; unseen = 0; progress = {}; view = null; paintedId = null; openId = null; start = null;
+      root.setAttribute("data-view", "chat");
+      if (!(o && o.fromHistory)) history[o && o.replace ? "replaceState" : "pushState"]({ side: { kind: kind, id: id } }, "", "/agents?" + kind + "=" + encodeURIComponent(id));
+      var shown = runPane.open(kind, id, o && o.toOpenRun);
+      if (directory.ready() && !searching()) directory.paint();
+      return shown;
+    }
     function back() {
-      openId = null; view = null; paintedId = null;
+      openId = null; view = null; paintedId = null; runPane.close();
       root.setAttribute("data-view", "list");
       history.pushState({}, "", "/agents");
       paintList();
@@ -304,6 +317,7 @@
       // Out of quota: another provider can carry on now (the handoff memo takes the chat along).
       if (agent && agent.state === "limited" && canSwitchRuntime()) where += ' · <button type="button" class="link" data-ac-switch-runtime>Switch runtime</button>';
       var role = c.kind === "direct" && roleHtml(c.members[0]) ? roleHtml(c.members[0]) + " · " : "";
+      if (c.automation) { role = R.chatRole(c); where = ""; }
       var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + role + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var words = MODE_WORDS[c.mode] || MODE_WORDS.approve;
       var mode = c.kind === "direct" ? "" : '<button type="button" class="status-chip ac-mode-chip" data-ac-mode-menu aria-haspopup="menu" title="' + NM.esc(words[1]) + '"><span>Messages between agents: ' + words[0] + "</span></button>";
@@ -393,6 +407,7 @@
       return "Messages in this conversation show here. Tag an agent with @ to ask only that one.";
     }
     function postHtml(p) {
+      if (p.run) return R.postHtml(view, p, /failed|stopped/.test(worstStatus(p.recipients)) ? statusHtml(p) : "");
       var names = nameMap(), mine = p.mine;
       var kind = p.notice ? "ac-notice" : mine ? "ac-mine" : p.recipients.length ? "ac-between" : "ac-agent";
       var colours = chipColours(members());
@@ -418,7 +433,7 @@
       if (kind === "ac-agent") reply += '<button type="button" class="btn quiet ac-act" data-ac-save="' + NM.esc(p.id) + '" aria-haspopup="menu" aria-label="Save answer from ' + NM.esc(p.author) + '">Save</button>';
       if (mine && worstStatus(p.recipients) === "failed") kind += " ac-failed";
       return '<article class="ac-post ' + kind + '" id="post-' + NM.esc(p.id) + '" data-post="' + NM.esc(p.id) + '">' + head + quote +
-        '<div class="ac-body md">' + bodyHtml(p.rendered_body, members()) + "</div>" + steps + card + status + reply + "</article>";
+        '<div class="ac-body md">' + bodyHtml(p.rendered_body, members()) + "</div>" + (kind === "ac-agent" ? R.changesHtml(view, p) : "") + steps + card + status + reply + "</article>";
     }
     function statusHtml(p) {
       var worst = worstStatus(p.recipients), mark = '<span aria-hidden="true">' + (MARK[worst] || "") + "</span> ";
@@ -449,6 +464,7 @@
     function quoteHtml(messageId) {
       var p = postOf(messageId);
       if (!p) return '<div class="ac-quote meta">Replying to an earlier message</div>';
+      if (p.run) return ""; // the prompt stands above its answer, and nobody typed it
       return '<button type="button" class="ac-quote" data-ac-jump="' + NM.esc(p.id) + '"><b>' + NM.esc(p.author) + "</b> " + NM.esc(NM.plainTitle(p.body).slice(0, 140)) + "</button>";
     }
 
@@ -512,18 +528,10 @@
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
         return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + agentChip(agentId) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
-          '<div class="ac-body md">' + liveBody(p) + "</div>" + askHtml(agentId, p.asking) + "</article>";
+          '<div class="ac-body md">' + liveBody(p) + "</div>" + W.askHtml((members().filter(function (m) { return m.agent_id === agentId; })[0] || {}).name || "The agent", p.asking) + "</article>";
       }).join("");
     }
     /* Permissions "Ask me": the tool call waits here for Allow or Deny; the agent does nothing meanwhile. */
-    function askHtml(agentId, a) {
-      if (!a) return "";
-      var who = (members().filter(function (m) { return m.agent_id === agentId; })[0] || {}).name || "The agent";
-      return '<div class="ac-ask" role="group" aria-label="' + NM.esc(who) + ' asks to use a tool"><p class="ac-ask-what"><b>' + NM.esc(who) + " asks to:</b> " + NM.esc(a.label) + "</p>" +
-        (a.detail && a.detail !== a.label ? '<pre class="ac-ask-detail">' + NM.esc(a.detail) + "</pre>" : "") +
-        '<div class="ac-ask-actions"><button type="button" class="btn" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="false" data-ac-label="' + NM.esc(a.label) + '">Deny</button>' +
-        '<button type="button" class="btn primary" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="true" data-ac-label="' + NM.esc(a.label) + '">Allow</button></div></div>';
-    }
     /* Finished blocks come rendered from the server; the block still being written stays plain text, so half a table never flickers. */
     function liveBody(p) {
       var tail = p.text.split("\n").slice(p.lines).join("\n");
@@ -936,7 +944,8 @@
       items.push(["search", "Search this conversation"]);
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
-      items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
+      // A run stays listed under its automation; only the other conversations are put away.
+      if (!c.automation) items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent) items.push(["delete", "Delete agent"]);
       if (!items.length) { NM.toast("Nothing more to do here"); return; }
       NM.menu(anchor, { label: "Actions for " + c.title, items: items, align: "right", restoreFocus: false, onPick: function (choice) {
@@ -979,6 +988,10 @@
       var btn = e.target.closest("button");
       if (!btn) return;
       if (btn.hasAttribute("data-chat")) { open(btn.getAttribute("data-chat")); return; }
+      if (btn.hasAttribute("data-run")) { openSide("run", btn.getAttribute("data-run")); return; }
+      if (btn.hasAttribute("data-run-over")) { openSide("automation", btn.getAttribute("data-run-over")); return; }
+      if (btn.hasAttribute("data-run-back")) { back(); return; }
+      if (btn.hasAttribute("data-run-start") || btn.hasAttribute("data-run-skip")) { runPane.answer(btn); return; }
       if (btn.hasAttribute("data-ac-hit")) {
         var post = btn.getAttribute("data-ac-hit");
         open(btn.getAttribute("data-ac-hit-chat")).then(function () { reveal(post); });
@@ -1126,9 +1139,10 @@
       if (unseen && log.scrollHeight - log.scrollTop - log.clientHeight < AT_BOTTOM) { unseen = 0; paintPill(); }
     }, true);
     window.addEventListener("popstate", function (e) {
-      var id = e.state && e.state.chat;
+      var id = e.state && e.state.chat, was = e.state && e.state.side;
       if (id) open(id, { fromHistory: true });
-      else { openId = null; view = null; paintedId = null; root.setAttribute("data-view", "list"); paintList(); }
+      else if (was) openSide(was.kind, was.id, { fromHistory: true });
+      else { openId = null; view = null; paintedId = null; runPane.close(); root.setAttribute("data-view", "list"); paintList(); }
     });
     window.addEventListener("pagehide", function () { if (ticker) { clearInterval(ticker); ticker = null; } });
 
@@ -1137,15 +1151,27 @@
       if (ev && ev.chat === openId) soon("view", loadView);
     });
     NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", function () { loadList(true); }); });
+    // Runs move in bursts (one event can start several); the lists and the open pane are read once.
+    NM.onLive("agent_run", function () {
+      soon("list", function () { loadList(true); });
+      if (runPane.shown()) soon("side", runPane.load); else if (openId) soon("view", loadView);
+    });
     NM.onLive("agent_progress", onProgress);
     NM.onLive("agent_usage", function (ev) { directory.onUsage(ev); });
     // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
-    NM.live.background.push(function () { soon("list", function () { loadList(true); }); if (openId) soon("view", loadView); });
+    NM.live.background.push(function () { soon("list", function () { loadList(true); }); if (openId) soon("view", loadView); if (runPane.shown()) soon("side", runPane.load); });
 
-    var start = new URLSearchParams(location.search).get("chat");
+    var asked = new URLSearchParams(location.search), start = asked.get("chat");
+    // Links from Settings and notices: ?run=, ?automation= (what it did), ?waiting= (its run that waits) and ?tab=runs.
+    var first = asked.get("run") ? ["run", asked.get("run")] : asked.get("automation") ? ["automation", asked.get("automation")] : asked.get("waiting") ? ["automation", asked.get("waiting"), true] : null;
     function load() {
       return sessions.load().catch(function () { return null; }).then(function () {
-        return loadList(true).then(function () { if (start && !openId) open(start, { replace: true }); else if (openId) loadView(); });
+        if (first) {
+          var to = first; first = null;
+          return openSide(to[0], to[1], { replace: true, toOpenRun: to[2] }).then(function () { return loadList(true); }).then(function () { directory.showTab("runs"); });
+        }
+        if (asked.get("tab") === "runs") { asked.delete("tab"); return NM.server.agentRuns.list().then(showRuns, NM.showError).then(function () { return loadList(true); }).then(function () { directory.showTab("runs"); }); }
+        return loadList(true).then(function () { if (start && !openId) open(start, { replace: true }); else if (openId) loadView(); else runPane.load(); });
       });
     }
     /* On a phone an open chat takes exactly the screen under the page header, however that header wraps,

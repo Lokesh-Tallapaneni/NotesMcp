@@ -333,6 +333,8 @@ class NotesApi(private val client: ApiClient) {
 
     val agents: AgentsApi = AgentsApi(client)
 
+    val agentRuns: AgentRunsApi = AgentRunsApi(client)
+
     val tagEdits: TagsApi = TagsApi(client, ::tags)
 
     suspend fun syncSource(name: String): AppResult<SyncResultDto> =

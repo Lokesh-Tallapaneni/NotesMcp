@@ -15,14 +15,17 @@ private val ADDRESS = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 
 /**
  * A `notesmcp://` link the app opens (spec deep links): `item/<id>`, `chat/<id>` (a chat with agents, as its
- * notification carries), or `connect` with an optional `url` and `key` to fill in. Links are untrusted input, so
- * anything that is not exactly one of these is refused (null).
+ * notification carries), `run/<id>` (a run of an automation that waits for you), or `connect` with an optional `url`
+ * and `key` to fill in. Links are untrusted input, so anything that is not exactly one of these is refused (null).
  */
 sealed interface DeepLink {
     data class Item(val id: String) : DeepLink
 
     /** Opens one chat with agents, as its notification does. */
     data class Chat(val id: String) : DeepLink
+
+    /** Opens one run of an automation, as its notification does; it never starts it. */
+    data class Run(val id: String) : DeepLink
 
     /** Opens one of the main screens (`go/today`): what the launcher shortcuts and the widget use. */
     data class Go(val screen: String) : DeepLink
@@ -36,6 +39,8 @@ sealed interface DeepLink {
         fun itemUri(id: String): String = "$SCHEME://item/$id"
 
         fun chatUri(id: String): String = "$SCHEME://chat/$id"
+
+        fun runUri(id: String): String = "$SCHEME://run/$id"
 
         fun goUri(screen: String): String = "$SCHEME://go/$screen"
 
@@ -51,6 +56,7 @@ sealed interface DeepLink {
             return when (uri.host) {
                 "item" -> item(uri)
                 "chat" -> plainId(uri)?.let(::Chat)
+                "run" -> plainId(uri)?.let(::Run)
                 "connect" -> connect(uri)
                 "go" -> go(uri)
                 else -> null

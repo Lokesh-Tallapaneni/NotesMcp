@@ -146,6 +146,14 @@ data class AgentChatState(
         (posts + queued).firstOrNull { post -> post.id == id || post.recipients.any { it.messageId == id } }
 }
 
+/** Whether this event changed the chat [chatId]; how a run stands decides what its chat says under the answer. */
+private fun LiveEvent.isAbout(chatId: String, chat: Chat?): Boolean = when (this) {
+    is LiveEvent.AgentChat -> this.chatId == chatId
+    is LiveEvent.AgentSession -> chat?.members?.any { it.agentId == id } == true
+    is LiveEvent.AgentRunChanged -> chat?.automation != null
+    else -> false
+}
+
 private const val DRAFT_KEY = "draft"
 
 /** Writes the draft to [saved] as it changes, so a half-typed message survives the app being stopped. */
@@ -475,10 +483,9 @@ class AgentChatViewModel(
 
     private fun onLive(event: LiveEvent) {
         when (event) {
-            is LiveEvent.AgentChat -> if (event.chatId == chatId) refresh()
+            is LiveEvent.AgentChat, is LiveEvent.AgentSession, is LiveEvent.AgentRunChanged ->
+                if (event.isAbout(chatId, state.value.chat)) refresh()
             is LiveEvent.AgentProgress -> if (event.chatId == chatId) progress(event)
-            is LiveEvent.AgentSession ->
-                if (state.value.chat?.members?.any { it.agentId == event.id } == true) refresh()
             is LiveEvent.AgentUsage, LiveEvent.ItemsChanged -> Unit
             LiveEvent.Gap -> {
                 // What was streamed may have gaps of its own; the chat's answer brings back what is still running.

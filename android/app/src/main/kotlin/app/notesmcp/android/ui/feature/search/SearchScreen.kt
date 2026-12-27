@@ -382,7 +382,7 @@ private fun LazyListScope.recordRows(
                 AppText(error.message(), Modifier.padding(horizontal = Spacing.lg), color = AppTheme.colors.signal)
             }
         }
-        item(key = "records-more") { LoadMoreRow(total - records.size, state.loadingMore, onMore) }
+        item(key = "records-more") { LoadMoreRow(total - records.size, state.loadingMore, onLoad = onMore) }
     }
 }
 

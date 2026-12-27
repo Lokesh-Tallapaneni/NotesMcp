@@ -24,12 +24,7 @@ class AgentChatNotifier(private val context: Context) {
         if (!openChannel(context, AGENT_CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
         val manager = NotificationManagerCompat.from(context)
         notices.forEach { notice ->
-            val link = Uri.parse(DeepLink.chatUri(notice.chatId))
-            val intent = Intent(Intent.ACTION_VIEW, link, context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .from(from)
-            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            val open = PendingIntent.getActivity(context, from.tag(notice.chatId).hashCode(), intent, flags)
+            val open = opening(context, from, DeepLink.chatUri(notice.chatId))
             // Keyed by chat: a newer answer in the same chat replaces the older notification.
             val answers = if (canAnswerFromShade(context)) askAnswers(context, from, notice) else emptyList()
             val shown = chatNotification(context, from, notice, open, answers)
@@ -37,6 +32,15 @@ class AgentChatNotifier(private val context: Context) {
         }
         return true
     }
+}
+
+/** A tap opens the app at [link] of the account the notice is [from]. */
+internal fun opening(context: Context, from: NoticeFrom, link: String): PendingIntent {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link), context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .from(from)
+    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    return PendingIntent.getActivity(context, from.tag(link).hashCode(), intent, flags)
 }
 
 /** On a secure lock screen what an agent wrote is hidden: the public version names only the kind of notice. */
@@ -47,14 +51,26 @@ internal fun chatNotification(
     open: PendingIntent,
     answers: List<NotificationCompat.Action> = emptyList()
 ): Notification {
-    val text = noticeText(context, notice)
+    val builder = agentNotification(context, from, notice.title, noticeText(context, notice), open)
+    answers.forEach(builder::addAction)
+    return builder.build()
+}
+
+/** A notification about agents: what it says is hidden on a locked screen, where only its kind shows. */
+internal fun agentNotification(
+    context: Context,
+    from: NoticeFrom,
+    title: String,
+    text: String,
+    open: PendingIntent
+): NotificationCompat.Builder {
     val public = NotificationCompat.Builder(context, AGENT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_agents)
         .setContentTitle(context.getString(R.string.agents_notice_public))
         .build()
-    val builder = NotificationCompat.Builder(context, AGENT_CHANNEL_ID)
+    return NotificationCompat.Builder(context, AGENT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_agents)
-        .setContentTitle(notice.title)
+        .setContentTitle(title)
         .setContentText(text)
         .setSubText(from.name)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -63,8 +79,6 @@ internal fun chatNotification(
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(public)
-    answers.forEach(builder::addAction)
-    return builder.build()
 }
 
 /**

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from notesmcp.cache._agent_chat_rows import (
     _ROW_COLUMNS,
     _ROW_FROM,
+    NOT_A_RUN,
     POST_SEQ_OF,
     Mentions,
     StoredChatMessage,
@@ -119,11 +120,13 @@ class AgentChatPostsMixin(AgentChatsMixin):
         kinds: Sequence[str] = (),
         member: str | None = None,
         group_id: str | None = None,
+        runs: bool | None = None,
     ) -> list[StoredPost]:
         """Posts whose text contains ``text`` (any case), newest first; notices are left out.
 
         ``kinds``, ``member`` and ``group_id`` narrow it to chats of those kinds, with that
-        member, or of that group. A plain scan: retention keeps the chat tables small, and a word
+        member, or of that group; ``runs`` to those an automation started (or the others). A plain
+        scan: retention keeps the chat tables small, and a word
         inside a sentence needs a substring match, which no index serves.
         """
         sql = (
@@ -146,6 +149,8 @@ class AgentChatPostsMixin(AgentChatsMixin):
         if group_id is not None:
             sql += " AND c.chat_id IN (SELECT chat_id FROM agent_chat_groups WHERE group_id = ?)"
             params.append(group_id)
+        if runs is not None:
+            sql += f" AND {'NOT ' if runs else ''}{NOT_A_RUN.format(chat='c.chat_id')}"
         params.append(limit)
         async with self._db.query(
             sql + " GROUP BY c.post_id ORDER BY first DESC LIMIT ?", params

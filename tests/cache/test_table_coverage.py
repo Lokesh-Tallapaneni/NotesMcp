@@ -137,6 +137,9 @@ NOT_EXPORTED: dict[str, str] = {
     "webhook_attempt_records": "which record each of those deliveries is about",
     "automation_run_records": "which record each of those runs is about",
     "automation_runs": "the automation delivery queue and history of this server",
+    "automation_agents": "which of this server's agents an automation asks",
+    "automation_agent_runs": "the agent runs of this server's automations and their history",
+    "automation_chats": "which agent conversations those runs hold",
 }
 
 _INTERNAL_PREFIXES = ("sqlite_", "items_search")

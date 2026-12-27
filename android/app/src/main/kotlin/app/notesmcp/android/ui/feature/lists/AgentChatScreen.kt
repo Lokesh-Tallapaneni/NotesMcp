@@ -92,6 +92,7 @@ fun AgentChatRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onAdded: (AddedItem) -> Unit = {},
+    links: RunLinks,
     focusPost: String? = null,
     exportChat: (suspend (Chat) -> AppResult<File>)? = null
 ) {
@@ -122,7 +123,7 @@ fun AgentChatRoute(
     val share = exportChat?.let { rememberChatShare(it) { viewModel.onEvent(ChatEvent.ShareFailed) } }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
+        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, links, focusPost)
         ChatToast(state, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -222,19 +223,21 @@ internal fun AgentChatScreen(
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
     onBack: () -> Unit,
+    links: RunLinks,
     focusPost: String? = null
 ) {
     var overlay by rememberSaveable(stateSaver = overlaySaver(state::postOf)) { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
         ChatHeader(state, onBack) { overlay = it }
+        chat?.let { ChatAutomationLink(it, links) }
         chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) { overlay = ChatOverlay.Mode } }
         when {
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
             else -> {
                 if (chat.paused) PausedNote(chat.pausedByYou, onEvent)
-                Messages(state, chat, onEvent, agents, Modifier.weight(1f), focusPost) { overlay = it }
+                Messages(state, chat, onEvent, agents, links, Modifier.weight(1f), focusPost) { overlay = it }
                 AnsweringRow(state, chat, onEvent)
                 QueuedStrip(state, onEvent) { overlay = ChatOverlay.EditQueued(it) }
                 ChatComposer(state, onEvent)
@@ -385,6 +388,7 @@ private fun Messages(
     chat: Chat,
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
+    links: RunLinks,
     modifier: Modifier,
     focusPost: String?,
     open: (ChatOverlay) -> Unit
@@ -430,7 +434,7 @@ private fun Messages(
                     }
                 }
                 items(posts.size, key = { "post:${posts[it].id}" }, contentType = { "post" }) { index ->
-                    FoundTint(posts[index].id == flashing) { PostBubble(posts[index], chat, state, actions) }
+                    FoundTint(posts[index].id == flashing) { ChatPostRow(index, chat, state, actions, links) }
                 }
                 items(answers.size, key = { answerKey(answers[it].agentId) }, contentType = { "answer" }) { index ->
                     val answer = answers[index]
@@ -674,9 +678,12 @@ private fun MoreChoices(chat: Chat, agents: AgentActions, onEvent: (ChatEvent) -
             share(chat)
         }
     }
-    ChoiceButton(stringResource(R.string.agents_chat_archive)) {
-        close()
-        agents.archive(chat)
+    // A run stays listed under its automation; only the other conversations are put away.
+    if (chat.automation == null) {
+        ChoiceButton(stringResource(R.string.agents_chat_archive)) {
+            close()
+            agents.archive(chat)
+        }
     }
 }
 

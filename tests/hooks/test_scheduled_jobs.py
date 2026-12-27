@@ -53,6 +53,7 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             prune_record_failures=_none,
             prune_webhook_attempts=_none,
             prune_automation_runs=_none,
+            prune_agent_runs=_none,
             prune_agent_messages=_nothing,
             refresh_planner_stats=_none_now,
         ),

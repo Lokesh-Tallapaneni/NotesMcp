@@ -27,8 +27,11 @@ GET /api/ui/agent-chats/{chat_id}/export
 GET /api/ui/agent-chats/{chat_id}/view
 GET /api/ui/agent-groups/view
 GET /api/ui/agent-groups/{group_id}/view
+GET /api/ui/agent-runs/view
+GET /api/ui/agent-runs/{run_id}/view
 GET /api/ui/agents/view
 GET /api/ui/agents/{agent_id}/view
+GET /api/ui/automations/{automation_id}/view
 GET /api/ui/dates/parse
 GET /api/ui/graph
 GET /api/ui/items/{item_id}/view
@@ -181,6 +184,8 @@ POST /api/v1/agent-chats/{chat_id}/send-now
 POST /api/v1/agent-chats/{chat_id}/stop-answers
 POST /api/v1/agent-groups
 POST /api/v1/agent-groups/{group_id}/conversations
+POST /api/v1/agent-runs/{run_id}/skip
+POST /api/v1/agent-runs/{run_id}/start
 POST /api/v1/agents
 POST /api/v1/agents/pairs/resume
 POST /api/v1/agents/{agent_id}/conversations

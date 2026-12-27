@@ -37,7 +37,7 @@ class AgentChatHeaderTest {
 
     private fun show(state: AgentChatState, events: MutableList<ChatEvent> = mutableListOf()) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            AgentChatScreen(state, { events += it }, AgentActions(allowed = true, onCatalog = {}), {})
+            AgentChatScreen(state, { events += it }, AgentActions(allowed = true, onCatalog = {}), {}, noRunLinks)
         }
     }
 

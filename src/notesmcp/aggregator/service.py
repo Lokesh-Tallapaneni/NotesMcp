@@ -269,6 +269,7 @@ class AggregatorService:
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
                 prune_automation_runs=cache.automations.prune_automation_runs,
+                prune_agent_runs=cache.automation_agents.prune_agent_runs,
                 prune_agent_messages=prune_agent_messages,
                 refresh_planner_stats=cache.optimize_planner_stats,
             ),

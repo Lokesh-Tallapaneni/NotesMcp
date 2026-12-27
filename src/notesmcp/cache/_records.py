@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache import _delivery_erasure as erasure
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._record_events import DELETED_OF_TYPE, move_erase_mark
 from notesmcp.cache._record_sql import record_order, sort_value, where_sql
@@ -20,9 +21,6 @@ if TYPE_CHECKING:
     from notesmcp.storage.contract import Row
 else:
     CacheHost = object
-
-
-_VALUES_DELETED: Final = "Not sent: a field's values were deleted while this waited."
 
 
 def _now() -> str:
@@ -336,8 +334,8 @@ class RecordsMixin(CacheHost):
         """Delete it with its History, and erase its values from the runs and webhook deliveries
         already finished (they stay as history, and runs count toward the messages a minute). The
         ones still waiting go on under its type, so a field erased from that finds them."""
-        await self._erase_finished_deliveries("?", record_id)
-        for table in ("automation_run_records", "webhook_attempt_records"):
+        await erasure.blank_finished(self._db, "?", record_id)
+        for table in erasure.RECORD_TABLES:
             await self._db.execute(
                 f"UPDATE {table} SET record_id = "
                 f"(SELECT '{DELETED_OF_TYPE}' || type_id FROM records WHERE id = ?) "
@@ -355,39 +353,8 @@ class RecordsMixin(CacheHost):
         await move_erase_mark(self._db)
         of_type = "SELECT id FROM records WHERE type_id = ?"
         deleted = f"{DELETED_OF_TYPE}{type_id}"
-        await self._erase_finished_deliveries(of_type, type_id)
-        now = _now()
-        await self._db.execute(
-            "UPDATE automation_runs SET status = 'failed', request = '{}', "
-            "response_excerpt = NULL, failure = ?, attempt = attempt + 1, at = ?, next_at = ? "
-            "WHERE status = 'pending' AND id IN "
-            "(SELECT run_id FROM automation_run_records "
-            f"WHERE record_id = ? OR record_id IN ({of_type}))",
-            (_VALUES_DELETED, now, now, deleted, type_id),
-        )
-        await self._db.execute(
-            "UPDATE webhook_attempts SET status = 'failed', payload = '{}', "
-            "response_excerpt = ?, attempt = attempt + 1, at = ?, next_at = ? "
-            "WHERE status = 'pending' AND id IN "
-            "(SELECT attempt_id FROM webhook_attempt_records "
-            f"WHERE record_id = ? OR record_id IN ({of_type}))",
-            (_VALUES_DELETED, now, now, deleted, type_id),
-        )
-
-    async def _erase_finished_deliveries(self, record_ids: str, param: str) -> None:
-        """``record_ids`` is the SQL naming the records, with one parameter."""
-        await self._db.execute(
-            "UPDATE automation_runs SET request = '{}', response_excerpt = NULL, failure = NULL "
-            "WHERE status <> 'pending' AND id IN "
-            f"(SELECT run_id FROM automation_run_records WHERE record_id IN ({record_ids}))",
-            (param,),
-        )
-        await self._db.execute(
-            "UPDATE webhook_attempts SET payload = '{}', response_excerpt = NULL "
-            "WHERE status <> 'pending' AND id IN "
-            f"(SELECT attempt_id FROM webhook_attempt_records WHERE record_id IN ({record_ids}))",
-            (param,),
-        )
+        await erasure.blank_finished(self._db, of_type, type_id)
+        await erasure.fail_waiting(self._db, of_type, type_id, deleted=deleted, at=_now())
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""

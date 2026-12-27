@@ -18,11 +18,11 @@ import os
 import shutil
 import socket
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.managed import (
@@ -150,6 +150,7 @@ class Supervisor:
         self._sampler = UsageSampler()
         self._usage: dict[str, dict[str, Reading]] = {}
         self._usage_task: asyncio.Task[None] | None = None
+        self._beside: list[asyncio.Task[None]] = []
 
     @property
     def pair_limit(self) -> int:
@@ -189,6 +190,11 @@ class Supervisor:
             sampling.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sampling
+        while self._beside:
+            beside = self._beside.pop()
+            beside.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await beside
         renewer, self._renewer = self._renewer, None
         if renewer is not None:
             renewer.cancel()
@@ -207,6 +213,15 @@ class Supervisor:
                 stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
                 if stored is not None and stored.token == self._token:
                     await self._host.cache.delete_app_setting(CLAIM_KEY)
+
+    @property
+    def runs_agents(self) -> bool:
+        """Whether this server is the one that runs the agents of this database now."""
+        return self._claimed and not self._paused
+
+    def also_run(self, job: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Keep ``job`` going beside the agents until they stop with the server."""
+        self._beside.append(asyncio.create_task(job(), name="agent-beside"))
 
     def wake_all(self) -> None:
         """Let every agent look again at its waiting messages, as after a limit changed."""

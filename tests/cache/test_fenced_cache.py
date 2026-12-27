@@ -64,6 +64,7 @@ UNFENCED_READS = {
     "_webhooks.count_changes_after": "webhooks: person admin key only, server-wide",
     "_webhooks.list_changes_after": "webhooks: person admin key only, server-wide",
     "_record_events.get_log_ends": "the logs' last ids, no row: where a delivery pass stops",
+    "automation_agents.count_changes_in_runs": "agent runs: person admin key only, server-wide",
     "automations._start_records": _WRITE_STEP,
     "unified._index_cached_mentions": _SYNC,
     "unified.get_item_by_external": "sync maps a source's item to its row",

@@ -135,6 +135,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
     is CatalogAction.DisconnectSource ->
         (if (purge) R.string.notice_disconnected_purged else R.string.notice_disconnected) to listOf(title)
+    is CatalogAction.StartRun -> R.string.notice_agent_started to listOf(title)
+    is CatalogAction.SkipRun -> R.string.notice_run_skipped to listOf(title)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
     is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
     is CatalogAction.RestoreGroup -> R.string.notice_restored_named to listOf(name)
@@ -182,6 +184,8 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.DisconnectSource -> R.string.notice_done_saved
     is CatalogAction.RunAgent -> action.doneNamed()
+    is CatalogAction.StartRun -> R.string.notice_agent_started
+    is CatalogAction.SkipRun -> R.string.notice_run_skipped
     is CatalogAction.ArchiveChat -> R.string.notice_done_archive
     is CatalogAction.RestoreChat, is CatalogAction.RestoreGroup, is CatalogAction.SendHeld,
     is CatalogAction.DeclineHeld -> R.string.notice_done_saved

@@ -239,6 +239,30 @@
     "group"
    ]
   },
+  "GET /api/ui/agent-runs/view": {
+   "params": [
+    "query:automation_id"
+   ],
+   "body": [],
+   "response": [
+    "groups",
+    "waiting"
+   ]
+  },
+  "GET /api/ui/agent-runs/{run_id}/view": {
+   "params": [
+    "path:run_id*"
+   ],
+   "body": [],
+   "response": [
+    "about",
+    "automation_name",
+    "expires_at",
+    "prompt",
+    "queued_at",
+    "run"
+   ]
+  },
   "GET /api/ui/agents/view": {
    "params": [],
    "body": [],
@@ -260,6 +284,27 @@
     "archived",
     "conversations",
     "remember_from"
+   ]
+  },
+  "GET /api/ui/automations/{automation_id}/view": {
+   "params": [
+    "path:automation_id*"
+   ],
+   "body": [],
+   "response": [
+    "agent_name",
+    "automation_id",
+    "changes",
+    "days",
+    "did",
+    "enabled",
+    "name",
+    "open_run",
+    "ran",
+    "skipped",
+    "start",
+    "usual_seconds",
+    "waiting"
    ]
   },
   "GET /api/ui/dates/parse": {
@@ -523,6 +568,7 @@
    "response": [
     "archived",
     "asking",
+    "automation",
     "group_id",
     "id",
     "kind",
@@ -721,6 +767,7 @@
    "params": [],
    "body": [],
    "response": [
+    "agents",
     "channels",
     "conditions",
     "fields",
@@ -1692,6 +1739,7 @@
    "response": [
     "archived",
     "asking",
+    "automation",
     "group_id",
     "id",
     "kind",
@@ -1857,6 +1905,7 @@
     "updated_at"
    ],
    "response": [
+    "agent",
     "channel_id",
     "channel_name",
     "conditions",
@@ -2168,6 +2217,7 @@
     "recipients",
     "rendered_body",
     "reply_to",
+    "run",
     "steps",
     "stopped",
     "took_s"
@@ -2223,6 +2273,34 @@
    "response": [
     "chat",
     "fresh"
+   ]
+  },
+  "POST /api/v1/agent-runs/{run_id}/skip": {
+   "params": [
+    "path:run_id*"
+   ],
+   "body": [],
+   "response": [
+    "about",
+    "automation_name",
+    "expires_at",
+    "prompt",
+    "queued_at",
+    "run"
+   ]
+  },
+  "POST /api/v1/agent-runs/{run_id}/start": {
+   "params": [
+    "path:run_id*"
+   ],
+   "body": [],
+   "response": [
+    "about",
+    "automation_name",
+    "expires_at",
+    "prompt",
+    "queued_at",
+    "run"
    ]
   },
   "POST /api/v1/agents": {
@@ -2495,8 +2573,9 @@
   "POST /api/v1/automations": {
    "params": [],
    "body": [
+    "agent",
     "automation_id",
-    "channel_id*",
+    "channel_id",
     "conditions",
     "enabled",
     "events*",
@@ -2505,6 +2584,7 @@
     "per_minute"
    ],
    "response": [
+    "agent",
     "channel_id",
     "channel_name",
     "conditions",
@@ -2565,6 +2645,7 @@
   "POST /api/v1/automations/try": {
    "params": [],
    "body": [
+    "agent",
     "automation_id",
     "channel_id",
     "conditions",
@@ -2574,6 +2655,7 @@
     "mode*"
    ],
    "response": [
+    "busiest",
     "capped",
     "changes_read",
     "days",
