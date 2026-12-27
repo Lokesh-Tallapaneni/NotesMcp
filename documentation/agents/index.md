@@ -66,7 +66,7 @@ Open an agent's or a group's card to see its conversations, start a new one with
     | **Projects it can reach** | **Every project**, or one project. This fences the agent's key to that project. |
     | **Model (optional)** | A model name for the runtime. Leave it empty for the runtime's default. |
 
-3. If you picked **Full access**, tick **I trust it to run any command on this computer**.
+3. If you picked **Full access**, or a runtime that runs commands without asking in every mode (Codex, Hermes Agent), tick **I trust it to run any command on this computer**.
 4. Select **Create agent**.
 
 NotesMCP creates the agent's key (labelled "Agent session: *name*"), registers the name so other agents can message it, and starts the agent at once. From then on the agent starts with the server.

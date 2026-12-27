@@ -108,6 +108,7 @@
       if (first) dialog.querySelector("[name=runtime]").value = first.runtime;
       else dialog.querySelector("#as-form-err").textContent = "No runtime is installed on the server's computer.";
       fitModes();
+      paintRisk();
       dialog.showModal();
       dialog.querySelector("[name=name]").focus();
       // Projects only when the form opens: the page itself never needs them.
@@ -175,11 +176,26 @@
         if (!ok && b.getAttribute("aria-pressed") === "true") form.querySelector('[data-as-mode="read-only"]').click();
       });
     }
+    function pickedMode(form) { return form.querySelector("[data-as-mode][aria-pressed=true]").getAttribute("data-as-mode"); }
+    function pickedRuntime(form) { return data.runtimes.filter(function (r) { return r.runtime === form.elements.runtime.value; })[0]; }
+    /* Whether the agent will run commands unasked: with full access, or on a runtime that never asks. */
+    function runsUnasked(form) { var r = pickedRuntime(form); return pickedMode(form) === "full" || !!(r && r.asks_before_commands === false); }
+    /* What the picked mode means; an agent that runs commands unasked reads as a warning and needs a tick. */
+    function paintRisk() {
+      var form = document.getElementById("agent-session-form");
+      if (!form) return;
+      var mode = pickedMode(form), risky = runsUnasked(form), note = form.querySelector("[data-as-mode-note]");
+      note.textContent = mode === "full" ? (data.can_manage ? MODE_NOTES.full : FULL_ELSEWHERE)
+        : MODE_NOTES[mode] + (risky ? " Warning: " + pickedRuntime(form).label + " runs commands on " + (data.can_manage ? "this" : "the server's") + " computer without asking, whatever you pick here." : "");
+      note.className = risky ? "due-over" : "meta";
+      form.querySelector(".as-full-ok").hidden = !risky;
+      form.elements.full_ok.checked = false;
+      fullGate();
+    }
     function fullGate() {
       var form = document.getElementById("agent-session-form");
       if (!form) return;
-      var full = form.querySelector('[data-as-mode="full"][aria-pressed="true"]');
-      form.querySelector("[type=submit]").disabled = !data.runtimes.some(function (r) { return r.available; }) || !!(full && !form.elements.full_ok.checked);
+      form.querySelector("[type=submit]").disabled = !data.runtimes.some(function (r) { return r.available; }) || (runsUnasked(form) && !form.elements.full_ok.checked);
     }
     function submit(form) {
       var err = document.getElementById("as-form-err"), save = form.querySelector("[type=submit]");
@@ -216,14 +232,7 @@
       if (btn.hasAttribute("data-as-mode")) {
         var mode = btn.getAttribute("data-as-mode");
         dialog.querySelectorAll("[data-as-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
-        var note = dialog.querySelector("[data-as-mode-note]"), full = mode === "full";
-        note.textContent = full && !data.can_manage ? FULL_ELSEWHERE : MODE_NOTES[mode];
-        // Full access runs any command: it reads as a warning and needs a tick before Create agent works.
-        note.className = full ? "due-over" : "meta";
-        var ok = dialog.querySelector(".as-full-ok");
-        ok.hidden = !full;
-        ok.querySelector("input").checked = false;
-        fullGate();
+        paintRisk();
         return;
       }
       if (btn.hasAttribute("data-as-delete-go")) {
@@ -238,7 +247,7 @@
     });
     dialog.addEventListener("change", function (e) {
       if (e.target.name === "full_ok") fullGate();
-      if (e.target.name === "runtime") fitModes();
+      if (e.target.name === "runtime") { fitModes(); paintRisk(); }
     });
     dialog.addEventListener("submit", function (e) {
       if (e.target.id !== "agent-session-form") return;

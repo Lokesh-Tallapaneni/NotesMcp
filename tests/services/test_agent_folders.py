@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -73,6 +74,36 @@ def test_a_missing_folder_or_a_file_is_refused(tmp_path: Path, settings: Setting
     for name in ("nope", "a.txt"):
         with pytest.raises(ValidationError, match="cannot open"):
             list_folders(str(tmp_path / name), settings)
+
+
+@pytest.mark.parametrize("name", ["loop", "a\0b"])
+def test_a_path_that_cannot_be_resolved_is_a_field_error(
+    tmp_path: Path, settings: Settings, name: str
+) -> None:
+    if name == "loop":
+        try:
+            (tmp_path / name).symlink_to(tmp_path / name)
+        except OSError:
+            pytest.skip("making a link needs a privilege here")
+    with pytest.raises(ValidationError) as caught:
+        list_folders(str(tmp_path / name), settings)
+    assert caught.value.field == "path"
+
+
+def test_on_windows_a_link_is_never_followed(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "share" / "inside").mkdir(parents=True)
+    (tmp_path / "work").mkdir()
+    share = str(tmp_path / "share")
+    # Windows alone lets a link point at another host; stand in for one by name.
+    monkeypatch.setattr(
+        agent_folders, "_may_leave_this_computer", lambda path: os.fspath(path) == share
+    )
+    assert [f.name for f in list_folders(str(tmp_path), settings).folders] == ["work"]
+    for path in (share, str(Path(share) / "inside")):
+        with pytest.raises(ValidationError, match="Links"):
+            list_folders(path, settings)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="making a link needs a privilege on Windows")

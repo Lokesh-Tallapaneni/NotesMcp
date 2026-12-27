@@ -104,6 +104,8 @@ class RuntimeStatus:
     reason: str | None
     # The permission modes its agents may have.
     modes: tuple[str, ...] = PERMISSION_MODES
+    # Whether it asks before running a command; one that never does is warned about in every mode.
+    asks_before_commands: bool = True
 
 
 def workdir_example() -> str:
@@ -128,7 +130,11 @@ def runtimes_status() -> list[RuntimeStatus]:
     for spec in runtime_registry.specs():
         found = find_runtime_program(spec.name) is not None
         reason = None if found else spec.missing_text()
-        out.append(RuntimeStatus(spec.name, spec.label, found, reason, spec.modes))
+        out.append(
+            RuntimeStatus(
+                spec.name, spec.label, found, reason, spec.modes, spec.asks_before_commands
+            )
+        )
     return out
 
 

@@ -71,7 +71,18 @@ def _checked_path(path: str) -> Path:
     here = Path(path.strip())
     if not here.is_absolute():
         raise ValidationError(field="path", reason="Give the full path of a folder.")
-    return here.resolve()
+    try:
+        if any(_may_leave_this_computer(p) for p in (here, *here.parents)):
+            raise ValidationError(field="path", reason="Links to other folders cannot be browsed.")
+        return here.resolve()
+    except (OSError, RuntimeError, ValueError) as e:  # a link to itself, a NUL in the name
+        raise ValidationError(field="path", reason="There is no such folder.") from e
+
+
+def _may_leave_this_computer(path: str | Path | os.DirEntry[str]) -> bool:
+    """A symbolic link on Windows may point at a network host, which following it would sign in to.
+    Folders a cloud drive syncs are marked like links but are none, and stay."""
+    return sys.platform == "win32" and os.path.islink(path)
 
 
 def _is_shown(entry: os.DirEntry[str]) -> bool:
@@ -79,7 +90,7 @@ def _is_shown(entry: os.DirEntry[str]) -> bool:
     if entry.name.startswith((".", "$")):
         return False
     try:
-        if not entry.is_dir():
+        if _may_leave_this_computer(entry) or not entry.is_dir():
             return False
         if sys.platform == "win32":
             marks = entry.stat(follow_symlinks=False).st_file_attributes

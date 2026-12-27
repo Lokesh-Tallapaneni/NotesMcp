@@ -756,6 +756,30 @@ async def test_a_signed_in_person_elsewhere_is_warned_before_full_access(live: L
     assert (out["before"], out["after"]) == (True, False)
 
 
+async def test_a_runtime_that_never_asks_is_warned_about_in_every_mode(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{live.base_url}/agents")
+        page.locator("#list .empty").get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        create = dialog.get_by_role("button", name="Create agent")
+        tick = dialog.locator("[name=full_ok]")
+        claude = (create.is_enabled(), tick.is_visible())
+        dialog.get_by_label("Runtime").select_option("codex")
+        note = dialog.locator("[data-as-mode-note]").inner_text()
+        codex = (create.is_enabled(), tick.is_visible())
+        tick.check()
+        ticked = create.is_enabled()
+        dialog.get_by_label("Runtime").select_option("claude")
+        back = (create.is_enabled(), tick.is_visible())
+        return {"claude": claude, "note": note, "codex": codex, "ticked": ticked, "back": back}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["claude"] == out["back"] == (True, False)
+    assert out["codex"] == (False, True) and out["ticked"] is True
+    assert "Codex runs commands on this computer without asking" in out["note"]
+
+
 async def test_another_device_without_the_right_sees_full_access_switched_off(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         def as_remote(route: Any) -> None:

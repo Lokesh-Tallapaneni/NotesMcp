@@ -75,6 +75,8 @@ class AgentRuntimeResponse(WireModel):
     reason: str | None
     # The permission modes its agents may have.
     modes: list[str] = Field(default_factory=list)
+    # Whether it asks before running a command (False: it runs them unasked in every mode).
+    asks_before_commands: bool
 
 
 class AgentRuntimesResponse(PageFields):
