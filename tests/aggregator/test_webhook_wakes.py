@@ -126,3 +126,38 @@ async def test_a_process_without_the_background_work_waits_a_whole_interval() ->
     finally:
         await ticker.stop()
         await service.cache.close()
+
+
+async def test_a_change_made_while_its_delivery_is_finishing_is_delivered_right_after(
+    svc: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wake was kept for the next tick, up to a minute later: two quick record writes had the
+    second one delivered long after the first."""
+    ticker = BackgroundSync(service=svc)
+    svc._background_sync = ticker
+    await ticker._tick()
+    finishing, release = asyncio.Event(), asyncio.Event()
+    real = svc.cache.prune_webhook_attempts
+
+    async def slow_prune(now: Any) -> None:
+        finishing.set()
+        await release.wait()
+        await real(now)
+
+    monkeypatch.setattr(svc.cache, "prune_webhook_attempts", slow_prune)
+    ticker.run_job_soon(JOB_NAME)
+    first = asyncio.create_task(ticker._tick())
+    await finishing.wait()
+    ticker.run_job_soon(JOB_NAME)
+    await ticker._tick()  # the job is still running: its wake is kept, not asked for in a loop
+    assert ticker._jobs_requested == set()
+    release.set()
+    await first
+    assert ticker._jobs_requested == {JOB_NAME}
+
+
+async def test_a_record_change_wakes_delivery_too(svc: AggregatorService) -> None:
+    ticker = BackgroundSync(service=svc)
+    svc._background_sync = ticker
+    svc.announce_record_change("p1", "r1")
+    assert ticker._jobs_requested == {JOB_NAME}

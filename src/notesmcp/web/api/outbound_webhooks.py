@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from veloce import APIRouter, Body
 
@@ -36,6 +36,7 @@ def _webhook(view: WebhookView) -> WebhookResponse:
         last_delivered_at=view.last_delivered_at,
         created_at=view.created_at,
         held_changes=view.held_changes,
+        conditions=view.conditions,
     )
 
 
@@ -59,9 +60,13 @@ async def settings_webhooks_create(
     url: Annotated[str, Body(embed=True)],
     events: Annotated[list[str], Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
+    conditions: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
 ) -> WebhookSecretResponse:
-    """Add a webhook; its signing secret is in this answer only."""
-    view, secret = await service.create_webhook(agg, url=url, events=events, project_id=project_id)
+    """Add a webhook; its signing secret is in this answer only. ``conditions``: groups of rules
+    an event must meet, as an automation's (without the expression)."""
+    view, secret = await service.create_webhook(
+        agg, url=url, events=events, project_id=project_id, conditions=conditions
+    )
     answer_created()
     return WebhookSecretResponse(webhook=_webhook(view), secret=secret)
 
@@ -75,8 +80,10 @@ async def settings_webhooks_update(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     all_projects: Annotated[Flag, Body(embed=True)] = False,
     enabled: Annotated[Flag, Body(None, embed=True)] = None,
+    conditions: Annotated[dict[str, Any] | None, Body(None, embed=True)] = None,
 ) -> WebhookResponse:
-    """Change the address, events or project (``all_projects`` drops it), or turn it on or off.
+    """Change the address, events, project (``all_projects`` drops it) or conditions ({} drops
+    them), or turn it on or off.
 
     Turned back on, it sends everything that happened while it was off.
     """
@@ -88,6 +95,7 @@ async def settings_webhooks_update(
         project_id=project_id,
         clear_project=read_flag(all_projects, "all_projects", default=False),
         enabled=enabled,
+        conditions=conditions,
     )
     return _webhook(view)
 

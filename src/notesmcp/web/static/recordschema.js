@@ -245,7 +245,7 @@
       var choice = function (value, label, on) { return '<label class="hstack u-mb-8"><input type="radio" name="removed_values" value="' + value + '"' + (on ? " checked" : "") + "><span>" + label + "</span></label>"; };
       ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">' + (removed.length ? "Remove " + esc(named) + "?" : "Apply this change?") + "</h2>" +
         (removed.length ? '<div role="radiogroup" aria-labelledby="removed-said" class="u-mb-12"><p class="meta u-my-8-12" id="removed-said">' + removed.map(function (r) { return ctx.plural(r.records, "record") + (r.records === 1 ? " has" : " have") + " a value in " + esc(human(r.field.replace(/\./g, " "))); }).join(", ") + ".</p>" +
-          choice("keep", "Keep the values hidden. They come back if you add a field with this name again.", true) + choice("delete", "Delete the values for good.", false) + "</div>" : "") +
+          choice("keep", "Keep the values hidden. They come back if you add a field with this name again.", true) + choice("delete", "Delete the values for good. Webhook calls and messages about these records that still wait to be sent are dropped.", false) + "</div>" : "") +
         (broken ? '<p class="meta u-my-8-12">' + (removed.length ? ctx.plural(broken, "record") + " will break the new rules and be listed as a problem." : esc(err.message)) + "</p>" : "") +
         '<div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">' + (removed.length ? "Save change" : "Apply anyway") + "</button></div></form>";
       ctx.dlg.showModal();

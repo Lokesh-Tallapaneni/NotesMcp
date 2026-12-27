@@ -2,7 +2,7 @@
 
 Each trigger names the change-log entries it matches and the fields a template can use, so the
 Settings page draws its event picker and field reference from here, and an agent learns the same
-over MCP. Matching a change to its events and checking the simple conditions need no database.
+over MCP. The conditions are ``core.conditions``, shared with webhooks.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Any, Final, TypedDict
 
 from notesmcp.core.change_log import webhook_event
-from notesmcp.core.errors import ValidationError
 
 
 class TemplateValues(TypedDict, total=False):
@@ -24,6 +23,7 @@ class TemplateValues(TypedDict, total=False):
     change: dict[str, Any]
     server: dict[str, str]
     comment: dict[str, Any]
+    record: dict[str, Any]
     message: str
 
 
@@ -66,6 +66,21 @@ _ITEM_FIELDS: Final[tuple[TemplateField, ...]] = (
     TemplateField("item.source", "the source it lives in, as Settings › Sources names it", "local"),  # noqa: RUF001
     TemplateField(
         "item.source_url", "the item's page at its source, or empty", "https://example.com/42"
+    ),
+)
+_RECORD_FIELDS: Final[tuple[TemplateField, ...]] = (
+    TemplateField("record.title", "the record's title, as its table shows it", "Acme renewal"),
+    TemplateField(
+        "record.url", "a link to the record on this server", "https://notes.example/record/01J…"
+    ),
+    TemplateField("record.type", "the name of its record type", "Deal"),
+    TemplateField("record.project", "the path of its project", "Work › Sales"),  # noqa: RUF001
+    TemplateField("record.archived", "whether the record is archived", "false"),
+    TemplateField(
+        "record.fields",
+        "its own fields by name, as record.fields.stage: a link to a record reads as that "
+        "record's title, money as text, a field without a value as empty",
+        '{"stage": "Won", "amount": "1200.00 EUR"}',
     ),
 )
 _CHANGE_FIELDS: Final[tuple[TemplateField, ...]] = (
@@ -115,6 +130,13 @@ TRIGGERS: Final[tuple[Trigger, ...]] = (
         "An item was deleted for good, here or at its source.",
     ),
     Trigger("comment.created", "Comments", "Comment added", "Someone commented on an item."),
+    Trigger("record.created", "Records", "Record created", "A record was added to a type."),
+    Trigger("record.updated", "Records", "Record changed", "A value of a record changed."),
+    Trigger("record.archived", "Records", "Record archived", "A record was archived."),
+    Trigger(
+        "record.restored", "Records", "Record restored", "An archived record was brought back."
+    ),
+    Trigger("record.deleted", "Records", "Record deleted", "A record was deleted for good."),
 )
 TRIGGER_NAMES: Final[frozenset[str]] = frozenset(t.name for t in TRIGGERS)
 _LABELS: Final[dict[str, str]] = {t.name: t.label for t in TRIGGERS}
@@ -124,11 +146,19 @@ def trigger_label(name: str) -> str:
     return _LABELS.get(name, name)
 
 
+def is_record_event(event: str) -> bool:
+    return event.startswith("record.")
+
+
 def fields_for(events: Sequence[str]) -> tuple[TemplateField, ...]:
-    """The fields a template for ``events`` can use: the item's, the change's and the comment's
-    where one of the events has them, and the common ones."""
-    fields = [*_COMMON_FIELDS, *_ITEM_FIELDS]
-    if "item.updated" in events:
+    """The fields a template for ``events`` can use: the item's, the record's, the change's and
+    the comment's where one of the events has them, and the common ones."""
+    fields = [*_COMMON_FIELDS]
+    if any(not is_record_event(e) for e in events):
+        fields.extend(_ITEM_FIELDS)
+    if any(is_record_event(e) for e in events):
+        fields.extend(_RECORD_FIELDS)
+    if "item.updated" in events or "record.updated" in events:
         fields.extend(_CHANGE_FIELDS)
     if "comment.created" in events:
         fields.extend(_COMMENT_FIELDS)
@@ -148,117 +178,14 @@ def events_of_change(item_id: str, op: str, diff: Mapping[str, Any] | None) -> f
     return frozenset({event, "item.assigned"} if became_mine else {event})
 
 
-# Conditions -------------------------------------------------------------------------------------
-
-WHO_KINDS: Final[frozenset[str]] = frozenset({"person", "agent", "source", "system"})
-ASSIGNEE_RULES: Final[frozenset[str]] = frozenset({"anyone", "set", "none", "me"})
-KINDS: Final[frozenset[str]] = frozenset({"task", "note"})
-_LISTS: Final = ("projects", "tags_any", "tags_all", "who", "sources", "changed_fields")
-MAX_EXPRESSION_CHARS: Final[int] = 500
-
-
-def checked_conditions(raw: Mapping[str, Any]) -> dict[str, Any]:
-    """``raw`` as stored: only known keys, each of the right shape (a ValidationError names the
-    field that is not). Empty values are dropped, so ``{}`` matches every event."""
-    known = {*_LISTS, "assignee", "kind", "expression"}
-    unknown = sorted(set(raw) - known)
-    if unknown:
-        raise ValidationError(
-            field="conditions", reason=f"unknown condition {unknown[0]}; known: {sorted(known)}"
-        )
-    out: dict[str, Any] = {}
-    for name in _LISTS:
-        value = raw.get(name)
-        if value in (None, []):
-            continue
-        if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
-            raise ValidationError(field=f"conditions.{name}", reason="a list of names")
-        out[name] = list(dict.fromkeys(value))
-    bad_who = sorted(set(out.get("who", [])) - WHO_KINDS)
-    if bad_who:
-        raise ValidationError(field="conditions.who", reason=f"one of {sorted(WHO_KINDS)}")
-    for name, allowed in (("assignee", ASSIGNEE_RULES), ("kind", KINDS)):
-        value = raw.get(name)
-        if value in (None, "", "anyone"):
-            continue
-        if not isinstance(value, str) or value not in allowed:
-            raise ValidationError(field=f"conditions.{name}", reason=f"one of {sorted(allowed)}")
-        out[name] = value
-    expression = raw.get("expression")
-    if expression not in (None, ""):
-        if not isinstance(expression, str) or len(expression) > MAX_EXPRESSION_CHARS:
-            raise ValidationError(
-                field="conditions.expression",
-                reason=f"an expression of at most {MAX_EXPRESSION_CHARS} characters",
-            )
-        out["expression"] = expression.strip()
-    return out
-
-
-# What is left of an item deleted for good is its id: these conditions can never hold for it.
-_NEED_THE_ITEM: Final = ("projects", "tags_any", "tags_all", "sources", "kind", "assignee")
-
-
-def deleted_item_conflict(events: Sequence[str], conditions: Mapping[str, Any]) -> str | None:
-    """The condition that "Item deleted" could never meet, if both are chosen (as webhooks, a
-    deletion reaches only automations that do not narrow by project, tag, source or kind)."""
-    if "item.deleted" not in events:
-        return None
-    return next((name for name in _NEED_THE_ITEM if conditions.get(name)), None)
-
-
-def passes_simple(
-    conditions: Mapping[str, Any],
-    context: Mapping[str, Any],
-    *,
-    allowed_projects: frozenset[str] | None,
-    me: str | None,
-) -> bool:
-    """Whether ``context`` (an event's template values, plus ``item.project_id``) meets every
-    condition but the expression. ``allowed_projects`` is the chosen projects with their
-    sub-projects (None: any); ``me`` is the owner's name as an assignee."""
-    item = context.get("item") or {}
-    if allowed_projects is not None and item.get("project_id") not in allowed_projects:
-        return False
-    tags = {str(t).casefold() for t in item.get("tags") or ()}
-    wanted_any = {t.casefold() for t in conditions.get("tags_any", ())}
-    if wanted_any and not wanted_any & tags:
-        return False
-    if not {t.casefold() for t in conditions.get("tags_all", ())} <= tags:
-        return False
-    who = conditions.get("who")
-    if who and (context.get("who") or {}).get("kind") not in who:
-        return False
-    sources = conditions.get("sources")
-    if sources and item.get("source") not in sources:
-        return False
-    if conditions.get("kind") and item.get("kind") != conditions["kind"]:
-        return False
-    assignee = item.get("assignee") or ""
-    rule = conditions.get("assignee")
-    if (
-        (rule == "set" and not assignee)
-        or (rule == "none" and assignee)
-        or (rule == "me" and (not me or assignee.casefold() != me.casefold()))
-    ):
-        return False
-    changed = conditions.get("changed_fields")
-    if changed and (context.get("event") or {}).get("name") == "item.updated":
-        return bool(set(changed) & set((context.get("change") or {}).get("fields") or ()))
-    return True
-
-
 __all__ = [
-    "MAX_EXPRESSION_CHARS",
     "TRIGGERS",
     "TRIGGER_NAMES",
     "TemplateField",
     "TemplateValues",
     "Trigger",
-    "checked_conditions",
-    "deleted_item_conflict",
     "events_of_change",
     "fields_for",
-    "passes_simple",
+    "is_record_event",
     "trigger_label",
 ]

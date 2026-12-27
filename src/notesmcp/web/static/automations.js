@@ -11,6 +11,7 @@
   var signingShown = null; // { name, secret }: shown once, after signing is turned on
   var notes = {}; // channel id -> the last test's sentence
   var logs = {}; // automation id -> its run rows while open
+  var rules = null; // the open editor's rule builder
 
   function dialog() { return document.getElementById("automation-dialog"); }
   function show(dlg, html) { dlg.innerHTML = html; dlg.nmOwner = {}; dlg.showModal(); return dlg.nmOwner; }
@@ -23,29 +24,14 @@
   function load() {
     var agents = NM.server.agentSessions.list().catch(function () { return { items: [] }; });
     return Promise.all([A().catalog(), A().list(), A().channels(), NM.server.projects.all(), agents]).then(function (r) {
-      return { catalog: r[0], automations: r[1].items, channels: r[2], allProjects: r[3].items, projects: r[3].items.filter(function (p) { return !p.archived; }), agents: r[4].items || [] };
+      return { catalog: r[0], automations: r[1].items, channels: r[2], allProjects: r[3].items, agents: r[4].items || [] };
     });
-  }
-
-  /* The projects the picker offers: the active ones, and the saved one even when it was archived,
-     so an unrelated edit never drops the automation's project. */
-  function pickable(saved) {
-    var found = data.projects.some(function (p) { return p.id === saved; });
-    var archived = saved && !found && data.allProjects.filter(function (p) { return p.id === saved; })[0];
-    return archived ? data.projects.concat([archived]) : data.projects;
   }
 
   /* What an automation does, in one line: its events, what it is narrowed to, and where it goes. */
   function summary(a) {
-    var c = a.conditions || {}, bits = [];
-    if (c.projects) bits.push("in " + c.projects.length + (c.projects.length === 1 ? " project" : " projects"));
-    if (c.tags_any) bits.push("tagged " + c.tags_any.join(" or "));
-    if (c.tags_all) bits.push("tagged " + c.tags_all.join(" and "));
-    if (c.who) bits.push("by " + c.who.join(" or "));
-    if (c.assignee) bits.push({ me: "assigned to me", set: "assigned", none: "unassigned" }[c.assignee]);
-    if (c.kind) bits.push(c.kind + "s only");
-    if (c.expression) bits.push("when " + c.expression);
-    return a.events.map(label).join(", ") + (bits.length ? " · " + bits.join(", ") : "") + " → " + (a.channel_name || "a removed channel");
+    var when = NM.ruleBuilder.summary(a.conditions, { catalog: data.catalog, projects: data.allProjects });
+    return a.events.map(label).join(", ") + (when ? " · if " + when : "") + " → " + (a.channel_name || "a removed channel");
   }
   function stateOf(a) {
     if (a.enabled) return ["done", "On"];
@@ -137,31 +123,13 @@
      Preview / Backtest that render real events here without sending anything. */
   function openAutomation(a) {
     var dlg = dialog(), c = (a && a.conditions) || {}, chosen = a ? a.events : ["item.completed"];
-    var shown = { projects: (c.projects || []).length <= 1, tags_any: 1, who: (c.who || []).indexOf("system") < 0, kind: 1, assignee: 1, expression: 1 };
-    var kept = Object.keys(c).filter(function (k) { return !shown[k]; });
-    var groups = {};
-    data.catalog.triggers.forEach(function (t) { (groups[t.group] = groups[t.group] || []).push(t); });
-    var events = Object.keys(groups).map(function (g) {
-      return '<div class="auto-group"><span class="meta">' + NM.esc(g) + "</span>" + groups[g].map(function (t) {
-        return '<label class="hstack" title="' + NM.esc(t.description) + '"><input type="checkbox" name="events" value="' + NM.esc(t.name) + '"' + (chosen.indexOf(t.name) >= 0 ? " checked" : "") + "> " + NM.esc(t.label) + "</label>";
-      }).join("") + "</div>";
-    }).join("");
-    var who = ["person", "agent", "source"].map(function (k) {
-      return '<label class="hstack"><input type="checkbox" name="who" value="' + k + '"' + ((c.who || []).indexOf(k) >= 0 ? " checked" : "") + "> " + { person: "You", agent: "An agent", source: "A sync" }[k] + "</label>";
-    }).join("");
     var option = function (v, text, on) { return '<option value="' + v + '"' + (on ? " selected" : "") + ">" + text + "</option>"; };
     show(dlg, '<form id="automation-form"' + (a ? ' data-id="' + NM.esc(a.id) + '"' : "") + '><h2 class="h2 u-dialog-title" id="automation-dialog-h">' + (a ? "Edit automation" : "New automation") + "</h2>" +
       '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" value="' + NM.esc(a ? a.name : "") + '" placeholder="Tell me when tasks are done"></label>' +
-      '<fieldset><legend class="s-22f4c29">When</legend>' + events + "</fieldset>" +
+      '<fieldset><legend class="s-22f4c29">When</legend>' + NM.ruleBuilder.eventBoxes(data.catalog.triggers, chosen) + "</fieldset>" +
       '<fieldset><legend class="s-22f4c29">Only if</legend>' +
-      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Any project</option>' + NM.projectOptions(pickable((c.projects || [])[0]), (c.projects || [])[0] || "") + "</select></label>" +
-      '<label class="s-fae00db"><span>Tagged with any of</span><input class="field" name="tags" value="' + NM.esc((c.tags_any || []).join(", ")) + '" placeholder="urgent, money"></label>' +
-      '<div class="hstack wrap"><span class="meta">Done by</span>' + who + "</div>" +
-      '<div class="hstack wrap"><select class="field" name="kind" aria-label="Kind">' + option("", "Tasks and notes", !c.kind) + option("task", "Tasks only", c.kind === "task") + option("note", "Notes only", c.kind === "note") + "</select>" +
-      '<select class="field" name="assignee" aria-label="Assignee">' + option("", "Anyone", !c.assignee) + option("me", "Assigned to me", c.assignee === "me") + option("set", "Assigned", c.assignee === "set") + option("none", "Unassigned", c.assignee === "none") + "</select></div>" +
-      '<label class="s-fae00db"><span>And this is true (optional)</span><input class="field mono" name="expression" value="' + NM.esc(c.expression || "") + '" placeholder="item.priority == &quot;high&quot;"></label>' +
-      // Conditions an agent set that this form has no control for stay as they are.
-      (kept.length ? '<p class="meta">Also kept as set: ' + NM.esc(kept.map(function (k) { return k.replace(/_/g, " "); }).join(", ")) + ".</p>" : "") + "</fieldset>" +
+      '<div class="rule-builder" id="auto-rules"></div>' +
+      '<details' + (c.expression ? " open" : "") + '><summary class="meta">And an expression (advanced)</summary><label class="s-fae00db"><span>A Jinja expression that must also be true</span><input class="field mono" name="expression" maxlength="500" value="' + NM.esc(c.expression || "") + '" placeholder="item.title | length &gt; 10"></label></details></fieldset>' +
       '<fieldset><legend class="s-22f4c29">Then send</legend>' +
       '<label class="s-fae00db"><span>Through</span><select class="field" name="channel">' + data.channels.items.map(function (ch) { return option(NM.esc(ch.id), NM.esc(ch.name), a && a.channel_id === ch.id); }).join("") + "</select></label>" +
       '<label class="s-fae00db"><span>Message</span><textarea class="field mono" name="message" rows="4" required>' + NM.esc(a ? a.message : "✅ {{ who.name }} completed {{ item.title }}{% if item.project %} in {{ item.project }}{% endif %}\n{{ item.url }}") + "</textarea></label>" +
@@ -170,6 +138,7 @@
       '<div class="auto-try" id="auto-try" role="status"></div><p class="due-over" id="automation-form-err" role="alert"></p>' +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-auto-cancel>Cancel</button><button type="button" class="btn" data-auto-try="preview">Preview</button><button type="button" class="btn" data-auto-try="backtest">Last 7 days</button>' +
       '<button type="submit" class="btn primary">' + (a ? "Save" : "Save, off") + "</button></div></form>");
+    rules = NM.ruleBuilder.mount(document.getElementById("auto-rules"), { catalog: data.catalog, projects: data.allProjects, conditions: c, events: chosen });
     fieldList();
     dlg.querySelector("[name=name]").focus();
   }
@@ -178,33 +147,28 @@
   function fieldList() {
     var form = document.getElementById("automation-form"), host = document.getElementById("auto-fields");
     if (!form || !host) return;
-    var picked = Array.prototype.map.call(form.querySelectorAll("[name=events]:checked"), function (i) { return i.value; });
-    var seen = {}, rows = [];
-    picked.forEach(function (e) { (trigger(e) || { fields: [] }).fields.forEach(function (f) { if (!seen[f.path]) { seen[f.path] = 1; rows.push(f); } }); });
+    var picked = NM.ruleBuilder.pickedEvents(form), seen = {}, rows = [];
+    picked.forEach(function (e) {
+      (trigger(e) || { fields: [] }).fields.forEach(function (f) {
+        if (seen[f.path]) return;
+        seen[f.path] = 1;
+        // A record's own fields by name, for the types the rules are about.
+        var own = f.path === "record.fields" ? rules.types() : [];
+        if (!own.length) { rows.push(f); return; }
+        own.forEach(function (t) { t.fields.forEach(function (x) { rows.push({ path: "record.fields." + x.name, description: t.name + ": " + x.name, example: x.kind }); }); });
+      });
+    });
     host.innerHTML = rows.map(function (f) {
       return '<button type="button" class="chip mono" data-auto-field="' + NM.esc(f.path) + '" title="' + NM.esc(f.description + " · e.g. " + f.example) + '">' + NM.esc(f.path) + "</button>";
     }).join(" ") + '<p class="meta">Templates are Jinja: <span class="mono">{% if item.due %}…{% endif %}</span>, filters such as <span class="mono">| date("%d %b")</span>, <span class="mono">| truncate(200)</span>.</p>';
   }
 
   function formBody(form) {
-    var el = form.elements, id = form.getAttribute("data-id"), before = id ? automation(id).conditions : {};
-    // Start from what is saved: a condition the form does not show (several projects, tags_all,
-    // changed_fields, sources, "system") is kept, never dropped by a save.
-    var conditions = Object.assign({}, before);
-    ["tags_any", "who", "kind", "assignee", "expression"].forEach(function (k) { delete conditions[k]; });
-    if ((before.projects || []).length <= 1) delete conditions.projects;
-    if ((before.who || []).indexOf("system") >= 0) conditions.who = ["system"];
-    var tags = el.tags.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
-    var who = Array.prototype.map.call(form.querySelectorAll("[name=who]:checked"), function (i) { return i.value; });
-    if (el.project.value && !conditions.projects) conditions.projects = [el.project.value];
-    if (tags.length) conditions.tags_any = tags;
-    if (who.length) conditions.who = (conditions.who || []).concat(who);
-    if (el.kind.value) conditions.kind = el.kind.value;
-    if (el.assignee.value) conditions.assignee = el.assignee.value;
-    if (el.expression.value.trim()) conditions.expression = el.expression.value.trim();
+    var el = form.elements, conditions = rules.value(), expression = el.expression.value.trim();
+    if (expression) conditions.expression = expression;
     return {
       name: el.name.value.trim(),
-      events: Array.prototype.map.call(form.querySelectorAll("[name=events]:checked"), function (i) { return i.value; }),
+      events: NM.ruleBuilder.pickedEvents(form),
       conditions: conditions,
       message: el.message.value,
       channel_id: el.channel.value,
@@ -218,8 +182,9 @@
   }
 
   function tryIt(form, mode, btn) {
-    var out = document.getElementById("auto-try"), body = formBody(form);
+    var out = document.getElementById("auto-try"), body = formBody(form), dlg = dialog(), owner = dlg.nmOwner, mine = rules;
     if (!body.events.length) { out.textContent = "Pick at least one event."; return; }
+    if (!rules.complete()) { out.textContent = ""; return; }
     btn.disabled = true; out.textContent = mode === "preview" ? "Rendering…" : "Looking at the last 7 days…";
     // try takes the rule only; the name and the minute limit do not change what it renders.
     var rule = { mode: mode, days: 7, events: body.events, conditions: body.conditions, message: body.message, channel_id: body.channel_id };
@@ -232,16 +197,17 @@
       }
       var days = Object.keys(r.per_day).length;
       out.innerHTML = '<p class="meta"><b>' + r.matched + (r.matched === 1 ? " message" : " messages") + "</b> in the last 7 days" + (r.matched ? " (on " + days + (days === 1 ? " day" : " days") + ")" : "") +
-        (r.capped ? ", from the newest " + r.changes_read + " changes" : "") + ". Nothing was sent; items are shown as they are now.</p>" + r.samples.slice(0, 5).map(renderedHtml).join("");
+        (r.capped ? ", from the newest " + r.changes_read + " changes" : "") + ". Nothing was sent; items and records are shown as they are now.</p>" + r.samples.slice(0, 5).map(renderedHtml).join("");
       // The result sits under the form: bring it into view, or the button seems to do nothing.
       out.scrollIntoView({ block: "nearest" });
-    }).catch(function (e) { btn.disabled = false; out.innerHTML = '<p class="due-over">' + NM.esc(e.message) + "</p>"; });
+    }).catch(function (e) { btn.disabled = false; if (dlg.nmOwner !== owner) return; if (mine.fail(e.message)) { out.textContent = ""; return; } out.innerHTML = '<p class="due-over">' + NM.esc(e.message) + "</p>"; });
   }
 
   function submitAutomation(form) {
     var err = document.getElementById("automation-form-err"), save = form.querySelector("[type=submit]"), id = form.getAttribute("data-id");
     var body = formBody(form);
     if (!body.events.length) { err.textContent = "Pick at least one event."; return; }
+    if (!rules.complete()) return;
     if (id) { body.automation_id = id; body.enabled = automation(id).enabled; }
     save.disabled = true; err.textContent = "";
     var dlg = dialog(), owner = dlg.nmOwner;
@@ -250,7 +216,7 @@
       return reload().then(function () { NM.toast((id ? "Saved: " : "Saved, off: ") + r.name); }).catch(NM.showError);
     }).catch(function (e) {
       if (dlg.nmOwner !== owner) { NM.showError(e); return; }
-      save.disabled = false; err.textContent = e.message;
+      save.disabled = false; if (!rules.fail(e.message)) err.textContent = e.message;
     });
   }
 
@@ -403,7 +369,9 @@
     if (e.target.matches("#channel-form [name=url], #channel-form [name=headers], #channel-form [name=body]")) secretInputs(null);
   });
   document.addEventListener("change", function (e) {
-    if (e.target.matches("#automation-form [name=events]")) fieldList();
+    if (e.target.matches("#automation-form [name=events]")) rules.setEvents(NM.ruleBuilder.pickedEvents(e.target.form));
+    // The path, not closest(): the rule builder may have redrawn the control that changed.
+    if (e.composedPath().some(function (n) { return n.id === "automation-form"; })) fieldList();
     if (e.target.matches("#channel-form [name=preset]")) channelFields(null, e.target.value);
   });
   document.addEventListener("click", function (e) {

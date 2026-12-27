@@ -12,6 +12,7 @@ from notesmcp.core import limits
 from notesmcp.core.errors import HeldByRuleError, NotesMCPError, ValidationError
 from notesmcp.core.records import FieldKind, RecordTypeDef
 from notesmcp.services._shared import require_project
+from notesmcp.services.record_changes import delete_logged
 from notesmcp.services.record_reads import RecordFilter, matching_records
 from notesmcp.services.record_types import TypeHandle, require_type
 from notesmcp.services.records import guard_record, referrer_refusal, set_archived, write_locked
@@ -156,7 +157,7 @@ async def _delete_all(
                         # A savepoint, as _each: batches commit on their own, so one record that
                         # fails is refused in the results and never turns the run into an error.
                         async with agg.cache.transaction():
-                            await agg.cache.records.delete_record(record_id)
+                            await delete_logged(agg, record_id)
                     except NotesMCPError as error:
                         outcome[record_id] = _failed(record_id, error)
                         continue

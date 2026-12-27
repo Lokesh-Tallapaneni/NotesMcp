@@ -23,6 +23,8 @@ from notesmcp.cache._automation_rows import channel_row as _channel
 from notesmcp.cache._automation_rows import run_row as _run
 from notesmcp.cache._host import CacheRepository
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_events import LINKED_RECORD, read_erase_mark
+from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
     from notesmcp.storage.contract import Database
@@ -32,6 +34,10 @@ DISABLE_AFTER_FAILURES: Final[int] = 10
 # Sent runs are kept this long; failed ones up to this many per automation.
 _SENT_KEPT: Final = timedelta(days=7)
 _FAILED_KEPT: Final[int] = 100
+_SELECT: Final[str] = (
+    "SELECT a.*, r.cursor AS record_cursor FROM automations a "
+    "JOIN automation_record_cursors r ON r.automation_id = a.id"
+)
 
 
 class AutomationStore(CacheRepository):
@@ -103,13 +109,11 @@ class AutomationStore(CacheRepository):
     # Automations ----------------------------------------------------------------------------
 
     async def list_automations(self) -> list[StoredAutomation]:
-        async with self._db.query("SELECT * FROM automations ORDER BY name, id") as cur:
+        async with self._db.query(f"{_SELECT} ORDER BY a.name, a.id") as cur:
             return [_automation(r) async for r in cur]
 
     async def get_automation(self, automation_id: str) -> StoredAutomation | None:
-        async with self._db.query(
-            "SELECT * FROM automations WHERE id = ?", (automation_id,)
-        ) as cur:
+        async with self._db.query(f"{_SELECT} WHERE a.id = ?", (automation_id,)) as cur:
             row = await cur.fetchone()
         return _automation(row) if row is not None else None
 
@@ -125,10 +129,11 @@ class AutomationStore(CacheRepository):
         self, automation: StoredAutomation, *, only_draft: bool = False
     ) -> bool:
         """Insert ``automation`` or replace its settings. One turned on here (or created on) starts
-        at the end of the change log: it sends what happens from now, never a backlog. With
+        at the end of both logs: it sends what happens from now, never a backlog. With
         ``only_draft`` an existing one is replaced only while it is off (an agent's save, checked
         in the same statement that writes it); False when it was not."""
-        return await self._db.execute(
+        before = await self.get_automation(automation.id)
+        saved = await self._db.execute(
             "INSERT INTO automations (id, name, enabled, events, conditions, message, channel_id, "
             "per_minute, cursor, created_by, updated_by, created_at, updated_at, ever_enabled) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), "
@@ -149,16 +154,33 @@ class AutomationStore(CacheRepository):
              automation.message, automation.channel_id, automation.per_minute,
              automation.created_by, automation.updated_by, automation.created_at,
              automation.updated_at, int(automation.enabled), int(only_draft)),
-        ) > 0  # fmt: skip
+        )  # fmt: skip
+        turned_on = automation.enabled and not (before and before.enabled)
+        first_records = wants_records(automation.events) and not (
+            before and wants_records(before.events)
+        )
+        if saved and (before is None or turned_on or first_records):
+            await self._start_records(automation.id)
+        return saved > 0
+
+    async def _start_records(self, automation_id: str) -> None:
+        """Put the automation's record cursor at the end of the record event log."""
+        await self._db.execute(
+            "INSERT INTO automation_record_cursors (automation_id, cursor) "
+            "VALUES (?, (SELECT COALESCE(MAX(id), 0) FROM record_events)) "
+            "ON CONFLICT (automation_id) DO UPDATE SET cursor = excluded.cursor",
+            (automation_id,),
+        )
 
     @writes
     async def set_automation_enabled(
         self, automation_id: str, enabled: bool, *, seen: str | None, by: str, at: str
     ) -> bool:
-        """Turn one on (from the end of the log; its reason is cleared) or off. With ``seen``, only
-        while its ``updated_at`` is still that: a person turns on what they reviewed, not a draft
-        changed since. False when it changed (or is gone)."""
-        return await self._db.execute(
+        """Turn one on (from the end of both logs; its reason is cleared) or off. With ``seen``,
+        only while its ``updated_at`` is still that: a person turns on what they reviewed, not a
+        draft changed since. False when it changed (or is gone)."""
+        before = await self.get_automation(automation_id)
+        changed = await self._db.execute(
             "UPDATE automations SET enabled = ?, updated_by = ?, updated_at = ?, "
             "cursor = CASE WHEN ? = 1 AND enabled = 0 "
             "THEN (SELECT COALESCE(MAX(id), 0) FROM item_changes) ELSE cursor END, "
@@ -167,7 +189,10 @@ class AutomationStore(CacheRepository):
             "WHERE id = ? AND (? = '' OR updated_at = ?)",  # '' not NULL: Postgres types it
             (int(enabled), by, at, int(enabled), int(enabled), int(enabled), automation_id,
              seen or "", seen),
-        ) > 0  # fmt: skip
+        )  # fmt: skip
+        if changed and enabled and before is not None and not before.enabled:
+            await self._start_records(automation_id)
+        return changed > 0
 
     @writes
     async def mark_automation_failed(
@@ -205,19 +230,31 @@ class AutomationStore(CacheRepository):
         at: datetime,
         grow: tuple[int, str] | None = None,
         revision: str = "",
+        records: tuple[int, int] | None = None,
+        erase_mark: str = "",
     ) -> bool:
         """Queue ``runs`` (and give the open fold run ``grow[0]`` the request ``grow[1]``) and move
-        the cursor as one step, only while the cursor is still ``read_from`` (two passes never
-        queue a change twice) and the automation is still the ``revision`` (its ``updated_at``)
-        that matched them: an edit meanwhile reads those changes again as itself."""
+        the cursors as one step, only while both are still where this pass read from (two passes
+        never queue a change twice) and the automation is still the ``revision`` (its
+        ``updated_at``) that matched them: an edit meanwhile reads those changes again as itself.
+        ``records`` is where the pass read the record log from and to (None: it did not); with it,
+        ``erase_mark`` must still stand, as in ``add_webhook_attempts``."""
         db = self._db
-        moved = await db.execute(
-            "UPDATE automations SET cursor = ? WHERE id = ? AND cursor = ? AND enabled = 1 "
-            "AND (? = '' OR updated_at = ?)",
-            (read_to, automation_id, read_from, revision, revision),
-        )
-        if moved == 0:
+        now = await self.get_automation(automation_id)
+        if now is None or not now.enabled or now.cursor != read_from:
             return False
+        if (revision and now.updated_at != revision) or (
+            records is not None and now.record_cursor != records[0]
+        ):
+            return False
+        if records is not None and await read_erase_mark(db) != erase_mark:
+            return False
+        await db.execute("UPDATE automations SET cursor = ? WHERE id = ?", (read_to, automation_id))
+        if records is not None:
+            await db.execute(
+                "UPDATE automation_record_cursors SET cursor = ? WHERE automation_id = ?",
+                (records[1], automation_id),
+            )
         if grow is not None:
             await db.execute(
                 "UPDATE automation_runs SET request = ? WHERE id = ? AND status = 'pending' "
@@ -230,6 +267,16 @@ class AutomationStore(CacheRepository):
             [(automation_id, channel_id, r.delivery_id, r.event, r.item_id, r.request,
               (r.next_at or at).isoformat(), at.isoformat()) for r in runs],
         )  # fmt: skip
+        await db.executemany(
+            "INSERT INTO automation_run_records (run_id, record_id) "
+            f"SELECT id, {LINKED_RECORD} FROM automation_runs "
+            "WHERE automation_id = ? AND delivery_id = ?",
+            [
+                (r.record_id, r.record_id, r.record_id, automation_id, r.delivery_id)
+                for r in runs
+                if r.record_id
+            ],
+        )
         return True
 
     async def get_latest_fold(self, automation_id: str, since: datetime) -> StoredRun | None:
@@ -269,6 +316,19 @@ class AutomationStore(CacheRepository):
         async with self._db.query("SELECT * FROM automation_runs WHERE id = ?", (run_id,)) as cur:
             return _run(row) if (row := await cur.fetchone()) is not None else None
 
+    async def is_run_to_send(self, run: StoredRun) -> bool:
+        """Whether ``run`` may still go: it is waiting as it was read (a purge may have removed
+        it with its item, an edit dropped it, another pass sent it) and its automation and
+        channel are on."""
+        row = await self._db.fetch_one(
+            "SELECT 1 FROM automation_runs r JOIN automations a ON a.id = r.automation_id "
+            "JOIN automation_channels c ON c.id = r.channel_id "
+            "WHERE r.id = ? AND r.status = 'pending' AND r.attempt = ? "
+            "AND a.enabled = 1 AND c.enabled = 1",
+            (run.id, run.attempt),
+        )
+        return row is not None
+
     async def list_runs(self, automation_id: str, *, limit: int) -> list[StoredRun]:
         """The newest runs of one automation, newest first: its history."""
         async with self._db.query(
@@ -302,6 +362,15 @@ class AutomationStore(CacheRepository):
             (status, code, excerpt, failure, duration_ms, at.isoformat(),
              (retry_at or at).isoformat(), run.id, run.attempt),
         )  # fmt: skip
+        if stored and status != "pending":
+            # A run about a record deleted while it waited keeps its values no longer than this.
+            await db.execute(
+                "UPDATE automation_runs SET request = '{}', response_excerpt = NULL, "
+                "failure = NULL WHERE id = ? AND EXISTS (SELECT 1 FROM automation_run_records l "
+                "WHERE l.run_id = automation_runs.id AND NOT EXISTS "
+                "(SELECT 1 FROM records r WHERE r.id = l.record_id))",
+                (run.id,),
+            )
         if not stored or (failure is not None and not channel_failed):
             return False
         if failure is None:

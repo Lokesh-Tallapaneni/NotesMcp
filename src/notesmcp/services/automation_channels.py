@@ -17,15 +17,18 @@ from typing import Any, Final, TypedDict
 from urllib.parse import quote, quote_plus
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.event_context import blank_item, server_url
 from notesmcp.aggregator.outbound_webhooks import (
     EXCERPT_CHARS,
     SendResult,
     send_request,
     signature,
 )
+from notesmcp.aggregator.record_values import blank_record
 from notesmcp.cache.automations import StoredChannel
 from notesmcp.core.automation_events import TemplateValues
 from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
+from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import (
     NOT_PUBLIC,
@@ -133,18 +136,13 @@ PRESETS: Final[tuple[Preset, ...]] = (
     Preset(
         "generic", "Generic JSON", "POST", "https://example.com/notesmcp", "application/json",
         '{"event": {{ event | tojson }}, "item": {{ item | tojson }}, '
-        '"who": {{ who | tojson }}, "message": {{ message | tojson }}}',
+        '"record": {{ record | tojson }}, "who": {{ who | tojson }}, '
+        '"message": {{ message | tojson }}}',
         (),
         hint="Your own receiver: the event as JSON, optionally signed like webhooks.",
     ),
 )  # fmt: skip
 _PRESETS: Final[dict[str, Preset]] = {p.name: p for p in PRESETS}
-
-
-# The item fields a sample fills with empty text (see core.automation_events).
-_ITEM_TEXT_FIELDS: Final = (
-    "id", "ref", "project", "due", "due_text", "assignee", "priority", "body", "source_url",
-)  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,25 +178,16 @@ def engine(agg: AggregatorService) -> TemplateEngine:
 
 def _values(agg: AggregatorService, message: str, *, event: str, label: str,
             title: str) -> TemplateValues:  # fmt: skip
-    from notesmcp.services.automation_context import server_url
-
-    base = server_url(agg)
+    base = server_url(agg.settings)
     now = agg.local_day.now().isoformat()
     return {
         "message": message,
         "event": {"name": event, "label": label, "at": now, "at_text": now[:16]},
         "who": {"name": "NotesMCP", "kind": "system"},
         # Every field a real item has, so a template valid for events is valid here too.
-        "item": {
-            **dict.fromkeys(_ITEM_TEXT_FIELDS, ""),
-            "title": title,
-            "url": base if title else "",
-            "kind": "task" if title else "",
-            "done": False,
-            "project_id": None,
-            "tags": [],
-            "source": "local" if title else "",
-        },
+        "item": blank_item()
+        | ({"title": title, "url": base, "kind": "task", "source": "local"} if title else {}),
+        "record": blank_record(),
         "change": {"fields": [], "before": {}, "after": {}},
         "server": {"url": base},
     }
@@ -209,8 +198,42 @@ def sample_context(agg: AggregatorService, message: str) -> TemplateValues:
     return _values(agg, message, event="test", label="Test", title="A test from NotesMCP")
 
 
+def sample_record_context(
+    agg: AggregatorService, message: str, definition: RecordTypeDef | None
+) -> TemplateValues:
+    """A test event about a sample record of ``definition``, each field holding a value of its
+    kind, so a template for record events is tried on values it will meet."""
+    values = _values(agg, message, event="test", label="Test", title="")
+    fields = {f.name: _sample_value(f) for f in definition.fields} if definition else {}
+    values["record"] |= {
+        "title": "A test from NotesMCP",
+        "url": server_url(agg.settings),
+        "type": definition.name if definition else "",
+        "fields": fields,
+    }
+    return values
+
+
+def _sample_value(field: FieldDef) -> Any:
+    if field.kind is FieldKind.LIST or field.many:
+        member = field.item
+        return [_sample_value(member) if member is not None else "Sample"]
+    if field.kind is FieldKind.OBJECT:
+        return {f.name: _sample_value(f) for f in field.fields}
+    if field.kind is FieldKind.ENUM:
+        return field.options[0] if field.options else ""
+    if field.kind is FieldKind.MONEY:
+        return f"100.00 {field.currency or 'EUR'}"
+    samples: dict[FieldKind, Any] = {
+        FieldKind.NUMBER: 1, FieldKind.PERCENT: 0.25, FieldKind.BOOLEAN: True,
+        FieldKind.DATE: "2026-01-31", FieldKind.DATETIME: "2026-01-31T09:00:00Z",
+        FieldKind.URL: "https://example.com", FieldKind.EMAIL: "sam@example.com",
+    }  # fmt: skip
+    return samples.get(field.kind, "Sample")
+
+
 def folded_context(agg: AggregatorService, message: str, count: int) -> TemplateValues:
-    """What an "and N more" run renders a channel with: event ``folded``, no item."""
+    """What an "and N more" run renders a channel with: event ``folded``, no item or record."""
     return _values(agg, message, event="folded", label=f"…and {count} more", title="")
 
 

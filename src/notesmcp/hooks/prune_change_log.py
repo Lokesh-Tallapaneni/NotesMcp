@@ -1,4 +1,4 @@
-"""Drop change-log entries older than 90 days."""
+"""Drop change-log entries (items and record events) older than 90 days."""
 
 from __future__ import annotations
 

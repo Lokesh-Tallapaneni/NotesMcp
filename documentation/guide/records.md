@@ -78,6 +78,8 @@ Open the type's table and press **Schema**. Change the fields, the mode or what 
 
 Open a record to see all its fields, its comments and its **History**. The record page has **Edit**, **Archive** (or **Restore**) and **Delete…**.
 
+To be told when a record is created, changed, archived, restored or deleted, for example when a deal's stage becomes Won, add an [automation](automations.md#conditions); to send the change to another program, a [webhook](webhooks.md).
+
 ## Find, sort and filter records
 
 On a type's table:

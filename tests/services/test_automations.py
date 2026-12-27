@@ -176,7 +176,10 @@ async def test_conditions_keep_only_matching_events(
     await _automation(
         svc,
         channel.id,
-        conditions={"projects": [str(home.id)], "expression": "'urgent' in item.title"},
+        conditions={
+            "groups": [{"rules": [{"field": "item.project", "op": "is", "value": str(home.id)}]}],
+            "expression": "'urgent' in item.title",
+        },
     )
     await _done(svc, "urgent bill", project_id=home.id)
     await _done(svc, "calm bill", project_id=home.id)

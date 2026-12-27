@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 from urllib.parse import urlsplit
 
 from notesmcp.aggregator import AggregatorService
@@ -19,11 +19,12 @@ from notesmcp.aggregator.outbound_webhooks import (
     send_ping,
 )
 from notesmcp.cache import StoredAttempt, StoredWebhook
-from notesmcp.core.change_log import WEBHOOK_EVENTS
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.change_log import WEBHOOK_EVENTS, wants_records
+from notesmcp.core.errors import NotFoundError, StaleWriteError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.security.scope import require_person
+from notesmcp.services import rule_conditions
 
 MAX_WEBHOOKS: Final[int] = 20
 MAX_ATTEMPTS_SHOWN: Final[int] = 100
@@ -49,12 +50,16 @@ class WebhookView:
     created_at: str
     # Change-log rows a turned-off webhook keeps from being pruned, when that is many.
     held_changes: int | None
+    # Joined conditions (core.conditions), {} when every event is sent.
+    conditions: dict[str, Any]
 
 
 async def _view(agg: AggregatorService, hook: StoredWebhook) -> WebhookView:
     held = None
     if not hook.enabled:
         count = await agg.cache.count_changes_after(hook.cursor)
+        if wants_records(hook.events):
+            count += await agg.cache.records.count_record_events_after(hook.record_cursor)
         held = count if count > HELD_NOTICE_ROWS else None
     return WebhookView(
         id=hook.id,
@@ -68,6 +73,7 @@ async def _view(agg: AggregatorService, hook: StoredWebhook) -> WebhookView:
         last_delivered_at=hook.last_delivered_at,
         created_at=hook.created_at,
         held_changes=held,
+        conditions=hook.conditions,
     )
 
 
@@ -94,6 +100,10 @@ def _checked_events(events: list[str]) -> list[str]:
     return [e for e in WEBHOOK_EVENTS if e in events]
 
 
+async def _checked_rules(agg: AggregatorService, raw: Any, events: list[str]) -> dict[str, Any]:
+    return dict(await rule_conditions.checked(agg, raw, events=events, expression=False))
+
+
 async def _checked_project(agg: AggregatorService, project_id: str | None) -> str | None:
     if project_id and await agg.cache.get_project_row(project_id) is None:
         raise NotFoundError(f"project {project_id} not found")
@@ -117,12 +127,18 @@ async def list_webhooks(agg: AggregatorService) -> list[WebhookView]:
 
 
 async def create_webhook(
-    agg: AggregatorService, *, url: str, events: list[str], project_id: str | None
+    agg: AggregatorService,
+    *,
+    url: str,
+    events: list[str],
+    project_id: str | None,
+    conditions: Any = None,
 ) -> tuple[WebhookView, str]:
     """A new webhook and its signing secret, which is shown only now."""
     require_person("manage webhooks")
     url = await _checked_url(agg, url)
     chosen = _checked_events(events)
+    rules = await _checked_rules(agg, conditions or {}, chosen)
     project = await _checked_project(agg, project_id)
     webhook_id, secret = new_ulid(), _new_secret()
     # The secret and the webhook land together: a locked credential store adds neither. The
@@ -132,7 +148,12 @@ async def create_webhook(
             raise ValidationError(field="url", reason=f"at most {MAX_WEBHOOKS} webhooks")
         await agg.credential_store.set(secret_source(webhook_id), SECRET_KEY, secret)
         hook = await agg.cache.add_webhook(
-            webhook_id=webhook_id, url=url, events=chosen, project_id=project, at=agg.clock()
+            webhook_id=webhook_id,
+            url=url,
+            events=chosen,
+            project_id=project,
+            conditions=rules,
+            at=agg.clock(),
         )
     agg.webhook_enabled()
     return await _view(agg, hook), secret
@@ -147,21 +168,35 @@ async def update_webhook(
     project_id: str | None = None,
     clear_project: bool = False,
     enabled: bool | None = None,
+    conditions: Any = None,
 ) -> WebhookView:
-    """Change what was given; turning a webhook back on resumes from where it stopped."""
+    """Change what was given (``conditions`` as {} drops them); turning a webhook back on
+    resumes from where it stopped."""
     require_person("manage webhooks")
     hook = await _webhook(agg, webhook_id)
     project = None if clear_project else hook.project_id
     if project_id is not None:
         project = await _checked_project(agg, project_id)
-    await agg.cache.update_webhook(
+    chosen = _checked_events(events) if events is not None else list(hook.events)
+    rules = hook.conditions
+    if conditions is not None or events is not None:  # new events must be able to meet the rules
+        rules = await _checked_rules(agg, rules if conditions is None else conditions, chosen)
+    saved = await agg.cache.update_webhook(
         webhook_id,
         url=await _checked_url(agg, url) if url is not None else hook.url,
-        events=_checked_events(events) if events is not None else list(hook.events),
+        events=chosen,
+        conditions=rules,
         project_id=project,
-        enabled=hook.enabled if enabled is None else enabled,
+        enabled=enabled,
         at=agg.clock(),
+        seen=hook.updated_at,
     )
+    if not saved:
+        # What was not given came from ``hook``: another save since would be undone.
+        now = await _webhook(agg, webhook_id)
+        raise StaleWriteError(
+            resource_id=webhook_id, current_updated_at=now.updated_at, kind="webhook"
+        )
     if enabled and not hook.enabled:
         agg.webhook_enabled()
     return await _view(agg, await _webhook(agg, webhook_id))

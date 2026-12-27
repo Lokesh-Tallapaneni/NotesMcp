@@ -37,12 +37,20 @@ class RecordHistoryMixin(CacheHost):
         actor_kind: str,
         diff: Mapping[str, Any] | None,
     ) -> None:
-        """Log one change to a record, keeping only its newest ``MAX_RECORD_CHANGES`` entries."""
+        """Log one change to a record: in its History, which keeps only its newest
+        ``MAX_RECORD_CHANGES`` entries, and in the event log automations and webhooks read."""
         db = self._db
+        now, diff_json = _now(), None if diff is None else json.dumps(diff)
         await db.execute(
             "INSERT INTO record_changes (record_id, op, actor, actor_kind, diff_json, at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (record_id, op, actor, actor_kind, None if diff is None else json.dumps(diff), _now()),
+            (record_id, op, actor, actor_kind, diff_json, now),
+        )
+        await db.execute(
+            "INSERT INTO record_events (record_id, type_id, project_id, op, actor, actor_kind, "
+            "diff_json, at) SELECT id, type_id, project_id, ?, ?, ?, ?, ? FROM records "
+            "WHERE id = ?",
+            (op, actor, actor_kind, diff_json, now, record_id),
         )
         await db.execute(
             "DELETE FROM record_changes WHERE record_id = ? AND id NOT IN ("

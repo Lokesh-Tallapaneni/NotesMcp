@@ -135,10 +135,12 @@ def _flow(server: Server, base: str, got: Got) -> dict[str, object]:
         out["overflow"] = page.evaluate(
             "document.documentElement.scrollWidth > document.documentElement.clientWidth"
         )
-        # A draft with conditions the form has no control for keeps them through an edit.
+        # What an agent set shows as rules, and an edit of the name keeps every one.
         page.evaluate(
             "(id) => NM.server.automations.save({ name: 'Due moves', events: ['item.updated'],"
-            " conditions: { tags_all: ['a', 'b'], changed_fields: ['due_at'] },"
+            " conditions: { groups: [{ rules: ["
+            "{ field: 'item.tags', op: 'all_of', value: ['a', 'b'] },"
+            "{ field: 'change.fields', op: 'any_of', value: ['due_at'] }] }] },"
             " message: '{{ item.title }}', channel_id: id })",
             page.locator("[data-chan]").get_attribute("data-chan"),
         )
@@ -146,7 +148,9 @@ def _flow(server: Server, base: str, got: Got) -> dict[str, object]:
         draft = page.locator("[data-auto]", has_text="Due moves")
         draft.locator("[data-auto-more]").click()
         page.get_by_role("menuitem", name="Edit").click()
-        out["kept_note"] = dialog.inner_text()
+        out["rules"] = dialog.locator(".rule-row").count()
+        out["tags"] = dialog.locator(".rule-row").nth(0).locator(".pill").count()
+        out["picked"] = dialog.locator(".rule-row").nth(1).locator(".pill").inner_text()
         dialog.locator("[name=name]").fill("Due dates moved")
         dialog.get_by_role("button", name="Save").click()
         page.locator(".toast-stack", has_text="Saved: Due dates moved").wait_for()
@@ -180,5 +184,16 @@ async def test_a_channel_and_an_automation_are_set_up_tried_and_deliver(
     assert "File taxes" in sent["text"] and "Pay rent" not in sent["text"]
     assert "Delivered" in str(out["history"])
     assert "Turn on Done tasks?" in str(out["review"]) and "completed" in str(out["review"])
-    assert "Also kept as set: tags all, changed fields." in str(out["kept_note"])
-    assert out["kept"] == {"tags_all": ["a", "b"], "changed_fields": ["due_at"]}
+    assert (out["rules"], out["tags"]) == (2, 2) and "Due date" in str(out["picked"])
+    assert out["kept"] == {
+        "match": "all",
+        "groups": [
+            {
+                "match": "all",
+                "rules": [
+                    {"field": "item.tags", "op": "all_of", "value": ["a", "b"]},
+                    {"field": "change.fields", "op": "any_of", "value": ["due_at"]},
+                ],
+            }
+        ],
+    }
