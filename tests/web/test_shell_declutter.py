@@ -220,7 +220,7 @@ def _side(html: str) -> str:
     return html[html.index('<aside class="side"') : html.index("</aside>")]
 
 
-def test_the_sidebar_opens_with_five_views_then_projects_then_more(client) -> None:  # noqa: F811
+def test_the_sidebar_opens_with_six_views_then_projects_then_more(client) -> None:  # noqa: F811
     side = _side(client.get("/today").text)
     top = side[side.index('<nav aria-label="Primary">') : side.index('class="side-projects"')]
     assert re.findall(r'href="(/[a-z]+)"', top) == [
@@ -229,6 +229,7 @@ def test_the_sidebar_opens_with_five_views_then_projects_then_more(client) -> No
         "/upcoming",
         "/tasks",
         "/notes",
+        "/agents",
     ]
     assert side.index('class="side-projects"') < side.index('class="nav-more"')
     assert 'href="/projects"' in side[side.index('class="side-projects"') :]
@@ -246,7 +247,6 @@ def test_every_other_page_folds_under_more_which_still_counts_review(client) -> 
         "/insights",
         "/tags",
         "/activity",
-        "/agents",
         "/sources",
         "/archive",
         "/settings",
@@ -261,7 +261,14 @@ def test_more_starts_open_on_a_page_it_holds(client, path: str) -> None:  # noqa
     assert '<details class="nav-more" open' in _side(client.get(path).text)
 
 
-@pytest.mark.parametrize("key", ["review", "records", "agents"])
+def test_agents_shows_before_the_first_agent_is_added() -> None:
+    link = re.search(
+        r'<a class="nav-link" href="/agents"[^>]*>', _render_shell("today", pages_in_use=[])
+    )
+    assert link and " hidden" not in link.group(0) and "data-in-use" not in link.group(0)
+
+
+@pytest.mark.parametrize("key", ["review", "records"])
 def test_a_page_not_yet_in_use_starts_hidden_in_the_sidebar(key: str) -> None:
     html = _render_shell("today", pages_in_use=[])
     link = re.search(rf'<a class="nav-link" href="/{key}"[^>]*>', html)

@@ -79,6 +79,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Agents is always in the menu**, beside Notes on the web and in the phone's Menu, also before you add the first agent. It used to appear, under More, only once an agent or AI tool was there.
 - A project with no posted update reads Off track only when at least two tasks are overdue and they are a quarter of its open tasks or the oldest is more than a week late; one late task reads At risk.
 - Reverting a whole group on the web's Review page asks first and names the count ("Revert 3 changes?").
 - Change history names the old value of a priority or due date: "Priority changed from Low to High", "Due date removed, was Wed 30 Dec", on the web and the phone.
