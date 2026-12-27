@@ -699,6 +699,83 @@ async def test_an_answer_that_arrives_after_the_values_were_deleted_is_not_kept(
     assert kept.status == "failed" and "Lost" not in str(kept)
 
 
+async def _erase_stage(svc: AggregatorService, sales: Sales) -> None:
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+
+
+@pytest.mark.parametrize("change", ["erased", "moved and narrowed", "off", "moved"])
+async def test_an_edit_while_a_call_is_prepared_stops_it_before_it_connects(
+    svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    hook = await _hook(svc, ["record.created", "record.updated"])
+    await sales.write(name="Acme", stage="Lost")
+    resolve, looked_up = sending.resolve_public, []
+
+    async def slow_lookup(*args: Any, **kwargs: Any) -> Any:
+        if not looked_up and change == "erased":
+            await _erase_stage(svc, sales)
+        elif not looked_up:
+            given: dict[str, Any] = {
+                "moved and narrowed": {"url": URL + "/new", "events": ["record.updated"]},
+                "off": {"enabled": False},
+                "moved": {"url": URL + "/new"},
+            }[change]
+            await webhooks.update_webhook(svc, hook.id, **given)
+        looked_up.append(args)
+        return await resolve(*args, **kwargs)
+
+    monkeypatch.setattr(sending, "resolve_public", slow_lookup)
+    got = Receiver()
+    await deliver_due(svc.cache, svc.credential_store, datetime.now(UTC), allow_private=True,
+                      day=svc.local_day, transport=httpx.MockTransport(got))  # fmt: skip
+    assert [str(r.url).endswith("/new") for r in got.requests] == [True] * (change == "moved")
+    (call,) = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    after = {"off": ("pending", 0), "moved": ("sent", 1)}.get(change, ("failed", 1))
+    assert (call.status, call.attempt) == after
+
+
+@pytest.mark.parametrize("change", ["erased", "off"])
+async def test_an_edit_while_a_run_is_prepared_stops_it_before_it_connects(
+    svc: AggregatorService, receiver: Receiver, sales: Sales, monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:  # fmt: skip
+    saved = await _automation(svc, events=["record.created"], message="{{ record.fields.stage }}")
+    await sales.write(name="Acme", stage="Lost")
+    resolve = sending.resolve_public
+
+    async def slow_lookup(*args: Any, **kwargs: Any) -> Any:
+        if change == "erased":
+            await _erase_stage(svc, sales)
+        else:
+            await svc.cache.automations.mark_automation_failed(
+                saved.id, "off", at=saved.updated_at, revision=saved.updated_at
+            )
+        return await resolve(*args, **kwargs)
+
+    monkeypatch.setattr(sending, "resolve_public", slow_lookup)
+    assert await _texts(svc, receiver) == []
+    (run,) = await svc.cache.automations.list_runs(saved.id, limit=9)
+    assert run.status == ("failed" if change == "erased" else "pending")
+
+
+async def test_choosing_delete_on_an_edit_that_removes_no_field_drops_nothing(
+    svc: AggregatorService, receiver: Receiver, sales: Sales
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    await _automation(svc, events=["record.created"], message="{{ record.fields.stage }}")
+    await sales.write(name="Acme", stage="Lost")
+    now = datetime.now(UTC)
+    stored = await svc.cache.get_webhook(hook.id)
+    assert await sending.queue_events(svc.cache, stored, now, day=svc.local_day) == 1
+    (automation,) = await svc.cache.automations.list_automations()
+    assert await delivery.queue_runs(svc, automation, now) == 1
+    row = await svc.cache.records.get_record_type(sales.deal)
+    same = replace(RecordTypeDef.from_json(row["schema"]), purpose="What we sell")
+    await record_types.edit_type(svc, sales.deal, same, author="t", removed_values="delete")
+    assert len(await _bodies(svc)) == 1 and await _texts(svc, receiver) == ["Lost"]
+
+
 @pytest.mark.parametrize("queued", ["before the delete", "after the delete"])
 async def test_deleting_a_fields_values_also_drops_calls_about_deleted_records(
     svc: AggregatorService, receiver: Receiver, sales: Sales, queued: str

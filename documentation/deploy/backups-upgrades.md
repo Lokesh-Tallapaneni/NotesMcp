@@ -100,7 +100,7 @@ Upgrades run their database migrations on the first start of the new version. Be
 
 1. Take a backup (`notesmcp --backup`, or `pg_dump` on Postgres).
 2. Read the [release notes](../release-notes.md) for anything that needs your action.
-3. On SQLite, close every MCP client that starts its own `notesmcp` (a stdio session) and open it again after the upgrade. One left open keeps running the old version on the upgraded database, and automations and webhooks miss the record changes it makes. A headless packaged server installs updates by itself at `NOTESMCP_UPDATE_HOUR`: close them before that hour, or switch `check_updates` off (below) and upgrade by hand.
+3. On SQLite, close every MCP client that starts its own `notesmcp` (a stdio session) and open it again after the upgrade. One left open keeps running the old version on the upgraded database, and automations and webhooks miss the record changes it makes. A headless packaged server installs updates by itself at `NOTESMCP_UPDATE_HOUR` (in `NOTESMCP_TIMEZONE`), and one already downloaded at any restart: close them before that hour and before every restart, also the one that switches `check_updates` off (below).
 
 === "Source install (uv)"
 

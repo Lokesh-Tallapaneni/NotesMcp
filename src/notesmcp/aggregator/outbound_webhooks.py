@@ -14,7 +14,7 @@ import hmac
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -78,6 +78,8 @@ class SendResult:
     excerpt: str
     duration_ms: int
     failure: str | None
+    # Nothing left this server: what was to be sent changed while the send was prepared.
+    called_off: bool = False
 
 
 def secret_source(webhook_id: str) -> str:
@@ -192,6 +194,7 @@ async def send(
     *,
     allow_private: bool,
     transport: httpx.AsyncBaseTransport | None = None,
+    still: Callable[[], Awaitable[bool]] | None = None,
 ) -> SendResult:
     """POST ``body`` to ``url``, signed; a redirect is not followed and counts as a failure."""
     headers = {
@@ -201,7 +204,7 @@ async def send(
         "X-NotesMCP-Signature": signature(secret, body),
     }
     return await send_request(
-        "POST", url, headers, body, allow_private=allow_private, transport=transport
+        "POST", url, headers, body, allow_private=allow_private, transport=transport, still=still
     )
 
 
@@ -214,12 +217,16 @@ async def send_request(
     allow_private: bool,
     only_private: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
+    still: Callable[[], Awaitable[bool]] | None = None,
 ) -> SendResult:
     """Send one request to a public address (pinned to the address checked), keeping only an
     excerpt of the answer; a redirect is not followed and counts as a failure. Webhooks and
     automations both send through here. ``only_private`` sends only to an address on this
     computer or its network (secrets over plain http): checked on the very address connected to,
-    so a name that resolves differently since an earlier check cannot redirect the send."""
+    so a name that resolves differently since an earlier check cannot redirect the send.
+
+    ``still`` is asked last, with everything prepared and nothing left to do but connect: a no
+    calls the send off. An edit saved after that is too late for this one request."""
     started = time.monotonic()
 
     def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
@@ -251,6 +258,8 @@ async def send_request(
             request = pinned_request(
                 http, method, target, host, port, address, headers=headers, content=body
             )
+            if still is not None and not await still():
+                return SendResult(None, "", 0, None, called_off=True)
             response = await http.send(request, stream=True)
             try:
                 text = await _excerpt(response)
@@ -360,20 +369,29 @@ async def _send_due(
             webhook = await cache.get_webhook_to_send(attempt)
             if webhook is None:
                 return False
+            url = webhook.url
+
+            async def still() -> bool:
+                now_to = await cache.get_webhook_to_send(attempt)
+                return now_to is not None and now_to.url == url
+
             secret = await _secret(credentials, webhook.id)
             result = (
                 await send(
-                    webhook.url,
+                    url,
                     secret,
                     attempt.event,
                     attempt.delivery_id,
                     attempt.payload.encode(),
                     allow_private=allow_private,
                     transport=transport,
+                    still=still,
                 )
                 if secret is not None
                 else SendResult(None, "", 0, "the signing secret could not be read")
             )
+        if result.called_off:
+            return False  # dropped by the edit, or waiting as it was for the next batch
         turned_off = await cache.record_webhook_attempt(
             attempt,
             code=result.code,

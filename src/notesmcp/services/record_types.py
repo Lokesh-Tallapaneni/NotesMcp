@@ -474,14 +474,14 @@ async def edit_type(
             reviewed_removal=reviewed_removal,
             expected_version=expected_version,
         )
-        logged = None
+        logged, erases = None, False
         if renames or removed_values == "delete":
             # An edit in between changes the stamp too, so the definition read here is the plan's.
             row = await _require_row(agg, type_id)
             old = _renamed(RecordTypeDef.from_json(row["schema"]), renames or {})
-            logged = _LoggedValues(
-                agg, type_id, old, type_def, renames or {}, delete=removed_values == "delete"
-            )
+            # The choice alone erases nothing: an edit that removes no field leaves what waits.
+            erases = removed_values == "delete" and _removes_a_field(old.fields, type_def.fields)
+            logged = _LoggedValues(agg, type_id, old, type_def, renames or {}, delete=erases)
             await logged.read()
         async with agg.cache.transaction():
             if await agg.cache.records.get_type_edit_stamp(type_id) != plan.stamp:
@@ -492,11 +492,24 @@ async def edit_type(
             if logged is not None:
                 await logged.read()  # what was logged since
                 await agg.cache.records.update_event_values(logged.changed)
-            if removed_values == "delete":
+            if erases:
                 await agg.cache.records.erase_type_deliveries(type_id)
         agg.announce_record_change(plan.project_id)
         return updated
     raise ConflictError("the type or its records kept changing while it was edited; try again")
+
+
+def _removes_a_field(old: tuple[FieldDef, ...], new: tuple[FieldDef, ...]) -> bool:
+    """Whether a field of ``old``, or one in its groups, is not in ``new``."""
+    left = {f.name: f for f in new}
+    return any(
+        f.name not in left
+        or (
+            f.kind is left[f.name].kind is FieldKind.OBJECT
+            and _removes_a_field(f.fields, left[f.name].fields)
+        )
+        for f in old
+    )
 
 
 class _LoggedValues:

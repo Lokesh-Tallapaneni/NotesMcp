@@ -280,13 +280,14 @@ class WebhooksMixin(CacheHost):
 
     async def get_webhook_to_send(self, attempt: StoredAttempt) -> StoredWebhook | None:
         """``attempt``'s webhook as it is now; None when the call may not go any more: it is not
-        waiting as it was read, or its webhook is off or gone."""
-        waiting = await self._db.fetch_one(
-            "SELECT 1 FROM webhook_attempts WHERE id = ? AND status = 'pending' AND attempt = ?",
+        waiting as it was read, or its webhook is off or gone. One read, so that an edit which
+        drops the call and changes the address is seen whole."""
+        row = await self._db.fetch_one(
+            f"{_SELECT} JOIN webhook_attempts a ON a.webhook_id = w.id "
+            "WHERE a.id = ? AND a.status = 'pending' AND a.attempt = ? AND w.enabled = 1",
             (attempt.id, attempt.attempt),
         )
-        webhook = await self.get_webhook(attempt.webhook_id) if waiting else None
-        return webhook if webhook is not None and webhook.enabled else None
+        return _webhook(row) if row is not None else None
 
     async def list_due_webhook_attempts(self, now: datetime, *, limit: int) -> list[StoredAttempt]:
         """Pending attempts whose time has come, of enabled webhooks, oldest first."""

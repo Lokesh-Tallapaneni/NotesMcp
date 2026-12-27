@@ -316,6 +316,19 @@ class AutomationStore(CacheRepository):
         async with self._db.query("SELECT * FROM automation_runs WHERE id = ?", (run_id,)) as cur:
             return _run(row) if (row := await cur.fetchone()) is not None else None
 
+    async def is_run_to_send(self, run: StoredRun) -> bool:
+        """Whether ``run`` may still go: it is waiting as it was read (a purge may have removed
+        it with its item, an edit dropped it, another pass sent it) and its automation and
+        channel are on."""
+        row = await self._db.fetch_one(
+            "SELECT 1 FROM automation_runs r JOIN automations a ON a.id = r.automation_id "
+            "JOIN automation_channels c ON c.id = r.channel_id "
+            "WHERE r.id = ? AND r.status = 'pending' AND r.attempt = ? "
+            "AND a.enabled = 1 AND c.enabled = 1",
+            (run.id, run.attempt),
+        )
+        return row is not None
+
     async def list_runs(self, automation_id: str, *, limit: int) -> list[StoredRun]:
         """The newest runs of one automation, newest first: its history."""
         async with self._db.query(

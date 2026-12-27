@@ -185,23 +185,12 @@ async def send_run(agg: AggregatorService, run: StoredRun) -> Outcome:
     result = await send_request(
         method, url, headers, body, allow_private=agg.settings.webhooks_allow_private,
         only_private=only_private,
+        still=lambda: agg.cache.automations.is_run_to_send(run),
     )  # fmt: skip
     # A secret the receiver echoed back is never stored in the history.
     clean = replace(result, excerpt=channels.scrubbed(result.excerpt, values) or "",
                     failure=channels.scrubbed(result.failure, values))  # fmt: skip
     return Outcome(clean, channel_failed=True)
-
-
-async def _still_on(agg: AggregatorService, run: StoredRun) -> bool:
-    """Whether ``run`` may still go: it is still pending as read (a purge may have removed it with
-    its item, another pass may have sent it) and its automation and channel are on."""
-    store = agg.cache.automations
-    now = await store.get_run(run.id)
-    if now is None or now.status != "pending" or now.attempt != run.attempt:
-        return False
-    automation = await store.get_automation(run.automation_id)
-    channel = await store.get_channel(run.channel_id)
-    return bool(automation and automation.enabled and channel and channel.enabled)
 
 
 async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: float) -> int:
@@ -213,9 +202,11 @@ async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: floa
         now (not while it waits for a retry). A run whose turn comes after the drain's deadline,
         or whose automation or channel was turned off meanwhile, stays pending untouched."""
         async with slots:
-            if time.monotonic() > deadline or not await _still_on(agg, run):
+            if time.monotonic() > deadline or not await store.is_run_to_send(run):
                 return False, False
             outcome = await send_run(agg, run)
+        if outcome.result.called_off:
+            return False, False
         result, now = outcome.result, agg.clock()
         retry = retry_at(run, now) if result.failure and outcome.channel_failed else None
         turned_off = await store.record_run(
