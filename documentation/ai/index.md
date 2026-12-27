@@ -77,7 +77,7 @@ Every tool's schema is loaded into each agent session, which costs context. `NOT
 | `core` | 18 everyday tools: `create_item`, `update_item`, `get_item`, `find_items`, `search_items`, `get_agent_context`, `create_link`, `list_projects`, `list_tags`, `list_sources` and the eight messaging tools. Every tool the server instructions name is in this set. |
 | `search` | Three discovery tools, `search_tools`, `describe_tools` and `run_tools`; the agent looks up the others when it needs them. |
 
-Set it in the environment or in `config.toml` (`mcp_toolset = "core"`) and restart. Settings › MCP server shows the current set under **Tools agents can see**. A key limited to some projects or action groups also sees fewer tools: a tool outside its action groups is missing from its tool list.
+Set it in the environment or in `config.toml` (`mcp_toolset = "core"`) and restart. Settings › AI tools shows the current set under **Tools agents can see**. A key limited to some projects or action groups also sees fewer tools: a tool outside its action groups is missing from its tool list.
 
 ### The instructions every session starts with
 

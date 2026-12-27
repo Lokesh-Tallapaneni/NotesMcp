@@ -77,6 +77,8 @@ class APIKey:
     projects: tuple[tuple[str, str], ...] = ()
     # The tool and route names this key may use; None: everything its scope allows.
     actions: tuple[str, ...] | None = None
+    # What the phone using this key calls itself; None for other keys and until it says.
+    device_name: str | None = None
 
     @property
     def is_expired(self) -> bool:
@@ -410,6 +412,7 @@ def _key_from_row(row: dict[str, Any], projects: Sequence[tuple[str, str]]) -> A
         kind=str(row["kind"]),
         projects=tuple(projects),
         actions=None if actions is None else tuple(json.loads(str(actions))),
+        device_name=str(row["device_name"]) if row.get("device_name") else None,
     )
 
 

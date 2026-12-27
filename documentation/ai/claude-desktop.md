@@ -3,7 +3,7 @@
 This page connects Claude Desktop to NotesMCP. Claude Desktop starts its MCP servers as local programs (stdio), so there are three ways in: run `notesmcp` directly, relay to a running server with `mcp-remote`, or relay with NotesMCP's own bridge.
 
 !!! tip "The quickest way"
-    Open Settings › MCP server › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **Claude Desktop** (an `mcp-remote` entry) or **A stdio-only client** (a bridge entry). NotesMCP shows the entry for your installation, with the key filled in when one is needed.
+    Open Settings › AI tools › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **Claude Desktop** (an `mcp-remote` entry) or **A stdio-only client** (a bridge entry). NotesMCP shows the entry for your installation, with the key filled in when one is needed.
 
 ## Where the config file is
 
@@ -80,7 +80,7 @@ Use this when `notesmcp --web` or the desktop app is running, on this computer o
 
 === "From another computer"
 
-    1. On the computer that runs NotesMCP, open Settings › MCP server › **Connect an AI tool**, choose **Another computer**, and press **Claude Desktop**.
+    1. On the computer that runs NotesMCP, open Settings › AI tools › **Connect an AI tool**, choose **Another computer**, and press **Claude Desktop**.
     2. Optionally tick **Apply its changes without review** or open **Limit to some projects or actions**.
     3. Press **Make a key for Claude Desktop** and copy the entry. It looks like this:
 
@@ -109,7 +109,7 @@ Use this when `notesmcp --web` or the desktop app is running, on this computer o
 
 The desktop app (`NotesMCP.exe` on Windows, the AppImage on Linux) includes `--mcp-bridge`, a stdio program that relays every MCP message to a running NotesMCP's `/mcp`. It needs no Node.js, and it never opens your database itself, so there is never a second process writing to it.
 
-1. Open Settings › MCP server › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **A stdio-only client**.
+1. Open Settings › AI tools › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **A stdio-only client**.
 2. Copy the entry. It names the bridge program of your installation: on Windows `notesmcp-cli.exe` beside `NotesMCP.exe` (the window program has no stdio of its own), on Linux the AppImage.
 3. Paste it into `claude_desktop_config.json` and restart Claude Desktop.
 

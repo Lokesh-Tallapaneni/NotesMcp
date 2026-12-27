@@ -36,7 +36,7 @@ OTHER_READS = {
     "/api/v1/messages/ack": "the caller's own inbox",
 }
 # Writes any key may make, since they reach only the caller's own key.
-OWN_KEY = {("DELETE", "/api/v1/api-keys/current")}
+OWN_KEY = {("DELETE", "/api/v1/api-keys/current"), ("PATCH", "/api/v1/api-keys/current")}
 
 
 @pytest.fixture

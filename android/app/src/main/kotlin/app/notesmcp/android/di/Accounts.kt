@@ -141,6 +141,8 @@ class Accounts(
             new.secureStore.read()?.let(twin.sessionRepository::replaceKey)
             update { it.stopAdding().opening(twin.id) }
             discard(id)
+            // The key is new to the server: its access is read again and it gets this phone's name.
+            scope.launch { twin.sessionRepository.refreshIdentity() }
         }
     }
 

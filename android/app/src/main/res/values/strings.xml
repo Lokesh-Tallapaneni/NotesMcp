@@ -113,7 +113,7 @@
 
     <!-- Connect -->
     <string name="connect_scan">Scan QR code</string>
-    <string name="connect_scan_not_ours">That code is not a NotesMCP connect code. Make one on the web in Settings › MCP server › Connect a phone.</string>
+    <string name="connect_scan_not_ours">That code is not a NotesMCP connect code. Make one on the web in Settings › Phone › Connect a phone.</string>
     <string name="connect_scan_unavailable">Scanning is not available on this phone. Open your camera app and point it at the code instead.</string>
     <string name="connect_title">Connect to your server</string>
     <string name="connect_discard_title">Connect and lose unsent changes?</string>
@@ -128,8 +128,8 @@
     <string name="connect_url_placeholder">https://notes.example.com</string>
     <string name="connect_key_label">API key</string>
     <string name="connect_key_placeholder">nmcp_…</string>
-    <string name="connect_key_still_works">Signed out, but the server could not be reached, so this phone\'s key still works. Revoke it on the web in Settings › API keys.</string>
-    <string name="connect_key_help">Scan the code from Settings › MCP server › Connect a phone on the web. Or paste a person key with write access from Settings › API keys.</string>
+    <string name="connect_key_still_works">Signed out, but the server could not be reached, so this phone\'s key still works. Disconnect it on the web in Settings › Phone, or in Settings › API keys if you pasted the key.</string>
+    <string name="connect_key_help">Scan the code from Settings › Phone › Connect a phone on the web. Or paste a person key with write access from Settings › API keys.</string>
     <string name="connect_show_key">Show key</string>
     <string name="connect_hide_key">Hide key</string>
     <string name="connect_button">Connect</string>
@@ -150,7 +150,7 @@
     <string name="connect_error_not_answering">The server is taking too long to answer. Check it is running and not busy, then try again.</string>
     <string name="connect_error_not_notesmcp">This doesn\'t look like a NotesMCP server.</string>
     <string name="connect_error_key_rejected">That key was not accepted.</string>
-    <string name="connect_error_agent_key">This is an agent key. Scan the code from Settings › MCP server › Connect a phone on the web, or paste a person key from Settings › API keys.</string>
+    <string name="connect_error_agent_key">This is an agent key. Scan the code from Settings › Phone › Connect a phone on the web, or paste a person key from Settings › API keys.</string>
     <string name="connect_error_already_here">Another account on this phone is already connected to that server. Go back and switch to it from the Menu.</string>
     <string name="connect_error_rate_limited">The server asked the app to wait. Try again in %1$d s.</string>
     <string name="connect_error_server">The server answered with an error. Try again in a moment.</string>
@@ -198,9 +198,9 @@
     <string name="settings_sign_out_title">Sign out?</string>
     <string name="settings_sign_out_of">Sign out of %1$s?</string>
     <string name="settings_sign_out_body_one">This ends this account\'s key on the server and removes its saved data from this phone. Your other accounts stay signed in.</string>
-    <string name="settings_sign_out_body_one_offline">The server cannot be reached, so this account\'s key will keep working until you revoke it on the web in Settings › API keys. Its saved data is removed from this phone. Your other accounts stay signed in.</string>
+    <string name="settings_sign_out_body_one_offline">The server cannot be reached, so this account\'s key will keep working until you disconnect this phone on the web in Settings › Phone, or in Settings › API keys if you pasted the key. Its saved data is removed from this phone. Your other accounts stay signed in.</string>
     <string name="settings_sign_out_body">This ends this phone\'s key on the server and removes all saved data from this phone.</string>
-    <string name="settings_sign_out_body_offline">The server cannot be reached, so this phone\'s key will keep working until you revoke it on the web in Settings › API keys. All saved data is removed from this phone.</string>
+    <string name="settings_sign_out_body_offline">The server cannot be reached, so this phone\'s key will keep working until you disconnect this phone on the web in Settings › Phone, or in Settings › API keys if you pasted the key. All saved data is removed from this phone.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
     <string name="action_cancel">Cancel</string>
 
@@ -242,7 +242,7 @@
     <string name="accounts_add">Add account</string>
     <string name="accounts_full">This phone holds up to %1$d accounts.</string>
     <string name="accounts_sign_in_again">Sign in again</string>
-    <string name="accounts_key_still_works">Signed out of %1$s, but its key still works. Revoke it on the web in Settings › API keys.</string>
+    <string name="accounts_key_still_works">Signed out of %1$s, but its key still works. Disconnect it on the web in Settings › Phone, or in Settings › API keys if you pasted the key.</string>
     <plurals name="nav_count_today">
         <item quantity="one">%1$d needs action</item>
         <item quantity="other">%1$d need action</item>

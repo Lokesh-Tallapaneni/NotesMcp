@@ -40,8 +40,9 @@ CASES: list[tuple[str, str, set[str]]] = [
     (
         "/api-keys/phone",
         "post",
-        {"reachable", "address", "link", "qr_svg", "other_addresses", "key_prefix", "kept", "note"},
+        {"reachable", "address", "link", "qr_svg", "key_prefix"},
     ),
+    ("/api-keys/phone", "get", {"reachable", "address"}),
     (
         "/settings/security",
         "get",
@@ -121,6 +122,8 @@ def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
         "projects",
         "action_groups",
         "reach",
+        "phone",
+        "device_name",
     }
     clients = response_schema(spec, f"{API}/api-keys/ai", "get")
     one = fields(spec, list_item(spec, fields(spec, clients)["clients"]))

@@ -1,26 +1,13 @@
-"""C17: a tool or phone that already uses a key keeps it; Replace and Another make a new one."""
+"""C17: a tool that already uses a key keeps it; Replace makes a new one."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from veloce import TestClient
 
-from notesmcp.services import connect_phone as cp
-
 AI = "/api/v1/api-keys/ai"
-PHONE = "/api/v1/api-keys/phone"
-HOST = {"Host": "127.0.0.1:8765"}
-
-
-def _found(addresses: list[str]) -> Callable[[], Awaitable[list[str]]]:
-    async def local_addresses() -> list[str]:
-        return addresses
-
-    return local_addresses
 
 
 def _live(client: TestClient, label_part: str) -> list[str]:
@@ -121,48 +108,3 @@ def test_an_unknown_choice_is_refused(authed_client: TestClient, existing: objec
     answer = authed_client.post(AI, json={"client": "cursor", "existing": existing})
     assert answer.status_code == 422
     assert authed_client.get("/api/v1/api-keys").json()["items"] == []
-
-
-@pytest.fixture
-def phone(authed_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
-    authed_client.app.state.settings.web_host = "0.0.0.0"
-    return authed_client
-
-
-def _phone_token(body: dict[str, Any]) -> str:
-    return parse_qs(urlsplit(body["link"]).query)["key"][0]
-
-
-def test_a_phone_key_in_use_is_kept_and_no_code_is_shown(phone: TestClient) -> None:
-    first = phone.post(PHONE, json={}, headers=HOST).json()
-    assert _use(phone, _phone_token(first)) == 200
-    again = phone.post(PHONE, json={}, headers=HOST).json()
-    assert again["reachable"] is True and again["link"] is None and again["qr_svg"] is None
-    assert again["kept"]["prefix"] == first["key_prefix"] and again["key_prefix"] is None
-    assert _live(phone, cp.PHONE_LABEL) == [first["key_prefix"]]
-
-
-def test_another_phone_gets_its_own_key_and_the_first_keeps_working(phone: TestClient) -> None:
-    first = phone.post(PHONE, json={}, headers=HOST).json()
-    _use(phone, _phone_token(first))
-    other = phone.post(PHONE, json={"existing": "another"}, headers=HOST).json()
-    assert other["link"] and other["kept"] is None
-    assert sorted(_live(phone, cp.PHONE_LABEL)) == sorted(
-        [first["key_prefix"], other["key_prefix"]]
-    )
-    assert _use(phone, _phone_token(first)) == 200
-
-
-def test_replacing_one_phones_key_leaves_the_other_phone_working(phone: TestClient) -> None:
-    first = phone.post(PHONE, json={}, headers=HOST).json()
-    _use(phone, _phone_token(first))
-    second = phone.post(PHONE, json={"existing": "another"}, headers=HOST).json()
-    _use(phone, _phone_token(second))
-    body = {"existing": "replace", "replaces": first["key_prefix"]}
-    new = phone.post(PHONE, json=body, headers=HOST).json()
-    assert _use(phone, _phone_token(first)) == 200
-    assert _use(phone, _phone_token(new)) == 200
-    assert _use(phone, _phone_token(first)) == 401
-    assert _use(phone, _phone_token(second)) == 200
-    assert sorted(_live(phone, cp.PHONE_LABEL)) == sorted([second["key_prefix"], new["key_prefix"]])

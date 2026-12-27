@@ -110,7 +110,7 @@
     }
   });
 
-  /* ---------------- mcp server ---------------- */
+  /* ---------------- ai tools ---------------- */
   var mcpMode = "http";
   var mcpData = null;
   function fetchMcp() {
@@ -120,10 +120,9 @@
   function paintMcp(d) {
     mcpData = d;
     var sets = { full: "<b>Full:</b> everything, including sync and admin.", core: "<b>Core (" + d.core_tools + " tools):</b> read, search, create and edit items and notes.", search: "<b>Search:</b> agents look tools up when they need them." };
-    pane.innerHTML = head("MCP server", "Connect the AI tools and phones that use your notes.") +
+    pane.innerHTML = head("AI tools", "Connect Claude, Cursor and other AI tools to your notes over MCP.") +
       // Connect an AI tool is the same panel as in the first-run steps (reach.js), fed by the server's list of tools.
       '<div id="connect-ai"></div>' +
-      '<section class="panel set-card" id="connect-phone" aria-labelledby="h-phone"><div class="set-pad"><h3 class="h2" id="h-phone">Connect a phone</h3><p class="meta">In the NotesMCP app, open Connect and scan the code. Making the code makes a key for that phone.</p><label class="hstack center"><input type="checkbox" id="phone-admin" aria-describedby="phone-admin-note"> Let this phone run agents</label><p class="meta check-note" id="phone-admin-note">The app then always asks for your screen lock or an app PIN</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></div></section>' +
       '<section class="panel set-card" id="toolset">' + row("Tools agents can see", sets[d.toolset]) +
       '<details class="set-more"><summary>How to change this</summary><p class="meta">Set <span class="mono">NOTESMCP_MCP_TOOLSET</span> to <span class="mono">full</span>, <span class="mono">core</span> (' + d.core_tools + ' tools: read, search, create, edit) or <span class="mono">search</span> (agents look tools up), then restart. Each agent key can also be limited to some projects and actions.</p></details></section>' +
       // Writing the client's config by hand, with a key made under API keys, is the advanced path.
@@ -344,12 +343,14 @@
   }
   function paintKeys(d) {
     keyData = d;
-    var html = head("API keys", "One for each AI tool or app that connects from another computer.", '<button type="button" class="btn primary" data-mint-open>New key</button>');
+    // A phone in use is listed under Phone; a revoked one stays with the other revoked keys.
+    var items = d.items.filter(function (k) { return !k.phone || k.revoked_at || k.expired; });
+    var html = head("API keys", 'One for each AI tool or app that connects from another computer. Your phones are under <a class="link" href="/settings?tab=phone">Phone</a>.', '<button type="button" class="btn primary" data-mint-open>New key</button>');
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
     // Revoked and expired keys wait behind one button, so the keys that work are what the table shows.
-    var dead = d.items.filter(function (k) { return k.revoked_at || k.expired; });
-    var shown = showDead ? d.items : d.items.filter(function (k) { return !(k.revoked_at || k.expired); });
+    var dead = items.filter(function (k) { return k.revoked_at || k.expired; });
+    var shown = showDead ? items : items.filter(function (k) { return !(k.revoked_at || k.expired); });
     var deadWord = dead.some(function (k) { return !k.revoked_at; }) ? "revoked and expired" : "revoked";
     var deadBtn = dead.length ? '<button type="button" class="btn quiet u-mt-8" data-show-dead aria-expanded="' + showDead + '">' + (showDead ? "Hide " + deadWord : "Show " + deadWord + " (" + dead.length + ")") + "</button>" : "";
     var rows = shown.map(function (k) {
@@ -357,7 +358,7 @@
       var reach = k.reach;
       var more = dead ? "" : '<button type="button" class="btn quiet row-more" data-key-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(k.label) + '">' + NM.MORE_ICON + "</button><span hidden>" +
         (k.kind === "agent" ? '<button type="button" data-edit-limits="' + NM.esc(k.prefix) + '"></button>' : "") + '<button type="button" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '"></button></span>';
-      return '<tr data-key="' + NM.esc(k.prefix) + '"' + (dead ? ' class="s-7bdef09"' : "") + "><td><b>" + NM.esc(k.label) + '</b><div class="mono meta">' + NM.esc(k.prefix) + "</div>" + (reach ? '<div class="meta" data-key-reach>' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + '<div class="meta">' + (k.kind === "person" ? "Your app" : "AI tool") + "</div></td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + "</td><td>" + more + "</td></tr>";
+      return '<tr data-key="' + NM.esc(k.prefix) + '"' + (dead ? ' class="s-7bdef09"' : "") + "><td><b>" + NM.esc(k.device_name || k.label) + '</b><div class="mono meta">' + NM.esc(k.prefix) + "</div>" + (reach ? '<div class="meta" data-key-reach>' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + '<div class="meta">' + (k.kind === "person" ? "Your app" : "AI tool") + "</div></td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + "</td><td>" + more + "</td></tr>";
     }).join("");
     var table = function (body) { return '<div class="panel u-scroll-x"><table class="grid stack-grid key-grid"><thead><tr><th>Key</th><th>May do</th><th>Last used</th><th>Expires</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody data-key-rows>' + body + "</tbody></table></div>" + deadBtn; };
     var rest = shown.length ? "" : dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>';
@@ -477,11 +478,12 @@
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { agents: fetchAgentLimits, profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load, automations: NM.automationsTab.load };
-  var PAINT = { agents: paintAgentLimits, profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); }, automations: function (d) { NM.automationsTab.paint(pane, d, load); } };
+  var FETCH = { agents: fetchAgentLimits, profile: fetchProfile, phone: NM.phoneTab.load, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load, automations: NM.automationsTab.load };
+  var PAINT = { agents: paintAgentLimits, profile: paintProfile, phone: function (d) { NM.phoneTab.paint(pane, d); }, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); }, automations: function (d) { NM.automationsTab.paint(pane, d, load); } };
   function show(t, opened) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     if (tab === "automations" && t !== "automations") NM.automationsTab.leave();
+    if (tab === "phone" && t !== "phone") NM.phoneTab.leave();
     keepDraft();
     document.body.classList.remove("settings-list");
     var step = pane.firstChild && tab !== t && !vertical.matches ? 1 : 0; // on a phone a page opens over the list
@@ -506,6 +508,7 @@
     keepDraft();
     if (tab === "webhooks") NM.webhooksTab.leave();
     if (tab === "automations") NM.automationsTab.leave();
+    if (tab === "phone") NM.phoneTab.leave();
     pane.innerHTML = ""; clearMessages();
     var left = tab;
     tab = "";
@@ -526,7 +529,9 @@
     fill("automations", NM.server.automations.list(), function (r) { return count(r.items.filter(function (a) { return a.enabled; }).length, "None on"); });
     fill("signin", S.signInPassword(), function (r) { return r.set ? "Password set" : "No password"; });
     fill("network", S.reach(), function (r) { return { local: "This computer", home: "Home network", internet: "The internet" }[r.mode]; });
-    fill("keys", S.apiKeys(), function (r) { return count(r.items.filter(function (k) { return !k.revoked_at && !k.expired; }).length, "None"); });
+    var allKeys = S.apiKeys();
+    fill("phone", allKeys, function (r) { return count(NM.phoneTab.count(r.items), "None"); });
+    fill("keys", allKeys, function (r) { return count(r.items.filter(function (k) { return !k.phone && !k.revoked_at && !k.expired; }).length, "None"); });
   }
   $("settings-back").addEventListener("click", function (e) {
     e.preventDefault();
@@ -593,25 +598,6 @@
     }
     var t = e.target.closest("[data-tab]");
     if (t) { show(t.getAttribute("data-tab"), !tab); return; }
-    var ph = e.target.closest("[data-connect-phone]");
-    if (ph) {
-      ph.disabled = true;
-      NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces"), $("phone-admin").checked).then(function (r) {
-        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + '</p><a class="btn u-mt-8" href="/settings?tab=network">Open Network</a>'; return; }
-        if (r.kept) {
-          $("phone-out").innerHTML = NM.keptKey(r, [
-            { label: "Connect another phone", attrs: 'data-connect-phone data-existing="another"' },
-            { label: "Replace the key", attrs: NM.keptKey.replaceAttrs(r, "data-connect-phone"), ask: "Replace this phone's key? The phone keeps working until the new code is scanned, then the old key stops." }
-          ]);
-          return;
-        }
-        var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
-        $("phone-out").innerHTML = '<div class="s-dc89d3d"><div class="s-00486df" id="phone-qr">' + r.qr_svg + '</div><div><p class="s-ad7f18b">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
-      }).catch(fail).then(function () { ph.disabled = false; });
-      return;
-    }
-    var pc = e.target.closest("[data-phone-copy]");
-    if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var more = e.target.closest("[data-key-more]");
     if (more) { NM.rowMenu(more, "Key actions", (more.nextElementSibling.querySelector("[data-edit-limits]") ? [["edit-limits", "Edit limits"]] : []).concat([["revoke", "Revoke…"]])); return; }

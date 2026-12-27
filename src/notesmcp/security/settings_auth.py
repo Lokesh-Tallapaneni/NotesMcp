@@ -126,8 +126,9 @@ class SettingsAuthMiddleware(Middleware):
     )
 
     # The owner's name, palette and phone bar are preferences, not admin settings, and any key may
-    # end itself: any key with the right scope may use them, like every other API route. A browser
-    # session still needs the CSRF token there (``_csrf_for_cookie``), as on every settings route.
+    # end itself (a phone's may name itself): any key with the right scope may use them, like
+    # every other API route. A browser session still needs the CSRF token there
+    # (``_csrf_for_cookie``), as on every settings route.
     _PREFERENCE_PATHS: ClassVar[frozenset[str]] = frozenset(
         {
             f"{API_PREFIX}/settings/me",

@@ -58,6 +58,7 @@ GET /api/v1/agents/{agent_id}
 GET /api/v1/api-keys
 GET /api/v1/api-keys/ai
 GET /api/v1/api-keys/connected
+GET /api/v1/api-keys/phone
 GET /api/v1/attachments/{attachment_id}/file
 GET /api/v1/automations
 GET /api/v1/automations/catalog
@@ -157,6 +158,7 @@ PATCH /api/v1/agent-groups/{group_id}
 PATCH /api/v1/agent-rules/{rule}
 PATCH /api/v1/agents/limits
 PATCH /api/v1/agents/{agent_id}
+PATCH /api/v1/api-keys/current
 PATCH /api/v1/api-keys/{prefix}/fence
 PATCH /api/v1/automations/channels/{channel_id}
 PATCH /api/v1/automations/{automation_id}

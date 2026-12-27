@@ -3,7 +3,7 @@
 This page connects Claude Code to NotesMCP, on the computer that runs NotesMCP or from another one. It takes one command.
 
 !!! tip "The quickest way"
-    Open Settings › MCP server › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **Claude Code**. NotesMCP shows the exact command for your installation, with the key filled in when one is needed. The steps below explain what that command does and the alternatives.
+    Open Settings › AI tools › **Connect an AI tool**, choose **This computer** or **Another computer**, and press **Claude Code**. NotesMCP shows the exact command for your installation, with the key filled in when one is needed. The steps below explain what that command does and the alternatives.
 
 ## Option A: over HTTP (recommended)
 
@@ -26,7 +26,7 @@ Use this when `notesmcp --web` or the desktop app is running. Claude Code then t
 
 === "From another computer"
 
-    1. On the computer that runs NotesMCP, open Settings › MCP server › **Connect an AI tool**, choose **Another computer**, and press **Claude Code**.
+    1. On the computer that runs NotesMCP, open Settings › AI tools › **Connect an AI tool**, choose **Another computer**, and press **Claude Code**.
     2. Optionally tick **Apply its changes without review** (the key then acts as you) or open **Limit to some projects or actions**.
     3. Press **Make a key for Claude Code** and copy the command. It looks like this:
 
@@ -66,7 +66,7 @@ To write the entry by hand, the HTTP form is:
 }
 ```
 
-Settings › MCP server › **Write the config by hand** shows the same entry for your server.
+Settings › AI tools › **Write the config by hand** shows the same entry for your server.
 
 ## Option B: as a stdio server
 
@@ -108,7 +108,7 @@ The session then has that key's prefix, scope, kind and limits, checked on every
     If the same computer also runs `notesmcp --web`, only one process runs the timed syncs at a time. Set `NOTESMCP_STDIO_BACKGROUND_SYNC=0` to stop stdio sessions from starting a sync loop at all.
 
 !!! warning "Postgres on Windows"
-    A stdio server cannot use a Postgres database on Windows and stops with a message saying so. Run `notesmcp --web` on that database and use Option A, or a stdio entry that runs the bridge (Settings › MCP server › Connect an AI tool › **A stdio-only client**).
+    A stdio server cannot use a Postgres database on Windows and stops with a message saying so. Run `notesmcp --web` on that database and use Option A, or a stdio entry that runs the bridge (Settings › AI tools › Connect an AI tool › **A stdio-only client**).
 
 ## Check the connection
 

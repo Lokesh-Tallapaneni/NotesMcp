@@ -42,7 +42,7 @@ FIREWALL_NOTE: Final[str] = (
 )
 NO_NETWORK_NOTE: Final[str] = (
     "This computer has no network address right now, so a phone cannot find it. Connect to your "
-    "Wi-Fi, then open Settings, MCP server, Connect a phone."
+    "Wi-Fi, then open Settings, Phone."
 )
 
 
@@ -130,7 +130,7 @@ async def _phone_setup(agg: AggregatorService, port: int) -> PhoneSetup | None:
     return PhoneSetup(
         address=addresses[0],
         link=link,
-        qr_svg=connect_phone.qr_svg(link),
+        qr_svg=connect_phone.qr_svg(link, fits_box=True),
         other_addresses=addresses[1:],
         key_prefix=minted.prefix,
     )

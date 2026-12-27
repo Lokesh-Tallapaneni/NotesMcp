@@ -6,6 +6,7 @@ import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
+import app.notesmcp.android.core.device.deviceName
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
@@ -177,7 +178,8 @@ class AccountContainer(val phone: AppContainer, val id: String, private val file
             },
             wiper = wiper,
             unsentActions = { database.outboxDao().observeOpenCount().first() },
-            takenByAnother = { phone.accounts.anotherIsOn(it, id) }
+            takenByAnother = { phone.accounts.anotherIsOn(it, id) },
+            namePhone = { KeyApi(ApiClient(http, it, dispatchers, RateGate(clock))).nameOwnKey(deviceName(appContext)) }
         )
     }
 

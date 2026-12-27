@@ -49,8 +49,8 @@ object ServerAddress {
 }
 
 /**
- * Which hosts may be reached over plain http: localhost, private ranges, Tailscale, *.local names, and the IPv6
- * unique-local (fc00::/7) and link-local (fe80::/10) ranges.
+ * Which hosts may be reached over plain http: localhost, private ranges, Tailscale (its addresses and *.ts.net
+ * names), *.local names, and the IPv6 unique-local (fc00::/7) and link-local (fe80::/10) ranges.
  */
 object PrivateHosts {
     private const val LOOPBACK_FIRST = 127
@@ -76,6 +76,7 @@ object PrivateHosts {
         return name == "localhost" ||
             name == "[::1]" ||
             name.endsWith(".local") ||
+            name.endsWith(".ts.net") ||
             isPrivateV4(name) ||
             isPrivateV6(name)
     }

@@ -60,6 +60,8 @@ def test_home_mode_listens_on_the_network_and_keeps_one_phone_key(
     phone = again["phone"]
     assert phone["address"] == "http://192.168.1.20:8765"
     assert phone["link"].startswith("notesmcp://connect?") and phone["qr_svg"].startswith("<svg")
+    # The page draws it at 180 px: without a viewBox the edge was cut off.
+    assert "viewBox=" in phone["qr_svg"]
     assert first["phone"]["key_prefix"] != phone["key_prefix"]
     assert [k["prefix"] for k in _unused_phone_keys(authed_client)] == [phone["key_prefix"]]
     assert again["restart_needed"] is True, "the running server still listens on 127.0.0.1"

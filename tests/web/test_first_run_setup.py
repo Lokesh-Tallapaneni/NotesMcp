@@ -149,7 +149,7 @@ def test_s02_sign_in_without_a_password_points_at_the_setup_link(
 
 def test_s01_the_banner_names_a_settings_tab_that_exists() -> None:
     text = welcome_banner(base_url="http://h:1", setup_url=None, key_where="k")
-    assert "Settings > MCP server" in text and "http://h:1/welcome" in text
+    assert "Settings > AI tools or Phone" in text and "http://h:1/welcome" in text
     assert "Settings -> Connect" not in text
 
 

@@ -85,7 +85,7 @@ def test_settings_tabs_are_complete_aria_tabs() -> None:
     # One template line draws every tab, so each has what the first has.
     tab = next(line for line in page.splitlines() if 'role="tab"' in line)
     assert 'aria-controls="pane"' in tab and 'aria-selected="false"' in tab
-    assert len(re.findall(r'\("[a-z]+", "[^"]+"\)', page)) == 13
+    assert len(re.findall(r'\("[a-z]+", "[^"]+"\)', page)) == 14
     assert 'role="tabpanel"' in page
     pane_line = next(line for line in page.splitlines() if 'id="pane"' in line)
     assert "aria-live" not in pane_line, "the whole pane must not be read out on every tab change"

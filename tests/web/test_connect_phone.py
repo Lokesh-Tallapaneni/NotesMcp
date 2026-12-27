@@ -13,6 +13,7 @@ from veloce import TestClient
 from notesmcp.services import connect_phone as cp
 
 API = "/api/v1/api-keys/phone"
+OWN = "/api/v1/api-keys/current"
 KEY_RE = re.compile(r"nmcp_[A-Za-z0-9._-]{1,200}")  # what the Android app accepts (DeepLink.kt)
 ADDRESS_RE = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
 
@@ -86,7 +87,7 @@ def test_s03_without_any_reachable_address_it_says_so(
     monkeypatch.setattr(cp, "local_addresses", _found([]))
     authed_client.app.state.settings.web_host = "0.0.0.0"
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
-    assert body["reachable"] is False and body["other_addresses"] == []
+    assert body["reachable"] is False
     assert body["link"] is None and body["qr_svg"] is None
 
 
@@ -124,7 +125,6 @@ def test_n3_a_server_that_listens_on_this_computer_only_says_so_and_makes_no_key
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is False
     assert body["link"] is None and body["qr_svg"] is None and body["key_prefix"] is None
-    assert "My home network" in body["note"]
     assert _phone_keys(authed_client) == []
 
 
@@ -135,7 +135,6 @@ def test_n3_a_server_bound_to_one_address_offers_only_that_address(
     authed_client.app.state.settings.web_host = "100.64.0.5"
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["address"].startswith("http://100.64.0.5:")
-    assert all("192.0.2.55" not in a for a in body["other_addresses"])
 
 
 def test_n3_showing_the_code_again_replaces_an_unused_key_instead_of_piling_up(
@@ -167,18 +166,78 @@ def test_a_phone_may_be_given_an_admin_key_to_run_agents(
     assert key["scope"] == "admin"
 
 
-def test_asking_for_admin_replaces_a_write_key_in_use_instead_of_keeping_it(
-    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _token(body: dict[str, object]) -> str:
+    return parse_qs(urlsplit(str(body["link"])).query)["key"][0]
+
+
+@pytest.fixture
+def owner(authed_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
     authed_client.app.state.settings.web_host = "0.0.0.0"
-    first = _connect(authed_client)
-    token = parse_qs(urlsplit(str(first["link"])).query)["key"][0]
-    fresh = TestClient(authed_client.app)
+    return authed_client
+
+
+def _name(client: TestClient, token: str, name: object) -> int:
+    phone = TestClient(client.app)
     auth = {"Authorization": f"Bearer {token}"}
-    assert fresh.get("/api/ui/nav/counts", headers=auth).status_code == 200  # the phone uses it
-    again = _connect(authed_client, admin=True)
-    assert again["kept"] is None and again["link"]  # a new code, not "already connected"
-    scopes = sorted(str(k["scope"]) for k in _phone_keys(authed_client))
-    assert scopes == ["admin", "write"]  # the old phone works until the new code is scanned
-    assert fresh.get("/api/ui/nav/counts", headers=auth).status_code == 200
+    return phone.patch(OWN, json={"device_name": name}, headers=auth).status_code
+
+
+def test_one_more_phone_gets_its_own_key_and_the_first_keeps_working(owner: TestClient) -> None:
+    first, auth = _connect(owner), {"Authorization": ""}
+    auth["Authorization"] = f"Bearer {_token(first)}"
+    phone = TestClient(owner.app)
+    assert phone.get("/api/ui/nav/counts", headers=auth).status_code == 200
+    second = _connect(owner, admin=True)
+    assert second["link"]
+    assert {k["prefix"]: k["scope"] for k in _phone_keys(owner)} == {
+        first["key_prefix"]: "write",
+        second["key_prefix"]: "admin",
+    }
+    assert phone.get("/api/ui/nav/counts", headers=auth).status_code == 200
+
+
+def test_the_page_can_ask_whether_a_phone_reaches_the_server_without_making_a_key(
+    owner: TestClient,
+) -> None:
+    host = {"Host": "127.0.0.1:8765"}
+    assert owner.get(API, headers=host).json() == {
+        "reachable": True,
+        "address": "http://192.0.2.55:8765",
+    }
+    owner.app.state.settings.web_host = "127.0.0.1"
+    assert owner.get(API, headers=host).json()["reachable"] is False
+    assert _phone_keys(owner) == []
+    assert TestClient(owner.app).get(API).status_code == 401
+
+
+def test_the_code_scales_to_the_box_it_is_drawn_in(owner: TestClient) -> None:
+    # Sized by the page: without a viewBox a smaller box would cut the code off.
+    svg = str(_connect(owner)["qr_svg"])
+    assert "viewBox=" in svg and " width=" not in svg
+
+
+def test_a_phone_names_its_own_key(owner: TestClient) -> None:
+    made = _connect(owner)
+    (key,) = _phone_keys(owner)
+    assert key["phone"] is True and key["device_name"] is None
+    assert _name(owner, _token(made), "  Pixel\n 8 ") == 204
+    assert _phone_keys(owner)[0]["device_name"] == "Pixel 8"
+    assert _name(owner, _token(made), "Work phone") == 204
+    assert _phone_keys(owner)[0]["device_name"] == "Work phone"
+
+
+@pytest.mark.parametrize("name", ["", "  \n ", "x" * 61, 7, None])
+def test_a_phone_name_that_is_empty_too_long_or_not_text_is_refused(
+    owner: TestClient, name: object
+) -> None:
+    assert _name(owner, _token(_connect(owner)), name) == 422
+    assert _phone_keys(owner)[0]["device_name"] is None
+
+
+def test_only_a_phone_key_can_be_named(owner: TestClient) -> None:
+    body = {"label": "Report bot", "scope": "write", "kind": "agent"}
+    token = owner.post("/api/v1/api-keys", json=body).json()["token"]
+    assert _name(owner, token, "Pixel 8") == 422
+    (key,) = owner.get("/api/v1/api-keys").json()["items"]
+    assert key["phone"] is False and key["device_name"] is None

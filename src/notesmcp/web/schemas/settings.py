@@ -81,7 +81,7 @@ class ConnectClientsResponse(WireModel):
 
 
 class KeptKeyResponse(WireModel):
-    """The key a tool or phone already uses, kept instead of making another."""
+    """The key a tool already uses, kept instead of making another."""
 
     prefix: str
     kind: str
@@ -110,10 +110,14 @@ class ConnectPhoneResponse(WireModel):
     address: str
     link: str | None
     qr_svg: str | None
-    other_addresses: list[str]
     key_prefix: str | None
-    kept: KeptKeyResponse | None
-    note: str
+
+
+class PhoneAddressResponse(WireModel):
+    """Where a phone would connect, and whether it can (not when only this computer can)."""
+
+    reachable: bool
+    address: str
 
 
 class SecuritySettingsResponse(WireModel):
@@ -176,6 +180,9 @@ class ApiKeyRowResponse(WireModel):
     projects: list[KeyProjectResponse]
     action_groups: list[KeyActionGroupResponse] | None
     reach: str
+    # A phone's key, listed in Settings, Phone; its name is null until the app sends it.
+    phone: bool
+    device_name: str | None
 
 
 class KeyGroupChoiceResponse(WireModel):

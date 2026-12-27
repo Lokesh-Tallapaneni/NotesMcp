@@ -9,55 +9,57 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 import segno
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from notesmcp.security.scope import current_actor
 from notesmcp.security.trust import is_loopback_host
 from notesmcp.services import api_keys as key_service
-from notesmcp.services.api_keys import ExistingKey, LabelledKey
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
     from notesmcp.aggregator import AggregatorService
-    from notesmcp.security.api_keys import MintedKey
+    from notesmcp.security.api_keys import APIKey, MintedKey
 
 PHONE_LABEL = "Phone (connected from Settings)"
 SIGNED_IN_PHONE_LABEL = "Phone (signed in with the password)"
+DEVICE_NAME_MAX = 60
 
 
-async def phone_key(
-    agg: AggregatorService,
-    existing: ExistingKey,
-    replaces: str | None = None,
-    *,
-    admin: bool = False,
-) -> LabelledKey:
-    """The phone's person key: kept when a phone uses it, unless another phone or a new key is
-    asked for; one from an earlier try that was never used is replaced.
+async def mint_phone_key(agg: AggregatorService, *, admin: bool = False) -> MintedKey:
+    """A new phone key beside any in use; one from an earlier code that was never used is revoked.
 
-    ``admin`` makes an admin key, which also runs this server's agents (the app then always
-    locks); a write key in use is then replaced, and its phone keeps working until it connects.
+    ``admin`` makes an admin key, which also runs this server's agents (the app then always locks).
     """
-    return await key_service.key_for_label(
-        agg,
-        label=PHONE_LABEL,
-        existing=existing,
-        replaces=replaces,
-        make=lambda: _make_phone_key(agg, admin=admin),
-        fits=(lambda key: key.scope == "admin") if admin else None,
-    )
-
-
-async def mint_phone_key(agg: AggregatorService) -> MintedKey:
-    """A new phone key beside any in use (the network changed, a phone may be added); a key
-    from an earlier try that was never used is revoked."""
     return await key_service.new_key_for_label(
-        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg, admin=False)
+        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg, admin=admin)
     )
+
+
+def is_phone_key(key: APIKey) -> bool:
+    """Whether a phone got this key, from the QR code or by signing in with the password."""
+    return key.kind == "person" and key.label in (PHONE_LABEL, SIGNED_IN_PHONE_LABEL)
+
+
+async def name_own_phone(agg: AggregatorService, name: str) -> None:
+    """Keep what the phone making this call is called ("Pixel 8"), shown in Settings, Phone."""
+    shown = " ".join("".join(c if c.isprintable() else " " for c in name).split())
+    if not shown or len(shown) > DEVICE_NAME_MAX:
+        raise ValidationError(
+            field="device_name", reason=f"must be 1 to {DEVICE_NAME_MAX} characters"
+        )
+    actor = current_actor()
+    keys = await ak.list_keys(agg.cache) if actor is not None else []
+    own = next((k for k in keys if actor is not None and k.prefix == actor.prefix), None)
+    if own is None or not is_phone_key(own):
+        raise ValidationError(field="key", reason="only a phone's own key can be named")
+    if own.device_name != shown:
+        await agg.cache.set_api_key_device(own.prefix, shown)
 
 
 async def signed_in_phone_key(agg: AggregatorService, *, admin: bool) -> MintedKey:
     """The key for a phone that signed in with the password and a code: a new one each time,
-    listed under Keys beside QR-connected phones."""
+    listed in Settings, Phone beside QR-connected phones."""
     return await _make_phone_key(agg, admin=admin, label=SIGNED_IN_PHONE_LABEL)
 
 
@@ -87,11 +89,15 @@ def deep_link(base_url: str, token: str) -> str:
     )
 
 
-def qr_svg(text: str, *, title: str = "QR code to connect the phone") -> str:
-    """The text as an inline SVG QR code (dark on light so any camera reads it in either theme)."""
+def qr_svg(
+    text: str, *, title: str = "QR code to connect the phone", fits_box: bool = False
+) -> str:
+    """The text as an inline SVG QR code (dark on light so any camera reads it in either theme).
+
+    ``fits_box`` leaves the size to the page, so a longer link does not make a bigger picture."""
     return str(
         segno.make(text, error="m").svg_inline(
-            scale=5, border=3, dark="#111111", light="#ffffff", title=title
+            scale=5, border=3, dark="#111111", light="#ffffff", title=title, omitsize=fits_box
         )
     )
 

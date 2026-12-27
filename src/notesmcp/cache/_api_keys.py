@@ -15,9 +15,12 @@ else:
 # A key's public view: its row plus its limits (no row in api_key_limits: an unlimited key).
 _PUBLIC_COLUMNS = (
     "k.prefix, k.label, k.created_at, k.last_used_at, k.revoked_at, k.scope, k.expires_at, "
-    "k.kind, l.actions, COALESCE(l.fenced, 0) AS fenced"
+    "k.kind, l.actions, COALESCE(l.fenced, 0) AS fenced, d.name AS device_name"
 )
-_KEYS_WITH_LIMITS = "api_keys k LEFT JOIN api_key_limits l ON l.key_prefix = k.prefix"
+_KEYS_WITH_LIMITS = (
+    "api_keys k LEFT JOIN api_key_limits l ON l.key_prefix = k.prefix "
+    "LEFT JOIN api_key_devices d ON d.key_prefix = k.prefix"
+)
 
 
 class ApiKeysMixin(CacheHost):
@@ -120,6 +123,14 @@ class ApiKeysMixin(CacheHost):
     async def stamp_api_key_used(self, prefix: str, at: str) -> None:
         await self._db.execute(
             "UPDATE api_keys SET last_used_at = ? WHERE prefix = ?", (at, prefix)
+        )
+
+    @writes
+    async def set_api_key_device(self, prefix: str, name: str) -> None:
+        await self._db.execute(
+            "INSERT INTO api_key_devices (key_prefix, name) VALUES (?, ?) "
+            "ON CONFLICT (key_prefix) DO UPDATE SET name = excluded.name",
+            (prefix, name),
         )
 
     async def list_api_keys(self, *, revoked_since: str | None = None) -> list[dict[str, Any]]:

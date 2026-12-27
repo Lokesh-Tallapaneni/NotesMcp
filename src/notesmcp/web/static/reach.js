@@ -2,7 +2,7 @@
    NM.reach.mount(el, {first}) draws it into Settings, Network (first=false) and into the steps that
    follow the first password (first=true: Network access, then AI tools, one at a time, each with
    one primary button that saves and moves on). NM.reach.mountAi(el) draws only the AI tools panel,
-   for Settings › MCP server, from the same list of tools the server offers. */
+   for Settings › AI tools, from the same list of tools the server offers. */
 (function () {
   "use strict";
   var MODES = [
@@ -12,7 +12,7 @@
   ];
   var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
 
-  /* A tool or phone that already uses a key keeps it (no new key piles up): say which key, and offer
+  /* A tool that already uses a key keeps it (no new key piles up): say which key, and offer
      the choices as buttons. ``choices`` are {label, attrs, ask}: ``attrs`` are the data attributes the
      page's own handler acts on; a choice with ``ask`` (it turns the key in use off) asks first. */
   NM.keptKey = function (r, choices) {

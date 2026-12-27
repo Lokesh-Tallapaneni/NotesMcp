@@ -20,7 +20,7 @@ On a first run it prints a block like this:
               http://127.0.0.1:8765/setup?token=...
 
   The master key is in ~/.config/notesmcp/master.key. It encrypts your source credentials; keep it safe.
-  Connect Claude or a phone: Settings > MCP server, or open http://127.0.0.1:8765/welcome.
+  Connect Claude or a phone: Settings > AI tools or Phone, or open http://127.0.0.1:8765/welcome.
 ```
 
 By default NotesMCP listens only on `127.0.0.1`, port `8765`, so nothing outside this computer can reach it yet. Leave the terminal open: stopping the command stops the server.
@@ -70,7 +70,7 @@ After the password, setup asks **Where can NotesMCP be reached from?**
 | **My home network** | Your phone or another computer on your Wi-Fi should connect. NotesMCP makes the phone's key now and shows a QR code. Traffic stays on your network, without HTTPS. |
 | **The internet** | You want to reach NotesMCP from anywhere. HTTPS and a key or a sign-in are always required. You choose **How it is reached** (**My own domain**, offered only where NotesMCP can open ports 80 and 443, or **A tunnel I already use**) and enter the **Public address**, such as `https://notes.example.com`. |
 
-Select **Continue** to save the choice. If you chose **My home network**, the phone's QR code appears first; select **Continue** again once you have scanned it, or come back to it later from **Settings › MCP server** (see [The phone app](phone.md)).
+Select **Continue** to save the choice. If you chose **My home network**, the phone's QR code appears first; select **Continue** again once you have scanned it, or come back to it later from **Settings › Phone** (see [The phone app](phone.md)).
 
 The desktop app also offers **Start NotesMCP when I sign in** here, which keeps it in the tray so AI tools and your phone can reach it.
 
@@ -81,7 +81,7 @@ Opening NotesMCP beyond this computer is covered in detail in [Reaching your ser
 
 ## Connect an AI tool
 
-The last setup step, **Connect an AI tool**, gives you the text to paste into Claude Code, Claude Desktop, Cursor or another MCP client. It is described in [Connect an AI client](connect-ai.md). You can skip it now and do it later from **Settings › MCP server**.
+The last setup step, **Connect an AI tool**, gives you the text to paste into Claude Code, Claude Desktop, Cursor or another MCP client. It is described in [Connect an AI client](connect-ai.md). You can skip it now and do it later from **Settings › AI tools**.
 
 Select **Finish** to open the Welcome page.
 
@@ -91,7 +91,7 @@ Welcome (`/welcome`) is a short checklist that tracks what you have done:
 
 1. **Write your first note or task.** Press ++c++ anywhere, or capture on Today. On a touch screen, tap **+** on any list.
 2. **Connect a source.** Optional: pull in work from the tools you already use. **Skip this step** marks it skipped in this browser, and **Undo** brings it back.
-3. **Connect an agent.** Its **Connect an AI tool** button opens **Settings › MCP server**. The step is done once any AI tool has connected.
+3. **Connect an agent.** Its **Connect an AI tool** button opens **Settings › AI tools**. The step is done once any AI tool has connected.
 4. **Jump anywhere with Ctrl K** (⌘K on a Mac). The command palette searches items, tags and pages from one box. Touch screens do not show this step.
 
 When every step is done or skipped, Welcome says **You're set up** and offers **Open Today**.

@@ -575,14 +575,6 @@
     "workdirs"
    ]
   },
-  "GET /api/v1/agents/limits": {
-   "params": [],
-   "body": [],
-   "response": [
-    "at_once",
-    "idle_minutes"
-   ]
-  },
   "GET /api/v1/agents/folders": {
    "params": [
     "query:path"
@@ -595,6 +587,14 @@
     "places",
     "refusal",
     "total"
+   ]
+  },
+  "GET /api/v1/agents/limits": {
+   "params": [],
+   "body": [],
+   "response": [
+    "at_once",
+    "idle_minutes"
    ]
   },
   "GET /api/v1/agents/runtimes": {
@@ -686,6 +686,14 @@
     "pending_review",
     "toolset",
     "total"
+   ]
+  },
+  "GET /api/v1/api-keys/phone": {
+   "params": [],
+   "body": [],
+   "response": [
+    "address",
+    "reachable"
    ]
   },
   "GET /api/v1/attachments/{attachment_id}/file": {
@@ -1782,6 +1790,13 @@
     "working_since"
    ]
   },
+  "PATCH /api/v1/api-keys/current": {
+   "params": [],
+   "body": [
+    "device_name*"
+   ],
+   "response": []
+  },
   "PATCH /api/v1/api-keys/{prefix}/fence": {
    "params": [
     "path:prefix*"
@@ -1793,11 +1808,13 @@
    "response": [
     "action_groups",
     "created_at",
+    "device_name",
     "expired",
     "expires_at",
     "kind",
     "label",
     "last_used_at",
+    "phone",
     "prefix",
     "projects",
     "reach",
@@ -2453,17 +2470,12 @@
   "POST /api/v1/api-keys/phone": {
    "params": [],
    "body": [
-    "admin",
-    "existing",
-    "replaces"
+    "admin"
    ],
    "response": [
     "address",
-    "kept",
     "key_prefix",
     "link",
-    "note",
-    "other_addresses",
     "qr_svg",
     "reachable"
    ]

@@ -29,11 +29,11 @@ def test_every_settings_place_android_names_is_a_web_tab() -> None:
     assert unknown == [], unknown
 
 
-def test_the_one_section_android_names_is_the_phone_section_of_the_mcp_server_tab() -> None:
+def test_the_one_section_android_names_is_the_connect_card_of_the_phone_tab() -> None:
     sections = {t.split(" on ")[0] for t in _after_settings() if SEP in t}
-    assert sections == {"MCP server" + SEP + "Connect a phone"}, sections
-    settings_js = (WEB / "static" / "settings.js").read_text(encoding="utf-8")
-    assert 'id="h-phone">Connect a phone</h3>' in settings_js
+    assert sections == {"Phone" + SEP + "Connect a phone"}, sections
+    phone_js = (WEB / "static" / "phonetab.js").read_text(encoding="utf-8")
+    assert 'id="h-phone">Connect a phone</h3>' in phone_js
 
 
 def test_android_writes_a_settings_place_one_way() -> None:

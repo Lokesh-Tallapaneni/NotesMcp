@@ -9,9 +9,9 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 1. **Install.** `git clone <this repository>`, then in the folder: `uv tool install .`
 2. **Run.** `notesmcp --web`. It prints where to open the app and a one-time setup address.
 3. **Choose a sign-in password.** Open that setup address on the same computer. (Or skip it: the master key signs in until you set one.)
-4. **Connect Claude.** In the app: Settings -> MCP -> *Connect an AI tool*. It makes a key and shows the exact command or snippet to paste (details below under Claude Code wiring and Claude Desktop wiring).
+4. **Connect Claude.** In the app: Settings -> AI tools -> *Connect an AI tool*. It makes a key and shows the exact command or snippet to paste (details below under Claude Code wiring and Claude Desktop wiring).
 5. **Add your sources.** Settings -> Sources: GitHub, Todoist, Azure DevOps, Notion, Dropbox, S3 or Google Drive (one section each below).
-6. **Connect a phone.** Settings -> MCP -> *Connect a phone* shows a QR code for the Android app.
+6. **Connect a phone.** Settings -> Phone shows a QR code for the Android app.
 7. **Deploy** it on a server when you want it always on: see *Deploy* below.
 
 `notesmcp` is one command whose mode is chosen by a flag:

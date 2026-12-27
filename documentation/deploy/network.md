@@ -34,7 +34,7 @@ NotesMCP listens on every interface, so devices on your network reach it at `htt
 
 - Traffic is plain HTTP. Use this only on a network you trust.
 - On Windows, the system asks once whether NotesMCP may use the network: choose Allow, for private networks.
-- If the computer has no network address at that moment, no QR code is made; connect to your Wi-Fi, then open Settings › MCP server and use Connect a phone.
+- If the computer has no network address at that moment, no QR code is made; connect to your Wi-Fi, then open Settings › Phone.
 
 A VPN such as Tailscale works the same way: in this mode NotesMCP also listens on the VPN address, and the VPN encrypts traffic between your devices.
 
