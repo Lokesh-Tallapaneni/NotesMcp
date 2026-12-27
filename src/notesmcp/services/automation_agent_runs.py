@@ -418,6 +418,9 @@ async def _start(
         # Run on a stopped agent asks it to answer, as writing to it does.
         try:
             await agent_chats.start_recipients(agg, sup, sent)
+            agent = await cache.agents.get_managed_agent(run.agent_id)
+            if sup is not None and agent is not None and agent.state == "failed":
+                await sup.start_agent(agent.id)  # it gave up after errors: Run tries it again
         except Exception:
             # The run has started: its prompt waits in the conversation until the agent runs.
             logger.exception("automation_agent_not_started", extra={"run_id": run.id})
@@ -461,8 +464,13 @@ async def approve_run(
 async def _advance_here(agg: AggregatorService, wake: WakeRegistry, sup: Supervisor | None) -> None:
     """Start now what may start, on the server that runs the agents; elsewhere that server's own
     loop does within seconds."""
-    if sup is not None and sup.runs_agents:
+    if sup is None or not sup.runs_agents:
+        return
+    try:
         await advance(agg, wake, sup)
+    except Exception:
+        # The answer is stored and the run queued: the loop starts it, so the press worked.
+        logger.exception("automation_agent_runs_failed")
 
 
 async def run_again(

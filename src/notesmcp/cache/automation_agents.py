@@ -19,6 +19,7 @@ from notesmcp.cache._automation_rows import agent_run_row as _run
 from notesmcp.cache._host import CacheRepository
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._record_events import LINKED_RECORD
+from notesmcp.cache._run_windows import read_run_windows
 
 if TYPE_CHECKING:
     from notesmcp.storage.contract import Database
@@ -26,9 +27,6 @@ if TYPE_CHECKING:
 # Ended runs are kept this long, up to this many per automation.
 _ENDED_KEPT: Final = timedelta(days=90)
 _ENDED_KEPT_MAX: Final[int] = 500
-# A run's agent may ask another agent, whose changes are the run's too: a turn that ended this
-# long before what is looked at is not followed further.
-_CHAIN: Final = timedelta(days=1)
 
 
 class AutomationAgentStore(CacheRepository):
@@ -155,47 +153,9 @@ class AutomationAgentStore(CacheRepository):
             return {str(r["message_id"]): _run(r) async for r in cur}
 
     async def list_run_windows(self, since: str) -> list[RunWindow]:
-        """When agents worked on runs, for work not over by ``since``, with the names each key is
-        logged under: the turns that read a run's prompt, and what another agent did with a
-        message sent to it during such work. An agent run outside this server has no turns: its
-        work lasts from the message to its answer, or a day without one."""
-        chain = (datetime.fromisoformat(since) - _CHAIN).isoformat()
-        async with self._db.query(
-            "WITH RECURSIVE in_runs (prefix, started_at, ended_at) AS ("
-            "SELECT a.key_prefix, t.started_at, t.ended_at FROM automation_run_prompts p "
-            "JOIN agent_turn_messages l ON l.message_id = p.message_id "
-            "JOIN agent_turns t ON t.id = l.turn_id "
-            "JOIN managed_agents a ON a.id = t.agent_id "
-            "WHERE t.ended_at IS NULL OR t.ended_at >= ? "
-            "UNION SELECT m.to_prefix, COALESCE(t.started_at, m.created_at), "
-            "CASE WHEN t.id IS NOT NULL THEN t.ended_at ELSE (SELECT MAX(r.created_at) "
-            "FROM agent_messages r WHERE r.from_prefix = m.to_prefix "
-            "AND r.created_at >= m.created_at AND r.reply_to = m.id) END "
-            "FROM in_runs s JOIN agent_messages m ON m.from_prefix = s.prefix "
-            "AND m.created_at >= s.started_at "
-            "AND (s.ended_at IS NULL OR m.created_at <= s.ended_at) "
-            "LEFT JOIN managed_agents a ON a.key_prefix = m.to_prefix "
-            "LEFT JOIN agent_turn_messages l ON l.message_id = m.id "
-            "LEFT JOIN agent_turns t ON t.id = l.turn_id "
-            "WHERE t.id IS NOT NULL OR (a.id IS NULL AND m.created_at >= ? "
-            # The person's key is no agent, and a message that waits for approval was not sent.
-            "AND EXISTS (SELECT 1 FROM api_keys k WHERE k.prefix = m.to_prefix "
-            "AND k.kind = 'agent') AND NOT EXISTS (SELECT 1 FROM agent_message_chat c "
-            "WHERE c.message_id = m.id AND c.held IS NOT NULL))) "
-            "SELECT w.prefix, k.label, w.started_at, w.ended_at FROM in_runs w "
-            "LEFT JOIN api_keys k ON k.prefix = w.prefix "
-            "WHERE w.ended_at IS NULL OR w.ended_at >= ?",
-            (chain, chain, since),
-        ) as cur:
-            return [
-                RunWindow(
-                    prefix=str(r["prefix"]),
-                    label=r["label"],
-                    started_at=str(r["started_at"]),
-                    ended_at=r["ended_at"],
-                )
-                async for r in cur
-            ]
+        """When agents worked on runs, themselves or asked by a run's agent, for work not over by
+        ``since``."""
+        return await read_run_windows(self._db, since)
 
     async def count_changes_in_runs(self, run_ids: Collection[str]) -> dict[str, dict[str, int]]:
         """Per run, how many changes its agent logged while it worked on it, by op. An agent that

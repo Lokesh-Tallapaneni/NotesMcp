@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -354,6 +354,44 @@ async def test_what_a_self_run_agent_does_for_a_run_starts_no_run(asked: Any) ->
         await env.agg.add_item(title="Made for the run")
     await delivery.deliver_due(env.agg, env.agg.clock())
     assert not any("Made for" in r.title for r in await _runs(env))
+    # It says "On it" first and does the work after.
+    with acting_as(reviewer):
+        await agent_messaging.send(
+            env.agg, env.wake, from_prefix=reviewer.prefix, to_prefix=agent.key_prefix,
+            body="On it", reply_to=sent.message.id, chat_id=None, publish_event=None,
+        )  # fmt: skip
+        await env.agg.add_item(title="Made for it after the answer")
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    assert not any("Made for" in r.title for r in await _runs(env))
+    gate.set()
+
+
+@pytest.mark.parametrize(("read", "hours"), [(True, 1), (False, 24)])
+async def test_a_message_to_a_self_run_agent_does_not_hide_its_work_for_good(
+    asked: Any, read: bool, hours: int
+) -> None:
+    env, agent = asked
+    reviewer = (await api_keys.mint(env.agg.cache, label="Reviewer")).prefix
+    await agent_messaging.register(env.agg, prefix=reviewer, display_name="Reviewer", about=None)
+    gate = _hold(env)
+    await _automation(env, agent.id, agent={"start": "auto"})
+    await _queue(env, "Bug")
+    await _in_a_turn(env)
+    with acting_as(_bot(agent)):
+        sent = await agent_messaging.send(
+            env.agg, env.wake, from_prefix=agent.key_prefix, to_prefix=reviewer,
+            body="Thanks", reply_to=None, chat_id=None, publish_event=None,
+        )  # fmt: skip
+    await agent_chats.approve(env.agg, env.wake, [sent.message.id])
+    if read:
+        await agent_messaging.ack(env.agg, prefix=reviewer, message_ids=[sent.message.id])
+    # However far back the changes looked at go, as in the form's graph.
+    long_ago = (env.agg.clock() - timedelta(days=7)).isoformat()
+    windows = await env.agg.cache.automation_agents.list_run_windows(long_ago)
+    (own,) = [w for w in windows if w.prefix == reviewer]
+    assert own.ended_at is not None and own.label == "Reviewer"
+    lasts = datetime.fromisoformat(own.ended_at) - datetime.fromisoformat(own.started_at)
+    assert timedelta(hours=hours) <= lasts < timedelta(hours=hours, minutes=5)
     gate.set()
 
 
@@ -454,6 +492,29 @@ async def test_an_agent_that_gave_up_gets_no_more_runs(asked: Any) -> None:
     assert await _advance(env) == 0
     (run,) = await _runs(env)
     assert run.status_text == "Triage bot stopped after an error"
+    # Run (or Run again) is asking it to try once more.
+    await env.agg.cache.automation_agents.end_agent_run(
+        run.id, "failed", was=("queued",), reason="x", at=env.agg.clock().isoformat()
+    )
+    again = await runs.run_again(env.agg, env.wake, env.sup, run.id)
+    assert {r.id: r.status for r in await _settled(env)}[again] == "done"
+
+
+async def test_run_works_when_the_first_try_to_start_it_fails(
+    asked: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env, agent = asked
+    await _automation(env, agent.id)
+    await _queue(env, "Bug")
+    (run,) = await _runs(env)
+
+    async def busy(*args: Any) -> int:
+        raise DatabaseBusyError("locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(runs, "advance", busy)
+        await runs.approve_run(env.agg, env.wake, env.sup, run.id)
+    assert {r.status for r in await _settled(env)} == {"done"}
 
 
 async def test_an_item_purged_while_its_prompt_is_written_leaves_nothing(

@@ -272,7 +272,7 @@ Press the automation's name in **Runs**: how many runs there were, how long they
 
 ### Limits to know
 
-- What a run changes never starts another run, of this automation or any other. That includes what another agent changes because the run's agent asked it. Changes are matched by agent and time, so work the same agent does in another conversation while it answers a run counts as the run's too. A change that reaches this server later through a source's sync is not recognised; the hourly limit bounds it.
+- What a run changes never starts another run, of this automation or any other. That includes what another agent changes because the run's agent asked it; for an agent you run yourself, that lasts until an hour after it last read or answered the message. Changes are matched by agent and time, so work the same agent does in another conversation while it answers a run counts as the run's too. A change that reaches this server later through a source's sync is not recognised; the hourly limit bounds it.
 - An agent that is limited to some projects is only asked about items and records in those projects. An event elsewhere starts no run, and a run whose item has since moved out of them fails and says so.
 - One item has one run at a time; the next waits.
 - A field you place in the prompt itself reads to the agent as your own words. Prefer the item it gets anyway over `{{ item.body }}` in the prompt.

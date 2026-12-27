@@ -73,7 +73,7 @@
         var whole = {};
         r.slice(1).forEach(function (v) { v.groups.forEach(function (g) { whole[g.automation_id] = g; }); });
         r[0].groups = r[0].groups.map(function (g) { return whole[g.automation_id] || g; });
-        if (mine < runsShown) return runs;
+        if (mine < runsShown && runs) return runs;
         runsShown = mine;
         return r[0];
       });

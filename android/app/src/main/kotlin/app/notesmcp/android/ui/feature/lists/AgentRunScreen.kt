@@ -143,6 +143,7 @@ private class RunAgain(private val scope: CoroutineScope, private val links: Run
     fun run(runId: String) {
         if (busy) return
         busy = true
+        error = null
         tries++
         scope.launch {
             when (val result = links.runAgain(runId)) {
