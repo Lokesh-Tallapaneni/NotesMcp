@@ -192,6 +192,33 @@ def test_a_wrong_password_or_code_gets_the_same_answer(
     assert answer.status_code == 401 and answer.json()["message"] == "Wrong password or code."
 
 
+def test_a_wrong_password_still_checks_the_code_but_does_not_spend_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The code factor is verified even when the password is wrong, so the reply's timing cannot
+    separate a wrong password from a wrong code; but a valid code is not used up by a password
+    guess, so it still signs in afterwards."""
+    svc, secret = _with_password(monkeypatch)
+    code = _code(secret, 1)
+    consumed: list[bool] = []
+    real = two_step_service.check_sign_in_code
+
+    async def spy(agg: Any, mk: Any, c: str, *, consume: bool = True) -> bool:
+        consumed.append(consume)
+        return await real(agg, mk, c, consume=consume)
+
+    monkeypatch.setattr(two_step_service, "check_sign_in_code", spy)
+    wrong_pw = TestClient(create_app(service=svc)).post(
+        PHONE, json={"password": "not-the-password", "code": code}
+    )
+    assert wrong_pw.status_code == 401
+    assert consumed == [False]  # the code was checked, but with consume off
+    good = TestClient(create_app(service=svc)).post(
+        PHONE, json={"password": PASSWORD, "code": code}
+    )
+    assert good.status_code == 200  # the valid code was not spent by the password guess
+
+
 def test_a_phone_cannot_sign_in_with_a_password_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     client, svc = _anonymous(monkeypatch)
     assert _password_step(client).status_code == 303

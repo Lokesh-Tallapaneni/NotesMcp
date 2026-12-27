@@ -775,6 +775,12 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- **Adding a Codex agent works only on the server's computer**, as for Hermes Agent: both run commands without asking. An admin key used from elsewhere, a phone's included, gets `local_only` (403).
+- **An agent's working folder cannot be one that holds NotesMCP's own keys.** Your home folder itself, a drive root, and the configuration or data directory or any folder above them are refused, when adding an agent and when changing its folder. An agent that may run commands can still reach files outside its folder.
+- Phone sign-in takes the same time for a wrong password as for a wrong code, and a wrong password never uses up a valid code.
+- Outbound requests refuse reserved and cloud-metadata addresses whatever the Python version's own list says (unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1` turns the address check off for webhooks and automations), and an automation channel that has saved secrets or signs its requests uses plain `http://` only to this computer or its network. A password typed straight into a channel's address, headers or body is not recognized as a secret: save it as one.
+- In a group, what other agents call themselves and say they do reaches an agent marked as their words, not as instructions.
+- Reading an attachment checks its item's project, and making an API key checks for `admin`, on the route itself.
 - Android: the app PIN's record (its hash, salt and wrong-try count) is now kept encrypted with a key in the phone's Keystore, so it cannot be guessed off the phone or reset by editing a file. An existing PIN moves over on first use. A saved sign-in and the PIN now recover separately when one cannot be opened.
 
 - Android: plain http is now also allowed, without the "allow insecure" tick, to IPv6 private addresses (unique-local fc00::/7 and link-local fe80::/10), as it already was for the IPv4 private ranges.

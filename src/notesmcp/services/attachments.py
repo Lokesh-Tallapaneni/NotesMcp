@@ -157,6 +157,10 @@ async def read(agg: AggregatorService, attachment_id: str) -> tuple[dict[str, An
     row = await agg.cache.get_attachment(attachment_id)
     if row is None or not row["stored_name"]:
         raise NotFoundError(f"attachment not found: {attachment_id}")
+    # Second line of defence: the fenced cache already hides an attachment outside the caller's
+    # projects, but check the item too, so a fenced key cannot read it even if a future caller
+    # passes an unfenced aggregator here (as list_for_item/store/remove already do).
+    await require_item(agg, str(row["item_id"]))
     path = attachments_dir(agg) / str(row["stored_name"])
     try:
         body = await asyncio.to_thread(path.read_bytes)

@@ -87,6 +87,14 @@ async def test_mention_of_two_names_sharing_a_prefix_picks_the_longer() -> None:
     assert chat_routing.parse_mentions("mail me@example.com", members) is None
 
 
+def test_a_tag_reaches_one_agent_by_its_name_or_the_name_a_prompt_showed() -> None:
+    members, shown = {"short": "A", "long": "A<<B"}, {"short": "A", "long": "A< <B"}
+    for tag in ("@A<<B look", "@A< <B look"):
+        assert chat_routing.parse_mentions(tag, members, also=shown) == ["long"]
+    assert chat_routing.parse_mentions("@A look", members, also=shown) == ["short"]
+    assert chat_routing.parse_mentions("@A and @A<<B", members, also=shown) == ["short", "long"]
+
+
 async def test_reply_without_tag_addresses_the_author(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:

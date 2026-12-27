@@ -18,7 +18,13 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache._agent_sessions import StoredTurn
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import (
+    ConfigError,
+    ConflictError,
+    LocalOnlyError,
+    NotFoundError,
+    ValidationError,
+)
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
 from notesmcp.services import agent_chats
@@ -173,6 +179,51 @@ async def test_workdir_must_exist(env: Env) -> None:
         await env.create(workdir=str(env.tmp / "missing"))
     assert caught.value.field == "workdir"
     assert "There is no folder" in str(caught.value.reason)
+
+
+@pytest.mark.parametrize(
+    ("runtime", "local_only"),
+    [("claude", False), ("codex", True), ("hermes", True)],
+)
+async def test_only_this_computer_adds_a_runtime_that_runs_commands(
+    env: Env, runtime: str, local_only: bool
+) -> None:
+    """Codex and Hermes run commands without asking this server (approvalPolicy "never" /
+    code+terminal tools), so only this computer may add one — a remote or phone admin key cannot.
+    Claude asks before each command, so a remote admin key may add it."""
+    if local_only:
+        with pytest.raises(LocalOnlyError):
+            await env.create(name=f"A-{runtime}", runtime=runtime, local=False)
+    else:
+        view = await env.create(name=f"A-{runtime}", runtime=runtime, local=False)
+        assert view.runtime == runtime
+
+
+def test_codex_is_declared_as_running_commands_without_asking() -> None:
+    from notesmcp.agent_sessions import runtime_registry
+
+    assert runtime_registry.get("codex").asks_before_commands is False
+
+
+def test_a_workdir_cannot_hold_the_servers_own_keys_or_data(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    settings = Settings(sqlite_path=data / "notes.db")
+    # A folder that contains the data directory (database, attachments, agent state) is refused,
+    # as is the data directory itself: an agent reads everything under its workdir.
+    for bad in (tmp_path, data):
+        with pytest.raises(ValidationError) as caught:
+            svc._checked_workdir(str(bad), settings)
+        assert caught.value.field == "workdir"
+    # A drive root and the home folder are too broad (they hold ~/.ssh, ~/.aws, etc.).
+    with pytest.raises(ValidationError):
+        svc._checked_workdir(str(Path(tmp_path.anchor)), settings)
+    with pytest.raises(ValidationError):
+        svc._checked_workdir(str(Path.home()), settings)
+    # A plain project folder beside the data directory is fine.
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    assert svc._checked_workdir(str(proj), settings) == str(proj.resolve())
 
 
 async def test_duplicate_name_in_any_case_is_a_conflict(env: Env) -> None:
