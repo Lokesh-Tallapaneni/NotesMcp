@@ -18,6 +18,7 @@ from notesmcp.aggregator.archive_purge import purge_items
 from notesmcp.core.errors import ConflictError, DatabaseBusyError
 from notesmcp.core.ids import ItemId
 from notesmcp.security import api_keys
+from notesmcp.security.api_key_middleware import keyless_mcp_actor
 from notesmcp.security.scope import Actor, PersonKeyRequiredError, acting_as
 from notesmcp.services import (
     agent_chats,
@@ -366,25 +367,38 @@ async def test_what_a_self_run_agent_does_for_a_run_starts_no_run(asked: Any) ->
     gate.set()
 
 
-@pytest.mark.parametrize(("read", "hours"), [(True, 1), (False, 24)])
-async def test_a_message_to_a_self_run_agent_does_not_hide_its_work_for_good(
-    asked: Any, read: bool, hours: int
-) -> None:
-    env, agent = asked
-    reviewer = (await api_keys.mint(env.agg.cache, label="Reviewer")).prefix
-    await agent_messaging.register(env.agg, prefix=reviewer, display_name="Reviewer", about=None)
-    gate = _hold(env)
+async def _asked_outside(env: Env, agent: Any, prefix: str) -> str:
+    """The run's agent, at work on its run, asks ``prefix``; the message's id."""
+    await agent_messaging.register(env.agg, prefix=prefix, display_name="Reviewer", about=None)
     await _automation(env, agent.id, agent={"start": "auto"})
     await _queue(env, "Bug")
     await _in_a_turn(env)
     with acting_as(_bot(agent)):
         sent = await agent_messaging.send(
-            env.agg, env.wake, from_prefix=agent.key_prefix, to_prefix=reviewer,
-            body="Thanks", reply_to=None, chat_id=None, publish_event=None,
+            env.agg, env.wake, from_prefix=agent.key_prefix, to_prefix=prefix,
+            body="File it", reply_to=None, chat_id=None, publish_event=None,
         )  # fmt: skip
     await agent_chats.approve(env.agg, env.wake, [sent.message.id])
+    return sent.message.id
+
+
+@pytest.mark.parametrize(
+    ("read", "answered", "hours"), [(False, False, 24), (True, False, 24), (True, True, 1)]
+)
+async def test_a_message_to_a_self_run_agent_does_not_hide_its_work_for_good(
+    asked: Any, read: bool, answered: bool, hours: int
+) -> None:
+    env, agent = asked
+    reviewer = (await api_keys.mint(env.agg.cache, label="Reviewer")).prefix
+    gate = _hold(env)
+    sent = await _asked_outside(env, agent, reviewer)
     if read:
-        await agent_messaging.ack(env.agg, prefix=reviewer, message_ids=[sent.message.id])
+        await agent_messaging.ack(env.agg, prefix=reviewer, message_ids=[sent])
+    if answered:
+        await agent_messaging.send(
+            env.agg, env.wake, from_prefix=reviewer, to_prefix=agent.key_prefix,
+            body="Done", reply_to=sent, chat_id=None, publish_event=None,
+        )  # fmt: skip
     # However far back the changes looked at go, as in the form's graph.
     long_ago = (env.agg.clock() - timedelta(days=7)).isoformat()
     windows = await env.agg.cache.automation_agents.list_run_windows(long_ago)
@@ -393,6 +407,44 @@ async def test_a_message_to_a_self_run_agent_does_not_hide_its_work_for_good(
     lasts = datetime.fromisoformat(own.ended_at) - datetime.fromisoformat(own.started_at)
     assert timedelta(hours=hours) <= lasts < timedelta(hours=hours, minutes=5)
     gate.set()
+
+
+async def test_a_message_read_days_later_still_counts(asked: Any) -> None:
+    env, agent = asked
+    reviewer = (await api_keys.mint(env.agg.cache, label="Reviewer")).prefix
+    gate = _hold(env)
+    sent = await _asked_outside(env, agent, reviewer)
+    gate.set()
+    await _settled(env)
+    monday = env.agg.clock() + timedelta(days=3)
+    await env.agg.cache.agents.mark_agent_messages_delivered([sent], at=monday.isoformat())
+    windows = await env.agg.cache.automation_agents.list_run_windows(monday.isoformat())
+    assert [w.prefix for w in windows] == [reviewer]
+
+
+async def test_a_session_without_a_key_asked_by_a_run_starts_no_run(asked: Any) -> None:
+    env, agent = asked
+    keyless = keyless_mcp_actor("session")
+    gate = _hold(env)
+    await _asked_outside(env, agent, keyless.prefix)
+    with acting_as(keyless):
+        await env.agg.add_item(title="Made for the run")
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    assert len(await _runs(env)) == 1
+    windows = await env.agg.cache.automation_agents.list_run_windows(env.agg.clock().isoformat())
+    assert keyless.label in {w.label for w in windows}
+    gate.set()
+
+
+async def test_the_person_a_run_writes_to_is_no_agent_of_it(asked: Any) -> None:
+    env, agent = asked
+    await _automation(env, agent.id, agent={"start": "auto"})
+    await _queue(env, "Bug")
+    await _settled(env)
+    windows = await env.agg.cache.automation_agents.list_run_windows(
+        (env.agg.clock() - timedelta(hours=1)).isoformat()
+    )
+    assert {w.prefix for w in windows} == {agent.key_prefix}
 
 
 async def test_an_item_moved_while_its_prompt_waits_never_reaches_the_agent(asked: Any) -> None:

@@ -15,12 +15,17 @@ from typing import Any, Final, NamedTuple
 from notesmcp.cache._automation_rows import RunWindow
 from notesmcp.storage.contract import Database
 
-# A turn that ended this long before what is looked at is not followed further.
-_CHAIN: Final = timedelta(days=1)
-# An agent run outside this server may go on after it read or answered a message.
-_AFTER_LAST_SIGN: Final = timedelta(hours=1)
-# One that has not read the message yet: long enough for it to come back to it.
-_UNREAD: Final = timedelta(days=1)
+# How far back turns are followed: a message can wait days for approval or for its reader.
+_CHAIN: Final = timedelta(days=7)
+# An agent run outside this server has this long for what it was asked, from its last sign of it.
+_ASKED: Final = timedelta(days=1)
+# Once it answered, or when the message only answers one of its own, it may still finish up.
+_CLOSING: Final = timedelta(hours=1)
+# The person on this computer, who is no agent (``agents.chat_routing.LOOPBACK_PREFIX``).
+_OWNER: Final = "__local__"
+# Sessions without a key share one name in the record log (``keyless_mcp_actor``).
+_KEYLESS: Final = "mcp-"
+_KEYLESS_LABEL: Final = "MCP session"
 
 
 class _Work(NamedTuple):
@@ -51,7 +56,7 @@ async def read_run_windows(db: Database, since: str) -> list[RunWindow]:
     return [
         RunWindow(
             prefix=w.prefix,
-            label=labels.get(w.prefix),
+            label=labels.get(w.prefix, _KEYLESS_LABEL if w.prefix.startswith(_KEYLESS) else None),
             started_at=w.start.isoformat(),
             ended_at=w.end.isoformat() if w.end else None,
         )
@@ -71,12 +76,17 @@ async def _asked_during(db: Database, works: Collection[_Work]) -> set[_Work]:
     """The work of the agents that ``works`` sent a message to while they went on."""
     senders = sorted({w.prefix for w in works})
     marks = ", ".join("?" for _ in senders)
+    by_sender: dict[str, list[_Work]] = {}
+    for w in works:
+        by_sender.setdefault(w.prefix, []).append(w)
     found: set[_Work] = set()
     async with db.query(
         "SELECT m.from_prefix, m.to_prefix, m.created_at, m.acked_at, d.delivered_at, "
         "t.started_at, t.ended_at, (SELECT MAX(r.created_at) FROM agent_messages r "
         "WHERE r.from_prefix = m.to_prefix AND r.created_at >= m.created_at "
-        "AND r.reply_to = m.id) AS answered_at FROM agent_messages m "
+        "AND r.reply_to = m.id) AS answered_at, "
+        "(SELECT q.from_prefix FROM agent_messages q WHERE q.id = m.reply_to) AS answers "
+        "FROM agent_messages m "
         "LEFT JOIN managed_agents a ON a.key_prefix = m.to_prefix "
         "LEFT JOIN agent_turn_messages l ON l.message_id = m.id "
         "LEFT JOIN agent_turns t ON t.id = l.turn_id "
@@ -84,18 +94,17 @@ async def _asked_during(db: Database, works: Collection[_Work]) -> set[_Work]:
         f"WHERE m.from_prefix IN ({marks}) AND m.created_at >= ? "
         "AND (t.id IS NOT NULL OR (a.id IS NULL "
         # The person's key is no agent, and a message that waits for approval was not sent.
-        "AND EXISTS (SELECT 1 FROM api_keys k WHERE k.prefix = m.to_prefix AND k.kind = 'agent') "
+        "AND m.to_prefix <> ? AND NOT EXISTS (SELECT 1 FROM api_keys k "
+        "WHERE k.prefix = m.to_prefix AND k.kind = 'person') "
         "AND NOT EXISTS (SELECT 1 FROM agent_message_chat c "
         "WHERE c.message_id = m.id AND c.held IS NOT NULL)))",
-        (*senders, min(w.start for w in works).isoformat()),
+        (*senders, min(w.start for w in works).isoformat(), _OWNER),
     ) as cur:
         async for r in cur:
             sent = datetime.fromisoformat(str(r["created_at"]))
             if not any(
-                w.prefix == r["from_prefix"]
-                and w.start <= sent
-                and (w.end is None or sent <= w.end)
-                for w in works
+                w.start <= sent and (w.end is None or sent <= w.end)
+                for w in by_sender[str(r["from_prefix"])]
             ):
                 continue
             if r["started_at"] is not None:
@@ -103,7 +112,8 @@ async def _asked_during(db: Database, works: Collection[_Work]) -> set[_Work]:
                 continue
             signs = [datetime.fromisoformat(str(r[c]))
                      for c in ("acked_at", "delivered_at", "answered_at") if r[c]]  # fmt: skip
-            end = max(signs) + _AFTER_LAST_SIGN if signs else sent + _UNREAD
+            closing = r["answered_at"] is not None or r["answers"] == r["to_prefix"]
+            end = max([sent, *signs]) + (_CLOSING if closing else _ASKED)
             found.add(_Work(str(r["to_prefix"]), sent, end))
     return found
 
