@@ -387,6 +387,18 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `copies left without a session are never handed to the server signed in to`() = runTest {
+        serverWithId("srv-2")
+        unsent = 1
+        assertEquals(ConnectOutcome.ConfirmDiscard(1), connect())
+        assertEquals(null, store.session)
+        unsent = 0
+        serverWithId("srv-2")
+        assertTrue(connect() is ConnectOutcome.Connected)
+        assertEquals(1, wipes)
+    }
+
+    @Test
     fun `another server with nothing queued is wiped without asking`() = runTest {
         serverWithId("srv-2")
         store.session = stored("https://old.example.com", "srv-1")

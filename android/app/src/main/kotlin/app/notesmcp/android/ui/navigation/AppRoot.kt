@@ -90,23 +90,19 @@ private fun AccountRoot(
     val ready by container.ready.collectAsStateWithLifecycle()
     val account by produceAccount(container, ready)
     val current = account
+    if (!ready) return Blank(modifier) // before anything below opens the key store, which is slow
     val leaving by container.signOut.leaving.collectAsStateWithLifecycle()
     val saved by phone.accounts.list.collectAsStateWithLifecycle()
     // Signed out of one of several: the next one opens in a moment, so Connect does not flash by.
-    if (!ready || (leaving && saved.accounts.size > 1)) return Blank(modifier)
+    if (leaving && saved.accounts.size > 1) return Blank(modifier)
     val keyRejected by container.sessionRepository.keyRejected.collectAsStateWithLifecycle()
     var signingInAgain by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keyRejected) { if (!keyRejected) signingInAgain = false }
 
     if (current == null || signingInAgain) {
         // Back to the saved copies, and from there to the other accounts, without signing in.
-        val cancel: (() -> Unit)? = if (current ==
-            null
-        ) {
-            toAnother(phone, container.id)
-        } else {
-            ({ signingInAgain = false })
-        }
+        val toCopies = { signingInAgain = false }
+        val cancel = if (current == null) toAnother(phone, container.id) else toCopies
         BackHandler(enabled = cancel != null) { cancel?.invoke() }
         Connect(container, stores, current, cancel, modifier)
         return
