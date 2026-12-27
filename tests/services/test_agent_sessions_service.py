@@ -508,6 +508,27 @@ async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
     assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
 
 
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+async def test_an_agent_that_started_but_could_not_be_answered_for_is_not_kept(
+    env: Env, monkeypatch: pytest.MonkeyPatch, cleanup_fails: bool
+) -> None:
+    async def broken(*_: Any, **__: Any) -> None:
+        raise ValidationError(field="database", reason="the read failed")
+
+    async def also_broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(svc, "get_agent", broken)
+    if cleanup_fails:
+        monkeypatch.setattr(env.agg.credential_store, "delete", also_broken)
+    # Why it was not added is what the caller hears, whatever the cleanup met.
+    with pytest.raises(ValidationError, match="the read failed"):
+        await env.create("Planner")
+    if not cleanup_fails:
+        assert await env.agg.cache.agents.list_managed_agents() == []
+        assert all(k["revoked_at"] for k in await env.agg.cache.list_api_keys())
+
+
 async def test_a_delete_that_fails_part_way_leaves_the_agent_whole(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

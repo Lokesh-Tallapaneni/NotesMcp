@@ -99,8 +99,9 @@ def _may_leave_this_computer(path: str | Path | os.DirEntry[str]) -> bool:
 
 
 def _is_shown(entry: os.DirEntry[str]) -> bool:
-    """A folder that is neither hidden nor the system's; one that cannot be read is left out."""
-    if entry.name.startswith((".", "$")):
+    """A folder that is neither hidden nor the system's; one that cannot be read is left out, and
+    so is a name with a space at its end: a typed path loses it and would open another folder."""
+    if entry.name.startswith((".", "$")) or entry.name != entry.name.strip():
         return False
     try:
         if _may_leave_this_computer(entry) or not entry.is_dir():

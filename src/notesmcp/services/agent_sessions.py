@@ -440,14 +440,17 @@ async def create_agent(
         await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
         raise
     logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
-    if sup is not None:
-        try:
+    try:
+        if sup is not None:
             await sup.start_agent(agent_id)
-        except BaseException:
-            # The caller is told it was not added, so nothing may stay that starts later.
+        return await get_agent(agg, sup, agent_id, local=local)
+    except BaseException:
+        # The caller is told it was not added, so nothing may stay that starts later or runs on.
+        try:
             await delete_agent(agg, sup, agent_id)
-            raise
-    return await get_agent(agg, sup, agent_id, local=local)
+        except Exception:  # why it was not added is what the caller has to hear
+            logger.exception("managed_agent_cleanup_failed", extra={"agent_id": agent_id})
+        raise
 
 
 async def update_agent(

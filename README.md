@@ -212,7 +212,8 @@ optional model.
 - From another device and on the phone's Agents screen you can read and write chats, approve,
   start, stop and restart; the phone keeps a live connection while it is open, and a message
   written offline shows Sending until it goes. Changing an agent works only on the
-  server's computer; adding one from elsewhere works when signed in to the web pages.
+  server's computer. A phone with an admin key can add a Claude agent that is read only, edits
+  files or asks you; Full access, Codex and Hermes need the web pages, signed in.
 - A Codex agent can be watched or joined from a terminal: **Open in terminal** in the agent's
   menu copies `codex --remote ...`.
 

@@ -32,6 +32,15 @@ def test_it_lists_folders_only_by_name_without_hidden_ones(
     assert found.total == 2
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows drops a space at the end of a name")
+def test_a_name_that_a_typed_path_would_lose_is_not_offered(
+    tmp_path: Path, settings: Settings
+) -> None:
+    (tmp_path / "app ").mkdir()
+    (tmp_path / "app two").mkdir()
+    assert [f.name for f in list_folders(str(tmp_path), settings).folders] == ["app two"]
+
+
 def test_it_starts_at_the_home_folder_which_an_agent_may_not_use(settings: Settings) -> None:
     found = list_folders(None, settings)
     assert found.path == str(Path.home().resolve())
