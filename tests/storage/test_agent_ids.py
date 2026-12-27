@@ -46,11 +46,14 @@ async def test_a_postgres_database_is_asked_and_a_lock_does_not_hold_up_the_call
     url = DatabaseUrl(backend=Backend.POSTGRES, dsn=dsn, host="127.0.0.1", dbname="notes")
     monkeypatch.setattr(agent_ids, "_CONNECT_S", 1)
     with psycopg.connect(dsn) as other:
-        other.execute("CREATE TABLE managed_agents (id TEXT PRIMARY KEY)")
-        other.execute("INSERT INTO managed_agents VALUES ('a1')")
+        # Where the server keeps its tables; the same name in ``public`` is somebody else's.
+        other.execute("CREATE SCHEMA IF NOT EXISTS notesmcp")
+        other.execute("CREATE TABLE notesmcp.managed_agents (id TEXT PRIMARY KEY)")
+        other.execute("INSERT INTO notesmcp.managed_agents VALUES ('a1')")
+        other.execute("CREATE TABLE public.managed_agents (id TEXT PRIMARY KEY)")
         other.commit()
         assert read_agent_ids(url) == frozenset({"a1"})
-        other.execute("LOCK TABLE managed_agents IN ACCESS EXCLUSIVE MODE")
+        other.execute("LOCK TABLE notesmcp.managed_agents IN ACCESS EXCLUSIVE MODE")
         started = time.monotonic()
         assert read_agent_ids(url) is None
         assert time.monotonic() - started < 10
