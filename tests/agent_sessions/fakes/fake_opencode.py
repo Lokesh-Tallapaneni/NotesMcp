@@ -16,6 +16,8 @@ gone, ``LOSE`` cuts the event stream, ``LATE`` answers and then starts a run of 
 (what a background command that ends does), ``LATE?`` answers with how that ask went, anything
 else answers ``<n>:<text>``.
 
+A tool the settings do not list is refused without a question.
+
 ``FAKE_ARGV_FILE`` records the argv, environment and every request; ``FAKE_LOOSE`` runs commands
 without asking; ``FAKE_FOREIGN`` names one more settings file; ``FAKE_OTHER_MCP`` one more server;
 ``FAKE_NO_EVENTS`` and ``FAKE_NO_LOOKUP`` make the event stream or a session lookup fail.
@@ -271,6 +273,8 @@ def session_route(method: str, sid: str, rest: list[str], body: dict[str, Any]) 
     elif rest == ["permission"]:
         if loose():
             return {"id": new_id("per"), "effect": "allow"}
+        if body["action"] not in {rule["action"] for rule in config["permissions"][1:]}:
+            return {"id": new_id("per"), "effect": "deny"}
         return {"id": Run(sid).ask(body), "effect": "ask"}
     elif rest[0] == "permission":
         ask = pending.get(rest[1])

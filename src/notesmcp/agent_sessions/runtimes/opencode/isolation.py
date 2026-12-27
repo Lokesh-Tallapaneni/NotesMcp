@@ -3,10 +3,14 @@
 OpenCode merges rules from many places: the person's and the project's config files, custom
 agents, plugins, and permissions saved with "always". Any of them can let a command run unasked,
 and a policy in an earlier file beats a later one, so none may load. Each conversation therefore
-has its own config and data folders, project files are off, and the only settings are ``CONFIG``.
-Its ``experimental.tool.auto`` policy makes every tool call a question to this server, whatever a
-rule or a saved permission says (checked against OpenCode 2.4.5; run
+has its own config and data folders, project files are off, and the only settings are
+``settings(mode)``. Their ``experimental.tool.auto`` policy makes a tool's requests questions to
+this server, whatever a rule or a saved permission says (checked against OpenCode 2.4.5; run
 ``scripts/opencode_isolation_check.py`` after an update).
+
+The shell tool does not request everything it does: OpenCode leaves a change of folder out of the
+commands it asks about, and with it any file that command writes to, so ``cd . > file`` runs
+unasked. It is therefore on offer only in full access, where nothing is refused anyway.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from notesmcp.core.secure_file import private_dir
 # The tools an agent may call at all. The rest are off: ``execute`` (code that can use the
 # network) runs without asking, ``subagent`` always outlives the turn, ``question`` waits for a
 # terminal, and a tool a later OpenCode adds is off until it is known here.
-_TOOLS: Final = ("read", "glob", "grep", "edit", "external_directory", "shell", "webfetch",
+_TOOLS: Final = ("read", "glob", "grep", "edit", "external_directory", "webfetch",
                  "websearch", f"{MCP_SERVER_NAME}_*")  # fmt: skip
 
 
@@ -54,6 +58,20 @@ CONFIG: Final[dict[str, Any]] = {
     "share": "disabled",
     "update": "disable",
 }
+
+
+def runs_commands(mode: str) -> bool:
+    """Whether an agent in ``mode`` is offered the shell tool; fixed while its server runs."""
+    return mode == "full"
+
+
+def settings(mode: str) -> dict[str, Any]:
+    """The settings OpenCode starts with for an agent in ``mode``."""
+    if not runs_commands(mode):
+        return dict(CONFIG)
+    return {**CONFIG, "permissions": [*CONFIG["permissions"], _rule("shell", "*", "ask")]}
+
+
 # The person's own OPENCODE_ settings can name another config, database or server; these two only
 # say how to sign in and where Git Bash is.
 # A provider key for the server alone: a command the agent runs has no use for it.
@@ -79,14 +97,16 @@ class Home:
         self.config.mkdir()
         self.database.parent.mkdir(parents=True, exist_ok=True)
 
-    def environment(self, password: str, providers: Mapping[str, object]) -> dict[str, str]:
+    def environment(
+        self, password: str, providers: Mapping[str, object], mode: str
+    ) -> dict[str, str]:
         """``providers`` holds the person's API keys (signin.py): given here, OpenCode keeps them
         in memory, while a sign-in through its API would write them to ``database``."""
         return {
             "OPENCODE_PASSWORD": password,
             "OPENCODE_CONFIG_DIR": str(self.config),
             "OPENCODE_CONFIG_CONTENT": json.dumps(
-                {**CONFIG, "providers": {**CONFIG["providers"], **providers}}
+                {**settings(mode), "providers": {**CONFIG["providers"], **providers}}
             ),
             "OPENCODE_CONFIG_PROJECT_DISABLE": "1",
             "OPENCODE_DISABLE_CLAUDE_CODE": "1",
@@ -140,4 +160,12 @@ def foreign_settings(entries: object, config_dir: Path) -> str | None:
     return None if documents == 1 else "settings from more than one source"
 
 
-__all__ = ["CONFIG", "KEY_ENV", "Home", "foreign_settings", "removed_environment"]
+__all__ = [
+    "CONFIG",
+    "KEY_ENV",
+    "Home",
+    "foreign_settings",
+    "removed_environment",
+    "runs_commands",
+    "settings",
+]

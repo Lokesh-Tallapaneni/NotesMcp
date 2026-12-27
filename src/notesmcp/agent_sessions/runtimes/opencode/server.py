@@ -51,7 +51,13 @@ class OpenCodeServer:
         self._password = ""
 
     def launch(
-        self, program: Sequence[str], *, workdir: Path, home: Home, providers: Mapping[str, object]
+        self,
+        program: Sequence[str],
+        *,
+        workdir: Path,
+        home: Home,
+        providers: Mapping[str, object],
+        mode: str,
     ) -> None:
         """Start the process; ``connect`` waits for it to answer."""
         self._password = secrets.token_urlsafe(32)
@@ -60,7 +66,7 @@ class OpenCodeServer:
             self._child.start(
                 argv,
                 cwd=workdir,
-                extra_env=home.environment(self._password, providers),
+                extra_env=home.environment(self._password, providers, mode),
                 without_env=removed_environment(),
             )
         except OSError as e:

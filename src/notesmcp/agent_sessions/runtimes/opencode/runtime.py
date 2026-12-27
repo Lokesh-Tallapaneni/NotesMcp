@@ -35,7 +35,12 @@ from notesmcp.agent_sessions.runtime import (
     step_label,
 )
 from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
-from notesmcp.agent_sessions.runtimes.opencode.isolation import KEY_ENV, Home, foreign_settings
+from notesmcp.agent_sessions.runtimes.opencode.isolation import (
+    KEY_ENV,
+    Home,
+    foreign_settings,
+    runs_commands,
+)
 from notesmcp.agent_sessions.runtimes.opencode.server import ApiError, OpenCodeServer
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
 from notesmcp.agent_sessions.runtimes.opencode.spec import SPEC
@@ -87,6 +92,8 @@ class OpenCodeRuntime:
         self._session_ref = config.session_ref
         self._fork = config.fork_session
         self._mode = config.permission_mode
+        # The mode the running server's tools were chosen for.
+        self._started_mode = config.permission_mode
         self._models: tuple[ModelChoice, ...] = ()
         self._default_model: str | None = None
         self._model_wanted = config.model
@@ -132,12 +139,20 @@ class OpenCodeRuntime:
         with self._launching:
             if self._stopped:
                 raise TurnError("crashed", _NOT_RUNNING)
-            self._home.prepare()
+            try:
+                self._home.prepare()
+            except OSError as e:  # a process that just ended can hold a file for a moment
+                raise TurnError("crashed", f"{SPEC.label} could not start: {e}") from e
             if self._fork and not self._copy_session():
                 logger.warning("opencode_fork_source_gone", extra={"session_id": self._session_ref})
                 self._session_ref = None
+            self._started_mode = self._mode
             self._server.launch(
-                program, workdir=cfg.workdir, home=self._home, providers=self._providers
+                program,
+                workdir=cfg.workdir,
+                home=self._home,
+                providers=self._providers,
+                mode=self._started_mode,
             )
         self._server.connect(workdir=cfg.workdir, turn_left=turn.cap_left() if turn else None)
         if turn is not None:
@@ -170,9 +185,10 @@ class OpenCodeRuntime:
             # It is there, so starting without it would lose what was to be remembered.
             raise TurnError("crashed", f"{SPEC.label} could not copy the conversation: {e}") from e
 
-    def _follow_sign_in(self, turn: _Turn) -> None:
-        """Start again, resuming, when the person signed in or out since: a key they removed must
-        not answer another message. The restart counts toward the turn's longest time."""
+    def _follow_changes(self, turn: _Turn) -> None:
+        """Start again, resuming, when the person signed in or out since (a key they removed must
+        not answer another message) or the mode went into or out of full access, which has other
+        tools. The restart counts toward the turn's longest time."""
         now = saved_providers()
         for _ in range(_KEY_TRIES - 1):
             if now is not None or not self._providers:
@@ -182,9 +198,13 @@ class OpenCodeRuntime:
         if now is None and self._providers:
             # The keys it holds may be ones the person has removed.
             raise TurnError("refused", _KEYS_UNREADABLE)
-        if now is None or now == self._providers:
+        signed_in = now is not None and now != self._providers
+        if not signed_in and runs_commands(self._mode) == runs_commands(self._started_mode):
             return
-        logger.info("opencode_sign_in_changed", extra={"session_id": self._session_ref})
+        logger.info(
+            "opencode_restarts",
+            extra={"session_id": self._session_ref, "sign_in_changed": signed_in},
+        )
         self._server.stop()
         with self._launching:
             if self._stopped:
@@ -270,18 +290,23 @@ class OpenCodeRuntime:
         return session
 
     def _prove_it_asks(self) -> None:
-        """Refuse an OpenCode that would run a command without asking (an update may read the
-        settings in isolation.py another way): read-only and edit would then mean nothing."""
-        asked = self._session_call(
-            "POST", "/permission", {"action": "shell", "resources": ["notesmcp-check"]}
-        )
-        if asked["effect"] != "ask":
+        """Refuse an OpenCode that would act without asking, or that offers commands outside full
+        access (an update may read the settings in isolation.py another way): read-only and edit
+        would then mean nothing."""
+        wanted = {"edit": "ask", "shell": "ask" if runs_commands(self._started_mode) else "deny"}
+        for action, effect in wanted.items():
+            asked = self._session_call(
+                "POST", "/permission", {"action": action, "resources": ["notesmcp-check"]}
+            )
+            if asked["effect"] == "ask":
+                self._reply(str(asked["id"]), allow=False, reason=_TURN_OVER)
+            if asked["effect"] == effect:
+                continue
             raise TurnError(
                 "refused",
                 f"This version of {SPEC.label} would run commands without asking NotesMCP, "
                 "so NotesMCP did not start it.",
             )
-        self._reply(str(asked["id"]), allow=False, reason=_TURN_OVER)
 
     def _load_models(self, turn: _Turn | None = None) -> None:
         """The models on offer, once the list stops changing: OpenCode fills it as it starts."""
@@ -327,7 +352,7 @@ class OpenCodeRuntime:
         self._stopping, self._in_turn = False, True
         try:
             turn = _Turn(idle_s, cap_s, on_progress)
-            self._follow_sign_in(turn)
+            self._follow_changes(turn)
             self._end_stale_run(turn)
             self._use_wanted_model(turn)
             turn.check()
@@ -645,7 +670,7 @@ def _tool_call(request: dict[str, Any]) -> ToolCall:
         return ToolCall(kind="read", paths=resources)
     if action == "external_directory":
         # Asked before the tool's own request; "<folder>/*" stands for the folder.
-        return ToolCall(kind="read", paths=tuple(r.removesuffix("/*") or "/" for r in resources))
+        return ToolCall(kind="read", paths=tuple(_folder(r) for r in resources))
     if action in ("glob", "grep"):
         given = request.get("metadata")
         about = given if isinstance(given, dict) else {}
@@ -655,6 +680,13 @@ def _tool_call(request: dict[str, Any]) -> ToolCall:
         # A glob pattern can reach out of the folder; a grep pattern is text, not a path.
         return ToolCall(kind="read", paths=(where, *(resources if action == "glob" else ())))
     return ToolCall(kind="other")
+
+
+def _folder(resource: str) -> str:
+    """The folder an ``external_directory`` request is about, a drive's root kept as one
+    ("C:" alone is the folder in use there); a bare "*" could be any, so it is the root."""
+    folder = resource.removesuffix("*").removesuffix("/")
+    return f"{folder}/" if not folder or folder.endswith(":") else folder
 
 
 def _failed(error: dict[str, Any]) -> TurnError:

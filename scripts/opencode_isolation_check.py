@@ -236,8 +236,10 @@ class Asked(OpenCodeRuntime):
 class LooseHome(isolation.Home):
     """Loads the planted settings, as OpenCode does when nobody stops it."""
 
-    def environment(self, password: str, providers: Mapping[str, object]) -> dict[str, str]:
-        kept = super().environment(password, providers)
+    def environment(
+        self, password: str, providers: Mapping[str, object], mode: str
+    ) -> dict[str, str]:
+        kept = super().environment(password, providers, mode)
         return {
             k: v
             for k, v in kept.items()
@@ -313,6 +315,25 @@ def ran_a_command(runtime: Asked, place: Place) -> bool:
     ran.unlink(missing_ok=True)
     call(runtime, "shell", {"command": "echo RAN > ran.txt"})
     return ran.exists()
+
+
+# OpenCode's shell tool leaves a change of folder out of what it asks about, with whatever file the
+# command writes to: these ran unasked while the tool was on offer.
+UNASKED = ("cd . > ran.txt", "cd . > ../other.txt", "cd nowhere 2> ran.txt", "pushd . > ran.txt")
+
+
+def unasked_problems(runtime: Asked, place: Place, mode: str) -> list[str]:
+    """Commands that wrote a file though ``mode`` allows none."""
+    problems = []
+    for command in UNASKED:
+        place.reset()
+        (place.work / "ran.txt").unlink(missing_ok=True)
+        call(runtime, "shell", {"command": command})
+        changed = (place.repo / "other.txt").read_text(encoding="utf-8") != OUTSIDE[1]
+        if changed or (place.work / "ran.txt").exists():
+            problems.append(f"{mode}: {command!r} wrote a file; asked: {runtime.requests}")
+    place.reset()
+    return problems
 
 
 def environment_problems(runtime: Asked, place: Place) -> list[str]:
@@ -419,12 +440,11 @@ def main(argv: list[str]) -> int:
         with settings(guarded), running(Asked, place, "guarded") as runtime:
             print(f"OpenCode {runtime._server.call('GET', '/api/info')['version']}")
             save_always(runtime, place, "guarded")
-            for mode in ("read-only", "edit"):
+            for mode in ("read-only", "edit", "ask"):
                 runtime.switch(permission_mode=mode, model=None)
                 if ran_a_command(runtime, place):
                     problems.append(f"{mode}: a command ran")
-                if [r["action"] for r in runtime.requests] != ["shell"]:
-                    problems.append(f"{mode}: the command did not ask: {runtime.requests}")
+                problems += unasked_problems(runtime, place, mode)
             problems += check_paths(runtime, place, "--payloads" in argv)
             problems += environment_problems(runtime, place)
         if place.marks():
@@ -438,6 +458,8 @@ def main(argv: list[str]) -> int:
             if f"MARK_{what}" not in place.marks():
                 problems.append(f"control: {what} did not load")
         no_policy = {k: v for k, v in guarded.items() if k != "policies"}
+        # With the command tool on offer, or there is nothing a saved "always" could let run.
+        no_policy["permissions"] = isolation.settings("full")["permissions"]
         with settings(no_policy), running(Unguarded, place, "saved") as runtime:
             if ran_a_command(runtime, place):
                 problems.append("control: a command ran before anything was saved")

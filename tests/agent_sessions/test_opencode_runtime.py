@@ -19,7 +19,12 @@ from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, ToolAnswer, ToolAsk, TurnError
 from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS
 from notesmcp.agent_sessions.runtimes.opencode import runtime as runtime_module
-from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, Home, foreign_settings
+from notesmcp.agent_sessions.runtimes.opencode.isolation import (
+    CONFIG,
+    Home,
+    foreign_settings,
+    settings,
+)
 from notesmcp.agent_sessions.runtimes.opencode.runtime import OpenCodeRuntime
 from notesmcp.agent_sessions.runtimes.opencode.server import OpenCodeServer
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
@@ -121,6 +126,57 @@ def test_the_settings_make_every_tool_ask_and_turn_unknown_tools_off() -> None:
     rules = CONFIG["permissions"][1:]
     assert all(rule["effect"] == "ask" for rule in rules)
     assert not {"execute", "subagent", "question", "*"} & {rule["action"] for rule in rules}
+
+
+@pytest.mark.parametrize(
+    ("mode", "offered"), [("read-only", False), ("edit", False), ("ask", False), ("full", True)]
+)
+def test_only_full_access_has_the_command_tool(
+    opened: Open, record: Path, mode: str, offered: bool
+) -> None:
+    """OpenCode runs ``cd . > file`` without asking, so no other mode may have it."""
+    opened(permission_mode=mode)
+    given = json.loads(_rows(record)[0]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert given == settings(mode)
+    assert ("shell" in {rule["action"] for rule in given["permissions"]}) is offered
+
+
+def test_full_access_given_or_taken_away_restarts_with_its_tools_and_keeps_the_session(
+    opened: Open, record: Path
+) -> None:
+    rt = opened()
+    assert _turn(rt, "one") == "1:one"
+    ref, seen = rt.session_ref, []
+    for mode in ("edit", "full", "ask"):
+        rt.switch(permission_mode=mode, model=None)
+        _turn(rt, mode)
+        started = [r["env"] for r in _rows(record) if "argv" in r]
+        rules = json.loads(started[-1]["OPENCODE_CONFIG_CONTENT"])["permissions"]
+        seen.append((len(started), "shell" in {rule["action"] for rule in rules}))
+    assert seen == [(1, False), (2, True), (3, False)]
+    assert rt.session_ref == ref
+
+
+def test_an_opencode_that_offers_commands_anyway_is_not_started(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = {"action": "shell", "resource": "*", "effect": "ask"}
+    monkeypatch.setitem(CONFIG, "permissions", [*CONFIG["permissions"], listed])
+    with pytest.raises(TurnError) as caught:
+        opened()
+    assert caught.value.kind == "refused"
+
+
+def test_a_folder_that_cannot_be_prepared_is_a_crash_of_this_conversation(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def held(_: Home) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Home, "prepare", held)
+    with pytest.raises(TurnError) as caught:
+        opened()
+    assert caught.value.kind == "crashed" and "in use" in caught.value.message
 
 
 def test_a_config_file_planted_in_the_agents_config_folder_is_removed(
@@ -416,6 +472,8 @@ def test_nothing_launches_after_a_stop(opened: Open, mine: Path, record: Path) -
         (_ask("edit", [".opencode/agent/build.md"]), "reject", "reject", "once"),
         (_ask("edit", ["opencode.json"]), "reject", "reject", "once"),
         (_ask("external_directory", ["/elsewhere/*"]), "reject", "reject", "once"),
+        (_ask("external_directory", ["/*"]), "reject", "reject", "once"),
+        (_ask("external_directory", ["*"]), "reject", "reject", "once"),
         (_ask("shell", ["ls"]), "reject", "reject", "once"),
         (_ask("webfetch", ["https://example.com"]), "reject", "reject", "once"),
         (_ask("notesmcp_send_message", ["*"]), "once", "once", "once"),
@@ -459,6 +517,12 @@ def repository(tmp_path: Path) -> Path:
 # the repository; a file elsewhere in the repository brings no ``external_directory`` request, and
 # an absolute path to it arrives as ``../``. REPO stands for the repository's absolute path.
 _REQUIRED = {"required": True}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="drive letters")
+def test_a_drives_root_is_not_the_folder_in_use_on_it(opened: Open, tmp_path: Path) -> None:
+    rt = opened()
+    assert _turn(rt, _ask("external_directory", [f"{tmp_path.drive}/*"])) == "reject"
 
 
 @pytest.mark.parametrize(

@@ -93,9 +93,11 @@ Selecting **Stop this answer** also refuses it. Time spent waiting for your answ
 
 === "OpenCode"
 
-    NotesMCP makes OpenCode ask before every tool call and answers it with the rules above. All four modes are available, and a mode change applies to the next tool call without a restart.
+    NotesMCP makes OpenCode ask before its tools act and answers with the rules above. All four modes are available, and a mode change applies to the next tool call; into or out of **Full access** it also restarts OpenCode at the next message, which keeps the conversation.
 
-    To keep the mode in charge, each conversation runs its own OpenCode server with its own settings and data folders. It does not load your or the project's OpenCode config, custom agents, plugins, skills or MCP servers, and it does not see permissions you saved with "always". Each time a session starts, NotesMCP checks that no other settings were loaded (an administrator's file, for example) and that a command would be asked about. If either check fails, the agent does not start and says why.
+    An OpenCode agent can run commands only with **Full access**. OpenCode does not ask about some commands that write files, so in the other modes, **Ask me** included, it has no command tool at all.
+
+    To keep the mode in charge, each conversation runs its own OpenCode server with its own settings and data folders. It does not load your or the project's OpenCode config, custom agents, plugins, skills or MCP servers, and it does not see permissions you saved with "always". Each time a session starts, NotesMCP checks that no other settings were loaded (an administrator's file, for example) that edits would be asked about, and that commands are off outside **Full access**. If a check fails, the agent does not start and says why.
 
     Tools that would run without asking or outlive the answer are off in every mode: running code (`execute`), helper agents (`subagent`) and questions in a terminal (`question`). A call to a file outside the folder asks twice in **Ask me**: once for the folder, once for the file.
 

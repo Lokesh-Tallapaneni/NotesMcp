@@ -31,8 +31,8 @@ SPEC = RuntimeSpec(
             RuntimeCapability.FORK,
         }
     ),
-    # Every tool call is put to this server before it runs, and ``start`` refuses an OpenCode
-    # that would not (see isolation.py).
+    # Outside full access it has no command tool, every other tool's requests are put to this
+    # server, and ``start`` refuses an OpenCode where that is not so (see isolation.py).
     asks_before_commands=True,
 )
 
