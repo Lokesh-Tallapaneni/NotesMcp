@@ -178,7 +178,8 @@ optional model.
 
 - Runtimes: Claude Code (`claude`), Codex (`codex app-server`) and Hermes (`hermes-acp`). One that
   is not installed is offered but disabled, with why. Codex and Hermes run commands without
-  asking, so an agent on either can be added only on the server's computer.
+  asking, so an agent on either is added on the
+  server's computer, or from another device by a person signed in to the web pages, after a warning.
 - The working folder cannot be your home folder, a drive root, or a folder that holds NotesMCP's
   own configuration or data: an agent can read everything in it.
 - What it may do: **Read only**, **Can edit files** or **Full access**. This limits files and the
@@ -210,8 +211,9 @@ optional model.
   **Resume** in their chat.
 - From another device and on the phone's Agents screen you can read and write chats, approve,
   start, stop and restart; the phone keeps a live connection while it is open, and a message
-  written offline shows Sending until it goes. Creating, changing and deleting an agent work
-  only on the server's computer.
+  written offline shows Sending until it goes. Changing an agent works only on the
+  server's computer. A phone with an admin key can add a Claude agent that is read only, edits
+  files or asks you; Full access, Codex and Hermes need the web pages, signed in.
 - A Codex agent can be watched or joined from a terminal: **Open in terminal** in the agent's
   menu copies `codex --remote ...`.
 

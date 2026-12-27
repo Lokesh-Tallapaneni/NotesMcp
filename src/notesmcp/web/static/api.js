@@ -107,7 +107,8 @@
       restart: function (id) { return post("/agents/" + enc(id) + "/restart", {}); },
       stopAnswer: function (id) { return post("/agents/" + enc(id) + "/stop-answer", {}); },
       resumePair: function (pair) { return post("/agents/pairs/resume", { pair: pair }); },
-      runtimes: function () { return get("/agents/runtimes"); }
+      runtimes: function () { return get("/agents/runtimes"); },
+      folders: function (path) { return get("/agents/folders" + (path ? "?path=" + enc(path) : "")); }
     },
     archive: {
       empty: function (confirm) { return post("/archive/purge", { all: true, confirm: confirm }); },

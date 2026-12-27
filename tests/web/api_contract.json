@@ -583,6 +583,20 @@
     "idle_minutes"
    ]
   },
+  "GET /api/v1/agents/folders": {
+   "params": [
+    "query:path"
+   ],
+   "body": [],
+   "response": [
+    "folders",
+    "parent",
+    "path",
+    "places",
+    "refusal",
+    "total"
+   ]
+  },
   "GET /api/v1/agents/runtimes": {
    "params": [],
    "body": [],
@@ -2197,6 +2211,7 @@
     "permission_mode",
     "projects",
     "role",
+    "runs_unasked_ok",
     "runtime*",
     "workdir*"
    ],

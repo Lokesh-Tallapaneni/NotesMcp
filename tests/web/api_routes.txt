@@ -50,6 +50,7 @@ GET /api/v1/agent-chats/{chat_id}
 GET /api/v1/agent-groups
 GET /api/v1/agent-rules
 GET /api/v1/agents
+GET /api/v1/agents/folders
 GET /api/v1/agents/limits
 GET /api/v1/agents/runtimes
 GET /api/v1/agents/usage
