@@ -524,9 +524,9 @@ async def test_an_agent_that_started_but_could_not_be_answered_for_is_not_kept(
     # Why it was not added is what the caller hears, whatever the cleanup met.
     with pytest.raises(ValidationError, match="the read failed"):
         await env.create("Planner")
-    if not cleanup_fails:
-        assert await env.agg.cache.agents.list_managed_agents() == []
-        assert all(k["revoked_at"] for k in await env.agg.cache.list_api_keys())
+    assert all(k["revoked_at"] for k in await env.agg.cache.list_api_keys())
+    left = await env.agg.cache.agents.list_managed_agents()
+    assert [(a.name, a.enabled) for a in left] == ([("Planner", False)] if cleanup_fails else [])
 
 
 async def test_a_delete_that_fails_part_way_leaves_the_agent_whole(

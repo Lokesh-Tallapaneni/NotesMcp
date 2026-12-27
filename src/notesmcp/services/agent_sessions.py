@@ -450,6 +450,8 @@ async def create_agent(
             await delete_agent(agg, sup, agent_id)
         except Exception:  # why it was not added is what the caller has to hear
             logger.exception("managed_agent_cleanup_failed", extra={"agent_id": agent_id})
+            # The deletion undid its own revoking; the agent stays listed, but without access.
+            await ak.revoke(cache, prefix=minted.prefix)
         raise
 
 
