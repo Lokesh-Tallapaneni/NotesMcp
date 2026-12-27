@@ -441,7 +441,12 @@ async def create_agent(
         raise
     logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
     if sup is not None:
-        await sup.start_agent(agent_id)
+        try:
+            await sup.start_agent(agent_id)
+        except BaseException:
+            # The caller is told it was not added, so nothing may stay that starts later.
+            await delete_agent(agg, sup, agent_id)
+            raise
     return await get_agent(agg, sup, agent_id, local=local)
 
 

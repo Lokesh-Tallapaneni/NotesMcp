@@ -140,7 +140,7 @@ async def agent_sessions_create(
             runs_unasked_ok=runs_unasked_ok is True,
         )
     finally:
-        # The agent row may be stored even when its start then fails.
+        # An agent that cannot start is stored and removed again: other pages may have seen it.
         _agents_changed(request)
     answer_created()
     return _agent(view)

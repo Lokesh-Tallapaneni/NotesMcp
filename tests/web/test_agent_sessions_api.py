@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.errors import ConfigError
 from notesmcp.security import api_keys as ak
 from notesmcp.security.public_listener import mark_remote
 from notesmcp.security.session import COOKIE_NAME
@@ -102,6 +103,31 @@ def test_create_list_and_get(server: Server) -> None:
     assert {r["runtime"] for r in listed["runtimes"]} == {"claude", "codex", "hermes"}
     one = server.local.get(f"{P}/{made['id']}", headers=H).json()
     assert one["attach_command"] == "codex --remote ws://127.0.0.1:1"
+
+
+def test_a_create_that_cannot_start_the_agent_leaves_nothing(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(agent_id: str) -> None:
+        raise ConfigError("agents run in another NotesMCP server on this database")
+
+    keys = len(asyncio.run(server.agg.cache.list_api_keys()))
+    body = {"name": "Planner", "runtime": "claude", "workdir": str(server.folder)}
+    with monkeypatch.context() as patch:
+        patch.setattr(server.sup, "start_agent", broken)
+        assert server.local.post(P, json=body, headers=H).status_code >= 400
+    # Nothing a later server start would run, no working key, and the name is free again.
+    assert server.local.get(P, headers=H).json()["items"] == []
+    live = [k for k in asyncio.run(server.agg.cache.list_api_keys()) if k["revoked_at"] is None]
+    assert len(live) <= keys
+    server.create("Planner")
+
+
+def test_each_runtime_says_whether_it_asks_before_commands(server: Server) -> None:
+    listed = server.local.get(f"{P}/runtimes", headers=H).json()
+    runtimes = listed["items"] if isinstance(listed, dict) else listed
+    asks = {r["runtime"]: r["asks_before_commands"] for r in runtimes}
+    assert asks == {"claude": True, "codex": False, "hermes": False}
 
 
 def test_duplicate_name_is_409(server: Server) -> None:

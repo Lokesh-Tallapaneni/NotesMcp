@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import stat
@@ -17,6 +18,8 @@ from notesmcp.services.agent_sessions import checked_workdir
 logger = logging.getLogger(__name__)
 
 MAX_FOLDERS = 500
+_NETWORK_REFUSAL = "Network folders cannot be browsed here."
+_DRIVE_REMOTE = 4  # GetDriveTypeW: a letter mapped to a share
 
 
 @dataclass(slots=True, frozen=True)
@@ -67,16 +70,25 @@ def list_folders(path: str | None, settings: Settings) -> FolderListing:
 def _checked_path(path: str) -> Path:
     # Opening \\host\share would sign this computer in to a host the caller names.
     if path.strip().replace("/", "\\").startswith("\\\\"):
-        raise ValidationError(field="path", reason="Network folders cannot be browsed here.")
+        raise ValidationError(field="path", reason=_NETWORK_REFUSAL)
     here = Path(path.strip())
     if not here.is_absolute():
         raise ValidationError(field="path", reason="Give the full path of a folder.")
+    if _is_network_drive(here.drive):
+        raise ValidationError(field="path", reason=_NETWORK_REFUSAL)
     try:
         if any(_may_leave_this_computer(p) for p in (here, *here.parents)):
             raise ValidationError(field="path", reason="Links to other folders cannot be browsed.")
         return here.resolve()
     except (OSError, RuntimeError, ValueError) as e:  # a link to itself, a NUL in the name
         raise ValidationError(field="path", reason="There is no such folder.") from e
+
+
+def _is_network_drive(drive: str) -> bool:
+    """Whether a drive letter (``Z:``) is mapped to a network share."""
+    if sys.platform != "win32":
+        return False
+    return bool(ctypes.windll.kernel32.GetDriveTypeW(f"{drive}\\") == _DRIVE_REMOTE)
 
 
 def _may_leave_this_computer(path: str | Path | os.DirEntry[str]) -> bool:
@@ -103,8 +115,10 @@ def _is_shown(entry: os.DirEntry[str]) -> bool:
 def _places() -> list[Folder]:
     home = Folder("Home", str(Path.home().resolve()))
     if sys.platform == "win32":
-        roots = [f"{letter}:\\" for letter in string.ascii_uppercase]
-        return [home, *(Folder(r[:2], r) for r in roots if os.path.exists(r))]
+        drives = [f"{letter}:" for letter in string.ascii_uppercase]
+        # Asked first: a share that is gone makes the look for its root wait.
+        local = [d for d in drives if not _is_network_drive(d) and os.path.exists(f"{d}\\")]
+        return [home, *(Folder(d, f"{d}\\") for d in local)]
     return [home, Folder("/", "/")]
 
 

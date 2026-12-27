@@ -113,3 +113,24 @@ def test_a_link_to_the_servers_data_is_still_refused(tmp_path: Path, settings: S
     found = list_folders(str(tmp_path / "link"), settings)
     assert found.path == str(tmp_path.resolve() / "server")
     assert found.refusal is not None
+
+
+def test_a_drive_mapped_to_a_share_is_neither_offered_nor_opened(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked: list[str] = []
+
+    def exists(path: str) -> bool:
+        looked.append(path)
+        return path in ("C:\\", "Z:\\")
+
+    monkeypatch.setattr(agent_folders, "_is_network_drive", lambda drive: drive == "Z:")
+    monkeypatch.setattr(agent_folders.sys, "platform", "win32")
+    monkeypatch.setattr(agent_folders.os.path, "exists", exists)
+    assert [p.name for p in agent_folders._places()] == ["Home", "C:"]
+    assert "Z:\\" not in looked
+    monkeypatch.undo()
+
+    monkeypatch.setattr(agent_folders, "_is_network_drive", lambda drive: True)
+    with pytest.raises(ValidationError, match="Network"):
+        list_folders(str(tmp_path), settings)
