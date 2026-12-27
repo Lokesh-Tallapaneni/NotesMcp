@@ -18,6 +18,7 @@ from notesmcp.agents import messaging
 from notesmcp.core.errors import ConfigError
 from notesmcp.desktop.instance import InstanceLock, ask_running
 from notesmcp.security import api_keys as ak
+from notesmcp.services import agent_sessions
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 from tests.web.test_agent_sessions_api import FakeSupervisor
@@ -136,8 +137,17 @@ class _RefusingSupervisor(FakeSupervisor):
         raise ConfigError("agents are already run by another NotesMCP server")
 
 
-def test_an_agent_whose_start_fails_still_ends_keyless_access(server: Server) -> None:
-    # The row is stored before the start fails; a keyless call must not still pass as the person.
+@pytest.mark.parametrize("removed", [True, False])
+def test_an_agent_whose_start_fails_ends_keyless_access_only_if_it_stays(
+    server: Server, monkeypatch: pytest.MonkeyPatch, removed: bool
+) -> None:
+    # Where its removal fails too the agent is still there, and a keyless call must not still
+    # pass as the person.
+    async def broken(*_: object) -> None:
+        raise RuntimeError("disk full")
+
+    if not removed:
+        monkeypatch.setattr(agent_sessions, "delete_agent", broken)
     server.app.state.agent_supervisor = _RefusingSupervisor()
     server.sign_in()
     fresh = TestClient(server.app)
@@ -146,7 +156,7 @@ def test_an_agent_whose_start_fails_still_ends_keyless_access(server: Server) ->
     failed = server.client.post(SESSIONS, json=body, headers=H)
     assert failed.status_code >= 400
     assert "another NotesMCP server" in failed.json()["message"]
-    assert fresh.get(COUNTS, headers=H).status_code == 401
+    assert fresh.get(COUNTS, headers=H).status_code == (200 if removed else 401)
 
 
 def test_deleting_the_last_agent_gives_this_computer_back(server: Server) -> None:
