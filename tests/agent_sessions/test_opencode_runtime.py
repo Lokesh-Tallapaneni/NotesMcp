@@ -21,6 +21,7 @@ from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS
 from notesmcp.agent_sessions.runtimes.opencode import runtime as runtime_module
 from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, Home, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.runtime import OpenCodeRuntime
+from notesmcp.agent_sessions.runtimes.opencode.server import OpenCodeServer
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
 from tests.agent_sessions.conftest import fake_program, pid_alive
 
@@ -364,16 +365,32 @@ def test_an_unreadable_sign_in_store_does_not_stop_the_agent(opened: Open, mine:
     assert _turn(opened(), "hello") == "1:hello"
 
 
+def test_starting_again_for_a_new_key_counts_toward_the_turns_longest_time(
+    opened: Open, mine: Path, record: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = opened()
+    connect = OpenCodeServer.connect
+
+    def slow(server: OpenCodeServer, **options: Any) -> None:
+        connect(server, **options)
+        time.sleep(1.1)
+
+    monkeypatch.setattr(OpenCodeServer, "connect", slow)
+    _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
+    assert _fails(rt, "too late", cap_s=1).kind in {"cap", "crashed"}
+    assert "too late" not in json.dumps(_rows(record))
+
+
 def test_nothing_launches_after_a_stop(opened: Open, mine: Path, record: Path) -> None:
     rt = opened()
     _sign_ins(mine, ("groq", _key("gk-1"), 1, 1))
-    start = rt.start
+    start = rt._start
 
-    def stopped_meanwhile() -> None:
+    def stopped_meanwhile(turn: Any) -> None:
         rt.stop()
-        start()
+        start(turn)
 
-    rt.start = stopped_meanwhile  # type: ignore[method-assign]
+    rt._start = stopped_meanwhile  # type: ignore[method-assign]
     assert _fails(rt, "hello").kind == "crashed"
     assert rt.alive is False
     assert len([r for r in _rows(record) if "argv" in r]) == 1

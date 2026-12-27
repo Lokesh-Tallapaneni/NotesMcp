@@ -66,10 +66,12 @@ class OpenCodeServer:
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
 
-    def connect(self, *, workdir: Path) -> None:
+    def connect(self, *, workdir: Path, turn_left: float | None = None) -> None:
+        """``turn_left``: what the turn that is waiting for this start has left, if one is."""
+        wait_s = _START_S if turn_left is None else min(_START_S, turn_left)
         # trust_env off: a proxy setting must not carry loopback calls elsewhere.
         self._http = httpx.Client(
-            base_url=self._address(),
+            base_url=self._address(wait_s),
             auth=(_USER, self._password),
             params={"location[directory]": str(workdir)},
             timeout=_CALL_S,
@@ -77,8 +79,8 @@ class OpenCodeServer:
         )
         self._subscribe(self._http)
 
-    def _address(self) -> str:
-        deadline = time.monotonic() + _START_S
+    def _address(self, wait_s: float) -> str:
+        deadline = time.monotonic() + wait_s
         while (left := deadline - time.monotonic()) > 0:
             try:
                 line = self._child.read_line(timeout=left)
@@ -90,7 +92,7 @@ class OpenCodeServer:
                 continue
             if isinstance(said, dict) and isinstance(said.get("url"), str):
                 return str(said["url"])
-        raise TurnError("crashed", f"{SPEC.label} did not start within {_START_S:.0f} s")
+        raise TurnError("crashed", f"{SPEC.label} did not start within {wait_s:.0f} s")
 
     def _subscribe(self, http: httpx.Client) -> None:
         """Read events into the queue from now on; returns once OpenCode is sending them."""

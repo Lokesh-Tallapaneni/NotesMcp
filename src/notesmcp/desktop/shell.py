@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import secrets
 import sys
+import tempfile
 import threading
 import webbrowser
 from pathlib import Path
@@ -137,7 +138,7 @@ class DesktopApp:
             return  # each one is in the log
         shown = [str(p) for p in left[:_LEFT_SHOWN]]
         if len(left) > len(shown):
-            shown.append(f"and {len(left) - len(shown)} more")
+            shown.append(f"and {len(left) - len(shown)} more: {_whole_list(left)}")
         self._window.show()
         self._window.create_confirmation_dialog(
             "Some of your data is still here",
@@ -204,6 +205,19 @@ class DesktopApp:
             self.quitting.wait()
         except KeyboardInterrupt:
             self.quitting.set()
+
+
+def _whole_list(left: list[Path]) -> str:
+    """Every path in a file outside the folders just cleaned, and where it is."""
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix="notesmcp-not-deleted-", suffix=".txt", delete=False
+        ) as listed:
+            listed.write("\n".join(map(str, left)) + "\n")
+    except OSError as exc:
+        logger.warning("uninstall: could not write the list of what stayed: %s", exc)
+        return "\n".join(map(str, left[_LEFT_SHOWN:]))
+    return f"the whole list is in {listed.name}"
 
 
 def report_start_failure(exc: BaseException) -> None:

@@ -6,17 +6,22 @@ folder, and only the database says whose a folder in it is.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 from typing import Final
 
-from notesmcp.storage.url import DatabaseUrl
+from notesmcp.storage.url import DatabaseUrl, describe
 
 logger = logging.getLogger(__name__)
 
 _IDS: Final = "SELECT id FROM managed_agents"
 _CONNECT_S: Final = 5
+# In each agent's folder: which database's server ran the agent last.
+OWNER_FILE: Final = "database"
 
 
 def read_agent_ids(url: DatabaseUrl) -> frozenset[str] | None:
@@ -38,4 +43,25 @@ def read_agent_ids(url: DatabaseUrl) -> frozenset[str] | None:
         return None
 
 
-__all__ = ["read_agent_ids"]
+def database_mark(url: DatabaseUrl) -> str:
+    """Names a database without saying where it is. A copy has the same agents but another mark."""
+    where = os.path.normcase(url.path.resolve()) if url.path is not None else describe(url)
+    return hashlib.sha256(where.encode()).hexdigest()
+
+
+def claim_folder(folder: Path, mark: str) -> None:
+    """Say in an agent's folder that the database ``mark`` names runs this agent now; an empty
+    mark (a server that did not say which it is) claims nothing."""
+    if mark and read_claim(folder) != mark:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / OWNER_FILE).write_text(mark, encoding="utf-8")
+
+
+def read_claim(folder: Path) -> str | None:
+    try:
+        return (folder / OWNER_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+__all__ = ["OWNER_FILE", "claim_folder", "database_mark", "read_agent_ids", "read_claim"]

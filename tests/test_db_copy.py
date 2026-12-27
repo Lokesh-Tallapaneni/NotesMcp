@@ -37,6 +37,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     assert found.attachments_path is not None
     found.attachments_path.mkdir(parents=True)
     (found.attachments_path / "scan.pdf").write_bytes(b"x" * 2048)
+    found.agent_state_root.mkdir()
     return found
 
 
@@ -59,6 +60,7 @@ async def test_the_configured_database_copies_and_the_next_step_is_printed(
     assert "  items: 1 row\n" in text + "\n" and "every count matches" in text
     assert f"NOTESMCP_DATABASE_URL=sqlite:///{tmp_path / 'copy.db'}" in text
     assert str(settings.attachments_path) in text and "2.0 KB" in text
+    assert f"move {settings.agent_state_root} beside it" in text
 
 
 @SQLITE_DEFAULT

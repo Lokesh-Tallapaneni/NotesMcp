@@ -212,7 +212,10 @@ class Place:
 def _link(link: Path, target: Path) -> None:
     if sys.platform == "win32":  # a junction needs no rights, a symlink does
         subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True
+            # One string, quoted here: cmd splits a list's unquoted "R&D" at the "&".
+            f'cmd /c mklink /J "{link}" "{target}"',
+            check=True,
+            capture_output=True,
         )
     else:
         link.symlink_to(target, target_is_directory=True)

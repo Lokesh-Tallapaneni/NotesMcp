@@ -117,6 +117,7 @@ class Supervisor:
         wake: WakeRegistry,
         mcp_url: str,
         state_root: Path,
+        database: str = "",
         runtimes: Mapping[str, RuntimeFactory] | None = None,
         pair_limit: int = DEFAULT_PAIR_LIMIT,
     ) -> None:
@@ -129,6 +130,7 @@ class Supervisor:
             runtimes=runtime_registry.factories() if runtimes is None else runtimes,
             mcp_url=mcp_url,
             state_root=state_root,
+            database=database,
             pair_limit=pair_limit,
             local_day=agg.local_day,
             keep_claim=self.keep_claim,

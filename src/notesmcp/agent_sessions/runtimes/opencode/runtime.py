@@ -123,6 +123,9 @@ class OpenCodeRuntime:
         self._asker = asker
 
     def start(self) -> None:
+        self._start(None)
+
+    def _start(self, turn: _Turn | None) -> None:
         cfg = self._config
         program = SPEC.require_program(cfg.program)
         self._providers = saved_providers() or {}
@@ -136,13 +139,16 @@ class OpenCodeRuntime:
             self._server.launch(
                 program, workdir=cfg.workdir, home=self._home, providers=self._providers
             )
-        self._server.connect(workdir=cfg.workdir)
+        self._server.connect(workdir=cfg.workdir, turn_left=turn.cap_left() if turn else None)
+        if turn is not None:
+            turn.heard()
+            turn.check_cap()
         try:
             self._refuse_foreign_settings()
             self._connect_notesmcp()
             self._open_session()
             self._prove_it_asks()
-            self._load_models()
+            self._load_models(turn)
         except ApiError as e:
             raise TurnError("refused", f"{SPEC.label}: {e.message}") from e
         except (KeyError, TypeError) as e:
@@ -164,9 +170,9 @@ class OpenCodeRuntime:
             # It is there, so starting without it would lose what was to be remembered.
             raise TurnError("crashed", f"{SPEC.label} could not copy the conversation: {e}") from e
 
-    def _follow_sign_in(self) -> None:
+    def _follow_sign_in(self, turn: _Turn) -> None:
         """Start again, resuming, when the person signed in or out since: a key they removed must
-        not answer another message."""
+        not answer another message. The restart counts toward the turn's longest time."""
         now = saved_providers()
         for _ in range(_KEY_TRIES - 1):
             if now is not None or not self._providers:
@@ -187,10 +193,12 @@ class OpenCodeRuntime:
             self._server = OpenCodeServer(self._child)
             self._busy = False
         try:
-            self.start()
+            self._start(turn)
         except BaseException:
             self._server.stop()
             raise
+        turn.heard()
+        turn.check_cap()
 
     def _connect_notesmcp(self) -> None:
         """Added over the API, so the agent's key is in no file, argument or variable."""
@@ -318,8 +326,8 @@ class OpenCodeRuntime:
             raise TurnError("crashed", _NOT_RUNNING)
         self._stopping, self._in_turn = False, True
         try:
-            self._follow_sign_in()
             turn = _Turn(idle_s, cap_s, on_progress)
+            self._follow_sign_in(turn)
             self._end_stale_run(turn)
             self._use_wanted_model(turn)
             turn.check()
@@ -522,6 +530,9 @@ class _Turn:
 
     def left(self) -> float:
         return max(0.0, min(self._quiet_at, self._deadline) - time.monotonic())
+
+    def cap_left(self) -> float:
+        return max(0.0, self._deadline - time.monotonic())
 
     def heard(self) -> None:
         self._quiet_at = time.monotonic() + self._idle_s

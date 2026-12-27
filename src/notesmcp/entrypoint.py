@@ -453,6 +453,7 @@ async def serve_web(
 async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) -> Any:
     """Run the managed agents (web mode only); they reach this server's /mcp on loopback."""
     from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.storage.agent_ids import database_mark
     from notesmcp.web.state import wake_registry
 
     wake = wake_registry(app)
@@ -463,6 +464,7 @@ async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) ->
         wake=wake,
         mcp_url=f"http://127.0.0.1:{settings.web_port}/mcp",
         state_root=settings.agent_state_root,
+        database=database_mark(settings.database()),
     )
     app.state.agent_supervisor = supervisor
     await supervisor.start()

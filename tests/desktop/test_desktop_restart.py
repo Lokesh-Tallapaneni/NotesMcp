@@ -92,3 +92,6 @@ def test_an_uninstall_says_which_private_files_it_could_not_delete(
     message, *after = happened
     assert "agent-0" in message and "and 2 more" in message
     assert after == ["program", "gone"]
+    listed = Path(message.rpartition("the whole list is in ")[2])
+    assert listed.read_text(encoding="utf-8").splitlines() == [str(p) for p in left]
+    listed.unlink()

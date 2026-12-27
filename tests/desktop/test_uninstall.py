@@ -15,6 +15,8 @@ import pytest
 from notesmcp.config import Settings
 from notesmcp.desktop import uninstall
 from notesmcp.desktop.uninstall import cleaned_folders, delete_data
+from notesmcp.storage.agent_ids import claim_folder, database_mark, read_claim
+from notesmcp.storage.url import parse_database_url
 
 _ATTACHMENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0DX"
 _AGENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0AG"
@@ -148,6 +150,50 @@ def test_another_installations_note_deletes_nothing(
     monkeypatch.setattr(uninstall, "read_agent_ids", lambda url: frozenset({_OTHER}))
     delete_data(Settings())
     assert theirs.exists() and note.read_text(encoding="utf-8") == _AGENT
+
+
+def test_a_note_says_nothing_about_a_database_put_in_its_place(
+    folders: tuple[Path, Path], config_toml: None
+) -> None:
+    data, _ = folders
+    mine, note = _tree(data, _AGENT), data / "notes.db.uninstall-agents"
+    note.write_text(_AGENT, encoding="utf-8")
+    (data / "notes.db").write_text("another database, damaged", encoding="utf-8")
+    assert delete_data(Settings()) == [mine]
+    assert (mine / "data" / "opencode" / "opencode.db").exists()
+    assert note.read_text(encoding="utf-8") == _AGENT
+
+
+def test_what_an_earlier_attempt_left_is_still_reported_under_a_new_database(
+    folders: tuple[Path, Path], config_toml: None
+) -> None:
+    data, _ = folders
+    earlier, note = _tree(data, _OTHER), data / "notes.db.uninstall-agents"
+    earlier.mkdir(parents=True)
+    note.write_text(_OTHER, encoding="utf-8")
+    assert delete_data(Settings()) == [earlier]
+    assert earlier.exists() and not _tree(data, _AGENT).exists()
+    assert _OTHER in note.read_text(encoding="utf-8")
+
+
+def test_agents_a_copy_of_the_database_runs_now_stay(
+    folders: tuple[Path, Path], config_toml: None, tmp_path: Path
+) -> None:
+    data, _ = folders
+    tree, folder = _tree(data, _AGENT), data / "agents" / _AGENT
+    copy = parse_database_url(f"sqlite:///{(tmp_path / 'copy.db').as_posix()}")
+    claim_folder(folder, database_mark(copy))
+    assert delete_data(Settings()) == [tree]
+    assert (tree / "data" / "opencode" / "opencode.db").exists() and read_claim(folder)
+
+
+def test_agents_this_database_ran_last_go_with_their_mark(
+    folders: tuple[Path, Path], config_toml: None
+) -> None:
+    data, _ = folders
+    claim_folder(data / "agents" / _AGENT, database_mark(Settings().database()))
+    assert delete_data(Settings()) == []
+    assert not data.exists()
 
 
 def test_a_second_attempt_finishes_a_half_deleted_agent_folder(

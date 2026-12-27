@@ -24,7 +24,7 @@ from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.desktop import autostart
 from notesmcp.desktop.caddy import CADDY_LOG, CADDYFILE, caddy_dir
 from notesmcp.desktop.instance import LOCK_FILE, LOG_FILES, RUNTIME_FILE
-from notesmcp.storage.agent_ids import read_agent_ids
+from notesmcp.storage.agent_ids import OWNER_FILE, database_mark, read_agent_ids, read_claim
 from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,12 @@ def owned_paths(settings: Settings) -> list[Path]:
         for name in _AGENT_FILES
         for p in (*agents.glob(f"*/{name}"), *agents.glob(f"*/*/{name}"))
         if not _behind_a_link(p, agents)
+    ]
+    mine = database_mark(settings.database())
+    paths += [
+        p
+        for p in agents.glob(f"*/{OWNER_FILE}")
+        if read_claim(p.parent) == mine and not _behind_a_link(p, agents)
     ]
     if settings.attachments_path is not None and settings.attachments_path.is_dir():
         paths += [p for p in settings.attachments_path.iterdir() if _ID.fullmatch(p.name)]
@@ -107,8 +113,10 @@ def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
 
     They are deleted whole, so where they are is not enough: another installation with its database
     in the same folder keeps its agents there too, "agents" may be another program's, and a link
-    leads somewhere else entirely. With the database unreadable and no earlier attempt noted, every
-    folder that looks like one is unknown.
+    leads somewhere else entirely. An agent that another database's server ran last is that one's:
+    a copied database has the same agents. An earlier attempt's note counts only once the database
+    is gone; one that is there but cannot be read may be another put in its place. With nothing to
+    say whose they are, every folder that looks like one is unknown.
     """
     trees = [
         tree
@@ -116,16 +124,26 @@ def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
         if _ID.fullmatch(tree.parent.parent.name)
     ]
     root = settings.agent_state_root
-    linked = [t for t in trees if _behind_a_link(t, root)]
-    trees = [t for t in trees if t not in linked]
+    kept = [t for t in trees if _behind_a_link(t, root)]
+    trees = [t for t in trees if t not in kept]
     if not trees:
-        return [], linked
-    known = read_agent_ids(settings.database())
+        return [], kept
+    database, noted = settings.database(), _noted(settings)
+    known = read_agent_ids(database)
+    if known is None and database.path is not None and not database.path.exists():
+        known = noted
     if known is None:
-        known = _noted(settings)
-    mine = [t for t in trees if t.parent.parent.name in (known or ())]
-    unknown = trees if known is None else []
-    return mine, unknown + linked
+        return [], trees + kept
+    # What an earlier attempt could not delete, though another database is in its place now.
+    kept += [t for t in trees if _agent(t) in (noted or frozenset()) - known]
+    mark = database_mark(database)
+    mine = [t for t in trees if _agent(t) in known]
+    others = [t for t in mine if read_claim(t.parent.parent) not in (None, mark)]
+    return [t for t in mine if t not in others], others + kept
+
+
+def _agent(tree: Path) -> str:
+    return tree.parent.parent.name
 
 
 def cleaned_folders(settings: Settings) -> list[Path]:
@@ -200,9 +218,13 @@ def delete_data(settings: Settings) -> list[Path]:
         logger.warning("uninstall: left %s: not known to be this installation's", tree)
     note = _unfinished(settings)
     noted = True
+    earlier = _noted(settings) or frozenset()
+    still_noted = [t for t in unknown if _agent(t) in earlier]
     if trees and note is not None:
         try:
-            note.write_text("\n".join({t.parent.parent.name for t in trees}), encoding="utf-8")
+            note.write_text(
+                "\n".join({_agent(t) for t in [*trees, *still_noted]}), encoding="utf-8"
+            )
         except OSError as exc:
             logger.warning("uninstall: could not note whose folders these are: %s", exc)
             noted = False
@@ -220,7 +242,7 @@ def delete_data(settings: Settings) -> list[Path]:
         left.append(config)
         owned.remove(config)
     _delete(owned, left)
-    if note is not None and not any(tree.exists() for tree in trees):
+    if note is not None and not any(tree.exists() for tree in [*trees, *still_noted]):
         try:
             note.unlink(missing_ok=True)
         except OSError as exc:
