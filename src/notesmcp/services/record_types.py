@@ -474,59 +474,80 @@ async def edit_type(
             reviewed_removal=reviewed_removal,
             expected_version=expected_version,
         )
+        logged = None
+        if renames or removed_values == "delete":
+            # An edit in between changes the stamp too, so the definition read here is the plan's.
+            row = await _require_row(agg, type_id)
+            old = _renamed(RecordTypeDef.from_json(row["schema"]), renames or {})
+            logged = _LoggedValues(
+                agg, type_id, old, type_def, renames or {}, delete=removed_values == "delete"
+            )
+            await logged.read()
         async with agg.cache.transaction():
             if await agg.cache.records.get_type_edit_stamp(type_id) != plan.stamp:
                 continue
             # The stamp covers this type's records only; a target may have been deleted since.
             await _refuse_lost_references(agg, plan.project_id, plan.returned)
-            before = await _require_row(agg, type_id)
             updated = await _apply_edit(agg, type_id, type_def, plan, author)
-            if renames or removed_values == "delete":
-                old = _renamed(RecordTypeDef.from_json(before["schema"]), renames or {})
-                await _update_logged_values(
-                    agg, type_id, old, type_def, renames or {}, delete=removed_values == "delete"
-                )
+            if logged is not None:
+                await logged.read()  # what was logged since
+                await agg.cache.records.update_event_values(logged.changed)
         agg.announce_record_change(plan.project_id)
         return updated
     raise ConflictError("the type or its records kept changing while it was edited; try again")
 
 
-async def _update_logged_values(
-    agg: AggregatorService,
-    type_id: str,
-    old: RecordTypeDef,
-    type_def: RecordTypeDef,
-    renames: Mapping[str, str],
-    *,
-    delete: bool,
-) -> None:
-    """Make the same edit to the values in the record event log, which an automation or a webhook
+class _LoggedValues:
+    """The same edit made to the values in the record event log, which an automation or a webhook
     may still have to read: they move to their field's new name, so that deleting the field later
     finds them, and with ``delete`` those of the removed fields go. ``old`` is under the new names.
+
+    ``read`` works out the rows added since the last call. The log can be long, so the first call
+    is made before the write block, which then has only the newest rows left to read. A value an
+    earlier removal kept gives way to a renamed field that takes its name: the row describes a
+    past change or a deleted record, and is read under the type's present fields.
     """
 
-    def left(data: Mapping[str, Any]) -> dict[str, Any]:
-        stored = _rename_values(data, renames)
-        if not delete:
-            return stored
-        _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
-        return without_hidden(type_def.fields, stored, removed)
+    def __init__(
+        self,
+        agg: AggregatorService,
+        type_id: str,
+        old: RecordTypeDef,
+        type_def: RecordTypeDef,
+        renames: Mapping[str, str],
+        *,
+        delete: bool,
+    ) -> None:
+        self._agg, self._type_id = agg, type_id
+        self._old, self._new = old, type_def
+        self._renames, self._delete = renames, delete
+        self._after = 0
+        self.changed: list[dict[str, Any]] = []
 
-    store, after = agg.cache.records, 0
-    while page := await store.list_event_values_of_type(type_id, after_id=after, limit=_PAGE):
-        after = int(page[-1]["id"])
-        rows = []
-        for row in page:
-            diff = row["diff"]
-            if diff is not None:
-                was, now = (left({k: v[side] for k, v in diff.items()}) for side in (0, 1))
-                diff = {
-                    k: [was.get(k), now.get(k)] for k in {**was, **now} if was.get(k) != now.get(k)
-                }
-            data = None if row["data"] is None else left(row["data"])
-            if (diff, data) != (row["diff"], row["data"]):
-                rows.append({"id": row["id"], "diff": diff, "data": data})
-        await store.update_event_values(rows)
+    async def read(self) -> None:
+        store = self._agg.cache.records
+        while page := await store.list_event_values_of_type(
+            self._type_id, after_id=self._after, limit=_PAGE
+        ):
+            self._after = int(page[-1]["id"])
+            for row in page:
+                diff = row["diff"]
+                if diff is not None:
+                    was, now = (
+                        self._left({k: v[side] for k, v in diff.items()}) for side in (0, 1)
+                    )
+                    names = {**was, **now}
+                    diff = {k: [was.get(k), now.get(k)] for k in names if was.get(k) != now.get(k)}
+                data = None if row["data"] is None else self._left(row["data"])
+                if (diff, data) != (row["diff"], row["data"]):
+                    self.changed.append({"id": row["id"], "diff": diff, "data": data})
+
+    def _left(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        stored = _rename_values(data, self._renames)
+        if not self._delete:
+            return stored
+        _, removed = split_hidden(self._new.fields, split_hidden(self._old.fields, stored)[0])
+        return without_hidden(self._new.fields, stored, removed)
 
 
 @dataclass(frozen=True, slots=True)

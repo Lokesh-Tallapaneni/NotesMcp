@@ -106,9 +106,12 @@ class RecordEventsMixin(CacheHost):
 
     @writes
     async def update_event_values(self, rows: Sequence[Mapping[str, Any]]) -> None:
-        """Store what is left of rows' ``diff`` and ``data`` after a type edit deleted values."""
+        """Store rows' ``diff`` and ``data`` after a type edit; values erased meanwhile (their
+        record was deleted and every reader is done) stay erased."""
         await self._db.executemany(
-            "UPDATE record_events SET diff_json = ?, data_json = ? WHERE id = ?",
+            "UPDATE record_events SET "
+            "diff_json = CASE WHEN diff_json IS NULL THEN NULL ELSE ? END, "
+            "data_json = CASE WHEN data_json IS NULL THEN NULL ELSE ? END WHERE id = ?",
             [(*(None if r[k] is None else json.dumps(r[k]) for k in ("diff", "data")), r["id"])
              for r in rows],
         )  # fmt: skip

@@ -647,6 +647,31 @@ async def test_values_logged_under_a_fields_old_name_go_when_the_renamed_field_i
     assert "Won" not in str(await svc.cache.records.list_record_events_after(0, limit=50))
 
 
+async def test_a_type_edit_reads_the_log_before_its_write_block_and_revives_nothing_erased(
+    svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _hook(svc, ["record.updated", "record.deleted"])
+    gone = await sales.write(name="Gone", stage="Lost")
+    await records.delete_record(svc, gone)
+    store, pages = type(svc.cache.records), []
+    real = store.list_event_values_of_type
+
+    async def spy(self: Any, type_id: str, *, after_id: int, limit: int) -> Any:
+        page = await real(self, type_id, after_id=after_id, limit=limit)
+        pages.append(len(page))
+        if len(pages) == 2:  # the reads before the write block are done
+            await svc.cache._db.execute("UPDATE record_events SET data_json = NULL")
+        return page
+
+    monkeypatch.setattr(store, "list_event_values_of_type", spy)
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    # All of it, its end, and then in the write block only what is newer: nothing.
+    assert pages[0] > 0 and pages[1:] == [0, 0]
+    rows = await svc.cache.records.list_record_events_after(0, limit=50)
+    assert all(row["data"] is None for row in rows) and "Lost" not in str(rows)
+
+
 async def test_a_row_written_between_the_two_reads_waits_for_the_next_pass(
     svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
 ) -> None:
