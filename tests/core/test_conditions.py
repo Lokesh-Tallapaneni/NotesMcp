@@ -143,6 +143,15 @@ def test_a_plain_value_kept_in_a_list_field_is_no_value() -> None:
     assert not holds(_one("record.fields.labels", "not_empty"), facts, SCOPE)
 
 
+def test_a_list_no_rule_compares_still_knows_whether_it_is_empty() -> None:
+    deal = RecordTypeDef("Deal", "", (
+        FieldDef("flags", FieldKind.LIST, item=FieldDef("flag", FieldKind.BOOLEAN)),))  # fmt: skip
+    for stored, empty in (([True], False), ([], True), ("invalid", True)):
+        facts = _record({"flags": stored}, definition=deal)
+        assert holds(_one("record.fields.flags", "is_empty"), facts, SCOPE) is empty
+        assert holds(_one("record.fields.flags", "not_empty"), facts, SCOPE) is not empty
+
+
 @pytest.mark.parametrize("raw", [{"match": "some"}, {"match": "some", "groups": []}])
 def test_a_wrong_match_is_refused_without_any_group(raw: dict[str, Any]) -> None:
     with pytest.raises(ValidationError) as caught:

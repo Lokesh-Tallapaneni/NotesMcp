@@ -19,7 +19,7 @@ from typing import Any, Final, TypedDict
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.record_values import RuleError
-from notesmcp.core.records import FieldDef, RecordTypeDef
+from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.core.rule_fields import (
     CHANGE_OPS,
     MANY_VALUES,
@@ -162,8 +162,10 @@ def _holds(rule: Mapping[str, Any], facts: Facts, scope: Scope) -> bool:
         return False  # the field changed its kind since the rule was saved
     if kind == "list":
         return _list_holds(op, raw, want, definition, scope)
-    if kind == "object":
-        return (isinstance(raw, Mapping) and bool(raw)) == (op == "not_empty")
+    if kind == "object":  # a group of fields, or a list of values no rule compares
+        lists = definition is not None and definition.kind is FieldKind.LIST
+        held = isinstance(raw, list | tuple if lists else Mapping) and bool(raw)
+        return held == (op == "not_empty")
     read = readers(scope.day)[kind]
     have = read(raw)
     if op in {"is_empty", "not_empty"}:

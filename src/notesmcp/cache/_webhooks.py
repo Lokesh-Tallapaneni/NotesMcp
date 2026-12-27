@@ -86,6 +86,20 @@ def _attempt(row: Any) -> StoredAttempt:
     return StoredAttempt(**{name: row[name] for name in StoredAttempt.__slots__})
 
 
+_NARROWED: Final = "Not sent: this webhook was changed to send less while this waited."
+
+
+def _narrows(
+    before: StoredWebhook, events: list[str], project_id: str | None, conditions: dict[str, Any]
+) -> bool:
+    """Whether the new settings could refuse something the old ones chose."""
+    return (
+        not set(before.events) <= set(events)
+        or project_id not in (None, before.project_id)
+        or (bool(conditions) and conditions != before.conditions)
+    )
+
+
 class WebhooksMixin(CacheHost):
     """Webhooks and their attempts; sending and signing live in ``aggregator.outbound_webhooks``."""
 
@@ -146,7 +160,8 @@ class WebhooksMixin(CacheHost):
         worked out from: False when it changed (or is gone). ``enabled`` None leaves it on or off
         as it is now, failures since included. Turning a webhook on clears its failure count,
         makes its waiting retries due at ``at`` and resumes from its cursors. One that asks for
-        record events for the first time gets those from now on."""
+        record events for the first time gets those from now on. One narrowed drops the calls
+        still waiting: they were chosen under what it no longer asks for."""
         db = self._db
         before = await self.get_webhook(webhook_id)
         if before is None or before.updated_at != seen:
@@ -163,6 +178,13 @@ class WebhooksMixin(CacheHost):
             "UPDATE webhook_rules SET conditions = ? WHERE webhook_id = ?",
             (json.dumps(conditions), webhook_id),
         )
+        if _narrows(before, events, project_id, conditions):
+            await db.execute(
+                "UPDATE webhook_attempts SET status = 'failed', payload = '{}', "
+                "response_excerpt = ?, attempt = attempt + 1, at = ?, next_at = ? "
+                "WHERE status = 'pending' AND webhook_id = ?",
+                (_NARROWED, at.isoformat(), at.isoformat(), webhook_id),
+            )
         if enabled:
             await db.execute(
                 "UPDATE webhook_attempts SET next_at = ? WHERE status = 'pending' AND webhook_id = "

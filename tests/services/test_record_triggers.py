@@ -648,7 +648,7 @@ async def test_values_logged_under_a_fields_old_name_go_when_the_renamed_field_i
     assert "Won" not in str(await svc.cache.records.list_record_events_after(0, limit=50))
 
 
-async def test_deleting_a_fields_values_empties_the_finished_calls_and_a_waiting_one_when_done(
+async def test_deleting_a_fields_values_empties_the_finished_calls_and_drops_the_waiting_ones(
     svc: AggregatorService, receiver: Receiver, sales: Sales
 ) -> None:
     hook = await _hook(svc, ["record.created"])
@@ -670,15 +670,59 @@ async def test_deleting_a_fields_values_empties_the_finished_calls_and_a_waiting
             return [str(r["request"]) async for r in cur]
 
     assert all("Lost" in text for text in (await calls(now)).values())
-    assert "Lost" in (await runs())[0]
+    (saved,) = await svc.cache.automations.list_automations()
+    assert await delivery.queue_runs(svc, saved, now) == 1
+    assert ["Lost" in run for run in await runs()] == [True, True]
     await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
                                  confirm_breaking=True, removed_values="delete")  # fmt: skip
     left = await calls(now)
-    assert left["sent"] == "{}" and (await runs())[0] == "{}"
-    assert "Lost" in left["pending"], "it goes out as it happened"
-    for n in range(1, 6):
-        left = await calls(now + timedelta(hours=n))
+    assert left["sent"] == "{}" and await runs() == ["{}", "{}"]
     assert set(left) == {"sent", "failed"} and "Lost" not in str(left)
+    assert "values were deleted" in left["failed"]
+    assert await _bodies(svc) == [] and await _texts(svc, receiver) == []
+
+
+async def test_an_answer_that_arrives_after_the_values_were_deleted_is_not_kept(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    await sales.write(name="Acme", stage="Lost")
+    now = datetime.now(UTC)
+    assert await sending.queue_events(svc.cache, await svc.cache.get_webhook(hook.id), now,
+                                      day=svc.local_day) == 1  # fmt: skip
+    (sent,) = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    await svc.cache.record_webhook_attempt(sent, code=500, excerpt="echo Lost", duration_ms=1,
+                                           at=now, retry_at=now, failure="HTTP 500")  # fmt: skip
+    (kept,) = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    assert kept.status == "failed" and "Lost" not in str(kept)
+
+
+@pytest.mark.parametrize("change", ["events", "project", "conditions", "address", "more events"])
+async def test_a_narrowed_webhook_sends_nothing_it_chose_before(
+    svc: AggregatorService, sales: Sales, change: str
+) -> None:
+    hook = await _hook(svc, ["record.created", "record.updated"])
+    await sales.write(name="Acme", stage="Lost")
+    await sending.queue_events(svc.cache, await svc.cache.get_webhook(hook.id), datetime.now(UTC),
+                               day=svc.local_day)  # fmt: skip
+    other = str((await svc.create_project("Other")).id)
+    given: dict[str, Any] = {
+        "events": {"events": ["record.updated"]},
+        "project": {"project_id": other},
+        "conditions": {"conditions": sales.when("stage", "is", "Won")},
+        "address": {"url": URL + "/moved"},
+        "more events": {"events": ["record.created", "record.updated", "record.deleted"]},
+    }[change]
+    await webhooks.update_webhook(svc, hook.id, **given)
+    bodies = await _bodies(svc)
+    (kept,) = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    if change in ("address", "more events"):
+        assert len(bodies) == 1 and kept.status == "sent"
+    else:
+        assert bodies == [] and kept.status == "failed"
+        assert kept.payload == "{}" and "changed to send less" in str(kept.response_excerpt)
 
 
 @pytest.mark.parametrize("reader", ["webhook", "automation"])

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._record_events import move_erase_mark
@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from notesmcp.storage.contract import Row
 else:
     CacheHost = object
+
+
+_VALUES_DELETED: Final = "Not sent: a field's values were deleted while this waited."
 
 
 def _now() -> str:
@@ -338,15 +341,27 @@ class RecordsMixin(CacheHost):
     @writes
     async def erase_type_deliveries(self, type_id: str) -> None:
         """The same for every record of a type, once an edit deleted a field's values. What is
-        still waiting goes out as it happened and is erased when done, as for a deleted record:
-        its link stops naming one. A call written but not queued yet is refused by the mark."""
+        still waiting holds them too, so it is dropped and its log says why; one written but not
+        queued yet is refused by the mark. ``attempt`` moves so that a send under way cannot
+        store its answer, or a retry, over this."""
         await move_erase_mark(self._db)
         of_type = "SELECT id FROM records WHERE type_id = ?"
         await self._erase_finished_deliveries(of_type, type_id)
-        for table in ("automation_run_records", "webhook_attempt_records"):
-            await self._db.execute(
-                f"UPDATE {table} SET record_id = '' WHERE record_id IN ({of_type})", (type_id,)
-            )
+        now = _now()
+        await self._db.execute(
+            "UPDATE automation_runs SET status = 'failed', request = '{}', "
+            "response_excerpt = NULL, failure = ?, attempt = attempt + 1, at = ?, next_at = ? "
+            "WHERE status = 'pending' AND id IN "
+            f"(SELECT run_id FROM automation_run_records WHERE record_id IN ({of_type}))",
+            (_VALUES_DELETED, now, now, type_id),
+        )
+        await self._db.execute(
+            "UPDATE webhook_attempts SET status = 'failed', payload = '{}', "
+            "response_excerpt = ?, attempt = attempt + 1, at = ?, next_at = ? "
+            "WHERE status = 'pending' AND id IN "
+            f"(SELECT attempt_id FROM webhook_attempt_records WHERE record_id IN ({of_type}))",
+            (_VALUES_DELETED, now, now, type_id),
+        )
 
     async def _erase_finished_deliveries(self, record_ids: str, param: str) -> None:
         """``record_ids`` is the SQL naming the records, with one parameter."""
