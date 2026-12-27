@@ -10,6 +10,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -112,6 +113,26 @@ async def test_each_write_is_delivered_once_signed_with_its_headers() -> None:
     assert body["item"]["title"] == "Pay the rent" and body["actor"]["kind"] == "person"
     assert await _deliver(svc, receiver, datetime.now(UTC)) == 0, "nothing is sent twice"
     assert (await svc.cache.get_webhook(hook.id)).last_delivered_at is not None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("due", "zone"),
+    [
+        (datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC), "Asia/Kolkata"),
+        (datetime(1, 1, 1, tzinfo=UTC), "America/New_York"),
+    ],
+)
+async def test_a_date_no_calendar_day_here_can_show_does_not_hold_up_a_webhook(
+    due: datetime, zone: str
+) -> None:
+    svc = await _service()
+    hook, _ = await webhooks.create_webhook(svc, url=URL, events=["item.created"], project_id=None)
+    await svc.add_item(title="Someday", is_task=True, due_at=due)
+    await svc.add_item(title="Pay rent", is_task=True)
+    stored = await svc.cache.get_webhook(hook.id)
+    assert stored is not None
+    day = LocalDay(ZoneInfo(zone))
+    assert await queue_events(svc.cache, stored, datetime.now(UTC), day=day) == 2
 
 
 async def test_a_webhook_sends_only_its_events_and_its_projects_items() -> None:

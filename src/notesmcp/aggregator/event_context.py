@@ -83,9 +83,9 @@ def _text(when: object, day: LocalDay) -> str:
         return ""
     try:
         moment = datetime.fromisoformat(str(when))
-    except ValueError:
+        local = moment.astimezone(day.zone) if moment.tzinfo else moment
+    except (ValueError, OverflowError):  # the last or first day of the calendar has no day here
         return str(when)
-    local = moment.astimezone(day.zone) if moment.tzinfo else moment
     return local.strftime("%a %d %b %H:%M")
 
 

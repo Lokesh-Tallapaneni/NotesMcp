@@ -33,6 +33,10 @@ def render(text: str, **kwargs: object) -> str:
     return ENGINE.render_now(text, CONTEXT, field="message", **kwargs)  # type: ignore[arg-type]
 
 
+def test_a_date_outside_the_calendar_here_shows_as_it_is_stored() -> None:
+    assert render("{{ '9999-12-31T23:59:59+00:00' | date }}") == "9999-12-31T23:59:59+00:00"
+
+
 def test_fields_render_and_a_missing_one_is_empty() -> None:
     assert render("{{ who.name }} did {{ item.title }}") == "Sam did Pay *rent*"
     assert render("[{{ item.nothing.deeper }}][{{ nowhere }}]") == "[][]"

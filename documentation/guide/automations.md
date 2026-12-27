@@ -120,7 +120,7 @@ Each field offers the checks that fit its kind:
 
 !!! warning "What is not there never matches"
     - A rule about a record does not hold for an item's event, nor the other way round.
-    - A rule about a field the record's type does not have (any more) does not hold, **is not** and **is empty** included.
+    - A rule about a field the record's type does not have (any more) does not hold, **is not** and **is empty** included. Renaming a field does not change the rules and messages that name it: choose the new name in them too.
     - A field with no value meets only **is empty**. "Stage is not Won" does not hold for a deal without a stage; add "or stage is empty" to include those. An item without tags does meet "has none of".
 
 A rule an event could never meet is refused when you save, naming the rule: for example an item rule with **Record created**, or any item rule with **Item deleted**, since an item deleted for good keeps only its id. To react to items and records in one automation, put their rules in separate groups joined by **or**.
