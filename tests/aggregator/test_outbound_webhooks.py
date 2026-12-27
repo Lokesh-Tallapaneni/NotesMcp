@@ -10,6 +10,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from notesmcp.aggregator.outbound_webhooks import deliver_due, queue_events, sen
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.change_log import WEBHOOK_EVENTS
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.public_url import NOT_PUBLIC
@@ -67,6 +69,7 @@ async def _deliver(svc: AggregatorService, receiver: Callable[..., Any], at: dat
         svc.credential_store,
         at,
         allow_private=True,
+        day=LocalDay(),
         transport=httpx.MockTransport(receiver),
     )
 
@@ -110,6 +113,26 @@ async def test_each_write_is_delivered_once_signed_with_its_headers() -> None:
     assert body["item"]["title"] == "Pay the rent" and body["actor"]["kind"] == "person"
     assert await _deliver(svc, receiver, datetime.now(UTC)) == 0, "nothing is sent twice"
     assert (await svc.cache.get_webhook(hook.id)).last_delivered_at is not None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("due", "zone"),
+    [
+        (datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC), "Asia/Kolkata"),
+        (datetime(1, 1, 1, tzinfo=UTC), "America/New_York"),
+    ],
+)
+async def test_a_date_no_calendar_day_here_can_show_does_not_hold_up_a_webhook(
+    due: datetime, zone: str
+) -> None:
+    svc = await _service()
+    hook, _ = await webhooks.create_webhook(svc, url=URL, events=["item.created"], project_id=None)
+    await svc.add_item(title="Someday", is_task=True, due_at=due)
+    await svc.add_item(title="Pay rent", is_task=True)
+    stored = await svc.cache.get_webhook(hook.id)
+    assert stored is not None
+    day = LocalDay(ZoneInfo(zone))
+    assert await queue_events(svc.cache, stored, datetime.now(UTC), day=day) == 2
 
 
 async def test_a_webhook_sends_only_its_events_and_its_projects_items() -> None:
@@ -186,7 +209,8 @@ async def test_two_runs_reading_the_same_cursor_queue_each_change_once() -> None
     assert stored is not None
     now = datetime.now(UTC)
     counts = await asyncio.gather(
-        queue_events(svc.cache, stored, now), queue_events(svc.cache, stored, now)
+        queue_events(svc.cache, stored, now, day=LocalDay()),
+        queue_events(svc.cache, stored, now, day=LocalDay()),
     )
     assert sorted(counts) == [0, 5]
     assert len(await _attempts(svc, hook.id)) == 5
@@ -288,13 +312,14 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
             svc.credential_store,
             datetime.now(UTC),
             allow_private=True,
+            day=LocalDay(),
             transport=httpx.MockTransport(slow),
         )
     )
     await asyncio.sleep(0.05)
     await asyncio.wait_for(svc.add_item(title="Second", is_task=True), timeout=2)
     release.set()
-    assert await delivering == 1
+    assert await delivering == 2, "the run goes on to the one added while it sent"
 
 
 async def test_two_creates_at_once_cannot_pass_the_limit_together(
@@ -389,6 +414,7 @@ async def test_one_webhook_gets_its_events_in_the_order_they_happened() -> None:
         svc.credential_store,
         datetime.now(UTC),
         allow_private=True,
+        day=LocalDay(),
         transport=httpx.MockTransport(slow_first),
     )
     assert arrived == [f"Step {n}" for n in range(6)]

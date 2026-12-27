@@ -25,7 +25,8 @@ SCOPED_TABLES = (
     "item_mentions", "attachments", "comments", "comment_mentions", "item_assignees", "item_plans",
     "item_priorities", "item_recurrence", "item_numbers", "pinned_items", "project_people",
     "project_stars", "project_targets", "project_updates", "records", "record_types",
-    "record_changes", "record_violations", "record_failures", "record_refs", "record_item_links",
+    "record_changes", "record_events", "record_violations", "record_failures", "record_refs",
+    "record_item_links",
     "record_type_versions", "item_archived_at", "item_remote_keys",
 )  # fmt: skip
 _SCOPED_SQL = re.compile(r"\b(?:FROM|JOIN)\s+(?:" + "|".join(SCOPED_TABLES) + r")\b")
@@ -62,6 +63,8 @@ UNFENCED_READS = {
     "_types.search_filters_sql": "builds a WHERE clause; its callers add the fence",
     "_webhooks.count_changes_after": "webhooks: person admin key only, server-wide",
     "_webhooks.list_changes_after": "webhooks: person admin key only, server-wide",
+    "_record_events.get_log_ends": "the logs' last ids, no row: where a delivery pass stops",
+    "automations._start_records": _WRITE_STEP,
     "unified._index_cached_mentions": _SYNC,
     "unified.get_item_by_external": "sync maps a source's item to its row",
     "unified.get_items_by_external_ids": "sync maps a source's items to their rows",

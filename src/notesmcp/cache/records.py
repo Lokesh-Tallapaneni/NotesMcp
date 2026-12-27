@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._host import CacheRepository
+from notesmcp.cache._record_events import RecordEventsMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
 from notesmcp.cache._record_links import RecordLinksMixin
 from notesmcp.cache._record_search import RecordSearchMixin
@@ -16,7 +17,12 @@ if TYPE_CHECKING:
 
 
 class RecordStore(
-    RecordsMixin, RecordLinksMixin, RecordHistoryMixin, RecordSearchMixin, CacheRepository
+    RecordsMixin,
+    RecordLinksMixin,
+    RecordHistoryMixin,
+    RecordEventsMixin,
+    RecordSearchMixin,
+    CacheRepository,
 ):
     """Every record query, kept to the projects of the cache it was reached from."""
 

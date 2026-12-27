@@ -68,8 +68,10 @@ def _channel(view: channels.ChannelView) -> AutomationChannelResponse:
     summary="Automation catalog",
     mcp_description=(
         "Start here to draft an automation (when an event happens, send a message): the "
-        "triggers with the fields a message template can use ({{ item.title }}…), the "
-        "conditions, the channels a message can go to (by id), the presets and the filters. "
+        "triggers (items, comments, records) with the fields a message template can use "
+        "({{ item.title }}, {{ record.fields.stage }}…), the conditions with the fields and "
+        "operators a rule takes, each record type's fields, the channels a message can go to (by "
+        "id), the presets and the filters. "
         "Templates are Jinja."
     ),
 )
@@ -103,7 +105,8 @@ async def find_automations(
     summary="Write automation",
     mcp_description=(
         "Create an automation, or replace one by automation_id. events: trigger names; "
-        "conditions: see automation_catalog; message: a Jinja template; channel_id: one of the "
+        "conditions: {match, groups: [{match, rules: [{field, op, value}]}], expression}, see "
+        "automation_catalog; message: a Jinja template; channel_id: one of the "
         "catalog's channels. An agent saves a draft (enabled false): the person reviews it and "
         "turns it on. Run try_automation first."
     ),
@@ -182,7 +185,8 @@ async def try_automation(
         matched=result.matched,
         per_day=result.per_day,
         samples=[_rendered(s) for s in result.samples],
-        note="Items are shown as they are now, not as they were when each change happened.",
+        note="Items and records are shown as they are now, not as they were when each change "
+        "happened.",
     )
 
 

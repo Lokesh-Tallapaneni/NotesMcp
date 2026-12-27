@@ -56,6 +56,11 @@ def project_page_url(project_id: str) -> str:
     return f"/projects/{quote(project_id, safe='')}"
 
 
+def record_page_url(record_id: str) -> str:
+    """The web page of one record."""
+    return f"/record/{quote(record_id, safe='')}"
+
+
 def search_page_url(query: str) -> str:
     """The search page showing ``query``."""
     return "/search?" + urlencode({"q": query})

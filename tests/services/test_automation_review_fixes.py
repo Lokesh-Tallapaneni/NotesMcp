@@ -230,6 +230,10 @@ async def test_an_agent_previews_the_message_but_never_the_channels_request(
     assert rendered.request["url"].endswith("?k={{ secrets.token }}")
 
 
+def _when(field: str, op: str, value: Any) -> dict[str, Any]:
+    return {"groups": [{"rules": [{"field": field, "op": op, "value": value}]}]}
+
+
 async def test_item_deleted_with_a_condition_it_can_never_meet_is_refused(
     svc: AggregatorService,
 ) -> None:
@@ -237,8 +241,8 @@ async def test_item_deleted_with_a_condition_it_can_never_meet_is_refused(
     project = await svc.create_project(name="Work")
     with pytest.raises(ValidationError) as err:
         await _automation(svc, channel.id, events=["item.deleted"],
-                          conditions={"projects": [project.id]})  # fmt: skip
-    assert err.value.field == "conditions.projects"
+                          conditions=_when("item.project", "is", str(project.id)))  # fmt: skip
+    assert err.value.field == "conditions.groups[0].rules[0]"
 
 
 @pytest.mark.parametrize("value", [["task"], {"a": 1}, 3])
@@ -247,8 +251,8 @@ async def test_a_condition_of_the_wrong_type_is_a_validation_error(
 ) -> None:
     channel = await _channel(svc)
     with pytest.raises(ValidationError) as err:
-        await _automation(svc, channel.id, conditions={"kind": value})
-    assert err.value.field == "conditions.kind"
+        await _automation(svc, channel.id, conditions=_when("item.kind", "is", value))
+    assert err.value.field == "conditions.groups[0].rules[0].value"
 
 
 async def test_each_comment_event_says_its_own_comment(

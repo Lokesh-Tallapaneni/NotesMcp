@@ -326,9 +326,9 @@ async def guard_record(agg: AggregatorService, op: str, target: str) -> None:
 async def set_archived(agg: AggregatorService, record: dict[str, Any], archived: bool) -> None:
     """Archive or restore one read record and log it; nothing when it already is. Call it in a
     write block, after the guards; one record and a bulk action share this rule."""
-    if bool(record["archived"]) != archived:
-        record_id = str(record["id"])
-        await agg.cache.records.set_record_archived(record_id, archived)
+    record_id = str(record["id"])
+    # The stored flag decides: a bulk action read its records before this block.
+    if await agg.cache.records.set_record_archived(record_id, archived):
         await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
 
 
@@ -385,7 +385,7 @@ async def delete_record(agg: AggregatorService, record_id: str) -> None:
         refusal = await referrer_refusal(agg, record_id)
         if refusal is not None:
             raise refusal
-        await agg.cache.records.delete_record(record_id)
+        await record_changes.delete_logged(agg, record_id)
     agg.announce_record_change(str(record["project_id"]), record_id)
 
 

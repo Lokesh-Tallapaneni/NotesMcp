@@ -1,8 +1,9 @@
-"""Outbound webhooks: queue what the change log recorded, then sign and send it.
+"""Outbound webhooks: queue what the change log and the record event log hold, then sign and send.
 
-Each webhook reads ``item_changes`` after its cursor; queueing its events and moving the cursor is
-one transaction, so an event is queued once. Delivery is at least once: a crash after the POST
-but before its outcome is stored sends it again, with the same ``X-NotesMCP-Delivery`` id.
+Each webhook reads ``item_changes`` and, when it asked for record events, ``record_events``, each
+after its own cursor; queueing its events and moving the cursors is one transaction, so an event is
+queued once. Delivery is at least once: a crash after the POST but before its outcome is stored
+sends it again, with the same ``X-NotesMCP-Delivery`` id.
 """
 
 from __future__ import annotations
@@ -13,13 +14,20 @@ import hmac
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 
-from notesmcp.core.change_log import actor_kind, webhook_event
+from notesmcp.aggregator.event_context import (
+    EventContext,
+    contexts_for,
+    matching_contexts,
+    read_logs,
+)
+from notesmcp.core.change_log import actor_kind, wants_records, webhook_events
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.public_url import (
@@ -32,6 +40,7 @@ from notesmcp.security.public_url import (
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook
     from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.core.clock import LocalDay
     from notesmcp.credentials.store import CredentialStore
 
 logger = logging.getLogger(__name__)
@@ -69,6 +78,8 @@ class SendResult:
     excerpt: str
     duration_ms: int
     failure: str | None
+    # Nothing left this server: what was to be sent changed while the send was prepared.
+    called_off: bool = False
 
 
 def secret_source(webhook_id: str) -> str:
@@ -80,13 +91,13 @@ def signature(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-def _item(row: dict[str, Any] | None) -> dict[str, Any] | None:
+def _item(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {f: bool(row[f]) if f in _BOOLEANS else row.get(f) for f in _ITEM_FIELDS}
 
 
-def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> dict[str, Any]:
+def _payload(change: dict[str, Any], event: str, row: Mapping[str, Any] | None) -> dict[str, Any]:
     diff = json.loads(change["diff"]) if change["diff"] else None
     payload: dict[str, Any] = {
         "event": event,
@@ -102,37 +113,74 @@ def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> 
     return payload
 
 
-async def queue_events(cache: UnifiedCache, webhook: StoredWebhook, now: datetime) -> int:
-    """Queue the events after ``webhook``'s cursor that it asked for; returns how many."""
-    changes = await cache.list_changes_after(webhook.cursor, limit=CHANGES_PER_READ)
-    if not changes:
-        return 0
-    rows = {
-        str(r["id"]): r
-        for r in await cache.get_item_rows_by_ids(list({str(c["item_id"]) for c in changes}))
+def _record_payload(ctx: EventContext) -> dict[str, Any]:
+    """A record event's payload; ``record`` holds the values as stored, and for a deleted record
+    the ones it was deleted with."""
+    shown, row = ctx.values["record"], ctx.row or {}
+    data = (ctx.facts.record.data if ctx.facts.record else None) or {}
+    payload: dict[str, Any] = {
+        "event": ctx.event,
+        "delivery_id": new_ulid(),
+        "occurred_at": row["at"],
+        "actor": {"kind": row["actor_kind"], "label": row["actor"]},
+        "project_id": ctx.project_id,
+        "record_id": ctx.record_id,
+        "record": {
+            "id": ctx.record_id,
+            "type": shown["type"],
+            "type_id": shown["type_id"],
+            "title": shown["title"],
+            "project_id": ctx.project_id,
+            "archived": row["archived"],
+            "fields": {name: data.get(name) for name in shown["fields"]},
+        },
     }
+    if ctx.facts.changes:
+        payload["changes"] = dict(ctx.facts.changes)
+    return payload
+
+
+async def queue_events(
+    cache: UnifiedCache, webhook: StoredWebhook, now: datetime, *, day: LocalDay
+) -> int:
+    """Queue the events after ``webhook``'s cursors that it asked for and that meet its
+    conditions; returns how many."""
+    from_records = webhook.record_cursor if wants_records(webhook.events) else None
+    erase_mark = await cache.records.get_erase_mark()
+    changes, records = await read_logs(cache, webhook.cursor, from_records, limit=CHANGES_PER_READ)
+    if not changes and not records:
+        return 0
     allowed: frozenset[str] | None = None
     if webhook.project_id is not None:
         tree = await cache.list_project_descendants([webhook.project_id])
         allowed = tree.get(webhook.project_id, frozenset())
+    contexts = await contexts_for(
+        cache, changes, records, wanted=webhook.events, day=day, classify=webhook_events
+    )
+    # A project filter needs the item: one deleted before it was queued has no project left.
+    inside = [c for c in contexts if allowed is None or c.project_id in allowed]
+    by_change = {int(c["id"]): c for c in changes}
     queued: list[tuple[str, str, str]] = []
-    for change in changes:
-        diff = json.loads(change["diff"]) if change["diff"] else None
-        event = webhook_event(str(change["item_id"]), str(change["op"]), diff)
-        if event is None or event not in webhook.events:
-            continue
-        row = rows.get(str(change["item_id"]))
-        # A project filter needs the item: one deleted before it was queued has no project left.
-        if allowed is not None and (row is None or row["project_id"] not in allowed):
-            continue
-        payload = _payload(change, event, row)
-        queued.append((payload["delivery_id"], event, json.dumps(payload)))
+    about: dict[str, str] = {}
+    for ctx in await matching_contexts(cache, webhook.conditions, inside, day=day):
+        payload = (
+            _record_payload(ctx)
+            if ctx.record_id is not None
+            else _payload(by_change[ctx.change_id], ctx.event, ctx.row)
+        )
+        queued.append((payload["delivery_id"], ctx.event, json.dumps(payload)))
+        if ctx.record_id is not None:
+            about[payload["delivery_id"]] = ctx.record_id
     moved = await cache.add_webhook_attempts(
         webhook.id,
         read_from=webhook.cursor,
-        read_to=int(changes[-1]["id"]),
+        read_to=int(changes[-1]["id"]) if changes else webhook.cursor,
+        records=(webhook.record_cursor, int(records[-1]["id"])) if records else None,
         attempts=queued,
         at=now,
+        revision=webhook.updated_at,
+        about=about,
+        erase_mark=erase_mark,
     )
     return len(queued) if moved else 0
 
@@ -146,6 +194,7 @@ async def send(
     *,
     allow_private: bool,
     transport: httpx.AsyncBaseTransport | None = None,
+    still: Callable[[], Awaitable[bool]] | None = None,
 ) -> SendResult:
     """POST ``body`` to ``url``, signed; a redirect is not followed and counts as a failure."""
     headers = {
@@ -155,7 +204,7 @@ async def send(
         "X-NotesMCP-Signature": signature(secret, body),
     }
     return await send_request(
-        "POST", url, headers, body, allow_private=allow_private, transport=transport
+        "POST", url, headers, body, allow_private=allow_private, transport=transport, still=still
     )
 
 
@@ -168,12 +217,16 @@ async def send_request(
     allow_private: bool,
     only_private: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
+    still: Callable[[], Awaitable[bool]] | None = None,
 ) -> SendResult:
     """Send one request to a public address (pinned to the address checked), keeping only an
     excerpt of the answer; a redirect is not followed and counts as a failure. Webhooks and
     automations both send through here. ``only_private`` sends only to an address on this
     computer or its network (secrets over plain http): checked on the very address connected to,
-    so a name that resolves differently since an earlier check cannot redirect the send."""
+    so a name that resolves differently since an earlier check cannot redirect the send.
+
+    ``still`` is asked last, with everything prepared and nothing left to do but connect: a no
+    calls the send off. An edit saved after that is too late for this one request."""
     started = time.monotonic()
 
     def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
@@ -205,6 +258,8 @@ async def send_request(
             request = pinned_request(
                 http, method, target, host, port, address, headers=headers, content=body
             )
+            if still is not None and not await still():
+                return SendResult(None, "", 0, None, called_off=True)
             response = await http.send(request, stream=True)
             try:
                 text = await _excerpt(response)
@@ -258,6 +313,7 @@ async def deliver_due(
     now: datetime,
     *,
     allow_private: bool,
+    day: LocalDay,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> int:
     """Queue new events for every enabled webhook and send the due ones, a batch at a time,
@@ -266,18 +322,29 @@ async def deliver_due(
     A failed send is rescheduled after ``now``, so it is not due again in this run and the
     loop ends. Delivery is at least once, and after a retry not in log order.
     """
-    webhooks = {w.id: w for w in await cache.list_webhooks()}
     started = time.monotonic()
     delivered = 0
+    read_to: dict[str, tuple[int, int]] = {}
     while True:
+        # Read again for each batch: the cursors have moved, and an edit counts from here on.
+        webhooks = {w.id: w for w in await cache.list_webhooks()}
+        before, read_to = read_to, {w.id: (w.cursor, w.record_cursor) for w in webhooks.values()}
         for webhook in webhooks.values():
-            if webhook.enabled:
-                await queue_events(cache, webhook, now)
+            if not webhook.enabled:
+                continue
+            try:
+                await queue_events(cache, webhook, now, day=day)
+            except Exception:
+                # One webhook's fault must not stop the others; its cursors stay where they were.
+                logger.exception("webhook_queue_failed", extra={"webhook_id": webhook.id})
         due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
         if not due:
-            return delivered
+            # A page may have held nothing to send with more behind it: go on while one moves.
+            if read_to == before or time.monotonic() - started >= DRAIN_SECONDS:
+                return delivered
+            continue
         delivered += await _send_due(
-            cache, credentials, webhooks, due, now, allow_private=allow_private, transport=transport
+            cache, credentials, due, now, allow_private=allow_private, transport=transport
         )
         if time.monotonic() - started >= DRAIN_SECONDS:
             return delivered
@@ -286,7 +353,6 @@ async def deliver_due(
 async def _send_due(
     cache: UnifiedCache,
     credentials: CredentialStore,
-    webhooks: dict[str, StoredWebhook],
     due: list[StoredAttempt],
     now: datetime,
     *,
@@ -297,24 +363,35 @@ async def _send_due(
     slots = asyncio.Semaphore(_CONCURRENT_SENDS)
 
     async def one(attempt: StoredAttempt) -> bool:
-        webhook = webhooks.get(attempt.webhook_id)
-        if webhook is None:
-            return False
         async with slots:
+            # As it is now, not when the batch was read: an edit since may have dropped this call
+            # (erased values, a narrowed webhook), moved the address or turned the webhook off.
+            webhook = await cache.get_webhook_to_send(attempt)
+            if webhook is None:
+                return False
+            url = webhook.url
+
+            async def still() -> bool:
+                now_to = await cache.get_webhook_to_send(attempt)
+                return now_to is not None and now_to.url == url
+
             secret = await _secret(credentials, webhook.id)
             result = (
                 await send(
-                    webhook.url,
+                    url,
                     secret,
                     attempt.event,
                     attempt.delivery_id,
                     attempt.payload.encode(),
                     allow_private=allow_private,
                     transport=transport,
+                    still=still,
                 )
                 if secret is not None
                 else SendResult(None, "", 0, "the signing secret could not be read")
             )
+        if result.called_off:
+            return False  # dropped by the edit, or waiting as it was for the next batch
         turned_off = await cache.record_webhook_attempt(
             attempt,
             code=result.code,

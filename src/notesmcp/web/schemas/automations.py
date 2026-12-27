@@ -43,8 +43,14 @@ class AutomationPresetResponse(WireModel):
 
 class AutomationCatalogResponse(WireModel):
     triggers: list[AutomationTriggerResponse]
-    # The keys `conditions` takes, each with what it holds.
+    # The parts of `conditions`, each with what it holds.
     conditions: dict[str, str]
+    # What a rule can check: {path, group, label, kind, ops, options}.
+    fields: list[dict[str, Any]]
+    # The operators each kind of record field takes.
+    operators: dict[str, list[str]]
+    # {id, name, project_id, project, fields: [{name, kind, options…}]}.
+    record_types: list[dict[str, Any]]
     # The channels a message can go to (a person sets them up; an agent picks one by id).
     channels: list[AutomationChannelNameResponse]
     presets: list[AutomationPresetResponse]
@@ -92,6 +98,7 @@ class AutomationRenderedResponse(WireModel):
     request: AutomationRequestResponse | None
     # Why this event could not be rendered (field: reason); null when it rendered.
     error: str | None
+    record_id: str | None
 
 
 class AutomationTryResponse(WireModel):

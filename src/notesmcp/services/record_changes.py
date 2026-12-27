@@ -59,6 +59,20 @@ async def log_change(
     )
 
 
+async def delete_logged(agg: AggregatorService, record_id: str) -> None:
+    """Delete a record for good and log it for automations and webhooks; call it in a write
+    block, after the guards. Its values stay only in what one of them has still to read."""
+    actor = current_actor()
+    store = agg.cache.records
+    await store.add_record_deletion(
+        record_id,
+        actor=actor.label if actor is not None else "web",
+        actor_kind=actor.kind if actor is not None else "person",
+    )
+    await store.delete_record(record_id)
+    await store.clear_deleted_record_events(record_id)
+
+
 async def list_record_changes(
     agg: AggregatorService, record_id: str, *, limit: int = 50, cursor: str | None = None
 ) -> RecordChanges:

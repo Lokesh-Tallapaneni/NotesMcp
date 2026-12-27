@@ -13,11 +13,13 @@ from notesmcp.aggregator._row import iso_to_dt
 from notesmcp.aggregator._row import row_assignee as row_assignee
 from notesmcp.aggregator._row import row_ref as row_ref
 from notesmcp.core.errors import NotFoundError
+from notesmcp.core.project_paths import PATH_SEPARATOR as PATH_SEPARATOR
+from notesmcp.core.project_paths import project_chain as project_chain
+from notesmcp.core.project_paths import project_path as project_path
 from notesmcp.core.relationships import Graph, open_blockers
 from notesmcp.security import scope
 
 TASK_ROW_CAP = 2000
-PATH_SEPARATOR = " › "  # noqa: RUF001
 BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
@@ -140,23 +142,3 @@ def task_row(
         "assignee": row_assignee(row),
         "updated_at": row["updated_at"],
     }
-
-
-def project_chain(pid: str, projects: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    """The project's id and its ancestors' ids, innermost first, as far as ``projects`` holds
-    them; stops at a cycle."""
-    chain: list[str] = []
-    at: str | None = pid
-    while at and at in projects and at not in chain:
-        chain.append(at)
-        parent = projects[at]["parent_id"]
-        at = str(parent) if parent else None
-    return chain
-
-
-def project_path(
-    pid: str, projects: Mapping[str, Mapping[str, Any]], separator: str = PATH_SEPARATOR
-) -> str:
-    """The project's name after its ancestors' names, as pickers show it; stops at a cycle."""
-    chain = project_chain(pid, projects)
-    return separator.join(str(projects[at]["name"]) for at in reversed(chain))

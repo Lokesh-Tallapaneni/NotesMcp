@@ -1,6 +1,6 @@
 # Adding an agent runtime
 
-This page shows how to let NotesMCP run another agent program, beside Claude Code, Codex and Hermes Agent. You need it when you want the Agents page to start, talk to and stop an agent CLI that NotesMCP does not support yet.
+This page shows how to let NotesMCP run another agent program, beside Claude Code, Codex, Hermes Agent and OpenCode. You need it when you want the Agents page to start, talk to and stop an agent CLI that NotesMCP does not support yet.
 
 A runtime is the code that keeps one agent session alive as a child process and passes messages in and answers out. Agents run this way only in `notesmcp --web` mode. For what people see, read [Agent runtimes](../agents/runtimes.md); this page is about the code.
 
@@ -20,7 +20,8 @@ src/notesmcp/agent_sessions/runtimes/
 │   ├── spec.py        SPEC = RuntimeSpec(...)
 │   └── runtime.py
 ├── codex/             Codex over its app-server WebSocket
-└── hermes/            Hermes Agent over ACP
+├── hermes/            Hermes Agent over ACP
+└── opencode/          OpenCode over its HTTP API and event stream
 ```
 
 `runtime_registry.py` scans the folders, imports each `<name>/spec.py` and reads its `SPEC`. Folders starting with `_` are shared plumbing and are skipped. The spec's `name` must equal the folder name, or discovery raises `ConfigError`. Only spec modules are imported while finding runtimes; the runtime modules themselves are imported through each spec's `load` when the agent supervisor is built in `--web` mode (`runtime_registry.factories()`). A new runtime is a new folder and nothing else: the Agents page, the API and the permission modes read the registry.
@@ -162,7 +163,7 @@ __all__ = ["AcmeRuntime"]
 
 Add an empty `src/notesmcp/agent_sessions/runtimes/acme/__init__.py`. If the agent runs shell commands or code without asking over ACP, set `asks_before_commands=False` in the spec, as Hermes does.
 
-For an agent with its own protocol, write `runtime.py` against the `Runtime` protocol directly, using `ChildProcess` and, if it speaks JSON-RPC, `JsonRpc`. `claude/runtime.py` (stream-json over stdio) and `codex/runtime.py` (JSON-RPC over a WebSocket the child serves) are the two worked examples.
+For an agent with its own protocol, write `runtime.py` against the `Runtime` protocol directly, using `ChildProcess` and, if it speaks JSON-RPC, `JsonRpc`. `claude/runtime.py` (stream-json over stdio) and `codex/runtime.py` (JSON-RPC over a WebSocket the child serves) are worked examples. `opencode/` is one for an agent with an HTTP API: it also shows how to keep the person's own settings and saved permissions from loosening a mode, and how to check that at each start.
 
 ## Test it
 
@@ -189,3 +190,5 @@ The suite checks that turns share one session, that text and steps stream, that 
 `tests/agent_sessions/test_runtime_folders.py` checks the folder rules: every folder is a registered runtime, the folder's `__init__.py` is empty, `spec.py` imports nothing heavier than the contract, a runtime imports only its folder and the shared plumbing, and discovery loads no runtime module.
 
 To try the real programs on your own computer, `scripts/agent_sessions_live.py` starts a throwaway server and lets pairs of agents talk through chats. It is a manual check, not a test, and it uses your signed-in accounts.
+
+After an OpenCode update, run `uv run python scripts/opencode_isolation_check.py`. It drives the installed OpenCode with a scripted model, so it needs no account and costs nothing, and checks that planted settings, plugins, MCP servers and saved permissions cannot let a read-only agent run a command.

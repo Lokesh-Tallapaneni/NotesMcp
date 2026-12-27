@@ -431,7 +431,10 @@ def _environment(zone: ZoneInfo, now: Callable[[], datetime]) -> _Sandbox:
         when = _parse(value)
         if when is None:
             return ""
-        return (when.astimezone(zone) if when.tzinfo else when).strftime(fmt)
+        try:
+            return (when.astimezone(zone) if when.tzinfo else when).strftime(fmt)
+        except OverflowError:  # the last or first day of the calendar has no day in this zone
+            return str(value)
 
     escape = env.filters["escape"]
     env.filters.update(

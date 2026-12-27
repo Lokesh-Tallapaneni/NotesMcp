@@ -7056,10 +7056,9 @@ button.ac-folder::after {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Shown whole, however long: Allow comes after it, so nothing allowed is left out of sight. */
 .ac-ask-detail {
   margin: 6px 0 0;
-  max-height: 160px;
-  overflow: auto;
   padding: 6px 8px;
   border-radius: var(--r-sm);
   background: var(--surface);
@@ -8678,13 +8677,6 @@ body[data-page="settings"] .cmd {
 body[data-page="settings"] .number-field {
   width: 96px;
 }
-body[data-page="settings"] .wh-events {
-  display: grid;
-  gap: 4px;
-  border: 0;
-  padding: 0;
-  margin: 12px 0;
-}
 body[data-page="settings"] .wh-excerpt {
   max-width: 320px;
   overflow: hidden;
@@ -8694,8 +8686,9 @@ body[data-page="settings"] .wh-excerpt {
 body[data-page="settings"] .wh-note:empty {
   display: none;
 }
-/* Settings › Automations: the editor's When / Only if / Then groups, the field chips and the rendered messages. */
-body[data-page="settings"] #automation-form fieldset {
+/* Settings › Automations and Webhooks: the editors' When / Only if / Then parts, the rule builder, the field chips
+   and the rendered messages. */
+body[data-page="settings"] :is(#automation-form, #webhook-form) fieldset {
   display: grid;
   gap: 8px;
   border: 0;
@@ -8708,6 +8701,69 @@ body[data-page="settings"] .auto-group {
   flex-wrap: wrap;
   gap: 4px 16px;
   align-items: center;
+}
+.rule-builder {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.rule-group {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+.rule-row .field {
+  width: 100%;
+  min-width: 0;
+}
+.rule-row .rule-currency {
+  flex: none;
+  width: 72px;
+}
+.rule-value .hstack {
+  align-items: center;
+}
+.rule-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rule-wrong {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+/* On a phone a rule is the field with its Remove, then the check, then the value, each on its own line. */
+@media (max-width: 599.98px) {
+  .rule-group {
+    gap: 20px;
+  }
+  .rule-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rule-row > * {
+    grid-column: 1 / -1;
+  }
+  .rule-row > .field:first-child {
+    grid-column: 1;
+  }
+  .rule-row > .btn {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .rule-row > .rule-value:empty {
+    display: none;
+  }
 }
 body[data-page="settings"] .auto-fields {
   display: flex;
@@ -8725,6 +8781,10 @@ body[data-page="settings"] .auto-msg {
   margin: 4px 0;
   max-height: 160px;
   overflow-y: auto;
+}
+/* The buttons under the form stay in view, so a result scrolled to is kept above them. */
+body[data-page="settings"] .auto-try {
+  scroll-margin-bottom: 96px;
 }
 body[data-page="settings"] .auto-try:empty {
   display: none;

@@ -160,6 +160,10 @@ class BackgroundSync:
             await self._service.run_due_jobs(now, wanted=wanted, only_wanted=only_wanted)
         except Exception:
             logger.exception("scheduled_jobs_failed")
+            return
+        # A change that came while its delivery was finishing is delivered now, not in a minute.
+        for name in self._service.take_held_jobs():
+            self.run_job_soon(name)
 
     async def _sync_one(self, name: str) -> None:
         try:

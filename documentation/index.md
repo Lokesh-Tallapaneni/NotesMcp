@@ -92,7 +92,7 @@ Services such as GitHub, Todoist, Notion and Azure DevOps sync both ways: your c
 
 - See every task and note in one list, with Today, Inbox, Upcoming, projects, tags and full-text search.
 - Connect Claude Code, Claude Desktop, Cursor or any MCP client, so an agent can find, create and edit your items. An agent's changes are listed in Review, where you keep or revert each one.
-- Run long-lived agents (Claude Code, Codex, Hermes) from NotesMCP and chat with them on the web or your phone.
+- Run long-lived agents (Claude Code, Codex, Hermes, OpenCode) from NotesMCP and chat with them on the web or your phone.
 - Use the phone app offline. It syncs with your server when it has a connection.
 - Keep it on one computer, share it on your home network, or put it on the internet behind HTTPS.
 

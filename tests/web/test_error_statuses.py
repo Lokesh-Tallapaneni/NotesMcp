@@ -33,6 +33,7 @@ OUTSIDE_BY_DESIGN = frozenset(
         "notesmcp.agent_sessions.runtime.TurnError",
         "notesmcp.agent_sessions.listen.KeyRefusedError",
         "notesmcp.agent_sessions.runtimes._jsonrpc.RpcError",
+        "notesmcp.agent_sessions.runtimes.opencode.server.ApiError",
         # Stops a worker's write block once another server holds the agents; never reaches a route.
         "notesmcp.agent_sessions.managed.ClaimLostError",
         # Rolls back a post when one recipient's backlog is full; insert_post answers False.

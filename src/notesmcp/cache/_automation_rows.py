@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from notesmcp.core.conditions import from_flat
+
 
 @dataclass(frozen=True, slots=True)
 class StoredChannel:
@@ -46,6 +48,8 @@ class StoredAutomation:
     updated_at: str
     disabled_reason: str | None = None
     ever_enabled: bool = False
+    # Its cursor in the record event log, beside ``cursor`` in the change log.
+    record_cursor: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +82,7 @@ class NewRun:
     request: str
     # When it may first be sent (default: now); a fold waits for the end of its minute.
     next_at: datetime | None = None
+    record_id: str | None = None
 
 
 def channel_row(row: Any) -> StoredChannel:
@@ -103,12 +108,14 @@ def channel_row(row: Any) -> StoredChannel:
 
 
 def automation_row(row: Any) -> StoredAutomation:
+    events = tuple(json.loads(row["events"]))
     return StoredAutomation(
         id=str(row["id"]),
         name=str(row["name"]),
         enabled=bool(row["enabled"]),
-        events=tuple(json.loads(row["events"])),
-        conditions=dict(json.loads(row["conditions"])),
+        events=events,
+        # One saved before joined conditions reads as the groups of rules it means.
+        conditions=from_flat(json.loads(row["conditions"]), events),
         message=str(row["message"]),
         channel_id=str(row["channel_id"]),
         per_minute=int(row["per_minute"]),
@@ -119,6 +126,7 @@ def automation_row(row: Any) -> StoredAutomation:
         updated_at=str(row["updated_at"]),
         disabled_reason=row["disabled_reason"],
         ever_enabled=bool(row["ever_enabled"]),
+        record_cursor=int(row["record_cursor"]),
     )
 
 

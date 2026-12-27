@@ -538,6 +538,17 @@ def normalize_key(type_def: RecordTypeDef, values: Mapping[str, Any]) -> str | N
     return KEY_SEPARATOR.join(parts)
 
 
+def record_title(
+    definition: RecordTypeDef | None, data: Mapping[str, Any], *, clip: int = 200
+) -> str | None:
+    """The first summary field that has text (clipped), or None: how a record is named."""
+    for name in definition.shown_fields() if definition else ():
+        value = data.get(name)
+        if isinstance(value, str) and value:
+            return value[:clip]
+    return None
+
+
 def reference_ids(
     definition: RecordTypeDef, data: Mapping[str, Any]
 ) -> list[tuple[FieldDef, str, str]]:

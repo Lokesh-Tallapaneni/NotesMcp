@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any, Final
 
@@ -27,6 +27,21 @@ WEBHOOK_EVENTS: Final[tuple[str, ...]] = (
     "item.restored",
     "item.deleted",
     "comment.created",
+    "record.created",
+    "record.updated",
+    "record.archived",
+    "record.restored",
+    "record.deleted",
+)
+# What each op of the record event log is; an op it does not name is no event.
+RECORD_EVENT_OF_OP: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "create": "record.created",
+        "update": "record.updated",
+        "archive": "record.archived",
+        "restore": "record.restored",
+        "delete": "record.deleted",
+    }
 )
 # Every other logged op is an edit: "item.updated".
 _EVENT_OF_OP: Final[Mapping[str, str]] = MappingProxyType(
@@ -95,11 +110,26 @@ def webhook_event(item_id: str, op: str, diff: Mapping[str, Any] | None) -> str 
     return _EVENT_OF_OP.get(op, "item.updated")
 
 
+def webhook_events(item_id: str, op: str, diff: Mapping[str, Any] | None) -> frozenset[str]:
+    """:func:`webhook_event` as a set. A webhook has no "assigned" event, as an automation has: a
+    new assignee is ``item.updated`` to it."""
+    event = webhook_event(item_id, op, diff)
+    return frozenset() if event is None else frozenset({event})
+
+
+def wants_records(events: Iterable[str]) -> bool:
+    """Whether someone asking for ``events`` reads the record event log at all."""
+    return any(e.startswith("record.") for e in events)
+
+
 __all__ = [
     "CHANGE_KINDS",
     "HOUSEKEEPING_OPS",
+    "RECORD_EVENT_OF_OP",
     "WEBHOOK_EVENTS",
     "actor_kind",
     "ops_of_kind",
+    "wants_records",
     "webhook_event",
+    "webhook_events",
 ]

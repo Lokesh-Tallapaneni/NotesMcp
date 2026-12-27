@@ -7,7 +7,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 FAKES = Path(__file__).parent / "fakes"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The OpenCode runtime shares the person's saved keys; a test never reads a real one."""
+    monkeypatch.delenv("OPENCODE_DB", raising=False)  # it can name the real store by itself
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "no-sign-in"))
 
 
 def fake_program(name: str) -> tuple[str, ...]:
