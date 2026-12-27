@@ -739,8 +739,14 @@ async def test_an_edit_while_a_batch_is_being_sent_counts_for_the_calls_after_it
     async def receive(request: httpx.Request) -> httpx.Response:
         got.append((request.url.path, json.loads(request.content)["record"]["title"]))
         if len(got) == 1 and change == "erased":
-            await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
-                                         confirm_breaking=True, removed_values="delete")  # fmt: skip
+            await record_types.edit_type(
+                svc,
+                sales.deal,
+                _without_stage(),
+                author="t",
+                confirm_breaking=True,
+                removed_values="delete",
+            )
         elif len(got) == 1:
             given: dict[str, Any] = {
                 "narrowed": {"events": ["record.updated"]},
