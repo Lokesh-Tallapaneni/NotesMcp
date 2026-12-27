@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from notesmcp.cache._agent_chat_rows import _CHAT_COLUMNS, StoredChat, _chat
+from notesmcp.cache._agent_chat_rows import _CHAT_COLUMNS, NOT_A_RUN, StoredChat, _chat
 from notesmcp.cache._agent_chats import AgentChatsMixin
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
@@ -37,6 +37,10 @@ class StoredChatSession:
     last_used_at: str
     # session_ref is another conversation's session, copied when this one first starts.
     fork: bool
+
+
+_LISTED = NOT_A_RUN.format(chat="c.id")
+_SESSION_LISTED = NOT_A_RUN.format(chat="agent_chat_sessions.chat_id")
 
 
 def _prefixed(columns: str, alias: str) -> str:
@@ -221,7 +225,7 @@ class AgentGroupsMixin(AgentChatsMixin):
         async with self._db.query(
             f"SELECT {_prefixed(_CHAT_COLUMNS, 'c')} FROM agent_chats c "
             "JOIN agent_chat_members m ON m.chat_id = c.id "
-            f"WHERE c.kind = 'direct' AND m.prefix = ? AND {where} "
+            f"WHERE c.kind = 'direct' AND m.prefix = ? AND {where} AND {_LISTED} "
             "ORDER BY c.last_activity_at DESC, c.id DESC",
             (prefix,),
         ) as cur:
@@ -235,7 +239,7 @@ class AgentGroupsMixin(AgentChatsMixin):
         async with self._db.query(
             f"SELECT {_prefixed(_CHAT_COLUMNS, 'c')} FROM agent_chats c "
             "JOIN agent_chat_members m ON m.chat_id = c.id "
-            f"WHERE c.kind IN ('direct', 'pair') AND m.prefix = ? AND {where} "
+            f"WHERE c.kind IN ('direct', 'pair') AND m.prefix = ? AND {where} AND {_LISTED} "
             "ORDER BY c.last_activity_at DESC, c.id DESC",
             (prefix,),
         ) as cur:
@@ -247,7 +251,7 @@ class AgentGroupsMixin(AgentChatsMixin):
         async with self._db.query(
             "SELECT m.prefix AS k, COUNT(*) AS n FROM agent_chat_members m JOIN agent_chats c "
             "ON c.id = m.chat_id WHERE c.archived_at IS NULL AND c.kind IN ('direct', 'pair') "
-            "GROUP BY m.prefix"
+            f"AND {_LISTED} GROUP BY m.prefix"
         ) as cur:
             by_member = {str(r["k"]): int(r["n"]) async for r in cur}
         async with self._db.query(
@@ -288,7 +292,8 @@ class AgentGroupsMixin(AgentChatsMixin):
         """The agent's most recently used session, which a remembering conversation forks."""
         async with self._db.query(
             "SELECT agent_id, chat_id, session_ref, fork, last_used_at FROM agent_chat_sessions "
-            "WHERE agent_id = ? AND fork = 0 ORDER BY last_used_at DESC LIMIT 1",
+            f"WHERE agent_id = ? AND fork = 0 AND {_SESSION_LISTED} "
+            "ORDER BY last_used_at DESC LIMIT 1",
             (agent_id,),
         ) as cur:
             row = await cur.fetchone()

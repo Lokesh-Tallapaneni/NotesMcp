@@ -81,7 +81,7 @@ fun ArchiveRoute(
             archiveRows(archived.notes, onOpen, openMenu = { menuFor = it })
             if (archived.left > 0) {
                 item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(archived.left, onLoadMore)
+                    LoadMoreRow(archived.left, onLoad = onLoadMore)
                 }
             }
         }

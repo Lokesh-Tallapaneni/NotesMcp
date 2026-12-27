@@ -27,6 +27,7 @@
       "chat": {
         "id": "direct:Kp3Lr7Qa:01JF0CONVRELEASE000000000",
         "kind": "direct",
+        "automation": null,
         "title": "Release notes",
         "mode": "auto",
         "paused": false,
@@ -60,6 +61,7 @@
       "chat": {
         "id": "direct:Kp3Lr7Qa",
         "kind": "direct",
+        "automation": null,
         "title": "Planner",
         "mode": "auto",
         "paused": false,

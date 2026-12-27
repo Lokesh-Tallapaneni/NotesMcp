@@ -59,6 +59,7 @@ class Live:
     scripts: dict[str, Script] = field(default_factory=dict)
     svc: Any = None
     wake: Any = None
+    sup: Any = None
     loop: asyncio.AbstractEventLoop | None = None
 
     def call(self, coro: Any) -> Any:
@@ -106,6 +107,7 @@ async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
                 scripts,
                 svc=svc,
                 wake=wake,
+                sup=sup,
                 loop=asyncio.get_running_loop(),
             )
     finally:
@@ -1716,7 +1718,7 @@ async def test_the_list_keeps_its_tabs_beside_an_open_chat_and_each_tab_adds_its
         assert made.status == 201, made.text()
         page.goto(f"{live.base_url}/agents")
         tabs = page.locator(".ac-list [data-dir-tab]")
-        expect(tabs).to_have_count(2)
+        expect(tabs).to_have_count(3)
         # The newest chat opens beside the list; the list stays on the cards and leads to it.
         expect(page.locator(".ac-chat .ac-head h2")).to_be_visible()
         search = page.locator(".ac-list [data-ac-search]")
@@ -1765,7 +1767,7 @@ async def test_the_list_keeps_its_tabs_beside_an_open_chat_and_each_tab_adds_its
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["tabs"] == ["Agents 2", "Groups 1"]
+    assert out["tabs"] == ["Agents 2", "Groups 1", "Runs"]
     assert out["open_line"] == 1
     assert (out["agents_add"], out["agents_search"]) == ("+ New agent", "Search agents")
     assert (out["groups_add"], out["groups_search"]) == ("+ New group", "Search groups")

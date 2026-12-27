@@ -1,0 +1,108 @@
+{
+  "chat": {
+    "id": "chat:01JG0CHAT0000000000000003",
+    "kind": "direct",
+    "automation": {
+      "id": "01JG0AUTOTRIAGE0000000000",
+      "name": "Triage new bugs"
+    },
+    "title": "Crash on start",
+    "mode": "auto",
+    "paused": false,
+    "archived": false,
+    "members": [
+      {
+        "prefix": "Tr1age00",
+        "name": "Triage bot",
+        "agent_id": "01JF0AGENTTRIAGE000000000",
+        "state": "idle",
+        "state_text": "Running",
+        "workdir": "C:/work/web"
+      }
+    ],
+    "last_activity_at": "2026-12-27T09:02:00.000000+00:00",
+    "preview": "Set to high.",
+    "preview_author": "Triage bot",
+    "waiting": 0
+  },
+  "posts": [
+    {
+      "id": "01JG0POST00000000000000001",
+      "chat_id": "chat:01JG0CHAT0000000000000003",
+      "author": "You",
+      "author_prefix": "local",
+      "mine": true,
+      "body": "Look at Crash on start.",
+      "created_at": "2026-12-27T09:00:00.000000+00:00",
+      "reply_to": null,
+      "mentions": [],
+      "mentions_all": false,
+      "run": {
+        "run": {
+          "id": "01JG0RUN000000000000000003",
+          "automation_id": "01JG0AUTOTRIAGE0000000000",
+          "title": "Crash on start",
+          "event": "Item created",
+          "status": "done",
+          "status_text": "Done, 3 changes",
+          "agent_id": "01JF0AGENTTRIAGE000000000",
+          "agent_name": "Triage bot",
+          "item_id": "01JG0ITEM0003",
+          "record_id": null,
+          "chat_id": "chat:01JG0CHAT0000000000000003",
+          "changes": 3,
+          "asking": null,
+          "at": "2026-12-27T09:00:00.000000+00:00"
+        },
+        "automation_name": "",
+        "prompt": "Look at Crash on start.",
+        "about": "Project: Web app\nThe login page answers 500.",
+        "queued_at": "2026-12-27T10:00:00.000000+00:00",
+        "expires_at": null
+      },
+      "held": null,
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {
+          "message_id": "01JG0POST00000000000000001M",
+          "prefix": "Tr1age00",
+          "name": "Triage bot",
+          "status": "answered",
+          "reason": null
+        }
+      ],
+      "steps": 0
+    },
+    {
+      "id": "01JG0POST00000000000000002",
+      "chat_id": "chat:01JG0CHAT0000000000000003",
+      "author": "Triage bot",
+      "author_prefix": "Tr1age00",
+      "mine": false,
+      "body": "Set to high.",
+      "created_at": "2026-12-27T09:02:00.000000+00:00",
+      "reply_to": null,
+      "mentions": [],
+      "mentions_all": false,
+      "run": null,
+      "held": null,
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {
+          "message_id": "01JG0POST00000000000000002M",
+          "prefix": "local",
+          "name": "You",
+          "status": "read",
+          "reason": null
+        }
+      ],
+      "steps": 0
+    }
+  ],
+  "queued": [],
+  "held": [],
+  "progress": [],
+  "next_cursor": null
+}

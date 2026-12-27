@@ -54,7 +54,7 @@ class AgentChatScrollTest {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
                 val actions = AgentActions(allowed = true, onCatalog = {})
-                AgentChatScreen(state(emptyList(), mapOf("a1" to answer)), {}, actions, {})
+                AgentChatScreen(state(emptyList(), mapOf("a1" to answer)), {}, actions, {}, noRunLinks)
             }
         }
         rule.waitForIdle()
@@ -69,7 +69,7 @@ class AgentChatScrollTest {
         var current by mutableStateOf(state(short))
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(current, {}, AgentActions(allowed = false, onCatalog = {}), {})
+                AgentChatScreen(current, {}, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
             }
         }
         rule.onRoot().performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f) }

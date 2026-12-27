@@ -121,6 +121,9 @@ class LiveEvents(
         "agent_session" -> json.decodeFromString(SessionEventDto.serializer(), data).let {
             LiveEvent.AgentSession(it.id, it.state)
         }
+        "agent_run" -> json.decodeFromString(RunEventDto.serializer(), data).let {
+            LiveEvent.AgentRunChanged(it.id, it.status)
+        }
         "agent_usage" -> LiveEvent.AgentUsage(json.decodeFromString(AgentUsageEventDto.serializer(), data).toReadings())
         // "resync" is the server's word for "you missed more than it kept": everything is read again.
         "item_changed" -> if (json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync") {
@@ -179,6 +182,9 @@ class LiveEvents(
 
     @Serializable
     private data class SessionEventDto(val id: String, val state: String)
+
+    @Serializable
+    private data class RunEventDto(val id: String?, val status: String)
 
     @Serializable
     private data class ChangeEventDto(val op: String? = null)

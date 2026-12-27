@@ -1,0 +1,23 @@
+{
+  "run": {
+    "id": "01JG0RUN000000000000000001",
+    "automation_id": "01JG0AUTOTRIAGE0000000000",
+    "title": "Login fails",
+    "event": "Item created",
+    "status": "waiting",
+    "status_text": "Waits for you",
+    "agent_id": "01JF0AGENTTRIAGE000000000",
+    "agent_name": "Triage bot",
+    "item_id": "01JG0ITEM0001",
+    "record_id": null,
+    "chat_id": null,
+    "changes": 0,
+    "asking": null,
+    "at": "2026-12-27T10:00:00.000000+00:00"
+  },
+  "automation_name": "Triage new bugs",
+  "prompt": "Look at Login fails and set its priority.",
+  "about": "Project: Web app\nThe login page answers 500.",
+  "queued_at": "2026-12-27T10:00:00.000000+00:00",
+  "expires_at": "2026-12-28T10:00:00.000000+00:00"
+}

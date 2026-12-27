@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._automation_agent_steps import forget_items
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, utc_iso
 
@@ -98,6 +99,7 @@ class PurgeMixin(CacheHost):
                     files.extend([str(r["stored_name"]) async for r in cur])
                 for table, column in _DEPENDENT_TABLES:
                     await db.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", chunk)
+                await forget_items(db, chunk)
                 await db.execute(
                     f"UPDATE items SET parent_item_id = NULL WHERE parent_item_id IN ({marks})",
                     chunk,

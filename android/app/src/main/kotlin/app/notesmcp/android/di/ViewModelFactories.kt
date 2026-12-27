@@ -167,6 +167,7 @@ fun AccountContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory
             notes = NoteSuggester { text, limit ->
                 searchRepository.savedTitles(text, limit).map { NoteSuggestion(it.title, it.isTask) }
             },
+            runAgain = agentRuns::runAgain,
             savedState = createSavedStateHandle()
         )
     }

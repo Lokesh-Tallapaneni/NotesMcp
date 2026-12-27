@@ -1,9 +1,9 @@
-"""Automations: when an event matches, send a message through a channel.
+"""Automations: when an event matches, send a message through a channel or ask an agent.
 
 A person manages them from Settings; an agent (over MCP) may create and edit **drafts** only,
 never turn one on, change one that is on, or point one anywhere but a person's channel: an enabled
-automation sends this server's data to another site. Preview and backtest render real events and
-send nothing, so a rule can be tried on real history before it is turned on.
+automation sends this server's data to another site or starts an agent. Preview and backtest
+render real events and send nothing, so a rule can be tried on real history before it is turned on.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from notesmcp.aggregator.event_context import (
     matching_contexts,
     server_url,
 )
-from notesmcp.cache.automations import StoredAutomation, StoredChannel, StoredRun
+from notesmcp.cache.automations import AgentAction, StoredAutomation, StoredChannel, StoredRun
 from notesmcp.core.automation_events import (
     TRIGGER_NAMES,
     TRIGGERS,
@@ -44,6 +44,7 @@ from notesmcp.security.scope import (
     require_person,
     require_scope,
 )
+from notesmcp.services import automation_agent_runs as agent_runs
 from notesmcp.services import automation_channels as channels
 from notesmcp.services import rule_conditions
 from notesmcp.services.automation_templates import TemplateEngine, mask_secrets
@@ -58,7 +59,23 @@ BACKTEST_SAMPLES: Final[int] = 20
 MATCH_SECONDS: Final[float] = 5.0
 BACKTEST_SECONDS: Final[float] = 15.0
 _PAGE: Final[int] = 500
+_WEEK: Final = timedelta(days=7)
 _RECORD_FIELD_USE: Final = re.compile(r"record\.fields\.([a-z][a-z0-9_]*)")
+
+
+@dataclass(frozen=True, slots=True)
+class AgentActionView:
+    """The agent an automation asks, with its runs in short."""
+
+    agent_id: str
+    name: str
+    start: str
+    chat: str
+    per_hour: int
+    # What the agent may do without asking (its permission mode); None once it was deleted.
+    permission_mode: str | None
+    waiting: int
+    runs_this_week: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,14 +85,16 @@ class AutomationView:
     enabled: bool
     events: tuple[str, ...]
     conditions: dict[str, Any]
+    # The message to send, or the prompt for the agent.
     message: str
-    channel_id: str
-    channel_name: str
+    channel_id: str | None
+    channel_name: str | None
     per_minute: int
     created_by: str
     updated_by: str
     updated_at: str
     disabled_reason: str | None
+    agent: AgentActionView | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +108,8 @@ class Catalog:
     operators: dict[str, list[str]]
     record_types: list[dict[str, Any]]
     channels: list[dict[str, str]]
+    # The agents an automation can ask.
+    agents: list[dict[str, str]]
     presets: list[dict[str, Any]]
     filters: dict[str, str]
 
@@ -100,7 +121,9 @@ class Draft:
     events: tuple[str, ...]
     conditions: dict[str, Any]
     message: str
-    channel: StoredChannel
+    # One of the two: where the message goes, or the agent the prompt is for.
+    channel: StoredChannel | None
+    agent: AgentAction | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +135,8 @@ class Rendered:
     request: Mapping[str, Any] | None
     error: str | None
     record_id: str | None = None
+    # What an agent gets below the prompt: the item or record that started it.
+    subject: agent_runs.Subject | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +145,10 @@ class Backtest:
     changes_read: int
     capped: bool
     matched: int
+    # Every day of the range, the quiet ones too.
     per_day: dict[str, int]
+    # The most in one hour for an agent, in one minute for a message: what its limit is over.
+    busiest: int
     samples: list[Rendered]
 
 
@@ -152,8 +180,36 @@ async def _channel(agg: AggregatorService, channel_id: str) -> StoredChannel:
     return found
 
 
-async def _view(agg: AggregatorService, a: StoredAutomation) -> AutomationView:
-    channel = await agg.cache.automations.get_channel(a.channel_id)
+async def _views(agg: AggregatorService, found: Sequence[StoredAutomation]) -> list[AutomationView]:
+    if not found:
+        return []
+    cache = agg.cache
+    names = {c.id: c.name for c in await cache.automations.list_channels()}
+    agents = {a.id: a for a in await cache.agents.list_managed_agents()}
+    counts = await cache.automation_agents.count_runs_by_automation(agg.clock() - _WEEK)
+
+    def asked(a: StoredAutomation) -> AgentActionView | None:
+        if a.agent is None:
+            return None
+        row = agents.get(a.agent.agent_id)
+        waiting, ran, _ = counts.get(a.id, (0, 0, 0))
+        return AgentActionView(
+            agent_id=a.agent.agent_id,
+            name=row.name if row else a.agent.agent_name,
+            start=a.agent.start,
+            chat=a.agent.chat,
+            per_hour=a.agent.per_hour,
+            permission_mode=row.permission_mode if row else None,
+            waiting=waiting,
+            runs_this_week=ran,
+        )
+
+    return [_view(a, names.get(a.channel_id or ""), asked(a)) for a in found]
+
+
+def _view(
+    a: StoredAutomation, channel_name: str | None, agent: AgentActionView | None
+) -> AutomationView:
     return AutomationView(
         id=a.id,
         name=a.name,
@@ -162,12 +218,13 @@ async def _view(agg: AggregatorService, a: StoredAutomation) -> AutomationView:
         conditions=a.conditions,
         message=a.message,
         channel_id=a.channel_id,
-        channel_name=channel.name if channel else "",
+        channel_name=channel_name,
         per_minute=a.per_minute,
         created_by=a.created_by,
         updated_by=a.updated_by,
         updated_at=a.updated_at,
         disabled_reason=a.disabled_reason,
+        agent=agent,
     )
 
 
@@ -215,6 +272,10 @@ async def catalog(agg: AggregatorService) -> Catalog:
         operators=rules["operators"],
         record_types=rules["record_types"],
         channels=await channels.channel_names(agg),
+        agents=[
+            {"id": a.id, "name": a.name, "permission_mode": a.permission_mode}
+            for a in await agg.cache.agents.list_managed_agents()
+        ],
         presets=channels.presets(),
         filters=dict(_FILTERS),
     )
@@ -226,7 +287,8 @@ async def checked_draft(
     events: Sequence[str],
     conditions: Mapping[str, Any],
     message: str,
-    channel_id: str,
+    channel_id: str | None = None,
+    agent: Mapping[str, Any] | None = None,
 ) -> Draft:
     """The parts of an automation, each checked (a ValidationError names the field)."""
     chosen = tuple(e for e in sorted(set(events)) if e in TRIGGER_NAMES)
@@ -242,9 +304,15 @@ async def checked_draft(
     if "expression" in checked:
         eng.check_expression(checked["expression"], field="conditions.expression")
     if not message.strip():
-        raise ValidationError(field="message", reason="write the message to send")
-    channel = await _channel(agg, channel_id)
-    draft = Draft(chosen, dict(checked), message, channel)
+        what = "message to send" if agent is None else "prompt for the agent"
+        raise ValidationError(field="message", reason=f"write the {what}")
+    if agent is not None and channel_id:
+        raise ValidationError(field="agent", reason="give a channel_id or an agent, not both")
+    if agent is None and not channel_id:
+        raise ValidationError(field="channel_id", reason="give a channel_id or an agent")
+    action = await agent_runs.checked_action(agg, agent) if agent is not None else None
+    channel = await _channel(agg, channel_id) if channel_id else None
+    draft = Draft(chosen, dict(checked), message, channel, action)
     # A sample render finds what parsing cannot (an unknown filter, a bad call), once for each
     # kind of event chosen: a message for both must render when there is no item, or no record.
     for about_records in sorted({is_record_event(e) for e in chosen}):
@@ -297,6 +365,8 @@ async def matching(
     contexts = await contexts_for(
         cache, changes, records, wanted=draft.events, day=day, base=server_url(agg.settings)
     )
+    if draft.agent is not None:
+        contexts = await agent_runs.readable_by_agent(cache, draft.agent, contexts)
     kept = await matching_contexts(cache, draft.conditions, contexts, day=day)
     expression = draft.conditions.get("expression")
     if not expression or not kept:
@@ -322,16 +392,21 @@ def _by_expression(
 
 
 async def render_for(agg: AggregatorService, draft: Draft, ctx: EventContext) -> Rendered:
-    """The message and the channel's request for one event, secrets as markers."""
+    """The message and the channel's request for one event, secrets as markers; for an agent the
+    prompt and what it is told of the item or record."""
     eng = channels.engine(agg)
+    subject = agent_runs.subject_of(ctx) if draft.agent is not None else None
     try:
         message = await eng.render(draft.message, ctx.values, field="message")
+        if draft.channel is None:
+            return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, message, None, None,
+                            ctx.record_id, subject)  # fmt: skip
         request = await channels.render_request(
             agg, draft.channel, {**ctx.values, "message": message}
         )
     except ValidationError as exc:
         return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, "", None,
-                        f"{exc.field}: {exc.reason}", ctx.record_id)  # fmt: skip
+                        f"{exc.field}: {exc.reason}", ctx.record_id, subject)  # fmt: skip
     return Rendered(ctx.event, ctx.values["event"]["at"], ctx.item_id, message, request, None,
                     ctx.record_id)  # fmt: skip
 
@@ -373,6 +448,8 @@ async def _recent(agg: AggregatorService, draft: Draft, since: datetime) -> _Rec
         changes, capped = await _newest(agg.cache.list_changes, since)
     if wants_records(draft.events):
         records, more = await _newest(agg.cache.records.list_record_events, since)
+    if draft.agent is not None:
+        changes, records = await agent_runs.without_run_changes(agg.cache, changes, records)
     return _Recent(changes, records, capped or more)
 
 
@@ -394,18 +471,19 @@ async def _newest(
 
 
 async def backtest(agg: AggregatorService, draft: Draft, *, days: int) -> Backtest:
-    """How often ``draft`` would have fired over the last ``days``, with the first messages it
-    would have sent. Nothing is sent; items are rendered as they are now."""
+    """How often ``draft`` would have fired over the last ``days`` (today is one of them), with
+    the newest messages it would have sent. Nothing is sent; items are rendered as they are now."""
     if not 1 <= days <= MAX_BACKTEST_DAYS:
         raise ValidationError(field="days", reason=f"1 to {MAX_BACKTEST_DAYS}")
-    since = agg.local_day.now() - timedelta(days=days)
+    first = agg.local_day.today() - timedelta(days=days - 1)
+    since = agg.local_day.start_of(first)
     recent = await _recent(agg, draft, since)
     matched = await matching(agg, draft, recent.changes, recent.records)
-    per_day = Counter(
-        datetime.fromisoformat(str(c.values["event"]["at"])).astimezone(agg.local_day.zone)
-        .date().isoformat()
-        for c in matched
-    )  # fmt: skip
+    moments = [datetime.fromisoformat(str(c.values["event"]["at"])) for c in matched]
+    counted = Counter(agg.local_day.date_of(m).isoformat() for m in moments)
+    dates = [(first + timedelta(days=n)).isoformat() for n in range(days)]
+    per_day = {date: counted[date] for date in dates}
+    window = timedelta(minutes=1) if draft.agent is None else timedelta(hours=1)
     samples: list[Rendered] = []
     deadline = time.monotonic() + BACKTEST_SECONDS
     for ctx in reversed(matched[-BACKTEST_SAMPLES:]):
@@ -414,8 +492,19 @@ async def backtest(agg: AggregatorService, draft: Draft, *, days: int) -> Backte
         samples.append(_masked(await render_for(agg, draft, ctx)))
     samples.reverse()
     read = len(recent.changes) + len(recent.records)
-    return Backtest(days, read, recent.capped, len(matched), dict(sorted(per_day.items())),
+    return Backtest(days, read, recent.capped, len(matched), per_day, _busiest(moments, window),
                     list(reversed(samples)))  # fmt: skip
+
+
+def _busiest(moments: Sequence[datetime], window: timedelta) -> int:
+    """The most of ``moments`` that fall within one ``window``."""
+    ordered = sorted(moments)
+    most = start = 0
+    for end, moment in enumerate(ordered):
+        while moment - ordered[start] >= window:
+            start += 1
+        most = max(most, end - start + 1)
+    return most
 
 
 async def preview(agg: AggregatorService, draft: Draft) -> tuple[Rendered, bool]:
@@ -432,7 +521,7 @@ async def preview(agg: AggregatorService, draft: Draft) -> tuple[Rendered, bool]
 
 
 async def list_automations(agg: AggregatorService) -> list[AutomationView]:
-    return [await _view(agg, a) for a in await agg.cache.automations.list_automations()]
+    return await _views(agg, await agg.cache.automations.list_automations())
 
 
 async def page_automations(
@@ -447,7 +536,7 @@ async def page_automations(
 
 
 async def get_automation(agg: AggregatorService, automation_id: str) -> AutomationView:
-    return await _view(agg, await _automation(agg, automation_id))
+    return (await _views(agg, [await _automation(agg, automation_id)]))[0]
 
 
 async def save_automation(
@@ -458,16 +547,17 @@ async def save_automation(
     events: Sequence[str],
     conditions: Mapping[str, Any],
     message: str,
-    channel_id: str,
+    channel_id: str | None = None,
+    agent: Mapping[str, Any] | None = None,
     per_minute: int = 20,
     enabled: bool = False,
 ) -> AutomationView:
     """Create or replace an automation. From an agent it is a draft: one that asks for ``enabled``
     or edits an automation that is on is refused, since only a person turns one on."""
     actor = current_actor()
-    agent = actor is not None and is_agent(actor)
+    by_agent = actor is not None and is_agent(actor)
     old = await _automation(agg, automation_id) if automation_id else None
-    if agent and (enabled or (old is not None and old.enabled)):
+    if by_agent and (enabled or (old is not None and old.enabled)):
         raise ValidationError(
             field="enabled",
             reason="an agent saves drafts; a person turns automations on in Settings › Automations",  # noqa: RUF001
@@ -483,7 +573,12 @@ async def save_automation(
     if not 1 <= per_minute <= 120:
         raise ValidationError(field="per_minute", reason="1 to 120")
     draft = await checked_draft(
-        agg, events=events, conditions=conditions, message=message, channel_id=channel_id
+        agg,
+        events=events,
+        conditions=conditions,
+        message=message,
+        channel_id=channel_id,
+        agent=agent,
     )
     now = agg.clock().isoformat()
     who = _who()
@@ -494,13 +589,14 @@ async def save_automation(
         events=draft.events,
         conditions=draft.conditions,
         message=message,
-        channel_id=channel_id,
+        channel_id=draft.channel.id if draft.channel else None,
         per_minute=per_minute,
         cursor=0,
         created_by=old.created_by if old else who,
         updated_by=who,
         created_at=old.created_at if old else now,
         updated_at=now,
+        agent=draft.agent,
     )
     async with agg.cache.transaction():
         if not old and len(await agg.cache.automations.list_automations()) >= MAX_AUTOMATIONS:
@@ -510,6 +606,9 @@ async def save_automation(
         draft_only = not _may_change_live()
         if not await agg.cache.automations.save_automation(stored, only_draft=draft_only):
             raise ValidationError(field="enabled", reason=_ON_NOW)
+        if old is not None and old.agent is not None:
+            # Another agent, or none, skipped what waited.
+            await agent_runs.announce(agg, None, old.id, "skipped")
     if enabled:
         agg.automations_changed()
     return await get_automation(agg, stored.id)
@@ -525,6 +624,11 @@ async def set_enabled(
     if enabled and not seen:
         raise ValidationError(field="updated_at", reason="send the updated_at you reviewed")
     old = await _automation(agg, automation_id)
+    if enabled and old.agent is not None:
+        rows = {a.id for a in await agg.cache.agents.list_managed_agents()}
+        if old.agent.agent_id not in rows:
+            reason = agent_runs.AGENT_DELETED.format(name=old.agent.agent_name)
+            raise ValidationError(field="agent.agent_id", reason=f"{reason}: pick another agent")
     changed = await agg.cache.automations.set_automation_enabled(
         automation_id, enabled, seen=seen, by=_who(), at=agg.clock().isoformat()
     )
@@ -534,6 +638,8 @@ async def set_enabled(
         )
     if enabled:
         agg.automations_changed()
+    elif old.agent is not None:
+        await agent_runs.announce(agg, None, automation_id, "skipped")
     return await get_automation(agg, automation_id)
 
 
@@ -552,6 +658,8 @@ async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
             field="enabled",
             reason="only a person's admin key removes an automation that is on or has run",
         )
+    if old.agent is not None:
+        await agent_runs.announce(agg, None, automation_id, "skipped")
 
 
 async def list_runs(agg: AggregatorService, automation_id: str) -> list[StoredRun]:
@@ -562,16 +670,18 @@ async def list_runs(agg: AggregatorService, automation_id: str) -> list[StoredRu
 
 async def draft_of(agg: AggregatorService, automation_id: str) -> Draft:
     a = await _automation(agg, automation_id)
-    return Draft(a.events, a.conditions, a.message, await _channel(agg, a.channel_id))
+    channel = await _channel(agg, a.channel_id) if a.channel_id else None
+    return Draft(a.events, a.conditions, a.message, channel, a.agent)
 
 
 DESCRIBE_PROMPT: Final[str] = (
     "Please draft a NotesMCP automation for me. It must stay a draft: I review it and turn it "
     "on myself.\n\nWhat I want: {text}\n\nSteps: read automation_catalog for the triggers, the "
-    "fields a message can use, the conditions and my channels; pick the channel that fits (ask "
-    "me if none does); run try_automation with mode backtest over 7 days to check how often it "
-    "fires and what it says; then save it with write_automation (enabled false). Answer with its "
-    "name, what it does in one sentence, and what the backtest showed."
+    "fields a message can use, the conditions, my channels and my agents; pick the channel the "
+    "message goes to, or the agent to ask (ask me if none fits); run try_automation with mode "
+    "backtest over 7 days to check how often it fires and what it says; then save it with "
+    "write_automation (enabled false). Answer with its name, what it does in one sentence, and "
+    "what the backtest showed."
 )
 MAX_DESCRIBE_CHARS: Final[int] = 2_000
 
@@ -611,6 +721,7 @@ async def describe(
 
 
 __all__ = [
+    "AgentActionView",
     "AutomationView",
     "Backtest",
     "Catalog",

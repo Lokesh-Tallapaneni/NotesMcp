@@ -154,6 +154,7 @@ class Maintenance:
     # Webhook deliveries a week after they were sent, and failed ones beyond 100 per webhook.
     prune_webhook_attempts: Callable[[datetime], Awaitable[None]]
     prune_automation_runs: Callable[[datetime], Awaitable[None]]
+    prune_agent_runs: Callable[[datetime], Awaitable[None]]
     # Agent messages read or declined 90 days ago, and unread ones 30 days old nobody can read.
     prune_agent_messages: Callable[[datetime], Awaitable[int]]
     # The query planner's statistics, so plans keep using the right index as data grows.

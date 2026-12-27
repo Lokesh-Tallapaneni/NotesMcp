@@ -30,7 +30,9 @@ sealed interface CatalogNotice {
         /** A restored project went to the top level because its parent is archived. */
         val movedToRoot: Boolean = false,
         /** A disconnected source stays connected because its sign-in is set in the server's environment. */
-        val stillConnected: Boolean = false
+        val stillConnected: Boolean = false,
+        /** An allowed run that starts when its automation's limits let it. */
+        val queued: Boolean = false
     ) : CatalogNotice
 
     data class Failed(override val id: Long, val error: AppError) : CatalogNotice
@@ -136,7 +138,8 @@ class CatalogActionsViewModel(
                 action,
                 stillRunning = result.value == CatalogDone.STILL_RUNNING,
                 movedToRoot = result.value == CatalogDone.MOVED_TO_ROOT,
-                stillConnected = result.value == CatalogDone.STILL_CONNECTED
+                stillConnected = result.value == CatalogDone.STILL_CONNECTED,
+                queued = result.value == CatalogDone.QUEUED
             )
         is AppResult.Failure ->
             if (result.error == AppError.Offline) {

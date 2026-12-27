@@ -46,7 +46,7 @@ fun InboxTasksRoute(
 
 private fun LazyListScope.loadMore(inbox: InboxTasks, onLoadMore: suspend () -> AppResult<Unit>) {
     if (inbox.left > 0) {
-        item(key = "load-more", contentType = "load-more") { LoadMoreRow(inbox.left, onLoadMore) }
+        item(key = "load-more", contentType = "load-more") { LoadMoreRow(inbox.left, onLoad = onLoadMore) }
     }
 }
 

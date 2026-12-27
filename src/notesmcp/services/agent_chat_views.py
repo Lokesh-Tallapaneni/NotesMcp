@@ -12,6 +12,7 @@ from notesmcp.core.plain_text import first_plain_line
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.services._agent_reads import (
     DIRECT_PREFIX,
+    ChatAsking,
     member_names,
     member_names_of_chats,
     unstarted_direct_agent,
@@ -26,6 +27,7 @@ from notesmcp.services.agent_chat_access import (
     sees_agent_chats,
 )
 from notesmcp.services.agent_chats import StatusView, message_status
+from notesmcp.services.automation_run_views import RunPage, pages_of_messages
 from notesmcp.services.markdown import render_markdown_off_loop
 from notesmcp.services.pagination import item_cursor, read_item_cursor
 
@@ -90,6 +92,16 @@ class PostView:
     hop_limit: bool = False
     # The person stopped this answer part way; the body is what the agent wrote by then.
     stopped: bool = False
+    # Set when this is the prompt of an automation's run, with what the agent was told beside it.
+    run: RunPage | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChatAutomation:
+    """The automation whose runs a conversation holds."""
+
+    id: str
+    name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,17 +112,6 @@ class UnreadAnswer:
     at: str
     author: str
     preview: str
-
-
-@dataclass(frozen=True, slots=True)
-class ChatAsking:
-    """An agent in the chat waiting for the person's Allow or Deny on a tool call."""
-
-    # Answered at /agent-chats/{chat}/asks/{id}, so a phone can answer from its notification.
-    id: str
-    author: str
-    label: str
-    at: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +139,8 @@ class ChatSummary:
     asking: ChatAsking | None = None
     # The group this conversation belongs to; None for a chat with one agent or two agents.
     group_id: str | None = None
+    # The automation that started this conversation; it is listed under its runs.
+    automation: ChatAutomation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +195,7 @@ class _ChatRows:
     last: dict[str, StoredPost]
     paused_by_you: set[str]
     groups: dict[str, str]
+    automations: dict[str, tuple[str, str]]
 
     @classmethod
     async def load(cls, cache: UnifiedCache, chats: Sequence[StoredChat]) -> _ChatRows:
@@ -203,6 +207,7 @@ class _ChatRows:
                 [c.id for c in chats if c.paused_at is not None]
             ),
             groups=await cache.agents.get_chat_groups([c.id for c in chats if c.kind == "group"]),
+            automations=await cache.automation_agents.get_automations_of_chats(ids),
         )
 
 
@@ -218,6 +223,7 @@ async def _summary(
     members = [agents.member(prefix, name) for prefix, name in names.items()]
     last = rows.last.get(chat.id)
     last_author = await author(agents, last, names) if last is not None else None
+    started_by = rows.automations.get(chat.id)
     return ChatSummary(
         id=chat.id,
         kind=chat.kind,
@@ -235,6 +241,7 @@ async def _summary(
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
         asking=_asking(sup, chat.id, members),
         group_id=rows.groups.get(chat.id),
+        automation=ChatAutomation(*started_by) if started_by else None,
     )
 
 
@@ -524,7 +531,17 @@ class _PostReader:
         turns = await cache.agents.get_latest_turns(ids)
         replies = await cache.agents.get_reply_turns([p.post_id for p in posts])
         links = await _wikilinks(cache, posts)
-        return [await self._post(post, turns, replies.get(post.post_id), links) for post in posts]
+        runs = await pages_of_messages(cache, ids)
+        return [
+            await self._post(
+                post,
+                turns,
+                replies.get(post.post_id),
+                links,
+                next((runs[m.id] for m in post.messages if m.id in runs), None),
+            )
+            for post in posts
+        ]
 
     async def _post(
         self,
@@ -532,6 +549,7 @@ class _PostReader:
         turns: dict[str, StoredTurn],
         reply: ReplyTurn | None,
         links: dict[str, list[str]],
+        run: RunPage | None = None,
     ) -> PostView:
         mentions = post.mentions
         recipients = [] if post.notice else await self._recipients(post, turns)
@@ -556,6 +574,7 @@ class _PostReader:
             took_s=reply.took_s if reply is not None else None,
             hop_limit=_over_hop_limit(post.held, post.hop),
             stopped=reply is not None and reply.error == STOPPED_BY_YOU,
+            run=run,
         )
 
     async def _recipients(
@@ -715,12 +734,13 @@ async def post_steps(agg: AggregatorService, post_id: str) -> list[dict[str, str
 
 
 async def count_waiting(agg: AggregatorService, sup: Supervisor | None = None) -> int:
-    """The Agents badge: agents' messages waiting for the person's approval, and tool calls
-    waiting for their Allow or Deny."""
+    """The Agents badge: agents' messages waiting for the person's approval, tool calls waiting
+    for their Allow or Deny, and automations' runs waiting for their Run or Skip."""
     cache = agg.cache
     if not sees_agent_chats():
         return 0
-    return await cache.agents.count_held() + (sup.count_asks() if sup is not None else 0)
+    waiting = await cache.agents.count_held() + await cache.automation_agents.count_waiting_runs()
+    return waiting + (sup.count_asks() if sup is not None else 0)
 
 
 __all__ = [

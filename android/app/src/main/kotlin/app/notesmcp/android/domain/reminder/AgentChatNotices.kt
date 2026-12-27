@@ -2,6 +2,7 @@ package app.notesmcp.android.domain.reminder
 
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatAsking
 import app.notesmcp.android.domain.model.ChatList
 import java.time.Duration
 import java.time.Instant
@@ -21,6 +22,12 @@ data class ChatAlert(
     val asking: Boolean get() = askId != null
 }
 
+/** The alert for a tool call waiting in a conversation, and since when. */
+internal fun askAlert(chatId: String, title: String, asking: ChatAsking?): Pair<ChatAlert, Instant>? =
+    asking?.let { ask ->
+        ChatAlert("chat:$chatId:ask@${ask.at}", chatId, title, 0, ask.author, ask.label, askId = ask.id) to ask.at
+    }
+
 /** Chooses which agent chats to announce now. Pure: no clock, no storage. */
 object AgentChatNotices {
     /** Only what happened since about the last check counts, so a first check does not announce old chats. */
@@ -38,10 +45,7 @@ object AgentChatNotices {
         .any { chat -> chat.members.any { it.state == AgentState.WORKING || it.state == AgentState.STARTING } }
 
     /** A tool call waiting for your answer, once per ask: it is refused unanswered after 30 minutes. */
-    private fun asked(chat: Chat): Pair<ChatAlert, Instant>? = chat.asking?.let { ask ->
-        ChatAlert("chat:${chat.id}:ask@${ask.at}", chat.id, chat.title, 0, ask.author, ask.label, askId = ask.id) to
-            ask.at
-    }
+    private fun asked(chat: Chat): Pair<ChatAlert, Instant>? = askAlert(chat.id, chat.title, chat.asking)
 
     /** Messages waiting for approval, as of the chat's latest activity. */
     private fun held(chat: Chat): Pair<ChatAlert, Instant>? = chat.lastActivityAt?.let { at ->

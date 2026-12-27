@@ -73,6 +73,12 @@ sealed interface CatalogAction {
     /** Admin only: start, stop or restart an agent NotesMCP runs; [name] is for the toast. */
     data class RunAgent(val id: String, val name: String, val action: AgentMainAction) : CatalogAction
 
+    /** Admin only: let a run of an automation start; [title] is for the toast. */
+    data class StartRun(val runId: String, val title: String) : CatalogAction
+
+    /** Admin only: don't run it. */
+    data class SkipRun(val runId: String, val title: String) : CatalogAction
+
     /** Admin only: archive a chat with agents; [title] is for the toast, whose Undo restores it. */
     data class ArchiveChat(val chatId: String, val title: String) : CatalogAction
 
@@ -90,8 +96,11 @@ sealed interface CatalogAction {
         CatalogAction
 }
 
-/** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED }
+/**
+ * How a catalog action ended when it did not fail: done, (a source sync) still running on the server, or (a run)
+ * waiting for its turn.
+ */
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED, QUEUED }
 
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {

@@ -83,6 +83,8 @@ _KEPT_OR_CASCADED = {
     ("record_item_links", "item_id"),
     ("item_archived_at", "item_id"),
     ("item_numbers", "item_id"),
+    # forget_items blanks a started run and deletes one that never started.
+    ("automation_agent_runs", "item_id"),
 }
 
 

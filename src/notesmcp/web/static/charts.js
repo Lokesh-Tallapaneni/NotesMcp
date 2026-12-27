@@ -72,6 +72,50 @@
     return NM.flowChart(buckets, W, "week");
   };
 
+  /* --- a count per day as columns on one baseline (an automation's runs, or its last 7 days) -------------
+     ``rows``: [{label, tip, n, skipped}]; ``o``: height, label, axis (a scale with grid lines), values (each
+     count above its column), every (label each nth column, counted back from the last). Every column has a
+     hover and focus target that shows its ``tip``. */
+  NM.columnChart = function (rows, W, o) {
+    var H = o.height, L = o.axis ? 24 : 0, B = 20, T = 16, plot = H - B - T, slot = (W - L) / rows.length, w = Math.min(20, slot * 0.6);
+    var top = Math.max.apply(null, rows.map(function (r) { return r.n + (r.skipped || 0); }));
+    var max = o.axis ? Math.max(2, Math.ceil(top / 2) * 2) : Math.max(1, top);
+    var y = function (n) { return T + plot - plot * n / max; }, out = "";
+    (o.axis ? [0, max / 2, max] : [0]).forEach(function (n) {
+      out += '<line class="grid-line" x1="' + L + '" x2="' + W + '" y1="' + y(n) + '" y2="' + y(n) + '"/>' + (o.axis ? '<text x="0" y="' + (y(n) + 4) + '">' + n + "</text>" : "");
+    });
+    // The top of a stack is rounded; a part that sits on another starts 2 px above it.
+    function column(cls, x, from, to, round) {
+      var h = Math.max(1, y(from) - y(to) - (from ? 2 : 0)), r = round ? Math.min(4, h) : 0;
+      return '<path class="' + cls + '" d="M' + x + " " + (y(to) + h) + "V" + (y(to) + r) + "q0 " + -r + " " + r + " " + -r + "h" + (w - 2 * r) + "q" + r + " 0 " + r + " " + r + "V" + (y(to) + h) + 'z"/>';
+    }
+    rows.forEach(function (row, i) {
+      var x = L + slot * i + (slot - w) / 2, mid = x + w / 2, skipped = row.skipped || 0;
+      if (row.n) out += column("col-n", x, 0, row.n, !skipped);
+      if (skipped) out += column("col-skipped", x, row.n, row.n + skipped, true);
+      if (o.values && row.n) out += '<text text-anchor="middle" x="' + mid + '" y="' + (y(row.n) - 4) + '">' + row.n + "</text>";
+      if ((rows.length - 1 - i) % (o.every || 1) === 0) {
+        // On a narrow chart the last day's label ends with its column instead of running past the edge.
+        var edge = i === rows.length - 1 && slot < 44;
+        out += '<text text-anchor="' + (edge ? "end" : "middle") + '" x="' + (edge ? L + slot * rows.length : mid) + '" y="' + (H - 4) + '">' + NM.esc(row.label) + "</text>";
+      }
+      out += '<rect class="col-hit" tabindex="0" role="img" aria-label="' + NM.esc(row.tip) + '" x="' + (L + slot * i) + '" y="' + T + '" width="' + slot + '" height="' + plot + '" rx="4"/>';
+    });
+    return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="' + NM.esc(o.label) + '">' + out + '</svg><div class="col-tip" hidden></div>';
+  };
+  function columnTip(e) {
+    var hit = e.target.closest && e.target.closest(".col-hit");
+    document.querySelectorAll(".col-tip:not([hidden])").forEach(function (t) { t.hidden = true; });
+    if (!hit) return;
+    var host = hit.closest(".col-chart"), tip = host.querySelector(".col-tip"), a = hit.getBoundingClientRect(), b = host.getBoundingClientRect();
+    tip.textContent = hit.getAttribute("aria-label");
+    tip.hidden = false;
+    var half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(b.width - half, a.left + a.width / 2 - b.left)) + "px";
+  }
+  document.addEventListener("pointerover", columnTip);
+  document.addEventListener("focusin", columnTip);
+
   /* --- a chart drawn at the width it is shown, redrawn on resize ----------------------------------- */
   var fitted = [];
   NM.fitChart = function (host, draw) {

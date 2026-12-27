@@ -20,6 +20,8 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
+from notesmcp.services.automation_agent_runs import advance
+from notesmcp.services.automation_delivery import deliver_due
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 from tests.web.test_agent_chats_api import MASTER, Server
@@ -276,6 +278,36 @@ def test_the_recorded_agent_answers_have_only_fields_the_server_still_sends(
         me = c.get(f"{V1}/messages/peers/me", headers={**H, "Authorization": f"Bearer {token}"})
         assert me.status_code == 200, me.text[:200]
         live[fixture] = me.json()
+    gone = [field for name, answer in live.items() for field in _gone(name, answer)]
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_the_recorded_run_answers_have_only_fields_the_server_still_sends(agents: Server) -> None:
+    agent_id = agents.agent("nmcp_triage", "Triage bot", managed=True)
+    c = agents.client
+    made = c.post(
+        f"{V1}/automations",
+        json={"name": "Triage", "events": ["item.created"], "message": "See {{ item.title }}",
+              "agent": {"agent_id": agent_id}, "enabled": True},
+        headers=H,
+    )  # fmt: skip
+    assert made.status_code == 201, made.text[:200]
+    assert c.post(f"{V1}/items", json={"title": "Bug"}, headers=H).status_code == 201
+    agents.run(deliver_due(agents.agg, agents.agg.clock()))
+    automation = c.get(f"{UI}/automations/{made.json()['id']}/view", headers=H).json()
+    runs = c.get(f"{UI}/agent-runs/view", headers=H).json()
+    run_id = runs["groups"][0]["runs"][0]["id"]
+    live = {
+        "agent_runs_view": runs,
+        "automation_view": automation,
+        "agent_run_view": c.get(f"{UI}/agent-runs/{run_id}/view", headers=H).json(),
+    }
+    started = c.post(f"{V1}/agent-runs/{run_id}/start", json={}, headers=H)
+    assert started.status_code == 200, started.text[:200]
+    agents.run(advance(agents.agg, agents.wake, agents.sup))
+    chat_id = c.get(f"{UI}/agent-runs/{run_id}/view", headers=H).json()["run"]["chat_id"]
+    live["agent_run_chat"] = agents.view(chat_id)
+    assert live["agent_run_chat"]["posts"][0]["run"]["run"]["id"] == run_id
     gone = [field for name, answer in live.items() for field in _gone(name, answer)]
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 

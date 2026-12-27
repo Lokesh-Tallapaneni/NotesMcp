@@ -80,6 +80,14 @@
       limits: function () { return get("/agents/limits"); },
       setLimits: function (body) { return send("PATCH", "/agents/limits", body); }
     },
+    agentRuns: {
+      list: function (automationId) { return uiQuery("/agent-runs/view", automationId ? { automation_id: automationId } : {}); },
+      get: function (id) { return ui("/agent-runs/" + enc(id) + "/view"); },
+      start: function (id) { return post("/agent-runs/" + enc(id) + "/start", {}); },
+      again: function (id) { return post("/agent-runs/" + enc(id) + "/again", {}); },
+      skip: function (id) { return post("/agent-runs/" + enc(id) + "/skip", {}); },
+      overview: function (automationId) { return ui("/automations/" + enc(automationId) + "/view"); }
+    },
     automations: {
       catalog: function () { return get("/automations/catalog"); },
       list: function () { return allPages("/automations", {}, 50); },

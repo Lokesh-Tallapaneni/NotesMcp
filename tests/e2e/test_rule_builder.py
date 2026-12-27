@@ -226,7 +226,15 @@ def _editing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
         )
         # A preview refused after its editor was closed says nothing in the next one.
         held: list[Any] = []
-        page.route("**/automations/try", lambda route: held.append(route))
+
+        def hold(route: Any) -> None:
+            # The form also asks for its graph of the last days; only the preview is held.
+            if route.request.post_data_json["mode"] == "preview":
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/automations/try", hold)
         page.locator("[data-auto-more]").click()
         page.get_by_role("menuitem", name="Edit").click()
         dialog.get_by_role("button", name="Preview").click()

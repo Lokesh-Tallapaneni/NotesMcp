@@ -11,9 +11,17 @@ internal class CatalogRefresh(
     private val readRepository: ReadRepository,
     private val taskRepository: TaskRepository,
     private val todayRepository: TodayRepository,
-    private val countsRepository: CountsRepository
+    private val countsRepository: CountsRepository,
+    /** Corrects the notification that names how many runs wait. */
+    private val runsAnswered: () -> Unit
 ) {
     suspend fun after(action: CatalogAction) {
+        // The badge counts runs that wait; the run screens read again when their action is done.
+        if (action is CatalogAction.StartRun || action is CatalogAction.SkipRun) {
+            runsAnswered()
+            countsRepository.refresh()
+            return
+        }
         // The chat list follows the server's live chat events; nothing else depends on a chat.
         if (action.isChatOnly()) return
         // A star changes only the sidebar list, which rides on the counts.

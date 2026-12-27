@@ -12,3 +12,4 @@ JOB_NAME = "deliver_automations"
 async def deliver_automations(ctx: JobContext) -> None:
     await ctx.deliver_automations(ctx.now)
     await ctx.maintenance.prune_automation_runs(ctx.now)
+    await ctx.maintenance.prune_agent_runs(ctx.now)

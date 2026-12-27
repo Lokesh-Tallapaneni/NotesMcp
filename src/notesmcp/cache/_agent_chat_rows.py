@@ -12,6 +12,9 @@ Mentions = list[str] | Literal["all"] | None
 _CHAT_COLUMNS = (
     "id, kind, name, mode, reply_count, paused_at, created_at, last_activity_at, archived_at"
 )
+# Conversations an automation started are listed under its runs, not with the others.
+NOT_A_RUN = "NOT EXISTS (SELECT 1 FROM automation_chats ac WHERE ac.chat_id = {chat})"
+LISTED_CHAT = NOT_A_RUN.format(chat="agent_chats.id")
 _CHAT_FIELDS = frozenset({"name", "mode", "reply_count", "paused_at", "last_activity_at",
                           "archived_at"})  # fmt: skip
 _ROW_COLUMNS = (

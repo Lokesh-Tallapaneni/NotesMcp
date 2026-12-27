@@ -94,7 +94,13 @@ private fun Modifier.edgeFades(edges: ScrollEdges, color: Color, width: Float): 
 }
 
 /** One entry of a [TabStrip]: label plus an optional count. */
-data class TabItem(val key: String, val label: String, val count: Int? = null)
+data class TabItem(
+    val key: String,
+    val label: String,
+    val count: Int? = null,
+    /** What waits for you there, said aloud as this sentence; it is drawn in the waiting colour. */
+    val countNeedsYou: String? = null
+)
 
 /**
  * Tabs on one line that scroll sideways, with the selected tab kept in view; it gets a 2 dp ink underline.
@@ -148,7 +154,18 @@ fun TabStrip(
                                         color = if (selected) colors.ink else colors.ink2,
                                         maxLines = 1
                                     )
-                                    if (tab.count != null) CountText(tab.count)
+                                    if (tab.count != null) {
+                                        val needs = tab.countNeedsYou
+                                        CountText(
+                                            tab.count,
+                                            if (needs == null) {
+                                                Modifier
+                                            } else {
+                                                Modifier.semantics { contentDescription = needs }
+                                            },
+                                            if (needs == null) colors.ink3 else colors.wait
+                                        )
+                                    }
                                 }
                                 // The place the indicator sits; it is measured, never drawn.
                                 Box(

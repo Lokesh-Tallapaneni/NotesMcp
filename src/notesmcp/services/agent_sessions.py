@@ -36,6 +36,7 @@ from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.security import api_keys as ak
 from notesmcp.services._agent_reads import STATE_TEXT, require_managed_agent, waiting_texts
 from notesmcp.services.agent_chats import resume_chat
+from notesmcp.services.automation_agent_runs import AGENT_DELETED, announce
 
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
@@ -573,7 +574,8 @@ def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
 
 
 async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:
-    """Stop it, revoke its key and forget it; messages sent to it stay unread."""
+    """Stop it, revoke its key and forget it; messages sent to it stay unread, and the
+    automations that ask it turn off, saying why."""
     row = await require_managed_agent(agg.cache, agent_id)
     if sup is not None:
         await sup.stop_agent(agent_id)
@@ -586,6 +588,10 @@ async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id:
             )
         await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
         await agg.cache.agents.delete_managed_agent(agent_id)
+        if await agg.cache.automation_agents.disable_automations_of_agent(
+            agent_id, AGENT_DELETED.format(name=row.name), at=agg.clock().isoformat()
+        ):
+            await announce(agg, None, None, "skipped")
     if sup is not None:
         sup.forget_state_folder(agent_id)
     logger.info("managed_agent_deleted", extra={"agent_id": agent_id})

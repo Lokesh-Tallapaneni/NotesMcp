@@ -53,11 +53,17 @@ class DefaultCatalogEditor(
             action is CatalogAction.DeleteForever ||
             action is CatalogAction.EmptyArchive ||
             action is CatalogAction.RunAgent ||
+            action.answersAgents() ||
             action is CatalogAction.ArchiveChat ||
             action is CatalogAction.RestoreChat ||
-            action is CatalogAction.RestoreGroup ||
-            action is CatalogAction.SendHeld ||
-            action is CatalogAction.DeclineHeld
+            action is CatalogAction.RestoreGroup
+
+    /** What waits for the person on the Agents screen: held messages and runs of automations. */
+    private fun CatalogAction.answersAgents() = when (this) {
+        is CatalogAction.StartRun, is CatalogAction.SkipRun,
+        is CatalogAction.SendHeld, is CatalogAction.DeclineHeld -> true
+        else -> false
+    }
 
     private fun CatalogAction.touchesSource() =
         this is CatalogAction.SyncSource || this is CatalogAction.DisconnectSource || this == CatalogAction.SyncAll
@@ -92,6 +98,9 @@ class DefaultCatalogEditor(
         is CatalogAction.UnarchiveProject -> projects.unarchive(action.projectId).map {
             if (it.movedToRoot) CatalogDone.MOVED_TO_ROOT else CatalogDone.DONE
         }
+        is CatalogAction.StartRun -> api.agentRuns.start(action.runId).map {
+            if (it.run.status == "queued") CatalogDone.QUEUED else CatalogDone.DONE
+        }
         else -> sendPlain(action).map { CatalogDone.DONE }
     }
 
@@ -119,6 +128,8 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteForever -> api.archive.deleteForGood(action.ids)
         is CatalogAction.EmptyArchive -> api.archive.empty()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
+        is CatalogAction.StartRun -> error("a start is read by send")
+        is CatalogAction.SkipRun -> api.agentRuns.skip(action.runId)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
         is CatalogAction.RestoreGroup -> api.agents.updateGroup(

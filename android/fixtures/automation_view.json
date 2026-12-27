@@ -1,0 +1,111 @@
+{
+  "automation_id": "01JG0AUTOTRIAGE0000000000",
+  "name": "Triage new bugs",
+  "enabled": true,
+  "agent_name": "Triage bot",
+  "start": "ask",
+  "waiting": 1,
+  "ran": 12,
+  "skipped": 1,
+  "not_started": 1,
+  "usual_seconds": 125,
+  "days": [
+    {
+      "date": "2026-12-14",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-15",
+      "ran": 2,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-16",
+      "ran": 1,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-17",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-18",
+      "ran": 3,
+      "skipped": 1
+    },
+    {
+      "date": "2026-12-19",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-20",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-21",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-22",
+      "ran": 2,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-23",
+      "ran": 1,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-24",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-25",
+      "ran": 3,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-26",
+      "ran": 0,
+      "skipped": 0
+    },
+    {
+      "date": "2026-12-27",
+      "ran": 0,
+      "skipped": 0
+    }
+  ],
+  "did": [
+    {
+      "label": "Updated",
+      "count": 9
+    },
+    {
+      "label": "Commented",
+      "count": 4
+    }
+  ],
+  "changes": 13,
+  "open_run": {
+    "id": "01JG0RUN000000000000000001",
+    "automation_id": "01JG0AUTOTRIAGE0000000000",
+    "title": "Login fails",
+    "event": "Item created",
+    "status": "waiting",
+    "status_text": "Waits for you",
+    "agent_id": "01JF0AGENTTRIAGE000000000",
+    "agent_name": "Triage bot",
+    "item_id": "01JG0ITEM0001",
+    "record_id": null,
+    "chat_id": null,
+    "changes": 0,
+    "asking": null,
+    "at": "2026-12-27T10:00:00.000000+00:00"
+  }
+}

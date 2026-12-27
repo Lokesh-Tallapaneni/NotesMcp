@@ -13,6 +13,7 @@ from notesmcp.cache._agent_chat_rows import (
     _CHAT_FIELDS,
     _ROW_COLUMNS,
     _ROW_FROM,
+    LISTED_CHAT,
     SEQ_OF,
     Mentions,
     StoredChat,
@@ -100,11 +101,10 @@ class AgentChatsMixin(AgentMessagesMixin):
         limit: int,
         archived: bool,
     ) -> list[StoredChat]:
-        """The open chats (or the archived ones) by latest activity, newest first, after the
-        ``(last_activity_at, id)`` cursor ``before``."""
-        sql = [f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE TRUE"]
+        """The open (or archived) chats, latest activity first, after ``(last_activity_at, id)``."""
+        sql = [f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE {LISTED_CHAT} AND archived_at IS"]
+        sql.append("NOT NULL" if archived else "NULL")
         params: list[object] = []
-        sql.append("AND archived_at IS NOT NULL" if archived else "AND archived_at IS NULL")
         if before is not None:
             sql.append("AND (last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
             params.extend([before[0], before[0], before[1]])

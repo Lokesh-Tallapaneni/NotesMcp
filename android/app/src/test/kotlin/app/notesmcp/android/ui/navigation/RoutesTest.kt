@@ -15,6 +15,8 @@ class RoutesTest {
         DetailRoute.RecordType("p1", "Job|Board"),
         DetailRoute.RecordForm("p1", "Job", null),
         DetailRoute.RecordForm("p1", "Job", "r2"),
+        DetailRoute.AgentRun("run1"),
+        DetailRoute.Automation("auto1"),
         DetailRoute.Queue,
         DetailRoute.AgentAdmin,
         DetailRoute.MapCluster(null, "No project"),
@@ -37,6 +39,13 @@ class RoutesTest {
     fun `opening a page stacks it on top`() {
         val stack = listOf(DetailRoute.Project("p1"))
         assertEquals(stack + DetailRoute.Item("i1"), BackStack.push(stack, DetailRoute.Item("i1"), twoPane = false))
+    }
+
+    @Test
+    fun `the chat of a run that started takes the run's place, so Back leaves both`() {
+        val stack = listOf(DetailRoute.Automation("a"), DetailRoute.AgentRun("r"))
+        val chat = DetailRoute.AgentChat("c")
+        assertEquals(listOf(DetailRoute.Automation("a"), chat), BackStack.push(stack, chat, twoPane = false))
     }
 
     @Test

@@ -3,7 +3,9 @@ package app.notesmcp.android.ui.feature.lists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
@@ -14,8 +16,11 @@ import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
+import app.notesmcp.android.domain.model.RunPage
+import app.notesmcp.android.domain.model.RunStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,13 +47,73 @@ class AgentChatBodyTest {
         val view = ChatView(chat, listOf(answer), emptyList(), emptyList(), emptyList(), null)
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false, onCatalog = {}), {})
+                AgentChatScreen(AgentChatState(view = view), {
+                }, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
             }
         }
         rule.waitForIdle()
         rule.onNodeWithText("Done").assertIsDisplayed()
         rule.onNodeWithText("first step", substring = true).assertIsDisplayed()
         rule.onNodeWithText("**Done**", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theAnswerToARunDoesNotRepeatThePromptAboveIt() {
+        val run = AgentRun(
+            "r1", "au1", "Login fails", RunStatus.DONE, "Done", "Planner", null, null, chat.id, 0, null, at
+        )
+        val prompt = ChatPost(
+            "p1", chat.id, "You", "local", true, "Look at Login fails", at, replyTo = null, mentions = emptyList(),
+            mentionsAll = false, held = null, editedBy = null, notice = false, recipients = emptyList(), steps = 0,
+            run = RunPage(run, "Triage", "Look at Login fails", "", at, null)
+        )
+        val answer = prompt.copy(
+            id = "p2",
+            author = "Planner",
+            authorPrefix = planner.prefix,
+            mine = false,
+            body = "Set to high.",
+            replyTo = "p1",
+            run = null
+        )
+        val view = ChatView(chat, listOf(prompt, answer), emptyList(), emptyList(), emptyList(), null)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AgentChatScreen(AgentChatState(view = view), {
+                }, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Set to high.").assertIsDisplayed()
+        rule.onNodeWithText("Look at Login fails").assertIsDisplayed()
+        rule.onNodeWithText("You: Look at", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRunThatFailedRunsAgainInsteadOfBeingSentAgain() {
+        val run = AgentRun(
+            "r1", "au1", "Login fails", RunStatus.FAILED, "Stopped by you", "Planner", null, null, chat.id, 0, null, at
+        )
+        val prompt = ChatPost(
+            "p1", chat.id, "You", "local", true, "Look at it", at, replyTo = null, mentions = emptyList(),
+            mentionsAll = false, held = null, editedBy = null, notice = false,
+            recipients = listOf(Recipient("p1", planner.prefix, "Planner", MessageStatus.ANSWERED, null)), steps = 0,
+            run = RunPage(run, "Triage", "Look at it", "", at, null)
+        )
+        val events = mutableListOf<ChatEvent>()
+        val view = ChatView(chat, listOf(prompt), emptyList(), emptyList(), emptyList(), null)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AgentChatScreen(AgentChatState(view = view), {
+                    events += it
+                }, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
+            }
+        }
+        // Stopped part way: its message was answered, the run was not finished.
+        rule.onNodeWithText("Stopped by you").assertIsDisplayed()
+        rule.onNodeWithText("Send again").assertDoesNotExist()
+        rule.onNodeWithText("Run again").performClick()
+        assertEquals(ChatEvent.RunAgain(prompt, "r1"), events.last())
     }
 
     @Test
@@ -64,7 +129,8 @@ class AgentChatBodyTest {
         val view = ChatView(group, emptyList(), emptyList(), emptyList(), emptyList(), null)
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false, onCatalog = {}), {})
+                AgentChatScreen(AgentChatState(view = view), {
+                }, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
             }
         }
         rule.waitForIdle()
@@ -81,7 +147,8 @@ class AgentChatBodyTest {
                     AgentChatState(view = heldBetweenAgents(hopLimit = true)),
                     {},
                     AgentActions(allowed = true, onCatalog = {}),
-                    {}
+                    {},
+                    noRunLinks
                 )
             }
         }
@@ -97,7 +164,8 @@ class AgentChatBodyTest {
                     AgentChatState(view = heldBetweenAgents(hopLimit = false)),
                     {},
                     AgentActions(allowed = true, onCatalog = {}),
-                    {}
+                    {},
+                    noRunLinks
                 )
             }
         }

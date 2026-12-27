@@ -14,6 +14,9 @@ rendered, a secret since removed) never counts against its channel, which other 
 a condition that fails turns its automation off with the reason, and a run that cannot be built is
 recorded as failed and not retried. While a channel is off nothing is queued for it, so turning it
 back on never sends a backlog.
+
+An automation that asks an agent queues agent runs instead, which start apart from this job
+(``automation_agent_runs``).
 """
 
 from __future__ import annotations
@@ -22,19 +25,26 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.aggregator.event_context import read_logs
+from notesmcp.aggregator.event_context import EventContext, read_logs
 from notesmcp.aggregator.outbound_webhooks import RETRY_AFTER, SendResult, send_request
-from notesmcp.cache.automations import NewRun, StoredAutomation, StoredChannel, StoredRun
+from notesmcp.cache.automations import (
+    AgentAction,
+    NewRun,
+    StoredAutomation,
+    StoredChannel,
+    StoredRun,
+)
 from notesmcp.core.automation_events import trigger_label
 from notesmcp.core.change_log import wants_records
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
+from notesmcp.services import automation_agent_runs as agent_runs
 from notesmcp.services import automation_channels as channels
 from notesmcp.services.automations import Draft, matching, render_for
 
@@ -94,8 +104,88 @@ async def _fold(
     return [run], None
 
 
+async def _matching_or_off(
+    agg: AggregatorService, automation: StoredAutomation, draft: Draft,
+    changes: Sequence[Mapping[str, Any]], records: Sequence[Mapping[str, Any]], now: datetime,
+) -> list[EventContext] | None:  # fmt: skip
+    """The matching events; None after turning off an automation that cannot be checked."""
+    try:
+        return await matching(agg, draft, changes, records)
+    except ValidationError as exc:
+        reason = f"The condition could not be checked: {exc.reason}"
+        await agg.cache.automations.mark_automation_failed(
+            automation.id, reason, at=now.isoformat(), revision=automation.updated_at
+        )
+        logger.warning("automation_condition_failed",
+                       extra={"automation_id": automation.id, "error": exc.reason})  # fmt: skip
+        return None
+
+
+async def _queue_agent_runs(
+    agg: AggregatorService, automation: StoredAutomation, action: AgentAction, now: datetime
+) -> int:
+    """Queue a run per matching event for the automation's agent, moving the cursors in the same
+    block. With many runs not started it reads nothing: the log keeps what follows."""
+    cache = agg.cache
+    if await cache.automation_agents.count_unstarted(automation.id) >= agent_runs.MAX_UNSTARTED:
+        return 0
+    agent = await cache.agents.get_managed_agent(action.agent_id)
+    if agent is None:
+        await cache.automations.mark_automation_failed(
+            automation.id, agent_runs.AGENT_DELETED.format(name=action.agent_name),
+            at=now.isoformat(), revision=automation.updated_at,
+        )  # fmt: skip
+        return 0
+    from_records = automation.record_cursor if wants_records(automation.events) else None
+    erase_mark = await cache.records.get_erase_mark()
+    changes, records = await read_logs(
+        cache, automation.cursor, from_records, limit=CHANGES_PER_READ
+    )
+    if not changes and not records:
+        return 0
+    draft = Draft(automation.events, automation.conditions, automation.message, None, action)
+    kept, kept_records = await agent_runs.without_run_changes(cache, changes, records)
+    matched = await _matching_or_off(agg, automation, draft, kept, kept_records, now)
+    if matched is None:
+        return 0
+    runs = []
+    for ctx in matched:
+        rendered = await render_for(agg, draft, ctx)
+        runs.append(
+            agent_runs.new_run(automation, action, agent, ctx, rendered.message, rendered.error)
+        )
+    async with cache.transaction():
+        moved = await cache.automations.add_automation_runs(
+            automation.id, None,
+            read_from=automation.cursor,
+            read_to=int(changes[-1]["id"]) if changes else automation.cursor,
+            runs=[], at=now, revision=automation.updated_at,
+            records=(automation.record_cursor, int(records[-1]["id"])) if records else None,
+            erase_mark=erase_mark,
+        )  # fmt: skip
+        if not moved:
+            return 0
+        # An item deleted for good while its prompt was written leaves nothing behind.
+        kept_items = {str(r["id"]) for r in await cache.get_item_rows_by_ids(
+            sorted({r.item_id for r in runs if r.item_id}))}  # fmt: skip
+        runs = [
+            r
+            for r in runs
+            if r.item_id is None or r.event == "item.deleted" or r.item_id in kept_items
+        ]
+        await cache.automation_agents.add_agent_runs(runs, at=now)
+        for run in runs:
+            tell = {"automation": automation.name, "title": run.title}
+            await agent_runs.announce(
+                agg, run.id, automation.id, run.status, **(tell if run.status == "waiting" else {})
+            )
+    return len(runs)
+
+
 async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: datetime) -> int:
     """Queue the runs ``automation`` matched after its cursors; returns how many."""
+    if automation.agent is not None:
+        return await _queue_agent_runs(agg, automation, automation.agent, now)
     store = agg.cache.automations
     from_records = automation.record_cursor if wants_records(automation.events) else None
     erase_mark = await agg.cache.records.get_erase_mark()
@@ -104,7 +194,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     )
     if not changes and not records:
         return 0
-    channel = await store.get_channel(automation.channel_id)
+    channel = await store.get_channel(automation.channel_id or "")
     if channel is None:
         return 0
     read_to = int(changes[-1]["id"]) if changes else automation.cursor
@@ -117,14 +207,8 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
                                         records=records_read, erase_mark=erase_mark)  # fmt: skip
         return 0
     draft = Draft(automation.events, automation.conditions, automation.message, channel)
-    try:
-        matched = await matching(agg, draft, changes, records)
-    except ValidationError as exc:
-        reason = f"The condition could not be checked: {exc.reason}"
-        await store.mark_automation_failed(automation.id, reason, at=now.isoformat(),
-                                           revision=automation.updated_at)  # fmt: skip
-        logger.warning("automation_condition_failed",
-                       extra={"automation_id": automation.id, "error": exc.reason})  # fmt: skip
+    matched = await _matching_or_off(agg, automation, draft, changes, records, now)
+    if matched is None:
         return 0
     room = max(
         0, automation.per_minute - await store.count_runs_since(automation.id, now - _MINUTE)

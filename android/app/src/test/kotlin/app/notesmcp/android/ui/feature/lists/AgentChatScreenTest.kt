@@ -6,6 +6,7 @@ import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.data.repository.AgentChatStore
 import app.notesmcp.android.data.repository.Cached
 import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
@@ -17,6 +18,8 @@ import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
+import app.notesmcp.android.domain.model.RunPage
+import app.notesmcp.android.domain.model.RunStatus
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
@@ -506,6 +509,25 @@ class AgentChatScreenTest {
         open(view(listOf(stopped)))
         model.onEvent(ChatEvent.SendAgain(stopped))
         assertEquals(listOf("post @Planner plan it  [nmcp_w]"), store.calls.filter { it.startsWith("post") })
+    }
+
+    @Test
+    fun `run again makes a new run and opens it, and never posts the prompt`() {
+        val run = AgentRun("r1", "au1", "Bug", RunStatus.FAILED, "Failed", "Planner", null, null, chat.id, 0, null, at)
+        val told = post("m9", "Look at Bug", status = MessageStatus.FAILED)
+            .copy(run = RunPage(run, "Triage", "Look at Bug", "", at, null))
+        open(view(listOf(told)))
+        val asked = mutableListOf<String>()
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, runAgain = {
+            asked += it
+            AppResult.Success(run.copy(id = "r2", status = RunStatus.QUEUED, chatId = null))
+        })
+        model.onEvent(ChatEvent.RunAgain(told, "r1"))
+        assertEquals(listOf("r1"), asked)
+        assertEquals("r2", model.state.value.newRun?.id)
+        assertTrue(store.calls.none { it.startsWith("post") })
+        model.onEvent(ChatEvent.RunOpened)
+        assertNull(model.state.value.newRun)
     }
 
     @Test

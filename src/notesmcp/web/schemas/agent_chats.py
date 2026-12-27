@@ -35,6 +35,53 @@ class AgentChatRecipientResponse(WireModel):
     reason: str | None
 
 
+class AgentChatAskingResponse(WireModel):
+    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
+    # do, and since when.
+    id: str
+    author: str
+    label: str
+    at: str
+
+
+class AutomationAgentRunResponse(WireModel):
+    id: str
+    automation_id: str
+    # The item or record that started it.
+    title: str
+    event: str
+    # waiting (for your Run or Skip), queued, working, done, skipped or failed.
+    status: str
+    # The same in words, with the reason: "Done, 3 changes", "Skipped by you".
+    status_text: str
+    agent_id: str
+    agent_name: str
+    item_id: str | None
+    record_id: str | None
+    # The conversation it runs in; null before it starts.
+    chat_id: str | None
+    changes: int
+    # The step its agent waits for your Allow or Deny on; null when none.
+    asking: AgentChatAskingResponse | None
+    at: str
+
+
+class AutomationAgentRunPageResponse(WireModel):
+    run: AutomationAgentRunResponse
+    automation_name: str
+    # What the agent is told, and what it is given beside it as information only.
+    prompt: str
+    about: str
+    queued_at: str
+    # When a run that still waits for you is skipped; null otherwise.
+    expires_at: str | None
+
+
+class AgentChatAutomationResponse(WireModel):
+    id: str
+    name: str
+
+
 class AgentChatPostResponse(WireModel):
     id: str
     chat_id: str
@@ -63,15 +110,8 @@ class AgentChatPostResponse(WireModel):
     took_s: int | None = None
     # Held because agents kept answering each other, not by the chat's mode.
     hop_limit: bool = False
-
-
-class AgentChatAskingResponse(WireModel):
-    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
-    # do, and since when.
-    id: str
-    author: str
-    label: str
-    at: str
+    # Set when this is the prompt of an automation's run.
+    run: AutomationAgentRunPageResponse | None = None
 
 
 class AgentUnreadAnswerResponse(WireModel):
@@ -107,6 +147,8 @@ class AgentChatResponse(WireModel):
     asking: AgentChatAskingResponse | None = None
     # The group this conversation belongs to; None for a chat with one agent or two agents.
     group_id: str | None = None
+    # The automation whose runs this conversation holds; null for the others.
+    automation: AgentChatAutomationResponse | None = None
 
 
 class AgentChatsResponse(PageFields):

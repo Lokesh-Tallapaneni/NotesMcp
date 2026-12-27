@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import app.notesmcp.android.di.AccountFiles
 import app.notesmcp.android.domain.reminder.Reminder
+import app.notesmcp.android.domain.reminder.RunNotice
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,6 +49,21 @@ class AccountNoticesTest {
         assertEquals(listOf("a/reminders", "ab/reminders"), shown(2))
         clearNotices(context, "a")
         assertEquals(listOf("ab/reminders"), shown(1))
+    }
+
+    @Test
+    fun runs_already_told_of_only_correct_a_notice_that_is_showing() {
+        val notifier = AgentRunNotifier(context)
+        val two = RunNotice("r1", "Triage", "Bug", 2, listOf("run:r1", "run:r2"), fresh = true)
+        notifier.show(NoticeFrom("a"), two, aloud = false)
+        Thread.sleep(WAIT_MS * 4)
+        assertEquals(emptyList<String>(), tags())
+        notifier.show(NoticeFrom("a"), two, aloud = true)
+        assertEquals(listOf("a/runs"), shown(1))
+        notifier.show(NoticeFrom("a"), two.copy(waiting = 1), aloud = false)
+        val said = { manager.activeNotifications.single().notification.extras.getString("android.title") }
+        repeat(WAITS) { if (said() != "Triage waits for you") Thread.sleep(WAIT_MS) }
+        assertEquals("Triage waits for you", said())
     }
 
     @Test

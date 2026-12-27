@@ -239,6 +239,12 @@ private fun Shell(
         go(PageMove(listOf(DetailRoute.AgentChat(chat.id)), Destination.AGENTS, opened = ""))
         container.phone.openChat.value = null
     }
+    val runToOpen by container.phone.openRun.collectAsStateWithLifecycle()
+    LaunchedEffect(runToOpen) {
+        val run = runToOpen?.takeIf { it.isFor(container.id) } ?: return@LaunchedEffect
+        go(PageMove(listOf(DetailRoute.AgentRun(run.id)), Destination.AGENTS, opened = ""))
+        container.phone.openRun.value = null
+    }
     val stack = BackStack.decode(stackText)
     val pages: PageStores = viewModel(key = "pages", factory = viewModelFactory { initializer { PageStores() } })
     var twoPaneShown by remember { mutableStateOf(false) }

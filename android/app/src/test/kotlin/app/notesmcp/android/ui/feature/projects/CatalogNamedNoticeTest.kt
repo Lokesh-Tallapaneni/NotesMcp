@@ -110,4 +110,11 @@ class CatalogNamedNoticeTest {
         val answer = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
         assertEquals(R.string.notice_answer_stopped to listOf("Planner"), named(answer))
     }
+
+    @Test
+    fun `a run that waits for its turn does not say it started`() {
+        val done = CatalogNotice.Done(1, CatalogAction.StartRun("r1", "Login fails"))
+        assertEquals(R.string.notice_agent_started to listOf("Login fails"), done.namedDone())
+        assertEquals(R.string.notice_run_queued to listOf("Login fails"), done.copy(queued = true).namedDone())
+    }
 }

@@ -16,6 +16,7 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.reminder.AgentChatNotifier
 import app.notesmcp.android.data.reminder.AgentChatScheduler
+import app.notesmcp.android.data.reminder.AgentRunNotifier
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.createHttpClient
@@ -59,6 +60,7 @@ class AppContainer(context: Context) {
     val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
     val reminderScheduler: ReminderScheduler = ReminderScheduler(context)
     val agentChatNotifier: AgentChatNotifier = AgentChatNotifier(context)
+    val agentRunNotifier: AgentRunNotifier = AgentRunNotifier(context)
     val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
 
     /** Text shared into the app, or a draft moved between accounts, waiting for the quick-add sheet to take it. */
@@ -69,6 +71,9 @@ class AppContainer(context: Context) {
 
     /** A chat with agents its notification asked to open; the shell opens it (after unlock) and clears it. */
     val openChat = MutableStateFlow<ToOpen?>(null)
+
+    /** A run of an automation its notification asked to open; the shell opens it (after unlock) and clears it. */
+    val openRun = MutableStateFlow<ToOpen?>(null)
 
     /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
     val openScreen = MutableStateFlow<String?>(null)

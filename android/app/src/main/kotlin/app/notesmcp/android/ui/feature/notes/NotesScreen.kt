@@ -81,7 +81,7 @@ fun NotesRoute(
         )
         if (page.left > 0) {
             item(key = "load-more", contentType = "load-more") {
-                LoadMoreRow(page.left, onLoadMore)
+                LoadMoreRow(page.left, onLoad = onLoadMore)
             }
         }
     }

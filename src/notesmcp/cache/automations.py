@@ -12,7 +12,13 @@ import json
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.cache._automation_agent_steps import (
+    TURNED_OFF,
+    save_agent_action,
+    skip_unstarted,
+)
 from notesmcp.cache._automation_rows import (
+    AgentAction,
     NewRun,
     StoredAutomation,
     StoredChannel,
@@ -35,8 +41,10 @@ DISABLE_AFTER_FAILURES: Final[int] = 10
 _SENT_KEPT: Final = timedelta(days=7)
 _FAILED_KEPT: Final[int] = 100
 _SELECT: Final[str] = (
-    "SELECT a.*, r.cursor AS record_cursor FROM automations a "
-    "JOIN automation_record_cursors r ON r.automation_id = a.id"
+    "SELECT a.*, r.cursor AS record_cursor, "
+    "g.agent_id, g.agent_name, g.start_mode, g.chat_mode, g.per_hour FROM automations a "
+    "JOIN automation_record_cursors r ON r.automation_id = a.id "
+    "LEFT JOIN automation_agents g ON g.automation_id = a.id"
 )
 
 
@@ -119,8 +127,8 @@ class AutomationStore(CacheRepository):
 
     async def has_enabled_automation(self) -> bool:
         async with self._db.query(
-            "SELECT 1 FROM automations a JOIN automation_channels c ON c.id = a.channel_id "
-            "WHERE a.enabled = 1 AND c.enabled = 1 LIMIT 1"
+            "SELECT 1 FROM automations a LEFT JOIN automation_channels c ON c.id = a.channel_id "
+            "WHERE a.enabled = 1 AND (a.channel_id IS NULL OR c.enabled = 1) LIMIT 1"
         ) as cur:
             return await cur.fetchone() is not None
 
@@ -155,6 +163,8 @@ class AutomationStore(CacheRepository):
              automation.created_by, automation.updated_by, automation.created_at,
              automation.updated_at, int(automation.enabled), int(only_draft)),
         )  # fmt: skip
+        if saved:
+            await save_agent_action(self._db, automation, before)
         turned_on = automation.enabled and not (before and before.enabled)
         first_records = wants_records(automation.events) and not (
             before and wants_records(before.events)
@@ -192,6 +202,8 @@ class AutomationStore(CacheRepository):
         )  # fmt: skip
         if changed and enabled and before is not None and not before.enabled:
             await self._start_records(automation_id)
+        if changed and not enabled:
+            await skip_unstarted(self._db, automation_id, TURNED_OFF, at=at)
         return changed > 0
 
     @writes
@@ -200,11 +212,13 @@ class AutomationStore(CacheRepository):
     ) -> None:
         """Turn an automation off because it cannot run, saying why (Settings shows it); only the
         ``revision`` that failed, never an edit made since."""
-        await self._db.execute(
+        failed = await self._db.execute(
             "UPDATE automations SET enabled = 0, disabled_reason = ?, updated_at = ? "
             "WHERE id = ? AND enabled = 1 AND updated_at = ?",
             (reason[:500], at, automation_id, revision),
         )
+        if failed:
+            await skip_unstarted(self._db, automation_id, TURNED_OFF, at=at)
 
     @writes
     async def delete_automation(self, automation_id: str, *, only_draft: bool = False) -> bool:
@@ -222,7 +236,7 @@ class AutomationStore(CacheRepository):
     async def add_automation_runs(
         self,
         automation_id: str,
-        channel_id: str,
+        channel_id: str | None,
         *,
         read_from: int,
         read_to: int,
@@ -416,6 +430,7 @@ class AutomationStore(CacheRepository):
 
 __all__ = [
     "DISABLE_AFTER_FAILURES",
+    "AgentAction",
     "AutomationStore",
     "NewRun",
     "StoredAutomation",

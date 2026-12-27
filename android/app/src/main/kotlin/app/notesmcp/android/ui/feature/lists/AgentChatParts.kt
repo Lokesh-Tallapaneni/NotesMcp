@@ -187,6 +187,8 @@ internal fun NameChip(name: String, colour: Int?, modifier: Modifier = Modifier)
 @Composable
 private fun Quote(id: String, actions: PostActions) {
     val quoted = actions.quoteOf(id)
+    // The prompt of a run stands above its answer, and nobody typed it.
+    if (quoted?.run != null) return
     val said = remember(quoted) { quoted?.let { "${it.author}: ${preview(it.body)}" } }
     val text = said ?: stringResource(R.string.agents_chat_reply_earlier)
     AppText(
@@ -231,7 +233,7 @@ private fun ApprovalCard(post: ChatPost, busy: Boolean, actions: PostActions) {
 
 /** The mark and words under your message; with several agents, tap to see each one's. */
 @Composable
-private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
+internal fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
     val status = post.status ?: return
     var open by rememberSaveable(post.id) { mutableStateOf(false) }
     val several = post.recipients.size > 1 && post.queuedOnPhone == null
@@ -248,7 +250,7 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
                 color = if (status == MessageStatus.FAILED) AppTheme.colors.signal else AppTheme.colors.ink3,
                 style = AppTheme.type.caption
             )
-            if (status.canSendAgain() && post.queuedOnPhone == null) {
+            if (status.canSendAgain() && post.queuedOnPhone == null && post.run == null) {
                 AppButton(
                     stringResource(R.string.agents_chat_send_again),
                     { onEvent(ChatEvent.SendAgain(post)) },

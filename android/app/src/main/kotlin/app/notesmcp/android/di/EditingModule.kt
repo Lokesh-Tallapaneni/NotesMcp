@@ -17,6 +17,13 @@ import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.SessionRepository
 
+/** What a write reaches outside this module, looked up when it happens. */
+class EditingCalls(
+    /** A run was started or skipped, so the notification that counts the waiting ones is corrected. */
+    val runsAnswered: () -> Unit,
+    val outbox: () -> OutboxRepository
+)
+
 /** Every write the screens make, and the lists each kind of write reads again afterwards. */
 class EditingModule(
     client: ApiClient,
@@ -25,7 +32,7 @@ class EditingModule(
     connectivity: ConnectivityMonitor,
     reads: ReadRepository,
     sync: SyncModule,
-    outbox: () -> OutboxRepository
+    calls: EditingCalls
 ) {
     internal val refresh = WriteRefresh(sync.scheduler, sync.counts)
 
@@ -38,7 +45,7 @@ class EditingModule(
         canWrite = canWrite,
         isOnline = isOnline,
         afterWrite = { _, _ -> refresh.afterWrite() },
-        queue = { id, action -> outbox().queueChange(id, action) }
+        queue = { id, action -> calls.outbox().queueChange(id, action) }
     )
 
     val reviewer: ChangeReviewer = DefaultChangeReviewer(
@@ -53,7 +60,9 @@ class EditingModule(
         projects = ProjectsApi(client),
         canWrite = canWrite,
         isOnline = isOnline,
-        afterWrite = { action -> CatalogRefresh(reads, sync.tasks, sync.today, sync.counts).after(action) },
+        afterWrite = { action ->
+            CatalogRefresh(reads, sync.tasks, sync.today, sync.counts, calls.runsAnswered).after(action)
+        },
         canAdmin = { session.account.value?.canAdmin == true }
     )
 

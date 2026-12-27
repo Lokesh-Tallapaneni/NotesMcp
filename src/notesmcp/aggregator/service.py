@@ -84,6 +84,8 @@ class AggregatorService:
         self._clock = clock
         self._local_day = LocalDay(zone=load_zone(settings.timezone), clock=clock)
         self._locks = LockRegistry(sources)
+        # One pass over the automations' agent runs at a time: each reads its limits, then starts.
+        self.agent_runs_pass = asyncio.Lock()
         self._background_sync: BackgroundSync | None = None
         # Whether a write should wake webhook delivery: refreshed by each delivery run and set by
         # webhook_enabled. Stale False only waits for the minute's run; nothing is lost.
@@ -269,6 +271,7 @@ class AggregatorService:
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
                 prune_automation_runs=cache.automations.prune_automation_runs,
+                prune_agent_runs=cache.automation_agents.prune_agent_runs,
                 prune_agent_messages=prune_agent_messages,
                 refresh_planner_stats=cache.optimize_planner_stats,
             ),

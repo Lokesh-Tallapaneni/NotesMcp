@@ -77,6 +77,7 @@ class DeepLinkTest {
     @Test
     fun aChatLinkOpensThatChat() {
         assertEquals(DeepLink.Chat("direct:0W2UFm9F"), DeepLink.parse(DeepLink.chatUri("direct:0W2UFm9F")))
+        assertEquals(DeepLink.Run("01JG0RUN"), DeepLink.parse(DeepLink.runUri("01JG0RUN")))
         assertEquals(null, DeepLink.parse("notesmcp://chat/a b"))
         assertEquals(null, DeepLink.parse("notesmcp://chat/x?y=1"))
     }

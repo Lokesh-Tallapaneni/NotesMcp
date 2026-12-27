@@ -22,9 +22,14 @@ import kotlinx.coroutines.launch
 
 /** The last row of a list the server pages: "Load more (240 left)". Disabled while a load is running. */
 @Composable
-fun LoadMoreRow(left: Int, loading: Boolean, onLoad: () -> Unit) {
+fun LoadMoreRow(
+    left: Int,
+    loading: Boolean,
+    label: String = pluralStringResource(R.plurals.load_more, left, left),
+    onLoad: () -> Unit
+) {
     AppButton(
-        pluralStringResource(R.plurals.load_more, left, left),
+        label,
         onLoad,
         modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
         enabled = !loading,
@@ -38,7 +43,11 @@ fun LoadMoreRow(left: Int, loading: Boolean, onLoad: () -> Unit) {
  * the button, which then tries again, so a tap never seems to do nothing.
  */
 @Composable
-fun LoadMoreRow(left: Int, onLoad: suspend () -> AppResult<Unit>) {
+fun LoadMoreRow(
+    left: Int,
+    label: String = pluralStringResource(R.plurals.load_more, left, left),
+    onLoad: suspend () -> AppResult<Unit>
+) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<AppError?>(null) }
@@ -51,7 +60,7 @@ fun LoadMoreRow(left: Int, onLoad: suspend () -> AppResult<Unit>) {
                 color = AppTheme.colors.signal
             )
         }
-        LoadMoreRow(left, loading) {
+        LoadMoreRow(left, loading, label) {
             scope.launch {
                 loading = true
                 try {

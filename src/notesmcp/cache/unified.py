@@ -1,8 +1,4 @@
-"""Async SQLite-backed unified cache for the multi-source aggregator.
-
-One `items` table with `source` + `external_id` natural key. Replaces the
-old per-backend caches.
-"""
+"""The unified cache: one database with every source's items, by ``source`` + ``external_id``."""
 
 from __future__ import annotations
 
@@ -47,6 +43,7 @@ from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.cache.agents import AgentStore
+from notesmcp.cache.automation_agents import AutomationAgentStore
 from notesmcp.cache.automations import AutomationStore
 from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
@@ -140,6 +137,7 @@ class UnifiedCache(
         # Server-wide stores, shared by a fenced copy (whose own _fence keeps its other reads in).
         self.agents = AgentStore(database=database)
         self.automations = AutomationStore(database=database)
+        self.automation_agents = AutomationAgentStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
 
     @property

@@ -34,6 +34,7 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.GroupsView
 import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.domain.model.RunsView
 import app.notesmcp.android.domain.model.UsageReadings
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
@@ -72,13 +73,15 @@ class AgentChatsInput(
     val newAgent: NewAgentInput? = null
 )
 
-/** The agents' and groups' cards, their live use, and where a card leads. */
+/** The agents' and groups' cards, the runs of automations, their live use, and where each leads. */
 class DirectoryInput(
     val agents: ResourceViewModel<AgentsView>,
     val groups: ResourceViewModel<GroupsView>,
+    val runs: ResourceViewModel<RunsView>,
     val usage: Flow<UsageReadings>,
     val onOpenAgent: (String) -> Unit,
-    val onOpenGroup: (String) -> Unit
+    val onOpenGroup: (String) -> Unit,
+    val runActions: RunListActions
 )
 
 /** The chats with agents, then which keys have connected, what each may do, and the rules that hold changes. */
@@ -94,6 +97,7 @@ fun AgentsRoute(
     val chatState by chats.chats.state.collectAsStateWithLifecycle()
     val agentsState by chats.directory.agents.state.collectAsStateWithLifecycle()
     val groupsState by chats.directory.groups.state.collectAsStateWithLifecycle()
+    val runsState by chats.directory.runs.state.collectAsStateWithLifecycle()
     val readings by chats.directory.usage.collectAsStateWithLifecycle(initialValue = null)
     var tab by rememberSaveable { mutableStateOf(DirectoryTab.AGENTS) }
     var showOlder by rememberSaveable { mutableStateOf(false) }
@@ -107,12 +111,14 @@ fun AgentsRoute(
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     WhileVisible(chats.directory.agents) { chats.directory.agents.keepFresh() }
     WhileVisible(chats.directory.groups) { chats.directory.groups.keepFresh() }
+    WhileVisible(chats.directory.runs) { chats.directory.runs.keepFresh() }
     LaunchedEffect(chats.changes) {
         // Several changes in a burst read the lists once.
         chats.changes.conflate().collect {
             chats.chats.refreshNow()
             chats.directory.agents.refreshNow()
             chats.directory.groups.refreshNow()
+            chats.directory.runs.refreshNow()
             delay(LIVE_SETTLE_MS)
         }
     }
@@ -144,6 +150,7 @@ fun AgentsRoute(
                     tab = tab,
                     agents = agentsState,
                     groups = groupsState,
+                    runs = runsState,
                     readings = readings,
                     actions = DirectoryActions(
                         onTab = { tab = it },
@@ -153,9 +160,11 @@ fun AgentsRoute(
                         onRestoreGroup = {
                             catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreGroup(it.id, it.name)))
                         },
+                        runs = chats.directory.runActions,
                         onRetry = {
                             chats.directory.agents.refreshNow()
                             chats.directory.groups.refreshNow()
+                            chats.directory.runs.refreshNow()
                         }
                     )
                 )
@@ -202,7 +211,7 @@ fun AgentsRoute(
 }
 
 /** What the search box looks in on this tab, by the server's name. */
-private val DirectoryTab.within: String get() = if (this == DirectoryTab.GROUPS) "groups" else "agents"
+private val DirectoryTab.within: String get() = name.lowercase()
 
 /** Sends [held] at once; a single one is named in the toast the way the chat names it. */
 internal fun sendHeld(held: List<HeldMessage>): CatalogAction.SendHeld {

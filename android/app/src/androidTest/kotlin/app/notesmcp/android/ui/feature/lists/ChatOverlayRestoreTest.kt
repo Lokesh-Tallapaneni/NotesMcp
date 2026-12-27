@@ -38,7 +38,8 @@ class ChatOverlayRestoreTest {
         val restore = StateRestorationTester(rule)
         restore.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = true, onCatalog = {}), {})
+                AgentChatScreen(AgentChatState(view = view), {
+                }, AgentActions(allowed = true, onCatalog = {}), {}, noRunLinks)
             }
         }
         rule.onNodeWithText("Approve each", substring = true).performClick()

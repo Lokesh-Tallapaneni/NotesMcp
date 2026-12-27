@@ -12,6 +12,7 @@
   "chat": {
     "id": "group:01JF0GROUPLAUNCH0000000000:01JF0CHATLAUNCH00000000000",
     "kind": "group",
+    "automation": null,
     "title": "Launch",
     "mode": "approve",
     "paused": false,

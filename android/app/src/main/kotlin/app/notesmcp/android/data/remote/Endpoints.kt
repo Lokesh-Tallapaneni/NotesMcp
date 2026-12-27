@@ -53,6 +53,7 @@ internal object Endpoints {
     const val AGENT_CONVERSATION_LIMITS = "$API/agents/limits"
     const val AGENTS_VIEW = "$UI/agents/view"
     const val AGENT_GROUPS_VIEW = "$UI/agent-groups/view"
+    const val AGENT_RUNS_VIEW = "$UI/agent-runs/view"
 
     /** The change log: activity, the review queue and an item's history are filters of it. */
     const val CHANGES = "$API/changes"
@@ -112,6 +113,16 @@ internal object Endpoints {
     fun agentChatStopAnswers(chatId: String) = "$AGENT_CHATS/$chatId/stop-answers"
     fun agentChatAsk(chatId: String, askId: String) = "$AGENT_CHATS/$chatId/asks/$askId"
     fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
+
+    fun agentRunView(runId: String) = "$UI/agent-runs/$runId/view"
+
+    fun agentRunStart(runId: String) = "$API/agent-runs/$runId/start"
+
+    fun agentRunSkip(runId: String) = "$API/agent-runs/$runId/skip"
+
+    fun agentRunAgain(runId: String) = "$API/agent-runs/$runId/again"
+
+    fun automationView(automationId: String) = "$UI/automations/$automationId/view"
 
     fun item(id: String) = "$ITEMS/$id"
 

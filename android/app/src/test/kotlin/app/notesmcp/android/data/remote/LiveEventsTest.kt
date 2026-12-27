@@ -115,6 +115,20 @@ class LiveEventsTest {
     }
 
     @Test
+    fun `a run of an automation that changed is told`() = runTest {
+        val data = """{"type": "agent_run", "id": "r1", "automation": "a1", "status": "waiting", "seq": 6}"""
+        stream("id: 6\nevent: agent_run\ndata: $data\n\n")
+        assertEquals(LiveFrame("6", LiveEvent.AgentRunChanged("r1", "waiting")), read().second.single())
+    }
+
+    @Test
+    fun `several runs that ended together are one event without a run`() = runTest {
+        val data = """{"type": "agent_run", "id": null, "automation": null, "status": "skipped", "seq": 7}"""
+        stream("id: 7\nevent: agent_run\ndata: $data\n\n")
+        assertEquals(LiveFrame("7", LiveEvent.AgentRunChanged(null, "skipped")), read().second.single())
+    }
+
+    @Test
     fun `a refused stream says so and a phone with no key does not connect`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "30").setBody("{}"))
         assertEquals(StreamEnd.REFUSED, read().first)

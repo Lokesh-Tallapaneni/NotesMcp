@@ -114,9 +114,9 @@ def _flow(server: Server, base: str, got: Got) -> dict[str, object]:
         dialog.get_by_role("button", name="Preview").click()
         dialog.locator("#auto-try .auto-msg").wait_for()
         out["preview"] = dialog.locator("#auto-try").inner_text()
-        dialog.get_by_role("button", name="Last 7 days").click()
-        dialog.locator("#auto-try", has_text="in the last 7 days").wait_for()
-        out["backtest"] = dialog.locator("#auto-try").inner_text()
+        # How often the rules matched is drawn by itself, one column a day.
+        dialog.locator("#look-back", has_text="in the last 7 days").wait_for()
+        out["backtest"] = dialog.locator("#look-back").inner_text()
         dialog.get_by_role("button", name="Save, off").click()
         page.locator(".toast-stack", has_text="Saved, off: Done tasks").wait_for()
         auto = page.locator("[data-auto]")

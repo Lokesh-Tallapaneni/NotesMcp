@@ -1,0 +1,102 @@
+{
+  "groups": [
+    {
+      "automation_id": "01JG0AUTOTRIAGE0000000000",
+      "name": "Triage new bugs",
+      "enabled": true,
+      "waiting": 1,
+      "runs_this_week": 4,
+      "ongoing": null,
+      "runs": [
+        {
+          "id": "01JG0RUN000000000000000001",
+          "automation_id": "01JG0AUTOTRIAGE0000000000",
+          "title": "Login fails",
+          "event": "Item created",
+          "status": "waiting",
+          "status_text": "Waits for you",
+          "agent_id": "01JF0AGENTTRIAGE000000000",
+          "agent_name": "Triage bot",
+          "item_id": "01JG0ITEM0001",
+          "record_id": null,
+          "chat_id": null,
+          "changes": 0,
+          "asking": null,
+          "at": "2026-12-27T10:00:00.000000+00:00"
+        },
+        {
+          "id": "01JG0RUN000000000000000002",
+          "automation_id": "01JG0AUTOTRIAGE0000000000",
+          "title": "Typo on pricing",
+          "event": "Item created",
+          "status": "working",
+          "status_text": "Working",
+          "agent_id": "01JF0AGENTTRIAGE000000000",
+          "agent_name": "Triage bot",
+          "item_id": "01JG0ITEM0002",
+          "record_id": null,
+          "chat_id": "chat:01JG0CHAT0000000000000002",
+          "changes": 0,
+          "asking": {
+            "id": "ask-1",
+            "author": "Triage bot",
+            "label": "Run npm test",
+            "at": "2026-12-27T09:52:00.000000+00:00"
+          },
+          "at": "2026-12-27T09:50:00.000000+00:00"
+        },
+        {
+          "id": "01JG0RUN000000000000000003",
+          "automation_id": "01JG0AUTOTRIAGE0000000000",
+          "title": "Crash on start",
+          "event": "Item created",
+          "status": "done",
+          "status_text": "Done, 3 changes",
+          "agent_id": "01JF0AGENTTRIAGE000000000",
+          "agent_name": "Triage bot",
+          "item_id": "01JG0ITEM0003",
+          "record_id": null,
+          "chat_id": "chat:01JG0CHAT0000000000000003",
+          "changes": 3,
+          "asking": null,
+          "at": "2026-12-27T09:00:00.000000+00:00"
+        },
+        {
+          "id": "01JG0RUN000000000000000004",
+          "automation_id": "01JG0AUTOTRIAGE0000000000",
+          "title": "Old one",
+          "event": "Item created",
+          "status": "skipped",
+          "status_text": "Skipped by you",
+          "agent_id": "01JF0AGENTTRIAGE000000000",
+          "agent_name": "Triage bot",
+          "item_id": "01JG0ITEM0004",
+          "record_id": null,
+          "chat_id": null,
+          "changes": 0,
+          "asking": null,
+          "at": "2026-12-26T09:00:00.000000+00:00"
+        }
+      ],
+      "more": 2
+    },
+    {
+      "automation_id": "01JG0AUTODIGEST0000000000",
+      "name": "Digest",
+      "enabled": false,
+      "waiting": 0,
+      "runs_this_week": 0,
+      "ongoing": {
+        "chat_id": "chat:01JG0CHAT0000000000000009",
+        "runs": 5,
+        "status": "done",
+        "status_text": "Done, 5 runs",
+        "asking": null,
+        "at": "2026-12-20T09:00:00.000000+00:00"
+      },
+      "runs": [],
+      "more": 0
+    }
+  ],
+  "waiting": 1
+}

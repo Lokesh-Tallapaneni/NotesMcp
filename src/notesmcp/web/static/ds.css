@@ -3357,6 +3357,46 @@ svg.chart text {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
+/* NM.columnChart: counts per day on one baseline, with a tip over the column under the pointer or focus. */
+.col-chart {
+  position: relative;
+}
+.col-chart text {
+  fill: var(--ink-2);
+}
+.col-chart .grid-line {
+  stroke: var(--line);
+}
+.col-chart .col-n {
+  fill: var(--accent);
+}
+.col-chart .col-skipped {
+  fill: var(--line-ctl);
+}
+.col-chart .col-hit {
+  fill: transparent;
+}
+.col-chart .col-hit:focus-visible {
+  fill: color-mix(in srgb, var(--ink) 8%, transparent);
+  outline: 2px solid var(--accent);
+}
+@media (hover: hover) {
+  .col-chart .col-hit:hover {
+    fill: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+}
+.col-tip {
+  position: absolute;
+  top: -8px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font: var(--type-caption);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
 /* A pivot cell tinted by its share of the column (--heat, set per cell); overdue counts tint in the signal colour. */
 .heat-cell {
   display: block;
@@ -6097,8 +6137,8 @@ table.schema-grid [data-stored-as]:empty {
 .dialog-box .dialog-actions {
   position: sticky;
   bottom: -20px;
-  margin-bottom: -20px;
-  padding: 12px 0 20px;
+  margin: 16px -4px -20px;
+  padding: 12px 4px 20px;
   background: var(--surface);
 }
 .empty-title {
@@ -6376,6 +6416,15 @@ table.schema-grid [data-stored-as]:empty {
 }
 .as-failed {
   color: var(--signal);
+}
+.as-wait {
+  color: var(--wait);
+}
+.as-wait:empty::before {
+  background: currentColor;
+}
+.as-ok {
+  color: var(--positive);
 }
 .as-form > label,
 .as-form > fieldset {
@@ -7236,6 +7285,169 @@ button.ac-folder::after {
 /* At four tabs the rest cannot be ticked, and the last tab cannot be cleared; both read as such. */
 .tab-pick label:has(input:disabled) {
   color: var(--ink-3);
+}
+/* Agents page › Runs (agentruns.js): an automation's heading over its runs, a run before it starts, and what
+   one automation did. */
+.run-need,
+body.v3 a.run-need {
+  color: var(--wait);
+  font-weight: var(--fw-medium);
+}
+.run-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 16px 12px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  text-align: left;
+  cursor: pointer;
+}
+.run-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-group .meta {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.run-group[aria-current] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+@media (hover: hover) {
+  .run-group:hover {
+    background: var(--hover);
+  }
+}
+.run-more {
+  justify-content: center;
+  color: var(--ink-2);
+  font: var(--type-small);
+}
+.ac-run,
+.run-told {
+  align-self: stretch;
+  min-width: 0;
+}
+.run-told {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  overflow-wrap: anywhere;
+}
+.run-told p {
+  margin: 0;
+}
+.run-told summary {
+  margin-top: 8px;
+  cursor: pointer;
+}
+.run-told :is(.run-prompt, .run-about) {
+  white-space: pre-wrap;
+}
+.run-told > .run-prompt {
+  margin: 4px 0 12px;
+}
+.run-told details > * + * {
+  margin-top: 8px;
+}
+.run-source {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.ac-head button.link {
+  margin: -3px -2px;
+}
+.run-changes {
+  margin: 8px 0 0;
+}
+.run-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.run-foot .meta {
+  flex: 1;
+  margin: 0;
+}
+.run-foot .btn {
+  justify-content: center;
+  min-width: 80px;
+}
+.run-over {
+  display: grid;
+  gap: 24px;
+}
+.run-over :is(h3, p, dl, dd) {
+  margin: 0;
+}
+.run-over h3 {
+  font: var(--type-body-strong);
+}
+.run-figures {
+  display: flex;
+  gap: 40px;
+}
+.run-figures dt {
+  color: var(--ink-2);
+}
+.run-figures dd {
+  font: var(--type-heading);
+  font-variant-numeric: tabular-nums;
+}
+.run-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.run-sw-ran {
+  background: var(--accent);
+}
+.run-sw-skipped {
+  background: var(--line-ctl);
+}
+.run-over summary {
+  margin-top: 8px;
+  cursor: pointer;
+}
+.run-over table {
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.run-over :is(th, td) {
+  padding: 2px 16px 2px 0;
+  font-weight: var(--fw-regular);
+  text-align: left;
+}
+.run-over th {
+  color: var(--ink-2);
+}
+.run-did {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 8px 16px;
+  align-items: center;
+}
+.run-did b {
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 @media (max-width: 839.98px) {
   .ac {
@@ -8821,6 +9033,67 @@ body[data-page="settings"] .auto-group {
   }
   .rule-row > .rule-value:empty {
     display: none;
+  }
+}
+/* What an automation does: the choices, a note that keeps its place, and how often its rules matched. */
+.then-fields,
+.then-field,
+.look-back {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.then-fields {
+  gap: 16px;
+  justify-items: stretch;
+  margin-top: 8px;
+}
+.then-field > :is(select, textarea) {
+  width: 100%;
+}
+.then-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 20px;
+}
+.then-note {
+  box-sizing: border-box;
+  min-height: 62px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.then-warn {
+  border-color: transparent;
+  background: var(--wait-soft);
+}
+.look-back {
+  justify-items: stretch;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.look-back:empty {
+  display: none;
+}
+.look-back p {
+  margin: 0;
+}
+.look-back .col-chart {
+  max-width: 420px;
+  margin-top: 12px;
+}
+.wh-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 599.98px) {
+  .then-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .then-note {
+    min-height: 82px;
   }
 }
 body[data-page="settings"] .auto-fields {

@@ -193,12 +193,30 @@
     return joined;
   }
 
+  /* ``text`` escaped, with each case-insensitive match of ``q`` in a <mark>. */
+  function markMatches(text, q) {
+    var lower = text.toLowerCase(), want = q.toLowerCase(), out = "", at = 0, i;
+    while (want && (i = lower.indexOf(want, at)) !== -1) {
+      out += NM.esc(text.slice(at, i)) + "<mark>" + NM.esc(text.slice(i, i + want.length)) + "</mark>";
+      at = i + want.length;
+    }
+    return out + NM.esc(text.slice(at));
+  }
+  /* The tool call an agent waits on, with Deny and Allow. */
+  function askHtml(who, a) {
+    if (!a) return "";
+    return '<div class="ac-ask" role="group" aria-label="' + NM.esc(who) + ' asks to use a tool"><p class="ac-ask-what"><b>' + NM.esc(who) + " asks to:</b> " + NM.esc(a.label) + "</p>" +
+      (a.detail && a.detail !== a.label ? '<pre class="ac-ask-detail">' + NM.esc(a.detail) + "</pre>" : "") +
+      '<div class="ac-ask-actions"><button type="button" class="btn" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="false" data-ac-label="' + NM.esc(a.label) + '">Deny</button>' +
+      '<button type="button" class="btn primary" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="true" data-ac-label="' + NM.esc(a.label) + '">Allow</button></div></div>';
+  }
+
   NM.agentChatWords = {
     MARK: MARK, HOP_LIMIT: HOP_LIMIT, MODE_WORDS: MODE_WORDS, hasTag: hasTag, statusLine: statusLine, noAnswer: noAnswer,
     worstStatus: worstStatus, folderName: folderName, previewText: previewText, switchQuestion: switchQuestion,
     waitingText: waitingText, clock: clock, when: when, chipColours: chipColours, nameChip: nameChip, between: between,
     bodyHtml: bodyHtml, roleHtml: roleHtml, stepHtml: stepHtml, stepsHtml: stepsHtml, stepCount: stepCount, stepsLine: stepsLine,
     usageText: usageText, conversationsLine: conversationsLine, WAITS_FOR_ROOM: WAITS_FOR_ROOM, NEW_CONVERSATION: NEW_CONVERSATION,
-    keepEarlier: keepEarlier
+    keepEarlier: keepEarlier, markMatches: markMatches, askHtml: askHtml
   };
 })();

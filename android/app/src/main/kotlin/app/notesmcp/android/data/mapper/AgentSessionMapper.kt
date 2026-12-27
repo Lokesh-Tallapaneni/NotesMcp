@@ -1,6 +1,7 @@
 package app.notesmcp.android.data.mapper
 
 import app.notesmcp.android.data.remote.dto.AgentChatAskDto
+import app.notesmcp.android.data.remote.dto.AgentChatAskingDto
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatMemberDto
@@ -11,6 +12,7 @@ import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatAsking
+import app.notesmcp.android.domain.model.ChatAutomation
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMember
@@ -77,7 +79,8 @@ fun AgentChatDto.toChat() = Chat(
     waiting = waiting,
     unread = unread,
     unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) },
-    asking = asking?.let { ChatAsking(it.id, it.author, it.label, instantOf(it.at)) }
+    asking = asking?.toChatAsking(),
+    automation = automation?.let { ChatAutomation(it.id, it.name) }
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(
@@ -103,7 +106,8 @@ fun AgentChatPostDto.toPost() = ChatPost(
     afterRestart = afterRestart,
     stopped = stopped,
     tookS = tookS,
-    hopLimit = hopLimit
+    hopLimit = hopLimit,
+    run = run?.toRunPage()
 )
 
 fun AgentChatAskDto.toAsk() = ToolAsk(id, label, detail)
@@ -170,3 +174,5 @@ private fun stateOf(value: String) = when (value) {
     "removed" -> AgentState.REMOVED
     else -> AgentState.UNKNOWN
 }
+
+internal fun AgentChatAskingDto.toChatAsking() = ChatAsking(id, author, label, instantOf(at))

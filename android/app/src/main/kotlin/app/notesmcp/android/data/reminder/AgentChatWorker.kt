@@ -15,7 +15,10 @@ import app.notesmcp.android.NotesApp
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.di.AccountContainer
 import app.notesmcp.android.di.announce
+import app.notesmcp.android.domain.model.ChatList
+import app.notesmcp.android.domain.model.RunsView
 import app.notesmcp.android.domain.reminder.AgentChatNotices
+import app.notesmcp.android.domain.reminder.AgentRunNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
@@ -28,9 +31,9 @@ private const val SOON_SECONDS = 60L
 
 /**
  * Every 15 minutes, with a connection, and every minute while an agent is answering: reads the chat list and
- * announces answers you have not opened, messages waiting for your approval and tool calls waiting for your Allow
- * or Deny (refused after 30 minutes unanswered). The server has no push, so this is as soon as Android lets the app
- * look; Doze can still stretch the minute.
+ * announces answers you have not opened, messages waiting for your approval, runs of automations waiting for your
+ * Run or Skip, and tool calls waiting for your Allow or Deny (refused after 30 minutes unanswered). The server has no
+ * push, so this is as soon as Android lets the app look; Doze can still stretch the minute.
  */
 class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -47,22 +50,47 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
         // Held from the account check to the last write, so a sign-out never lands in the middle.
         return container.accountWork.withLock {
             if (container.sessionRepository.account.value?.canAdmin != true) return false
-            val chats = container.agentSessions.chatList()
-            // Capped like the reminder check's refresh: the sign-out lock is held.
-            if (withTimeoutOrNull(BACKGROUND_REFRESH_MS) {
-                    chats.refresh()
-                } !is AppResult.Success
-            ) {
-                return false
+            val runs = container.tellRunsWaiting()
+            val chats = chatsOf(container)
+            val now = container.clock.now()
+            val told = container.settings.notified()
+            val notices = chats?.let { AgentChatNotices.plan(it, now, told) }.orEmpty() +
+                runs?.let { AgentRunNotices.asks(it, now, told) }.orEmpty()
+            val fresh = notices.distinctBy { it.key }
+            if (fresh.isNotEmpty() && container.announce { container.phone.agentChatNotifier.show(it, fresh) }) {
+                container.settings.markNotified(fresh.map { it.key })
             }
-            val list = chats.observe().first()?.value ?: return false
-            val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
-            if (notices.isNotEmpty() && container.announce { container.phone.agentChatNotifier.show(it, notices) }) {
-                container.settings.markNotified(notices.map { it.key })
-            }
-            AgentChatNotices.checkSoon(list)
+            chats?.let(AgentChatNotices::checkSoon) == true || runs?.let(AgentRunNotices::checkSoon) == true
         }
     }
+
+    /** The chats as the server has them now, or null when it did not answer. */
+    private suspend fun chatsOf(container: AccountContainer): ChatList? {
+        val chats = container.agentSessions.chatList()
+        // Capped like the reminder check's refresh: the sign-out lock is held.
+        val read = withTimeoutOrNull(BACKGROUND_REFRESH_MS) { chats.refresh() }
+        return chats.observe().first()?.value?.takeIf { read is AppResult.Success }
+    }
+}
+
+/**
+ * Reads the runs and says which wait for you, or takes the notice off once none does: the runs, or null when the
+ * server did not answer. Without [announceNew] it only corrects a notice that is showing.
+ */
+internal suspend fun AccountContainer.tellRunsWaiting(announceNew: Boolean = true): RunsView? {
+    val runs = agentRuns.runs()
+    val read = withTimeoutOrNull(BACKGROUND_REFRESH_MS) { runs.refresh() }
+    val view = runs.observe().first()?.value?.takeIf { read is AppResult.Success } ?: return null
+    val notice = AgentRunNotices.plan(view, settings.notified())
+    if (notice == null) {
+        phone.agentRunNotifier.clear(id)
+    } else {
+        val aloud = notice.fresh && announceNew
+        val shown = announce { phone.agentRunNotifier.show(it, notice, aloud) }
+        // A new run only counted here is announced by the next check.
+        if (shown && aloud) settings.markNotified(notice.keys)
+    }
+    return view
 }
 
 /** Runs the agent chat check while a key that sees agent chats is signed in. */

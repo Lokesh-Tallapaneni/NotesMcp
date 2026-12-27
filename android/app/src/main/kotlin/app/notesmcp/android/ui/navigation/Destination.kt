@@ -124,7 +124,8 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
             // A record type's list keeps it: there it adds a record of that type.
             is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record,
-            is DetailRoute.RecordForm, is DetailRoute.AgentChat, is DetailRoute.Conversations -> false
+            is DetailRoute.RecordForm, is DetailRoute.AgentChat, is DetailRoute.Conversations,
+            is DetailRoute.AgentRun, is DetailRoute.Automation -> false
             null -> destination !in WITHOUT_ADD_BUTTON
             else -> true
         }
