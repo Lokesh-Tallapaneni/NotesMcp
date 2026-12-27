@@ -277,6 +277,7 @@ def session_route(method: str, sid: str, rest: list[str], body: dict[str, Any]) 
             raise NotFound(f"Permission request not found: {rest[1]}")
         if method == "GET":
             return ask
+        time.sleep(float(os.environ.get("FAKE_SLOW_REPLY", "0")))
         settled = [ask]
         if body["decision"] == "reject" and "source" in ask:
             settled += [

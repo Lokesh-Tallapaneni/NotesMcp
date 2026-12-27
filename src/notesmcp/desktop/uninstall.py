@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -57,12 +58,32 @@ def owned_paths(settings: Settings) -> list[Path]:
     paths += [data / RUNTIME_FILE, data / LOCK_FILE, *(data / "logs" / n for n in LOG_FILES)]
     paths += [caddy / CADDYFILE, caddy / CADDY_LOG, *(caddy / tree for tree in _CADDY_TREES)]
     paths += [
-        p for name in _AGENT_FILES for p in (*agents.glob(f"*/{name}"), *agents.glob(f"*/*/{name}"))
+        p
+        for name in _AGENT_FILES
+        for p in (*agents.glob(f"*/{name}"), *agents.glob(f"*/*/{name}"))
+        if not _behind_a_link(p, agents)
     ]
     if settings.attachments_path is not None and settings.attachments_path.is_dir():
         paths += [p for p in settings.attachments_path.iterdir() if _ID.fullmatch(p.name)]
     paths += [config / "config.toml", config / "master.key"]
     return paths
+
+
+def _is_link(path: Path) -> bool:
+    """A symbolic link, or a Windows junction (which ``islink`` does not count as one)."""
+    try:
+        found = path.lstat()
+    except OSError:
+        return False
+    if stat.S_ISLNK(found.st_mode):
+        return True
+    return sys.platform == "win32" and found.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def _behind_a_link(path: Path, root: Path) -> bool:
+    """Whether a folder between ``root`` and ``path`` is a link, so ``path`` is really elsewhere:
+    NotesMCP makes no links there, and what one leads to is not its own to delete."""
+    return any(_is_link(p) for p in path.parents if p != root and p.is_relative_to(root))
 
 
 def _unfinished(settings: Settings) -> Path:
@@ -74,16 +95,20 @@ def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
     """The OpenCode folders of this installation's agents, and those nobody can vouch for.
 
     They are deleted whole, so where they are is not enough: another installation with its database
-    in the same folder keeps its agents there too, and "agents" may be another program's. With the
-    database unreadable and no earlier attempt noted, every folder that looks like one is unknown.
+    in the same folder keeps its agents there too, "agents" may be another program's, and a link
+    leads somewhere else entirely. With the database unreadable and no earlier attempt noted, every
+    folder that looks like one is unknown.
     """
     trees = [
         tree
         for tree in settings.agent_state_root.glob(f"*/*/{_AGENT_TREE}")
         if _ID.fullmatch(tree.parent.parent.name)
     ]
+    root = settings.agent_state_root
+    linked = [t for t in trees if _behind_a_link(t, root)]
+    trees = [t for t in trees if t not in linked]
     if not trees:
-        return [], []
+        return [], linked
     known = read_agent_ids(settings.database())
     try:
         noted = frozenset(_unfinished(settings).read_text(encoding="utf-8").split())
@@ -91,7 +116,7 @@ def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
         noted = frozenset()
     mine = [t for t in trees if t.parent.parent.name in noted | (known or frozenset())]
     unknown = [t for t in trees if t not in mine] if known is None and not noted else []
-    return mine, unknown
+    return mine, unknown + linked
 
 
 def cleaned_folders(settings: Settings) -> list[Path]:
@@ -108,7 +133,9 @@ def _folders_to_tidy(settings: Settings) -> list[Path]:
     data = settings.sqlite_path.parent
     caddy = caddy_dir(data)
     agents = settings.agent_state_root
-    folders = [*agents.glob("*/*"), *agents.glob("*"), agents, data / "logs"]
+    made = [*agents.glob("*/*"), *agents.glob("*")]
+    folders = [p for p in made if not _is_link(p) and not _behind_a_link(p, agents)]
+    folders += [agents, data / "logs"]
     folders += [caddy / "data", caddy / "config", caddy]
     if settings.attachments_path is not None:
         folders.append(settings.attachments_path)
@@ -153,7 +180,7 @@ def delete_data(settings: Settings) -> list[Path]:
     trees, unknown = _agent_trees(settings)
     left: list[Path] = list(unknown)
     for tree in unknown:
-        logger.warning("uninstall: left %s: no database says whose it is", tree)
+        logger.warning("uninstall: left %s: not known to be this installation's", tree)
     note = _unfinished(settings)
     noted = True
     if trees:

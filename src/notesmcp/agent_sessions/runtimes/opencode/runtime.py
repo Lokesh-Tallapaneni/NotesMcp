@@ -330,13 +330,20 @@ class OpenCodeRuntime:
 
     def _send(self, turn: _Turn, text: str) -> str:
         """Queue the message; its id marks where this turn begins in the events."""
+        return str(self._turn_call(turn, "POST", "/prompt", {"text": text})["id"])
+
+    def _turn_call(
+        self, turn: _Turn | None, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> Any:
+        """A call that may not outlast the turn it belongs to, when it belongs to one."""
+        if turn is None:
+            return self._session_call(method, path, body)
         try:
-            sent = self._session_call("POST", "/prompt", {"text": text}, timeout=turn.left())
+            return self._session_call(method, path, body, timeout=turn.left())
         except TurnError as e:
             if e.kind == "idle":
                 turn.check()  # the limit that ran out names itself
             raise
-        return str(sent["id"])
 
     def _end_stale_run(self) -> None:
         """Clear what came since the last turn. A command that outlived it can start a run of its
@@ -386,15 +393,15 @@ class OpenCodeRuntime:
             turn.heard()
             kind = str(event.get("type"))
             if kind == "permission.asked":
-                turn.paused(self._answer_tool(turn, data))
+                self._answer_tool(turn, data)
             elif kind == "form.created":
                 # A question only a terminal could answer.
-                self._session_call("DELETE", f"/form/{data['form']['id']}")
+                self._turn_call(turn, "DELETE", f"/form/{data['form']['id']}")
             elif kind == "session.inbox.delivered" and data.get("inboxID") == turn.message_id:
                 turn.begun = True
                 if self._stopping:
                     # The person stopped it before there was a run to interrupt.
-                    self._session_call("POST", "/interrupt")
+                    self._turn_call(turn, "POST", "/interrupt")
             elif kind == "session.retry.scheduled":
                 self._retrying(turn, data.get("error") or {})
             elif kind in _ENDS:
@@ -420,33 +427,34 @@ class OpenCodeRuntime:
         turn.trouble = str(error.get("message") or "")
         failure = _failed(error)
         if failure.kind == "limited":
-            self._session_call("POST", "/interrupt")
+            self._turn_call(turn, "POST", "/interrupt")
             raise failure
 
-    def _answer_tool(self, turn: _Turn, request: dict[str, Any]) -> float:
+    def _answer_tool(self, turn: _Turn, request: dict[str, Any]) -> None:
         """Answer a permission request from the agent's mode, or the person's word in ask mode;
-        returns the seconds spent waiting for the person."""
+        the time spent waiting for the person is added to the turn's."""
         request_id = str(request["id"])
         call = _tool_call(request)
         decision = decide(self._mode, call, self._config.workdir)
-        if decision == "ask" and not self._pending(request_id):
-            return 0.0  # refusing one of a message's calls ends its others
+        if decision == "ask" and not self._pending(turn, request_id):
+            return  # refusing one of a message's calls ends its others
         began = time.monotonic()
         decided = answer(decision, self._asker, turn.ask(request, call))
-        waited = time.monotonic() - began
-        self._reply(request_id, allow=decided.allow, reason=decided.reason)
-        return waited
+        turn.paused(time.monotonic() - began)
+        self._reply(request_id, allow=decided.allow, reason=decided.reason, turn=turn)
 
-    def _pending(self, request_id: str) -> bool:
+    def _pending(self, turn: _Turn, request_id: str) -> bool:
         try:
-            self._session_call("GET", f"/permission/{request_id}")
+            self._turn_call(turn, "GET", f"/permission/{request_id}")
         except ApiError as e:
             if e.status == 404:
                 return False
             raise
         return True
 
-    def _reply(self, request_id: str, *, allow: bool, reason: str) -> None:
+    def _reply(
+        self, request_id: str, *, allow: bool, reason: str, turn: _Turn | None = None
+    ) -> None:
         # Never "always": that would save a rule. A refusal always carries a message, since one
         # without ends the turn instead of telling the agent.
         body = (
@@ -455,7 +463,7 @@ class OpenCodeRuntime:
             else {"decision": "reject", "message": reason or "The person refused this."}
         )
         try:
-            self._session_call("POST", f"/permission/{request_id}/reply", body)
+            self._turn_call(turn, "POST", f"/permission/{request_id}/reply", body)
         except ApiError as e:
             if e.status != 404:  # settled meanwhile, by an interrupt or another refusal
                 raise

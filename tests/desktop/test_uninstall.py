@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import sys
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
@@ -102,6 +103,31 @@ def test_without_a_readable_database_agent_folders_are_left_and_reported(
     assert delete_data(Settings()) == [_tree(data, _AGENT)]
     assert (_tree(data, _AGENT) / "data" / "opencode" / "opencode.db").exists()
     assert not (data / "notes.db").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="making a link needs a privilege on Windows")
+@pytest.mark.parametrize("linked", ["agent", "chat"])
+def test_nothing_behind_a_linked_folder_is_deleted(
+    folders: tuple[Path, Path], config_toml: None, tmp_path: Path, linked: str
+) -> None:
+    data, _ = folders
+    outside = tmp_path / "outside"
+    elsewhere = outside if linked == "chat" else outside / "chat"
+    (elsewhere / "opencode").mkdir(parents=True)
+    (elsewhere / "opencode" / "mine.txt").write_text("keep", encoding="utf-8")
+    (elsewhere / "claude-mcp.json").write_text("keep", encoding="utf-8")
+    (outside / "empty").mkdir()
+    link = data / "agents" / (_AGENT if linked == "chat" else _OTHER)
+    if linked == "chat":
+        link = link / "redirect"
+    else:
+        _database(data / "notes.db", [_AGENT, _OTHER])
+    link.symlink_to(outside, target_is_directory=True)
+    tree = link / "opencode" if linked == "chat" else link / "chat" / "opencode"
+    assert delete_data(Settings()) == [tree]
+    assert (tree / "mine.txt").read_text(encoding="utf-8") == "keep"
+    assert (elsewhere / "claude-mcp.json").exists() and (outside / "empty").exists()
+    assert not _tree(data, _AGENT).exists()
 
 
 def test_a_second_attempt_finishes_a_half_deleted_agent_folder(

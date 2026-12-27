@@ -538,6 +538,16 @@ def test_waiting_for_the_person_does_not_count_against_the_turn(opened: Open) ->
     assert _turn(rt, "RUN:make", idle_s=3, cap_s=3) == "ran"
 
 
+def test_a_slow_permission_call_does_not_put_the_cap_off(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SLOW_REPLY", "10")
+    rt = opened(permission_mode="read-only")
+    began = time.monotonic()
+    assert _fails(rt, _ask("shell", ["make"]), idle_s=30, cap_s=2).kind == "cap"
+    assert time.monotonic() - began < 8
+
+
 def test_a_question_for_a_terminal_is_cancelled(opened: Open) -> None:
     assert _turn(opened(), "FORM") == "no answer"
 
