@@ -481,26 +481,34 @@ async def edit_type(
             await _refuse_lost_references(agg, plan.project_id, plan.returned)
             before = await _require_row(agg, type_id)
             updated = await _apply_edit(agg, type_id, type_def, plan, author)
-            if removed_values == "delete":
+            if renames or removed_values == "delete":
                 old = _renamed(RecordTypeDef.from_json(before["schema"]), renames or {})
-                await _delete_logged_values(agg, type_id, old, type_def, renames or {})
+                await _update_logged_values(
+                    agg, type_id, old, type_def, renames or {}, delete=removed_values == "delete"
+                )
         agg.announce_record_change(plan.project_id)
         return updated
     raise ConflictError("the type or its records kept changing while it was edited; try again")
 
 
-async def _delete_logged_values(
+async def _update_logged_values(
     agg: AggregatorService,
     type_id: str,
     old: RecordTypeDef,
     type_def: RecordTypeDef,
     renames: Mapping[str, str],
+    *,
+    delete: bool,
 ) -> None:
-    """Take the values of the fields this edit deletes out of the record event log as well,
-    which an automation or a webhook may still have to read; ``old`` is under the new names."""
+    """Make the same edit to the values in the record event log, which an automation or a webhook
+    may still have to read: they move to their field's new name, so that deleting the field later
+    finds them, and with ``delete`` those of the removed fields go. ``old`` is under the new names.
+    """
 
     def left(data: Mapping[str, Any]) -> dict[str, Any]:
         stored = _rename_values(data, renames)
+        if not delete:
+            return stored
         _, removed = split_hidden(type_def.fields, split_hidden(old.fields, stored)[0])
         return without_hidden(type_def.fields, stored, removed)
 

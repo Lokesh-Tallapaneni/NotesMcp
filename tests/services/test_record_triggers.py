@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -624,6 +625,26 @@ async def test_a_removed_fields_values_reach_no_message_and_deleting_them_emptie
     (text,) = await _texts(svc, receiver)
     for shown in (str(updated), str(deleted), text):
         assert "stage" not in shown and "Won" not in shown and "Lost" not in shown
+
+
+async def test_values_logged_under_a_fields_old_name_go_when_the_renamed_field_is_deleted(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    await _hook(svc, ["record.updated"])
+    rid = await sales.write(name="Acme", stage="New")
+    await sales.write(rid, stage="Won")
+    before = RecordTypeDef.from_json(
+        (await svc.cache.records.get_record_type(sales.deal))["schema"]
+    )
+    renamed = replace(before, fields=tuple(
+        replace(f, name="phase") if f.name == "stage" else f for f in before.fields))  # fmt: skip
+    await record_types.edit_type(svc, sales.deal, renamed, author="t", confirm_breaking=True,
+                                 renames={"stage": "phase"})  # fmt: skip
+    rows = str(await svc.cache.records.list_record_events_after(0, limit=50))
+    assert "Won" in rows and "phase" in rows and "stage" not in rows
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    assert "Won" not in str(await svc.cache.records.list_record_events_after(0, limit=50))
 
 
 async def test_a_row_written_between_the_two_reads_waits_for_the_next_pass(
