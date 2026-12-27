@@ -106,6 +106,35 @@ class SignOutTest {
     }
 
     @Test
+    fun `leaving the screen while the server ends the key still wipes the phone`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val signOut = SignOut(
+            session,
+            accountWork,
+            endKey = {
+                answer.await()
+                AppResult.Success(Unit)
+            }
+        ) { session.order += "wipe" }
+        val leaving = launch { signOut() }
+        yield()
+        leaving.cancel()
+        answer.complete(Unit)
+        leaving.join()
+        assertEquals(listOf("wipe", "forget"), session.order)
+    }
+
+    @Test
+    fun `the account is leaving until the phone let go of it`() = runTest {
+        var whileLetGo = false
+        lateinit var signOut: SignOut
+        signOut = SignOut(session, accountWork, signedOut = { _, _ -> whileLetGo = signOut.leaving.value }) { }
+        signOut()
+        assertTrue(whileLetGo)
+        assertFalse(signOut.leaving.value)
+    }
+
+    @Test
     fun `offline, the phone still signs out and says the key still works`() = runTest {
         val signOut = signOutAnswered(AppResult.Failure(AppError.Offline))
         signOut()

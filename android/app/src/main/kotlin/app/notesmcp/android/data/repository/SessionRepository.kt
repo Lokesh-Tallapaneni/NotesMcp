@@ -91,7 +91,9 @@ class DefaultSessionRepository(
     private val store: SecureStore,
     private val candidateApi: CandidateApiFactory,
     private val wiper: LocalDataWiper,
-    private val unsentActions: suspend () -> Int
+    private val unsentActions: suspend () -> Int,
+    /** True when another account on this phone is on that server already. */
+    private val takenByAnother: (Account) -> Boolean = { false }
 ) : SessionRepository {
     private val mutableAccount = MutableStateFlow(store.read()?.toAccount())
     override val account: StateFlow<Account?> = mutableAccount
@@ -163,7 +165,9 @@ class DefaultSessionRepository(
         discardUnsent: Boolean
     ): ConnectOutcome {
         val previous = mutableAccount.value
-        if (previous != null && previous.isOtherServerThan(account)) {
+        val stays = previous != null && !previous.isOtherServerThan(account)
+        if (!stays && takenByAnother(account)) return ConnectOutcome.Failed(ConnectFailure.AlreadyHere)
+        if (previous != null && !stays) {
             val unsent = unsentActions()
             if (unsent > 0 && !discardUnsent) return ConnectOutcome.ConfirmDiscard(unsent)
             wiper.wipe()

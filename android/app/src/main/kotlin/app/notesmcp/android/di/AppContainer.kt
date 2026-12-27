@@ -95,13 +95,13 @@ class AppContainer(context: Context) {
         }
     }
 
-    /** [account] signed out: it leaves the phone when there is another. Here, since its own scope ends with it. */
-    fun leave(account: AccountContainer, was: Account?, keyStillWorks: Boolean) {
+    /** [account] signed out: it leaves the phone when there is another. */
+    suspend fun leave(account: AccountContainer, was: Account?, keyStillWorks: Boolean) {
         // The only account shows this on its Connect screen instead.
         if (keyStillWorks && accounts.list.value.accounts.size > 1) {
             keyLeftWorking.value = AccountNames.of(accounts.saved(account.id)?.name, was)
         }
-        appScope.launch { accounts.remove(account.id) }
+        accounts.remove(account.id)
     }
 
     /** The widget shows the open account: it redraws when that changes, its list changes or the app locks. */

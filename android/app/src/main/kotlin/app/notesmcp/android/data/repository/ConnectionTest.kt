@@ -31,6 +31,9 @@ sealed interface ConnectFailure {
 
     data object AgentKey : ConnectFailure
 
+    /** Signing in again reached the server of another account on this phone; nothing was changed. */
+    data object AlreadyHere : ConnectFailure
+
     data class RateLimited(val seconds: Long) : ConnectFailure
 
     data object ServerTrouble : ConnectFailure

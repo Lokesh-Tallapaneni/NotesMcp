@@ -37,11 +37,17 @@ data class AccountList(
 
     fun stopAdding(): AccountList = copy(adding = null)
 
-    /** Without [id]; the one before it (else after it) opens when it was open. The last one stays. */
+    /**
+     * Without [id]; the one before it (else after it) opens when it was open. The last one stays, as new: its name and
+     * mute were for the server signed out of. One account alone is never muted, as only several can be.
+     */
     fun without(id: String): AccountList {
         val at = accounts.indexOfFirst { it.id == id }
-        if (at < 0 || accounts.size == 1) return this
-        val left = accounts.filterNot { it.id == id }
+        if (at < 0) return this
+        if (accounts.size == 1) return changing(id) { SavedAccount(it.id, colour = it.colour) }
+        val left = accounts.filterNot { it.id == id }.let { rest ->
+            if (rest.size == 1) rest.map { it.copy(muted = false) } else rest
+        }
         return copy(accounts = left, openId = if (openId == id) left[maxOf(at - 1, 0)].id else openId)
     }
 

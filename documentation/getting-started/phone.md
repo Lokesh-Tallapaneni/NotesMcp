@@ -34,8 +34,8 @@ Making the code makes a key for the phone, shown only in that code. The key is a
 
 The app can be connected to up to five NotesMCP servers at once, for example one at home and one at work. Each is an account with its own lists, unsent changes and attachments; nothing moves between them.
 
-- **Add one:** open **Menu**, tap the account's name at the top, and choose **Add account**. Connecting to a server the phone already has renews that account's key instead of adding it twice.
-- **Switch:** tap the account's name in **Menu** and choose another. A dot marks an account where something waits for you: changes to review, or an agent asking.
+- **Add one:** open **Menu**, tap the account's name at the top, and choose **Add account**. Connecting to a server the phone already has renews that account's key instead of adding it twice; the old key keeps working until you revoke it in **Settings › API keys**. With five accounts, a connect link does nothing until you sign out of one.
+- **Switch:** tap the account's name in **Menu** and choose another. Each account stays as you left it, with anything you were typing. A dot marks an account where something waits for you: changes to review, or an agent asking.
 - **Notifications** come from every account and name it. To silence one, open it and turn off **Settings › This account › Notifications from this account**. Its **Name** is there too.
 - **Quick add** shows the account it saves to; tap it to choose another.
 - **Sign out** ends the open account only and removes its data from the phone. The others stay signed in.

@@ -63,6 +63,8 @@ fun AppRoot(phone: AppContainer, modifier: Modifier = Modifier) {
     val stores: RootStores = viewModel(factory = viewModelFactory { initializer { RootStores() } })
     // Each account comes back to the screen it was left on.
     val lastScreens = rememberSaveableStateHolder()
+    val listed by phone.accounts.list.collectAsStateWithLifecycle()
+    LaunchedEffect(listed.accounts) { stores.keepOnly(listed.accounts.map { it.id }.toSet()) }
     val adding = shown.adding
     if (adding != null) {
         val stop = phone.accounts::stopAdding
@@ -88,16 +90,23 @@ private fun AccountRoot(
     val ready by container.ready.collectAsStateWithLifecycle()
     val account by produceAccount(container, ready)
     val current = account
-    // Signed out of one of several: the next one opens in a moment, so Connect does not flash by.
+    val leaving by container.signOut.leaving.collectAsStateWithLifecycle()
     val saved by phone.accounts.list.collectAsStateWithLifecycle()
-    if (!ready || (current == null && saved.accounts.size > 1)) return Blank(modifier)
+    // Signed out of one of several: the next one opens in a moment, so Connect does not flash by.
+    if (!ready || (leaving && saved.accounts.size > 1)) return Blank(modifier)
     val keyRejected by container.sessionRepository.keyRejected.collectAsStateWithLifecycle()
     var signingInAgain by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keyRejected) { if (!keyRejected) signingInAgain = false }
 
     if (current == null || signingInAgain) {
         // Back to the saved copies, and from there to the other accounts, without signing in.
-        val cancel: (() -> Unit)? = if (current == null) null else ({ signingInAgain = false })
+        val cancel: (() -> Unit)? = if (current ==
+            null
+        ) {
+            toAnother(phone, container.id)
+        } else {
+            ({ signingInAgain = false })
+        }
         BackHandler(enabled = cancel != null) { cancel?.invoke() }
         Connect(container, stores, current, cancel, modifier)
         return
@@ -114,12 +123,18 @@ private fun AccountRoot(
         container.appearance.refresh()
         container.phoneTabs.refresh()
     }
-    ProvideViewModels(stores.storeFor(RootView.Shell(scope)), "root:session:${container.id}") {
+    ProvideViewModels(stores.storeFor(RootView.Shell(container.id, scope)), "root:session:${container.id}") {
         lastScreens.SaveableStateProvider("${container.id}:$scope") {
             Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
         }
     }
 }
+
+/** Out of the Connect screen of an account whose key this phone lost: another account; null when there is none. */
+private fun toAnother(phone: AppContainer, id: String): (() -> Unit)? =
+    phone.accounts.list.value.accounts.firstOrNull {
+        it.id != id
+    }?.let { other -> { phone.accounts.switchTo(other.id) } }
 
 @Composable
 private fun Blank(modifier: Modifier) {
@@ -128,7 +143,7 @@ private fun Blank(modifier: Modifier) {
 
 /** The signed-in account once the key store is open; reading it earlier would read the disk on this thread. */
 @Composable
-private fun produceAccount(container: AccountContainer, ready: Boolean): State<Account?> =
+internal fun produceAccount(container: AccountContainer, ready: Boolean): State<Account?> =
     remember(container, ready) { if (ready) container.sessionRepository.account else MutableStateFlow(null) }
         .collectAsStateWithLifecycle()
 
@@ -145,7 +160,7 @@ private fun Connect(
     val ready by container.ready.collectAsStateWithLifecycle()
     if (!ready) return Blank(modifier)
     val connectLink by container.phone.connectLink.collectAsStateWithLifecycle()
-    val view = RootView.Connect(signedIn = current != null || adding)
+    val view = RootView.Connect(container.id, signedIn = current != null || adding)
     ProvideViewModels(stores.storeFor(view), "root:connect:${container.id}") {
         val connect: ConnectViewModel = viewModel(
             key = "connect:${container.id}:${current?.serverUrl}",

@@ -151,6 +151,7 @@
     <string name="connect_error_not_notesmcp">This doesn\'t look like a NotesMCP server.</string>
     <string name="connect_error_key_rejected">That key was not accepted.</string>
     <string name="connect_error_agent_key">This is an agent key. Scan the code from Settings › MCP server › Connect a phone on the web, or paste a person key from Settings › API keys.</string>
+    <string name="connect_error_already_here">Another account on this phone is already connected to that server. Go back and switch to it from the Menu.</string>
     <string name="connect_error_rate_limited">The server asked the app to wait. Try again in %1$d s.</string>
     <string name="connect_error_server">The server answered with an error. Try again in a moment.</string>
     <string name="connect_error_unknown">Could not connect. Try again.</string>

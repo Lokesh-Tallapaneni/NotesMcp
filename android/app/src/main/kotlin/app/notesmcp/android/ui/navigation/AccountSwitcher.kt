@@ -45,6 +45,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.settings.ThisAccount
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -80,9 +81,11 @@ internal fun accountSwitch(phone: AppContainer): AccountSwitch {
     val list by phone.accounts.list.collectAsStateWithLifecycle()
     val rows = list.accounts.mapNotNull { saved ->
         val container = remember(saved.id) { phone.accounts.find(saved.id) } ?: return@mapNotNull null
-        val account by container.sessionRepository.account.collectAsStateWithLifecycle()
-        val rejected by container.sessionRepository.keyRejected.collectAsStateWithLifecycle()
         val ready by container.ready.collectAsStateWithLifecycle()
+        val account by produceAccount(container, ready)
+        val rejected by remember(container, ready) {
+            if (ready) container.sessionRepository.keyRejected else MutableStateFlow(false)
+        }.collectAsStateWithLifecycle()
         val counts by remember(container, ready) { if (ready) container.sync.counts.observe() else flowOf(null) }
             .collectAsStateWithLifecycle(initialValue = null)
         AccountRow(
@@ -90,7 +93,7 @@ internal fun accountSwitch(phone: AppContainer): AccountSwitch {
             AccountNames.of(saved.name, account),
             account?.let(AccountNames::address).takeIf { saved.name != null },
             open = saved.id == list.openId,
-            signInAgain = rejected,
+            signInAgain = rejected || (ready && account == null),
             colour = saved.colour,
             needsYou = needsYou(counts),
             canWrite = account?.canWrite == true && !rejected

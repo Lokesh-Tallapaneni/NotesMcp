@@ -23,21 +23,30 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 
-/** What the root shows: the signed-in app for one account, or Connect (first sign-in, or again for a rejected key). */
+/**
+ * What the root shows for [account]: its signed-in app, or Connect (first sign-in, or again for a rejected key).
+ * [Shell.scope] names the key it is signed in with.
+ */
 sealed interface RootView {
-    data class Shell(val scope: String) : RootView
+    val account: String
 
-    data class Connect(val signedIn: Boolean) : RootView
+    data class Shell(override val account: String, val scope: String) : RootView
+
+    data class Connect(override val account: String, val signedIn: Boolean) : RootView
 }
 
 /**
- * The view models of the signed-in screens and of Connect, kept apart so that leaving a side ends it: signing out
- * ends every screen of the session, another account starts fresh, and a successful connect forgets the typed key.
- * Lives in the activity's store, so a rotation keeps both sides.
+ * The view models of each account's signed-in screens, and of Connect. Switching accounts keeps the screens left
+ * behind, so what was being written there finishes and typed text is there on return; signing out, or signing in
+ * with another key, ends that account's screens. A successful connect forgets the typed key. Lives in the activity's
+ * store, so a rotation keeps everything.
  */
 class RootStores : ViewModel() {
-    private var session = ViewModelStore()
-    private var sessionScope: String? = null
+    private class Session(val scope: String) {
+        val store = ViewModelStore()
+    }
+
+    private val sessions = mutableMapOf<String, Session>()
     private var connect = ViewModelStore()
     private var connectShown = false
 
@@ -47,24 +56,27 @@ class RootStores : ViewModel() {
                 connect = renewed(connect)
                 connectShown = false
             }
-            if (sessionScope != null && sessionScope != view.scope) session = renewed(session)
-            sessionScope = view.scope
-            session
+            if (sessions[view.account]?.scope != view.scope) end(view.account)
+            sessions.getOrPut(view.account) { Session(view.scope) }.store
         }
         is RootView.Connect -> {
-            if (!view.signedIn && sessionScope != null) {
-                session = renewed(session)
-                sessionScope = null
-            }
+            if (!view.signedIn) end(view.account)
             connectShown = true
             connect
         }
     }
 
+    /** Ends the screens of accounts that left the phone: all that are not among [accounts]. */
+    fun keepOnly(accounts: Set<String>) = (sessions.keys - accounts).forEach(::end)
+
+    private fun end(account: String) {
+        sessions.remove(account)?.store?.clear()
+    }
+
     private fun renewed(old: ViewModelStore): ViewModelStore = ViewModelStore().also { old.clear() }
 
     override fun onCleared() {
-        session.clear()
+        sessions.values.forEach { it.store.clear() }
         connect.clear()
     }
 }

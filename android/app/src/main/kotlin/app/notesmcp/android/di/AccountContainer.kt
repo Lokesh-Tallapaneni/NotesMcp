@@ -176,7 +176,8 @@ class AccountContainer(val phone: AppContainer, val id: String, private val file
                 NotesApi(ApiClient(http, connection, dispatchers, RateGate(clock)))
             },
             wiper = wiper,
-            unsentActions = { database.outboxDao().observeOpenCount().first() }
+            unsentActions = { database.outboxDao().observeOpenCount().first() },
+            takenByAnother = { phone.accounts.anotherIsOn(it, id) }
         )
     }
 

@@ -367,6 +367,7 @@ private fun ConnectFailure.message(): String = when (this) {
     ConnectFailure.NotNotesMcp -> stringResource(R.string.connect_error_not_notesmcp)
     ConnectFailure.KeyRejected -> stringResource(R.string.connect_error_key_rejected)
     ConnectFailure.SignInRefused -> stringResource(R.string.connect_error_sign_in_refused)
+    ConnectFailure.AlreadyHere -> stringResource(R.string.connect_error_already_here)
     ConnectFailure.SignInNotSetUp -> stringResource(R.string.connect_error_sign_in_not_set_up)
     ConnectFailure.AgentKey -> stringResource(R.string.connect_error_agent_key)
     is ConnectFailure.RateLimited -> stringResource(R.string.connect_error_rate_limited, seconds.toInt())

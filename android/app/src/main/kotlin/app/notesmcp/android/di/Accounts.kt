@@ -5,6 +5,7 @@ import app.notesmcp.android.core.accounts.AccountList
 import app.notesmcp.android.core.accounts.SavedAccount
 import app.notesmcp.android.core.time.UuidIdGenerator
 import app.notesmcp.android.domain.format.AccountNames
+import app.notesmcp.android.domain.model.Account
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -70,6 +71,10 @@ class Accounts(
         val saved = saved(id)?.takeIf { list.value.accounts.size > 1 } ?: return null
         return AccountNames.of(saved.name, of(id).sessionRepository.account.value)
     }
+
+    /** True when an account other than [id] is on [account]'s server; one still being added joins it instead. */
+    fun anotherIsOn(account: Account, id: String): Boolean = saved(id) != null &&
+        all().any { it.id != id && it.sessionRepository.account.value?.isOtherServerThan(account) == false }
 
     fun saved(id: String): SavedAccount? = list.value.accounts.firstOrNull { it.id == id }
 
@@ -141,9 +146,8 @@ class Accounts(
 
     /** After a sign-out: the account leaves the phone, unless it is the only one, which then shows Connect. */
     suspend fun remove(id: String) = changes.withLock {
-        val before = list.value
         update { it.without(id) }
-        if (list.value != before) discard(id)
+        if (saved(id) == null) discard(id)
     }
 
     private fun discard(id: String) {

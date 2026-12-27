@@ -60,6 +60,24 @@ class AccountListTest {
     }
 
     @Test
+    fun `the last account left is not muted, as only several can be`() {
+        val two = AccountList(listOf(SavedAccount("a"), SavedAccount("b", name = "Work", muted = true)), openId = "a")
+        assertEquals(listOf(SavedAccount("b", name = "Work")), two.without("a").accounts)
+    }
+
+    @Test
+    fun `one of several left keeps its mute`() {
+        val list = three.changing("c") { it.copy(muted = true) }.without("a")
+        assertEquals(listOf(false, true), list.accounts.map { it.muted })
+    }
+
+    @Test
+    fun `signing out of the only account forgets its name and mute`() {
+        val one = AccountList(listOf(SavedAccount("a", name = "Work", muted = true, colour = 3)))
+        assertEquals(listOf(SavedAccount("a", colour = 3)), one.without("a").accounts)
+    }
+
+    @Test
     fun `opening an account that is not there changes nothing`() {
         assertEquals(three, three.opening("nobody"))
     }
