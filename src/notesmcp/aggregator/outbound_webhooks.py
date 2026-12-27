@@ -335,7 +335,7 @@ async def deliver_due(
                 return delivered
             continue
         delivered += await _send_due(
-            cache, credentials, webhooks, due, now, allow_private=allow_private, transport=transport
+            cache, credentials, due, now, allow_private=allow_private, transport=transport
         )
         if time.monotonic() - started >= DRAIN_SECONDS:
             return delivered
@@ -344,7 +344,6 @@ async def deliver_due(
 async def _send_due(
     cache: UnifiedCache,
     credentials: CredentialStore,
-    webhooks: dict[str, StoredWebhook],
     due: list[StoredAttempt],
     now: datetime,
     *,
@@ -355,10 +354,12 @@ async def _send_due(
     slots = asyncio.Semaphore(_CONCURRENT_SENDS)
 
     async def one(attempt: StoredAttempt) -> bool:
-        webhook = webhooks.get(attempt.webhook_id)
-        if webhook is None:
-            return False
         async with slots:
+            # As it is now, not when the batch was read: an edit since may have dropped this call
+            # (erased values, a narrowed webhook), moved the address or turned the webhook off.
+            webhook = await cache.get_webhook_to_send(attempt)
+            if webhook is None:
+                return False
             secret = await _secret(credentials, webhook.id)
             result = (
                 await send(

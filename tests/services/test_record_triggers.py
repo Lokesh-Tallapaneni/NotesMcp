@@ -699,6 +699,67 @@ async def test_an_answer_that_arrives_after_the_values_were_deleted_is_not_kept(
     assert kept.status == "failed" and "Lost" not in str(kept)
 
 
+@pytest.mark.parametrize("queued", ["before the delete", "after the delete"])
+async def test_deleting_a_fields_values_also_drops_calls_about_deleted_records(
+    svc: AggregatorService, receiver: Receiver, sales: Sales, queued: str
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    saved = await _automation(svc, events=["record.created"], message="{{ record.fields.stage }}")
+    rid = await sales.write(name="Acme", stage="Lost")
+    now = datetime.now(UTC)
+
+    async def queue() -> None:
+        stored = await svc.cache.get_webhook(hook.id)
+        assert await sending.queue_events(svc.cache, stored, now, day=svc.local_day) == 1
+        (automation,) = await svc.cache.automations.list_automations()
+        assert await delivery.queue_runs(svc, automation, now) == 1
+
+    if queued == "before the delete":
+        await queue()
+    await records.delete_record(svc, rid)
+    if queued == "after the delete":
+        await queue()
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    assert await _bodies(svc) == [] and await _texts(svc, receiver) == []
+    (call,) = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    (run,) = await svc.cache.automations.list_runs(saved.id, limit=9)
+    assert (call.status, call.payload, run.status, run.request) == ("failed", "{}", "failed", "{}")
+
+
+@pytest.mark.parametrize("change", ["erased", "narrowed", "moved", "off"])
+async def test_an_edit_while_a_batch_is_being_sent_counts_for_the_calls_after_it(
+    svc: AggregatorService, sales: Sales, change: str
+) -> None:
+    hook = await _hook(svc, ["record.created", "record.updated"])
+    await sales.write(name="First", stage="Lost")
+    await sales.write(name="Second", stage="Lost")
+    got: list[tuple[str, str]] = []
+
+    async def receive(request: httpx.Request) -> httpx.Response:
+        got.append((request.url.path, json.loads(request.content)["record"]["title"]))
+        if len(got) == 1 and change == "erased":
+            await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                         confirm_breaking=True, removed_values="delete")  # fmt: skip
+        elif len(got) == 1:
+            given: dict[str, Any] = {
+                "narrowed": {"events": ["record.updated"]},
+                "moved": {"url": URL + "/moved"},
+                "off": {"enabled": False},
+            }[change]
+            await webhooks.update_webhook(svc, hook.id, **given)
+        return httpx.Response(200)
+
+    await deliver_due(svc.cache, svc.credential_store, datetime.now(UTC), allow_private=True,
+                      day=svc.local_day, transport=httpx.MockTransport(receive))  # fmt: skip
+    first = (httpx.URL(URL).path, "First")
+    moved = [(httpx.URL(URL + "/moved").path, "Second")] if change == "moved" else []
+    assert got == [first, *moved]
+    calls = await svc.cache.list_webhook_attempts(hook.id, limit=9)
+    second = {"erased": "failed", "narrowed": "failed", "moved": "sent", "off": "pending"}[change]
+    assert calls[0].status == second
+
+
 @pytest.mark.parametrize("change", ["events", "project", "conditions", "address", "more events"])
 async def test_a_narrowed_webhook_sends_nothing_it_chose_before(
     svc: AggregatorService, sales: Sales, change: str

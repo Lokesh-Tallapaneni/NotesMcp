@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._record_events import read_erase_mark
+from notesmcp.cache._record_events import LINKED_RECORD, read_erase_mark
 from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
@@ -271,12 +271,22 @@ class WebhooksMixin(CacheHost):
         )
         await db.executemany(
             "INSERT INTO webhook_attempt_records (attempt_id, record_id) "
-            "SELECT id, ? FROM webhook_attempts WHERE webhook_id = ? AND id > ? "
+            f"SELECT id, {LINKED_RECORD} FROM webhook_attempts WHERE webhook_id = ? AND id > ? "
             "AND delivery_id = ?",
-            [(record_id, webhook_id, int(last[0]) if last else 0, delivery_id)
+            [(record_id, record_id, record_id, webhook_id, int(last[0]) if last else 0, delivery_id)
              for delivery_id, record_id in (about or {}).items()],
         )  # fmt: skip
         return True
+
+    async def get_webhook_to_send(self, attempt: StoredAttempt) -> StoredWebhook | None:
+        """``attempt``'s webhook as it is now; None when the call may not go any more: it is not
+        waiting as it was read, or its webhook is off or gone."""
+        waiting = await self._db.fetch_one(
+            "SELECT 1 FROM webhook_attempts WHERE id = ? AND status = 'pending' AND attempt = ?",
+            (attempt.id, attempt.attempt),
+        )
+        webhook = await self.get_webhook(attempt.webhook_id) if waiting else None
+        return webhook if webhook is not None and webhook.enabled else None
 
     async def list_due_webhook_attempts(self, now: datetime, *, limit: int) -> list[StoredAttempt]:
         """Pending attempts whose time has come, of enabled webhooks, oldest first."""

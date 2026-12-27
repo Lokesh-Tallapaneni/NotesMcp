@@ -23,7 +23,7 @@ from notesmcp.cache._automation_rows import channel_row as _channel
 from notesmcp.cache._automation_rows import run_row as _run
 from notesmcp.cache._host import CacheRepository
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._record_events import read_erase_mark
+from notesmcp.cache._record_events import LINKED_RECORD, read_erase_mark
 from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
@@ -269,8 +269,13 @@ class AutomationStore(CacheRepository):
         )  # fmt: skip
         await db.executemany(
             "INSERT INTO automation_run_records (run_id, record_id) "
-            "SELECT id, ? FROM automation_runs WHERE automation_id = ? AND delivery_id = ?",
-            [(r.record_id, automation_id, r.delivery_id) for r in runs if r.record_id],
+            f"SELECT id, {LINKED_RECORD} FROM automation_runs "
+            "WHERE automation_id = ? AND delivery_id = ?",
+            [
+                (r.record_id, r.record_id, r.record_id, automation_id, r.delivery_id)
+                for r in runs
+                if r.record_id
+            ],
         )
         return True
 

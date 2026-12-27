@@ -23,6 +23,14 @@ else:
     CacheHost = object
 
 _KEPT: Final = timedelta(days=90)
+# Queued calls name their record, or once it is deleted its type: an edit that erases one of the
+# type's fields must still find them. A link like this matches no record.
+DELETED_OF_TYPE: Final = "type:"
+# What a new link holds, from the record's id given three times.
+LINKED_RECORD: Final = (
+    "COALESCE((SELECT id FROM records WHERE id = ?), "
+    f"(SELECT '{DELETED_OF_TYPE}' || type_id FROM record_events WHERE record_id = ? LIMIT 1), ?)"
+)
 # The SQL twin of core.change_log.wants_records, over the stored JSON list.
 _WANTS_RECORDS: Final[str] = "events LIKE '%\"record.%'"
 # A webhook (on or off: it resumes) or an enabled automation that has not read this row yet.
