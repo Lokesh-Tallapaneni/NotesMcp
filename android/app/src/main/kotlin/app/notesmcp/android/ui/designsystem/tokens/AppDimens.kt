@@ -112,9 +112,6 @@ object Sizes {
     /** How far a message is pulled sideways to reply to it. */
     val replyPull = 72.dp
 
-    /** A tool question's detail before it scrolls. */
-    val askDetailMax = 160.dp
-
     /** The chat composer's round Send button. */
     val sendButton = 40.dp
 

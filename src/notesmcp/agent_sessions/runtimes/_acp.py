@@ -38,7 +38,6 @@ from notesmcp.agent_sessions.runtimes._transports import StdioTransport
 logger = logging.getLogger(__name__)
 
 _SETUP: Final = Limits(idle_s=60, cap_s=180)
-_DETAIL_CHARS: Final = 2000
 _PATH_KEYS: Final = ("path", "file_path", "filepath")
 _NOTESMCP_TOOL: Final = re.compile(rf"mcp_{MCP_SERVER_NAME}_[a-z][a-z0-9_]*")
 _READ_KINDS: Final = frozenset({"read", "search", "think"})
@@ -97,7 +96,7 @@ def _ask(tool_call: dict[str, Any], call: ToolCall, workdir: Path) -> ToolAsk:
     command = next((str(args[k]) for k in ("command", "code") if isinstance(args.get(k), str)), "")
     # One line per file: Hermes names an edit both absolutely and from the folder.
     files = dict.fromkeys(str((workdir / p).resolve()) for p in call.paths)
-    return ToolAsk(label=label, detail=command[:_DETAIL_CHARS] or "\n".join(files))
+    return ToolAsk(label=label, detail=command or "\n".join(files))
 
 
 def _models(result: dict[str, Any]) -> tuple[tuple[ModelChoice, ...], str | None]:

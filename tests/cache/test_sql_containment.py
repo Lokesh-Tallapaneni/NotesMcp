@@ -15,6 +15,11 @@ _SQL_CALLS = {"execute", "executemany", "executescript"}
 _OWNERS = ("cache/", "storage/", "adapters/")
 
 ALLOWED = {}
+# Statements on another program's database, which no cache method could own.
+NOT_OUR_DATABASE = {
+    # OpenCode's saved API keys, read only.
+    "agent_sessions/runtimes/opencode/signin.py": 1,
+}
 
 
 def _sql_sites() -> Counter[str]:
@@ -35,6 +40,8 @@ def _sql_sites() -> Counter[str]:
 
 def test_sql_outside_the_cache_only_shrinks() -> None:
     sites = _sql_sites()
+    foreign = {f: sites.pop(f, 0) for f in NOT_OUR_DATABASE}
+    assert foreign == NOT_OUR_DATABASE
     grown = {f: n for f, n in sites.items() if n > ALLOWED.get(f, 0)}
     assert not grown, f"move these statements into a cache/ mixin: {grown}"
     shrunk = {f: (ALLOWED[f], sites.get(f, 0)) for f in ALLOWED if sites.get(f, 0) < ALLOWED[f]}

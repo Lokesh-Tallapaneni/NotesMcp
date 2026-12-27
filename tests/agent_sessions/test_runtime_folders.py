@@ -71,7 +71,7 @@ def test_a_runtime_imports_only_its_folder_and_shared_plumbing() -> None:
 
 def test_specs_are_sorted_and_labelled() -> None:
     specs = runtime_registry.specs()
-    assert [s.name for s in specs] == ["claude", "codex", "hermes"]
+    assert [s.name for s in specs] == ["claude", "codex", "hermes", "opencode"]
     assert runtime_registry.label("hermes") == "Hermes Agent"
     assert runtime_registry.label("retired") == "retired"
     assert runtime_registry.get("retired") is None

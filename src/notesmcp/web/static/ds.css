@@ -6320,8 +6320,14 @@ table.schema-grid [data-stored-as]:empty {
   margin-bottom: 12px;
 }
 .as-field {
+  min-width: 0;
   border: 0;
   padding: 0;
+}
+/* On a phone the four choices take two rows instead of running past the form. */
+.as-field .seg {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 .as-field .meta {
   margin: 4px 0 0;
@@ -7050,10 +7056,9 @@ button.ac-folder::after {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Shown whole, however long: Allow comes after it, so nothing allowed is left out of sight. */
 .ac-ask-detail {
   margin: 6px 0 0;
-  max-height: 160px;
-  overflow: auto;
   padding: 6px 8px;
   border-radius: var(--r-sm);
   background: var(--surface);
@@ -8355,6 +8360,47 @@ html[data-auto-key-hidden] .auto-key-banner {
 }
 .ac-mode-menu .menu-item[aria-checked="true"] b::after {
   content: " \2713" / "";
+}
+/* New agent: the server computer's folders, one level at a time. */
+.as-browse {
+  margin: 0 0 12px;
+}
+.as-folders {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+}
+.as-folders .as-chips {
+  margin-top: 0;
+}
+.as-folder-path {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.as-folder-list {
+  max-height: 220px;
+  margin-bottom: 8px;
+  overflow-y: auto;
+}
+.as-folder {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .as-folder:hover {
+    background: var(--hover);
+  }
 }
 /* Full access is the one dangerous choice: red when picked, with its tick box under the warning. */
 .as-form [data-as-mode="full"][aria-pressed="true"] {

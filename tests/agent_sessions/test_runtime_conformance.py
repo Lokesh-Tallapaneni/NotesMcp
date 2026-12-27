@@ -36,7 +36,12 @@ from notesmcp.agent_sessions.runtime import (
 )
 from tests.agent_sessions.conftest import fake_program
 
-FAKES = {"claude": "fake_claude.py", "codex": "fake_codex.py", "hermes": "fake_acp.py"}
+FAKES = {
+    "claude": "fake_claude.py",
+    "codex": "fake_codex.py",
+    "hermes": "fake_acp.py",
+    "opencode": "fake_opencode.py",
+}
 SPECS = runtime_registry.specs()
 INTERRUPTIBLE = [s for s in SPECS if RuntimeCapability.INTERRUPT in s.capabilities]
 SWITCHABLE = [s for s in SPECS if RuntimeCapability.SWITCH in s.capabilities]

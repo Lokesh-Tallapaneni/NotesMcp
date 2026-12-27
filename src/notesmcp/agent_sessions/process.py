@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -38,13 +38,20 @@ _SERVER_ONLY_PREFIX: Final = "NOTESMCP_"
 PROCESS_RECORD: Final = "process.json"
 
 
-def agent_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+def agent_environment(
+    extra: Mapping[str, str] | None = None, *, without: Collection[str] = ()
+) -> dict[str, str]:
     """This process's environment without the server's own settings, plus ``extra``.
 
     Everything else passes: the provider CLIs read many variables of their own (API keys, cloud
-    routes, proxies, CA bundles), and the person's own variables are theirs to give.
+    routes, proxies, CA bundles), and the person's own variables are theirs to give. ``without``
+    names the ones a runtime leaves out because they would change what its program may do.
     """
-    kept = {k: v for k, v in os.environ.items() if not k.upper().startswith(_SERVER_ONLY_PREFIX)}
+    kept = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.upper().startswith(_SERVER_ONLY_PREFIX) and k not in without
+    }
     return {**kept, **(extra or {})}
 
 
@@ -76,10 +83,15 @@ class ChildProcess:
         return self._proc is not None and self._proc.poll() is None
 
     def start(
-        self, argv: Sequence[str], *, cwd: Path, extra_env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        extra_env: Mapping[str, str] | None = None,
+        without_env: Collection[str] = (),
     ) -> None:
         """Start ``argv`` in its own process group, in :func:`agent_environment` with
-        ``extra_env``; raises ``OSError`` if it cannot run."""
+        ``extra_env`` and without ``without_env``; raises ``OSError`` if it cannot run."""
         kwargs: dict[str, object] = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = (
@@ -90,7 +102,7 @@ class ChildProcess:
         self._proc = subprocess.Popen(
             list(argv),
             cwd=str(cwd),
-            env=agent_environment(extra_env),
+            env=agent_environment(extra_env, without=without_env),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -292,4 +304,11 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-__all__ = ["PROCESS_RECORD", "ChildExitedError", "ChildProcess", "pid_alive", "reap_recorded"]
+__all__ = [
+    "PROCESS_RECORD",
+    "ChildExitedError",
+    "ChildProcess",
+    "agent_environment",
+    "pid_alive",
+    "reap_recorded",
+]

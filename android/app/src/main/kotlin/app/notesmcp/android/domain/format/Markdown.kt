@@ -131,9 +131,16 @@ object Markdown {
      * say it twice; an image or rule after it is passed over too.
      */
     fun preview(body: String, maxLength: Int, title: String? = null): String =
-        previewLines(body, title).map(::lineText).firstOrNull { it.isNotBlank() }.orEmpty().take(maxLength)
+        previewLines(body, title).map { lineText(it) }.firstOrNull { it.isNotBlank() }.orEmpty().take(maxLength)
 
-    private fun lineText(line: String): String {
+    /** The same for a message, as the server's previews: a picture gives its description, marks alone themselves. */
+    fun messagePreview(body: String, maxLength: Int): String {
+        val words = previewLines(body, title = null).map { lineText(it, pictures = true) }.firstOrNull { it.isNotBlank() }
+        val written = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+        return (words ?: written).orEmpty().take(maxLength)
+    }
+
+    private fun lineText(line: String, pictures: Boolean = false): String {
         val text = when (val block = blocks(line).firstOrNull()) {
             is MarkdownBlock.Heading -> block.text
             is MarkdownBlock.Paragraph -> block.text
@@ -141,6 +148,7 @@ object Markdown {
             is MarkdownBlock.Task -> block.text
             is MarkdownBlock.Numbered -> block.text
             is MarkdownBlock.Quote -> block.text
+            is MarkdownBlock.Image -> if (pictures) block.alt else ""
             else -> ""
         }
         return spans(text).joinToString("") { it.text }

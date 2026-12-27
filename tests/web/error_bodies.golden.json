@@ -327,6 +327,16 @@
       }
     }
   },
+  "notesmcp.core.errors.SignedInOnlyError": {
+    "status": 403,
+    "body": {
+      "code": "local_only",
+      "message": "You can give an agent full access only on the computer NotesMCP runs on, or signed in to its web dashboard; open the dashboard to do it.",
+      "details": {
+        "action": "give an agent full access"
+      }
+    }
+  },
   "notesmcp.core.errors.StaleWriteError": {
     "status": 409,
     "body": {

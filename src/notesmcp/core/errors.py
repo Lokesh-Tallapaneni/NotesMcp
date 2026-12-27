@@ -307,6 +307,19 @@ class LocalOnlyError(LocalCallerRequiredError):
         )
 
 
+class SignedInOnlyError(LocalOnlyError):
+    """A person may do this on the server's computer, or elsewhere only signed in to the web pages
+    (an API key from another device may not)."""
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        NotesMCPError.__init__(
+            self,
+            f"You can {action} only on the computer NotesMCP runs on, "
+            "or signed in to its web dashboard; open the dashboard to do it.",
+        )
+
+
 class ReleaseVerificationError(NotesMCPError):
     """An update or download did not match the signed release manifest; it is not used."""
 
@@ -576,6 +589,7 @@ __all__ = [
     "ReviewNotAllowedError",
     "RotationRefused",
     "SignInRequiredError",
+    "SignedInOnlyError",
     "StaleWriteError",
     "TooManySubscribersError",
     "UnknownSourceError",
