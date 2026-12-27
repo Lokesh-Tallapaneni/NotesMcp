@@ -127,7 +127,7 @@ def test_each_runtime_says_whether_it_asks_before_commands(server: Server) -> No
     listed = server.local.get(f"{P}/runtimes", headers=H).json()
     runtimes = listed["items"] if isinstance(listed, dict) else listed
     asks = {r["runtime"]: r["asks_before_commands"] for r in runtimes}
-    assert asks == {"claude": True, "codex": False, "hermes": False}
+    assert asks == {"claude": True, "codex": False, "hermes": False, "opencode": True}
 
 
 def test_duplicate_name_is_409(server: Server) -> None:
