@@ -19,9 +19,9 @@ class ReminderNotificationTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     private val secret = "Call the lawyer about the settlement"
 
-    private fun build(): Notification {
+    private fun build(from: NoticeFrom = NoticeFrom("main")): Notification {
         val open = PendingIntent.getActivity(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE)
-        return reminderNotification(context, Reminder("k", "item1", secret), open)
+        return reminderNotification(context, from, Reminder("k", "item1", secret), open)
     }
 
     private fun title(notification: Notification) = notification.extras.getCharSequence(Notification.EXTRA_TITLE)
@@ -43,11 +43,20 @@ class ReminderNotificationTest {
 
     @Test
     fun tapping_the_reminder_opens_its_task_through_the_item_link() {
-        val intent = openIntent(context, Reminder("k", "01M7B2D7FGZD6YR7H1PBWKYCMW", secret))
+        val intent = openIntent(context, NoticeFrom("work"), Reminder("k", "01M7B2D7FGZD6YR7H1PBWKYCMW", secret))
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("notesmcp://item/01M7B2D7FGZD6YR7H1PBWKYCMW", intent.dataString)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertFalse(intent.toUri(0).contains("lawyer"))
+        assertEquals("work", intent.accountId())
+    }
+
+    @Test
+    fun one_of_several_accounts_is_named_but_not_on_a_secure_lock_screen() {
+        val several = build(NoticeFrom("work", "Work"))
+        assertEquals("Work", several.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+        assertEquals(null, several.publicVersion.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertEquals(null, build().extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
     @Test

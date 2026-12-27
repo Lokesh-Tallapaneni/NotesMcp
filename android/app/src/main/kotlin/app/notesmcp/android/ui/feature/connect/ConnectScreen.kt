@@ -64,12 +64,18 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 @Composable
-fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier, keyLeftWorking: Boolean = false) {
+fun ConnectRoute(
+    viewModel: ConnectViewModel,
+    modifier: Modifier = Modifier,
+    keyLeftWorking: Boolean = false,
+    @StringRes title: Int = R.string.connect_title,
+    onCancel: (() -> Unit)? = null
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Said under the Scan button, where the person is looking, rather than in a system toast.
     var scanProblem by remember { mutableStateOf<Int?>(null) }
-    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking, scanProblem, onScan = {
+    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking, scanProblem, title, onCancel, onScan = {
         scanProblem = null
         startQrScan(context) { result ->
             when (result) {
@@ -105,6 +111,9 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
     keyLeftWorking: Boolean = false,
     @StringRes scanProblem: Int? = null,
+    @StringRes title: Int = R.string.connect_title,
+    /** Leaves without connecting; null on the first sign-in, where there is nothing to go back to. */
+    onCancel: (() -> Unit)? = null,
     onScan: () -> Unit = {}
 ) {
     Box(
@@ -120,7 +129,7 @@ fun ConnectScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
             AppText(
-                stringResource(R.string.connect_title),
+                stringResource(title),
                 Modifier.asHeading(),
                 style = AppTheme.type.pageTitle
             )
@@ -179,6 +188,14 @@ fun ConnectScreen(
                 fillWidth = true,
                 loading = state.working
             )
+            onCancel?.let {
+                AppButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = it,
+                    modifier = Modifier.fillMaxWidth(),
+                    fillWidth = true
+                )
+            }
             if (state.showSteps || state.failure != null) Outcome(state)
         }
     }
@@ -350,6 +367,7 @@ private fun ConnectFailure.message(): String = when (this) {
     ConnectFailure.NotNotesMcp -> stringResource(R.string.connect_error_not_notesmcp)
     ConnectFailure.KeyRejected -> stringResource(R.string.connect_error_key_rejected)
     ConnectFailure.SignInRefused -> stringResource(R.string.connect_error_sign_in_refused)
+    ConnectFailure.AlreadyHere -> stringResource(R.string.connect_error_already_here)
     ConnectFailure.SignInNotSetUp -> stringResource(R.string.connect_error_sign_in_not_set_up)
     ConnectFailure.AgentKey -> stringResource(R.string.connect_error_agent_key)
     is ConnectFailure.RateLimited -> stringResource(R.string.connect_error_rate_limited, seconds.toInt())

@@ -2,6 +2,7 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.secure.StoredSession
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyKind
 import app.notesmcp.android.domain.model.KeyScope
@@ -45,6 +46,8 @@ class SignOutTest {
         ): ConnectOutcome = error("not used")
 
         override suspend fun refreshIdentity() = Unit
+
+        override fun replaceKey(session: StoredSession) = error("not used")
 
         override fun forget() {
             order += "forget"
@@ -100,6 +103,35 @@ class SignOutTest {
         signOut()
         assertEquals(listOf("end key", "wipe", "forget"), session.order)
         assertFalse(signOut.keyLeftWorking.value)
+    }
+
+    @Test
+    fun `leaving the screen while the server ends the key still wipes the phone`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val signOut = SignOut(
+            session,
+            accountWork,
+            endKey = {
+                answer.await()
+                AppResult.Success(Unit)
+            }
+        ) { session.order += "wipe" }
+        val leaving = launch { signOut() }
+        yield()
+        leaving.cancel()
+        answer.complete(Unit)
+        leaving.join()
+        assertEquals(listOf("wipe", "forget"), session.order)
+    }
+
+    @Test
+    fun `the account is leaving until the phone let go of it`() = runTest {
+        var whileLetGo = false
+        lateinit var signOut: SignOut
+        signOut = SignOut(session, accountWork, signedOut = { _, _ -> whileLetGo = signOut.leaving.value }) { }
+        signOut()
+        assertTrue(whileLetGo)
+        assertFalse(signOut.leaving.value)
     }
 
     @Test

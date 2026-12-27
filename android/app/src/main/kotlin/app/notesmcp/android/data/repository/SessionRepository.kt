@@ -68,6 +68,9 @@ interface SessionRepository {
      */
     suspend fun refreshIdentity()
 
+    /** Signs in with [session], a key for the server this one is on already: its saved copies and queue stay. */
+    fun replaceKey(session: StoredSession)
+
     /** Forgets the key and the address. The caller wipes local data. */
     fun forget()
 }
@@ -88,7 +91,9 @@ class DefaultSessionRepository(
     private val store: SecureStore,
     private val candidateApi: CandidateApiFactory,
     private val wiper: LocalDataWiper,
-    private val unsentActions: suspend () -> Int
+    private val unsentActions: suspend () -> Int,
+    /** True when another account on this phone is on that server already. */
+    private val takenByAnother: (Account) -> Boolean = { false }
 ) : SessionRepository {
     private val mutableAccount = MutableStateFlow(store.read()?.toAccount())
     override val account: StateFlow<Account?> = mutableAccount
@@ -152,6 +157,7 @@ class DefaultSessionRepository(
      * Another address for the same server (same instance id) keeps the saved copies and the queue. A different or
      * unknown server wipes them, but asks first when that would lose unsent actions; so does the same address now
      * answered by a different server (reinstalled, with a new instance id), whose ids the old copies would not find.
+     * With no session to compare (the phone lost its key store), copies still here count as another server's.
      */
     private suspend fun adopt(
         account: Account,
@@ -160,7 +166,9 @@ class DefaultSessionRepository(
         discardUnsent: Boolean
     ): ConnectOutcome {
         val previous = mutableAccount.value
-        if (previous != null && previous.isOtherServerThan(account)) {
+        val stays = previous != null && !previous.isOtherServerThan(account)
+        if (!stays && takenByAnother(account)) return ConnectOutcome.Failed(ConnectFailure.AlreadyHere)
+        if (!stays) {
             val unsent = unsentActions()
             if (unsent > 0 && !discardUnsent) return ConnectOutcome.ConfirmDiscard(unsent)
             wiper.wipe()
@@ -184,6 +192,12 @@ class DefaultSessionRepository(
             is ConnectionTestResult.Stopped ->
                 if (result.failure == ConnectFailure.KeyRejected) markKeyRejected()
         }
+    }
+
+    override fun replaceKey(session: StoredSession) {
+        store.save(session)
+        mutableAccount.value = session.toAccount()
+        mutableKeyRejected.value = false
     }
 
     override fun forget() {

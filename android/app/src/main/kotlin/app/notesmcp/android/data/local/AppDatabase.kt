@@ -7,8 +7,6 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-private const val DATABASE_NAME = "notesmcp.db"
-
 /** Every migration in order; the app and the migration tests use this one list. */
 val ALL_MIGRATIONS: List<Migration>
     get() = listOf(
@@ -120,9 +118,15 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun outboxDao(): OutboxDao
 
+    /** Empties every table, and the write-ahead log, which otherwise keeps the old rows on the phone. Blocks. */
+    fun wipe() {
+        clearAllTables()
+        openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
     companion object {
-        fun open(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
+        fun open(context: Context, name: String): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .apply { ALL_MIGRATIONS.forEach { addMigrations(it) } }
                 .build()
     }

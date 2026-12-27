@@ -56,11 +56,15 @@ class SessionRepositoryTest {
 
     private fun json(body: String) = MockResponse().setResponseCode(200).setBody(body)
 
+    /** Whether another account on the phone is on the server that answers. */
+    private var taken = false
+
     private fun repository(): SessionRepository = DefaultSessionRepository(
         store = store,
         candidateApi = CandidateApiFactory { NotesApi(ApiClient(OkHttpClient(), it, dispatchers)) },
         wiper = { wipes++ },
-        unsentActions = { unsent }
+        unsentActions = { unsent },
+        takenByAnother = { taken }
     )
 
     private fun healthyServer() {
@@ -311,6 +315,24 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `signing in again to the server of another account changes nothing`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored("https://old.example.com", "srv-1")
+        taken = true
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.AlreadyHere), connect())
+        assertEquals(0, wipes)
+        assertEquals("https://old.example.com", store.session?.serverUrl)
+    }
+
+    @Test
+    fun `signing in again to the account's own server works`() = runTest {
+        serverWithId("srv-1")
+        store.session = stored(baseUrl(), "srv-1")
+        taken = true
+        assertTrue(connect() is ConnectOutcome.Connected)
+    }
+
+    @Test
     fun `another server with unsent actions asks first and changes nothing`() = runTest {
         serverWithId("srv-2")
         store.session = stored("https://old.example.com", "srv-1")
@@ -362,6 +384,18 @@ class SessionRepositoryTest {
         assertTrue(outcome is ConnectOutcome.Connected)
         assertEquals(1, wipes)
         assertEquals(baseUrl(), store.session?.serverUrl)
+    }
+
+    @Test
+    fun `copies left without a session are never handed to the server signed in to`() = runTest {
+        serverWithId("srv-2")
+        unsent = 1
+        assertEquals(ConnectOutcome.ConfirmDiscard(1), connect())
+        assertEquals(null, store.session)
+        unsent = 0
+        serverWithId("srv-2")
+        assertTrue(connect() is ConnectOutcome.Connected)
+        assertEquals(1, wipes)
     }
 
     @Test

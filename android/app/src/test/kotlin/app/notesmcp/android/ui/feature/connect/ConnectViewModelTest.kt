@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.connect
 
+import app.notesmcp.android.core.secure.StoredSession
 import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectOutcome
 import app.notesmcp.android.data.repository.ConnectProgress
@@ -71,6 +72,8 @@ class ConnectViewModelTest {
         }
 
         override suspend fun refreshIdentity() {}
+
+        override fun replaceKey(session: StoredSession) = error("not used")
 
         override fun forget() = Unit
     }

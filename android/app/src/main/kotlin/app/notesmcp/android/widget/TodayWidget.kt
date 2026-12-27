@@ -54,7 +54,7 @@ class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val container = (context.applicationContext as NotesApp).container
+        val container = (context.applicationContext as NotesApp).container.accounts.open.value
         val content = runCatching { container.sync.today.observe().first() }.getOrNull()
         val signedIn = container.secureStore.read()?.apiKey != null
         val locked = container.settings.isAppLocked

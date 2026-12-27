@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.AccountContainer
 import app.notesmcp.android.domain.format.WikiLinks
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.NoteSummary
@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 /** The values every screen reads from the shell: zone, swipes, sources, links, recent picks, the add button. */
 @Composable
 internal fun ShellLocals(
-    container: AppContainer,
+    container: AccountContainer,
     account: Account,
     sources: List<SourceSummary>?,
     openQuickAdd: QuickAddLauncher?,
@@ -92,13 +92,13 @@ internal fun ShellLocals(
 
 /** My name is read once per session; Tasks and Settings follow the saved copy. */
 @Composable
-private fun RefreshMyName(container: AppContainer) {
+private fun RefreshMyName(container: AccountContainer) {
     val people = container.people
     LaunchedEffect(people) { people.me().refresh() }
 }
 
 @Composable
-private fun rememberNotes(container: AppContainer): List<NoteSummary> {
+private fun rememberNotes(container: AccountContainer): List<NoteSummary> {
     val resource = remember(container) { container.readRepository.notes() }
     val saved by remember(resource) { resource.observe() }.collectAsStateWithLifecycle(initialValue = null)
     return saved?.value.orEmpty()

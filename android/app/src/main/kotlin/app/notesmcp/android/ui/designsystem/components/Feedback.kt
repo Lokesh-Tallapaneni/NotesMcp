@@ -105,12 +105,10 @@ fun StatusChip(message: String, modifier: Modifier = Modifier, tone: BannerTone 
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Canvas(Modifier.size(STATUS_DOT)) { drawCircle(accent) }
+        Canvas(Modifier.size(Sizes.dot)) { drawCircle(accent) }
         AppText(message, style = AppTheme.type.caption, color = colors.ink2, maxLines = 1)
     }
 }
-
-private val STATUS_DOT = 8.dp
 
 /** Centered message for a screen with nothing to show, with one optional action. */
 @Composable

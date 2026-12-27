@@ -187,7 +187,8 @@ internal fun NameChip(name: String, colour: Int?, modifier: Modifier = Modifier)
 @Composable
 private fun Quote(id: String, actions: PostActions) {
     val quoted = actions.quoteOf(id)
-    val text = quoted?.let { "${it.author}: ${preview(it.body)}" } ?: stringResource(R.string.agents_chat_reply_earlier)
+    val said = remember(quoted) { quoted?.let { "${it.author}: ${preview(it.body)}" } }
+    val text = said ?: stringResource(R.string.agents_chat_reply_earlier)
     AppText(
         text,
         Modifier.fillMaxWidth()

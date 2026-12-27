@@ -16,7 +16,8 @@ import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.CaptureUndo
-import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.AccountContainer
+import app.notesmcp.android.di.SharedDraft
 import app.notesmcp.android.di.quickAddFactory
 import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.RecordNotice
@@ -28,18 +29,19 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.feature.quickadd.QuickAddEvent
 import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import app.notesmcp.android.ui.feature.quickadd.SavesTo
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
 internal fun QuickAdd(
-    container: AppContainer,
+    container: AccountContainer,
     scope: String,
     visible: Boolean,
     opening: QuickAddOpening,
     onSaved: (AddedItem) -> Unit,
     onClose: (keepDraft: Boolean) -> Unit
 ) {
-    val shared by container.sharedText.collectAsStateWithLifecycle()
+    val shared by container.phone.sharedText.collectAsStateWithLifecycle()
     val viewModel: QuickAddViewModel =
         viewModel(key = "quickadd:$scope", factory = container.quickAddFactory())
     val projects by remember(container) { container.readRepository.projects().observe() }
@@ -53,12 +55,33 @@ internal fun QuickAdd(
     }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
-        val text = shared ?: return@LaunchedEffect
+        val draft = shared?.takeIf { it.isFor(container.id) } ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
-        viewModel.onEvent(QuickAddEvent.Shared(text.take(MAX_SHARED_TEXT)))
-        container.sharedText.value = null
+        viewModel.onEvent(QuickAddEvent.Shared(draft.text.take(MAX_SHARED_TEXT), draft.details))
+        draft.asTask?.let { viewModel.onEvent(QuickAddEvent.TypeChanged(it)) }
+        container.phone.sharedText.value = null
     }
-    QuickAddSheet(viewModel, visible, onClose, onSaved)
+    QuickAddSheet(viewModel, visible, onClose, onSaved, savesTo(container, onClose))
+}
+
+/**
+ * Which account the sheet saves to, once there are several. Choosing another opens it with the draft moved there;
+ * a project chosen here stays behind, since it belongs to this account.
+ */
+@Composable
+private fun savesTo(container: AccountContainer, onClose: (keepDraft: Boolean) -> Unit): SavesTo? {
+    val phone = container.phone
+    val rows = accountSwitch(phone).rows.takeIf { it.size > 1 } ?: return null
+    return SavesTo(
+        rows.filter {
+            it.canWrite || it.open
+        }.map { SavesTo.Account(it.id, it.name) },
+        container.id
+    ) { id, draft ->
+        onClose(false)
+        phone.sharedText.value = SharedDraft(draft.text, draft.details, draft.isTask, id)
+        phone.accounts.switchTo(id)
+    }
 }
 
 private const val MAX_SHARED_TEXT = 2000
@@ -126,5 +149,5 @@ private fun addedText(item: AddedItem): String = when {
 }
 
 /** Takes the capture back, whether it was queued, being sent or already on the server, as on the web. */
-internal suspend fun undoAdded(container: AppContainer, item: AddedItem): AppResult<Unit> =
+internal suspend fun undoAdded(container: AccountContainer, item: AddedItem): AppResult<Unit> =
     CaptureUndo(container.outbox.repository, container.editing.items).undo(item.localRef)

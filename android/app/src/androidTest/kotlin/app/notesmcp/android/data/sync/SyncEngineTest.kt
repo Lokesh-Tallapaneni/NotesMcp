@@ -210,7 +210,9 @@ class SyncEngineTest {
     }
 
     private fun taskPage(ids: List<String>, total: Int, next: String?) = ok(
-        """{"items":[${ids.joinToString(",") { "{\"id\":\"$it\",\"title\":\"$it\",\"status\":\"open\"}" }}],""" +
+        """{"items":[${ids.joinToString(",") {
+            "{\"id\":\"$it\",\"title\":\"$it\",\"status\":\"open\",\"source\":\"local\"}"
+        }}],""" +
             """"total":$total,"next_cursor":${next?.let { "\"$it\"" } ?: "null"}}"""
     )
 

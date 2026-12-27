@@ -26,13 +26,17 @@ class AgentAskReceiver : BroadcastReceiver() {
         val askId = intent.getStringExtra(EXTRA_ASK_ID) ?: return
         val allow = intent.getBooleanExtra(EXTRA_ALLOW, false)
         val pending = goAsync()
-        val container = (context.applicationContext as NotesApp).container
+        val from = NoticeFrom(intent.accountId())
+        val container = (context.applicationContext as NotesApp).container.accounts.find(from.accountId)
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                container.awaitReady()
-                val error = container.agentSessions.answerAsk(chatId, askId, allow).errorOrNull()
+                // Signed out meanwhile: there is nobody to answer for, so the notification only goes.
+                val error = container?.let {
+                    it.awaitReady()
+                    it.agentSessions.answerAsk(chatId, askId, allow).errorOrNull()
+                }
                 if (error == null || error.meansStaleCopy) {
-                    NotificationManagerCompat.from(context).cancel(AGENT_CHANNEL_ID, chatId.hashCode())
+                    NotificationManagerCompat.from(context).cancel(from.tag(CHATS), chatId.hashCode())
                 }
             } finally {
                 pending.finish()

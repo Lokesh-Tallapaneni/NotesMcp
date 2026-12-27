@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -83,7 +84,9 @@ internal fun ChatComposer(state: AgentChatState, onEvent: (ChatEvent) -> Unit, m
             SuggestionRow(suggestion) { onEvent(ChatEvent.Mention(suggestion.name)) }
         }
         NoteSuggestions(state.notes) { onEvent(ChatEvent.LinkNote(it.title)) }
-        state.replyTo?.let { ReplyBar(it.author, preview(it.body)) { onEvent(ChatEvent.CancelReply) } }
+        state.replyTo?.let {
+            ReplyBar(it.author, remember(it.body) { preview(it.body) }) { onEvent(ChatEvent.CancelReply) }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

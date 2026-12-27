@@ -78,6 +78,9 @@ object Sizes {
     /** The one-line offline / server status at the top of the content. */
     val statusChip = 28.dp
 
+    /** The dot of a status line, and of an account with something waiting. */
+    val dot = 8.dp
+
     /** Space a list leaves below its last row so the + button (56 dp plus its 16 dp margins) never covers it. */
     val fabClearance = 88.dp
     val statusIcon = 18.dp

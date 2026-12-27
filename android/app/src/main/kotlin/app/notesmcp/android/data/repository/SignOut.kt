@@ -2,11 +2,14 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.domain.model.Account
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Deletes everything downloaded or queued for the signed-in server. */
 fun interface LocalDataWiper {
@@ -47,6 +50,8 @@ class SignOut(
     private val session: SessionRepository,
     private val accountWork: Mutex,
     private val endKey: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
+    /** Runs once signed out, told who that was and whether the key still works on the server. */
+    private val signedOut: suspend (was: Account?, keyLeftWorking: Boolean) -> Unit = { _, _ -> },
     private val wiper: LocalDataWiper
 ) {
     private val leftWorking = MutableStateFlow(false)
@@ -54,12 +59,25 @@ class SignOut(
     /** True after a sign-out that could not reach the server: the key works until it is revoked on the web. */
     val keyLeftWorking: StateFlow<Boolean> = leftWorking.asStateFlow()
 
-    suspend operator fun invoke() {
-        accountWork.withLock {
-            val ended = endKey()
-            wiper.wipe()
-            session.forget()
-            leftWorking.value = ended is AppResult.Failure && !ended.error.meansKeyGone()
+    private val mutableLeaving = MutableStateFlow(false)
+
+    /** True from forgetting the key until [signedOut] is done: the account is about to leave the phone. */
+    val leaving: StateFlow<Boolean> = mutableLeaving.asStateFlow()
+
+    /** Not cancellable: with the key ended on the server, stopping half way would leave the data on the phone. */
+    suspend operator fun invoke() = withContext(NonCancellable) {
+        val was = session.account.value
+        try {
+            accountWork.withLock {
+                val ended = endKey()
+                wiper.wipe()
+                mutableLeaving.value = true
+                session.forget()
+                leftWorking.value = ended is AppResult.Failure && !ended.error.meansKeyGone()
+            }
+            signedOut(was, leftWorking.value)
+        } finally {
+            mutableLeaving.value = false
         }
     }
 }

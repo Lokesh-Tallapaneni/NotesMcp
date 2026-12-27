@@ -28,17 +28,21 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val itemId = intent.getStringExtra(EXTRA_ITEM_ID) ?: return
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
         val pending = goAsync()
-        val container = (context.applicationContext as NotesApp).container
+        val from = NoticeFrom(intent.accountId())
+        val container = (context.applicationContext as NotesApp).container.accounts.find(from.accountId)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 // The database and outbox are ready (a cold start opens them here) before anything is written.
-                container.awaitReady()
+                container?.awaitReady()
                 // The same zone the app's Today uses, so "Tomorrow" from the notification is the app's tomorrow.
-                val zone = ServerDay.zoneOf(container.sessionRepository.account.value?.serverTimezone)
+                val zone = ServerDay.zoneOf(container?.sessionRepository?.account?.value?.serverTimezone)
                 // Queued, not sent here: a broadcast has about 10 s, an online request can take longer, and the
                 // outbox's background send survives this process ending.
-                val result = container.editing.items.performLater(itemId, action.toItemAction(Instant.now(), zone))
-                if (result.errorOrNull() == null) NotificationManagerCompat.from(context).cancel(notificationId)
+                val result = container?.editing?.items?.performLater(itemId, action.toItemAction(Instant.now(), zone))
+                // Null when the account was signed out meanwhile: there is nothing left to change.
+                if (result?.errorOrNull() == null) {
+                    NotificationManagerCompat.from(context).cancel(from.tag(REMINDERS), notificationId)
+                }
             } finally {
                 pending.finish()
             }

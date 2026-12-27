@@ -36,15 +36,15 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.map
 
 /** One factory per screen, so a screen's view model never reaches into the container itself. */
-fun AppContainer.connectFactory(initialAddress: String): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.connectFactory(initialAddress: String): ViewModelProvider.Factory = viewModelFactory {
     initializer { ConnectViewModel(sessionRepository, initialAddress) }
 }
 
-fun AppContainer.todayFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.todayFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { TodayViewModel(sync.today, sync.scheduler, clock) }
 }
 
-fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         TasksViewModel(
             sync.tasks,
@@ -58,7 +58,7 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     }
 }
 
-fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         SettingsViewModel(
             sessionRepository,
@@ -73,7 +73,7 @@ fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory
 private const val DEFAULT_INTERVAL_MS = 300_000L
 
 /** A factory for any read-only screen: the saved answer first, refreshed while visible. */
-fun <D> AppContainer.resourceFactory(
+fun <D> AccountContainer.resourceFactory(
     resource: Resource<D>,
     intervalMs: Long = DEFAULT_INTERVAL_MS,
     followsItems: Boolean = true
@@ -81,12 +81,12 @@ fun <D> AppContainer.resourceFactory(
     initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs, followsItems) }
 }
 
-fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SearchViewModel(searchRepository) }
 }
 
 /** Search as a screen: it also keeps recent searches on this phone. */
-fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         SearchViewModel(
             searchRepository,
@@ -98,11 +98,16 @@ fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFac
 }
 
 /** The viewer for one attachment: cached copy or download, previews read on the default dispatcher. */
-fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvider.Factory = viewModelFactory {
-    initializer { AttachmentViewModel(attachment, attachmentFiles::get, dispatchers.default) }
-}
+fun AccountContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer { AttachmentViewModel(attachment, attachmentFiles::get, dispatchers.default) }
+    }
 
-fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId: String?): ViewModelProvider.Factory =
+fun AccountContainer.recordFormFactory(
+    projectId: String,
+    typeName: String,
+    recordId: String?
+): ViewModelProvider.Factory =
     viewModelFactory {
         initializer {
             RecordFormViewModel(
@@ -118,7 +123,7 @@ fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId
     }
 
 /** Picking a type's records and changing them together. */
-fun AppContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         RecordCommentsViewModel(
             recordsModule.comments,
@@ -129,7 +134,7 @@ fun AppContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Fact
     }
 }
 
-fun AppContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         RecordBoardViewModel(
             recordsModule.editor,
@@ -139,7 +144,7 @@ fun AppContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factor
     }
 }
 
-fun AppContainer.recordBatchFactory(projectId: String, typeName: String): ViewModelProvider.Factory =
+fun AccountContainer.recordBatchFactory(projectId: String, typeName: String): ViewModelProvider.Factory =
     viewModelFactory {
         initializer {
             RecordBatchViewModel(
@@ -152,7 +157,7 @@ fun AppContainer.recordBatchFactory(projectId: String, typeName: String): ViewMo
     }
 
 /** One open chat with agents, kept current by the live stream. */
-fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         AgentChatViewModel(
             agentSessions,
@@ -167,11 +172,11 @@ fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = v
     }
 }
 
-fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { QueueViewModel(outbox.repository, discards) }
 }
 
-fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         QuickAddViewModel(
             outbox = outbox.repository,
@@ -182,7 +187,7 @@ fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory
     }
 }
 
-fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         val detail = readRepository.item(itemId)
         ItemActionsViewModel(
@@ -196,7 +201,7 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
     }
 }
 
-fun AppContainer.reviewActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.reviewActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         ReviewActionsViewModel(
             reviewer = editing.reviewer,
@@ -207,7 +212,7 @@ fun AppContainer.reviewActionsFactory(): ViewModelProvider.Factory = viewModelFa
     }
 }
 
-fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         BatchActionsViewModel(
             batch = editing.batch,
@@ -217,7 +222,7 @@ fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFac
     }
 }
 
-fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         CatalogActionsViewModel(
             editor = editing.catalog,
@@ -228,19 +233,20 @@ fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelF
     }
 }
 
-fun AppContainer.localSettingsFactory(context: android.content.Context): ViewModelProvider.Factory = viewModelFactory {
-    initializer {
-        LocalSettingsViewModel(
-            settings = settings,
-            appLock = appLock,
-            applyReminders = reminderScheduler::apply,
-            canAuthenticate = { BiometricGate.canAuthenticate(context) },
-            appPin = appPin
-        )
+fun AccountContainer.localSettingsFactory(context: android.content.Context): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            LocalSettingsViewModel(
+                settings = settings,
+                appLock = phone.appLock,
+                applyReminders = phone.reminderScheduler::apply,
+                canAuthenticate = { BiometricGate.canAuthenticate(context) },
+                appPin = phone.appPin
+            )
+        }
     }
-}
 
 /** The Tree a level at a time, from `/tree`. */
-fun AppContainer.treeFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AccountContainer.treeFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { TreeViewModel(trees, clock) }
 }

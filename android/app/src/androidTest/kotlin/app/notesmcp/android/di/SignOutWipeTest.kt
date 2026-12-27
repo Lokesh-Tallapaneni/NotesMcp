@@ -12,10 +12,10 @@ import org.junit.runner.RunWith
 class SignOutWipeTest {
     @Test
     fun signingOutForgetsWhatTheLastPersonSearchedFor() {
-        val container = AppContainer(ApplicationProvider.getApplicationContext())
+        val container = AppContainer(ApplicationProvider.getApplicationContext()).accounts.open.value
         container.settings.setRecentSearches(listOf("layoff plan"))
         container.settings.setRecentProjects(listOf("proj-1"))
-        val wiper = AppContainer::class.java.getDeclaredField("wiper").apply { isAccessible = true }
+        val wiper = AccountContainer::class.java.getDeclaredField("wiper").apply { isAccessible = true }
             .get(container) as LocalDataWiper
         runBlocking { wiper.wipe() }
         assertEquals(emptyList<String>(), container.settings.recentSearches.value)

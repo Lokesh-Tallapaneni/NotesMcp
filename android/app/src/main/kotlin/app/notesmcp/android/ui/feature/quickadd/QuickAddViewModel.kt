@@ -68,8 +68,8 @@ sealed interface QuickAddEvent {
 
     data class ProjectChosen(val id: String?) : QuickAddEvent
 
-    /** Text shared from another app: fills an empty line, and is added after anything already typed. */
-    data class Shared(val text: String) : QuickAddEvent
+    /** Text shared from another app, or a draft and its notes from another account: goes after anything typed. */
+    data class Shared(val text: String, val details: String = "") : QuickAddEvent
 
     /** Takes a recognised word back out so it stays in the title (tapping its highlight). */
     data class Unrecognise(val word: String) : QuickAddEvent
@@ -161,7 +161,9 @@ class QuickAddViewModel(
     fun onEvent(event: QuickAddEvent) {
         when (event) {
             is QuickAddEvent.TextChanged -> mutable.update { it.withText(event.text) }
-            is QuickAddEvent.Shared -> mutable.update { it.withText(appended(it.text, event.text)) }
+            is QuickAddEvent.Shared -> mutable.update {
+                it.withText(appended(it.text, event.text)).copy(details = event.details.ifBlank { it.details })
+            }
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
             is QuickAddEvent.Opened -> opened(event.asTask, event.projectId)
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }

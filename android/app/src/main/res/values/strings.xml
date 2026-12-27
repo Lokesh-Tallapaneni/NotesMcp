@@ -151,6 +151,7 @@
     <string name="connect_error_not_notesmcp">This doesn\'t look like a NotesMCP server.</string>
     <string name="connect_error_key_rejected">That key was not accepted.</string>
     <string name="connect_error_agent_key">This is an agent key. Scan the code from Settings › MCP server › Connect a phone on the web, or paste a person key from Settings › API keys.</string>
+    <string name="connect_error_already_here">Another account on this phone is already connected to that server. Go back and switch to it from the Menu.</string>
     <string name="connect_error_rate_limited">The server asked the app to wait. Try again in %1$d s.</string>
     <string name="connect_error_server">The server answered with an error. Try again in a moment.</string>
     <string name="connect_error_unknown">Could not connect. Try again.</string>
@@ -195,6 +196,9 @@
     <string name="settings_timezone_notice">The server\'s time zone is %1$s, this phone\'s is %2$s. Dates follow the server.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out?</string>
+    <string name="settings_sign_out_of">Sign out of %1$s?</string>
+    <string name="settings_sign_out_body_one">This ends this account\'s key on the server and removes its saved data from this phone. Your other accounts stay signed in.</string>
+    <string name="settings_sign_out_body_one_offline">The server cannot be reached, so this account\'s key will keep working until you revoke it on the web in Settings › API keys. Its saved data is removed from this phone. Your other accounts stay signed in.</string>
     <string name="settings_sign_out_body">This ends this phone\'s key on the server and removes all saved data from this phone.</string>
     <string name="settings_sign_out_body_offline">The server cannot be reached, so this phone\'s key will keep working until you revoke it on the web in Settings › API keys. All saved data is removed from this phone.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
@@ -226,6 +230,19 @@
     <string name="search_in_notes">Notes</string>
     <string name="search_in_records">Records</string>
     <string name="nav_menu">Menu</string>
+    <string name="settings_this_account">This account</string>
+    <string name="settings_account_name">Name</string>
+    <string name="settings_account_name_hint">What this phone calls the account. Leave it empty to show the server\'s address.</string>
+    <string name="settings_account_notify">Notifications from this account</string>
+    <string name="settings_account_notify_hint">Reminders and agent messages. Off keeps the account signed in.</string>
+    <string name="accounts_title">Accounts</string>
+    <string name="accounts_open">%1$s, switch account</string>
+    <string name="accounts_open_waiting">%1$s, switch account. Something waits for you in another account.</string>
+    <string name="accounts_waiting">Something waits for you</string>
+    <string name="accounts_add">Add account</string>
+    <string name="accounts_full">This phone holds up to %1$d accounts.</string>
+    <string name="accounts_sign_in_again">Sign in again</string>
+    <string name="accounts_key_still_works">Signed out of %1$s, but its key still works. Revoke it on the web in Settings › API keys.</string>
     <plurals name="nav_count_today">
         <item quantity="one">%1$d needs action</item>
         <item quantity="other">%1$d need action</item>
@@ -890,6 +907,8 @@
     <string name="quick_add_task">Task</string>
     <string name="quick_add_note">Note</string>
     <string name="quick_add_no_project">No project</string>
+    <string name="quick_add_account">Account</string>
+    <string name="quick_add_account_title">Save to which account?</string>
     <string name="quick_add_project">Project</string>
     <string name="quick_add_save">Add</string>
     <string name="quick_add_another">Add another</string>

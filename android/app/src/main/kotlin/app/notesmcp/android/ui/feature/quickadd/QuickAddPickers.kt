@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.SheetTitle
@@ -31,7 +32,25 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 
 /** Which picker over the Quick add sheet is open. */
-enum class QuickAddPicker { PROJECT, DUE, PRIORITY, TAG }
+enum class QuickAddPicker { PROJECT, DUE, PRIORITY, TAG, ACCOUNT }
+
+/** The accounts a new item can go to, and the [open] one it goes to now; [move] takes the draft to another. */
+class SavesTo(val accounts: List<Account>, val open: String, val move: (id: String, draft: QuickAddUiState) -> Unit) {
+    class Account(val id: String, val name: String)
+}
+
+@Composable
+internal fun AccountPicker(visible: Boolean, savesTo: SavesTo, draft: QuickAddUiState, onClose: () -> Unit) {
+    BottomSheet(visible = visible, onDismiss = onClose) {
+        SheetTitle(stringResource(R.string.quick_add_account_title))
+        savesTo.accounts.forEach { account ->
+            ChoiceButton(account.name, selected = account.id == savesTo.open) {
+                onClose()
+                if (account.id != savesTo.open) savesTo.move(account.id, draft)
+            }
+        }
+    }
+}
 
 /**
  * Buttons under the line for what a typed code sets: a date and a priority (tasks only), a tag, and Add details.

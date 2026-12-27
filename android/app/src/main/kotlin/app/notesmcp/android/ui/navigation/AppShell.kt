@@ -84,10 +84,20 @@ fun AppShell(
     chooseTabs: (suspend (List<String>) -> AppResult<Unit>)? = null,
     onOpenProject: (String) -> Unit = {},
     addLabel: String? = null,
+    accounts: AccountSwitch? = null,
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
+    var accountsOpen by rememberSaveable { mutableStateOf(false) }
+    val accountHeader: @Composable () -> Unit = {
+        accounts?.let { switch ->
+            OpenAccountRow(switch) {
+                menuOpen = false
+                accountsOpen = true
+            }
+        }
+    }
     val sheets = remember { SheetTracker() }
     val pagesInUse = state.counts?.pagesInUse
     val barDestinations = Destination.phoneBar(state.phoneTabs, state.canAdmin)
@@ -150,7 +160,7 @@ fun AppShell(
                     } + NavSection(null, navEntries(listOf(Destination.MENU_PINNED), state.counts))
                     Sidebar(stringResource(R.string.app_name), sections, state.destination.name, { key ->
                         MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onKey(key)
-                    })
+                    }, header = accountHeader)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // The bar already covers this much of the screen's bottom (navigation bar included), so the
@@ -177,8 +187,12 @@ fun AppShell(
                     onSelect = { key ->
                         menuOpen = false
                         MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onSelect(Destination.fromKey(key))
-                    }
+                    },
+                    header = accountHeader
                 )
+            }
+            BottomSheet(visible = accountsOpen, onDismiss = { accountsOpen = false }) {
+                accounts?.let { AccountsSheetContent(it) { accountsOpen = false } }
             }
             BottomSheet(visible = tabsOpen, onDismiss = { tabsOpen = false }) {
                 AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)

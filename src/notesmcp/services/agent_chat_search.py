@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -149,14 +150,14 @@ async def search_posts(
 
 def _snippet(body: str, text: str) -> str:
     # Only the text around the match is read: cleaning up all of a long message takes too long.
-    found = max(body.lower().find(text.lower()), 0)
+    found = max(_find(text, body), 0)
     first, last = max(0, found - SNIPPET_CHARS), found + len(text) + SNIPPET_CHARS
     around = body[first:last]
     line = plain_words(around)
     # A match inside the marks themselves (a link's address) is shown as written.
-    if text.lower() not in line.lower():
+    if _find(text, line) < 0:
         line = " ".join(around.split())
-    at = max(line.lower().find(text.lower()), 0)
+    at = max(_find(text, line), 0)
     start = max(0, at - (SNIPPET_CHARS - len(text)) // 2)
     end = min(len(line), start + SNIPPET_CHARS)
     start = max(0, end - SNIPPET_CHARS)
@@ -165,6 +166,13 @@ def _snippet(body: str, text: str) -> str:
         + line[start:end].strip()
         + ("…" if end < len(line) or last < len(body) else "")
     )
+
+
+def _find(text: str, body: str) -> int:
+    """Where ``text`` is in ``body``, whatever its case, or -1. Never a place in ``body.lower()``:
+    lowering "İ" makes it longer, and every place after it is off."""
+    found = re.search(re.escape(text), body, re.IGNORECASE)
+    return found.start() if found else -1
 
 
 __all__ = [

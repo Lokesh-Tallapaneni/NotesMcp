@@ -135,13 +135,31 @@ object Markdown {
 
     /** The same for a message, as the server's previews: a picture gives its description, marks alone themselves. */
     fun messagePreview(body: String, maxLength: Int): String {
-        val words = previewLines(body, title = null).map { lineText(it, pictures = true) }.firstOrNull { it.isNotBlank() }
+        val words = messageLines(body).firstOrNull { it.isNotBlank() }
         val written = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
         return (words ?: written).orEmpty().take(maxLength)
     }
 
-    private fun lineText(line: String, pictures: Boolean = false): String {
-        val text = when (val block = blocks(line).firstOrNull()) {
+    /** Each line as plain words; a line of a code block as it is written. */
+    private fun messageLines(body: String): Sequence<String> = sequence {
+        var fence: String? = null
+        for (line in body.lineSequence()) {
+            val opener = fence
+            when {
+                opener == null -> {
+                    fence = line.fence()
+                    if (fence == null) yield(blocks(line).joinToString("") { textOf(it, pictures = true) }.trim())
+                }
+                line.closesFence(opener) -> fence = null
+                else -> yield(line.trim())
+            }
+        }
+    }
+
+    private fun lineText(line: String): String = textOf(blocks(line).firstOrNull())
+
+    private fun textOf(block: MarkdownBlock?, pictures: Boolean = false): String {
+        val text = when (block) {
             is MarkdownBlock.Heading -> block.text
             is MarkdownBlock.Paragraph -> block.text
             is MarkdownBlock.Bullet -> block.text

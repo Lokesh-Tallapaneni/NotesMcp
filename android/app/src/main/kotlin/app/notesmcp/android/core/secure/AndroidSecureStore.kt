@@ -3,7 +3,6 @@ package app.notesmcp.android.core.secure
 import android.content.Context
 import android.content.SharedPreferences
 
-private const val FILE_NAME = "notesmcp_session"
 private const val KEY_URL = "server_url"
 private const val KEY_API = "api_key"
 private const val KEY_PREFIX = "prefix"
@@ -21,8 +20,8 @@ private const val NO_DAYS = -1
  * [SecureStore] on [EncryptedPrefs]. A saved sign-in this phone cannot open is dropped, so the app starts signed
  * out instead of crashing at every launch.
  */
-class AndroidSecureStore(private val context: Context) : SecureStore {
-    private val prefs: SharedPreferences by lazy { EncryptedPrefs.open(context, FILE_NAME) }
+class AndroidSecureStore(private val context: Context, private val fileName: String) : SecureStore {
+    private val prefs: SharedPreferences by lazy { EncryptedPrefs.open(context, fileName) }
 
     @Volatile
     private var cached: StoredSession? = null
