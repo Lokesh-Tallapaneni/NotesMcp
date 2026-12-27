@@ -8,7 +8,7 @@
   {# Beside the page on a wide screen; on a phone a list of its own, where each row also says what it is set to. #}
   {% for group, tabs in [
     ("Account", [("profile", "Profile"), ("appearance", "Appearance"), ("reminders", "Reminders")]),
-    ("Connections", [("sources", "Sources"), ("mcp", "MCP server"), ("automations", "Automations"), ("webhooks", "Webhooks")]),
+    ("Connections", [("sources", "Sources"), ("phone", "Phone"), ("mcp", "AI tools"), ("automations", "Automations"), ("webhooks", "Webhooks")]),
     ("Security", [("signin", "Sign-in"), ("network", "Network"), ("keys", "API keys"), ("master", "Master key")]),
     ("System", [("agents", "Agents"), ("data", "Data")]),
   ] %}
@@ -32,4 +32,4 @@
 </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script><script src="/static/rulebuilder.js?v={{ asset_v }}"></script><script src="/static/webhooks.js?v={{ asset_v }}"></script><script src="/static/automations.js?v={{ asset_v }}"></script><script src="/static/updates.js?v={{ asset_v }}"></script><script src="/static/sourceactions.js?v={{ asset_v }}"></script><script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/reach.js?v={{ asset_v }}"></script><script src="/static/rulebuilder.js?v={{ asset_v }}"></script><script src="/static/webhooks.js?v={{ asset_v }}"></script><script src="/static/automations.js?v={{ asset_v }}"></script><script src="/static/updates.js?v={{ asset_v }}"></script><script src="/static/sourceactions.js?v={{ asset_v }}"></script><script src="/static/phonetab.js?v={{ asset_v }}"></script><script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}

@@ -99,6 +99,7 @@ NOT_EXPORTED: dict[str, str] = {
     "api_keys": "key hashes and scopes of this server",
     "api_key_projects": "the project fence of this server's keys",
     "api_key_limits": "the action list of this server's keys",
+    "api_key_devices": "the names of the phones using this server's keys",
     "api_key_handovers": "which of this server's keys a new key replaces on first use",
     "app_settings": "server settings, some secret",
     "agents": "registered agent prefixes, tied to this server's keys",

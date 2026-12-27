@@ -20,7 +20,9 @@ class StringsTest {
     @Test
     fun `a place in Settings is written one way`() {
         assertFalse("write Settings › Tab", Regex("Settings(,| →| ->| >) ").containsMatchIn(strings))
-        assertEquals(3, Regex("Settings › MCP server › Connect a phone").findAll(strings).count())
+        assertEquals(3, Regex("Settings › Phone › Connect a phone").findAll(strings).count())
+        val afterSignOut = "Settings › Phone, or in Settings › API keys if you pasted the key."
+        assertEquals(4, Regex.fromLiteral(afterSignOut).findAll(strings).count())
     }
 
     @Test

@@ -93,13 +93,25 @@ class DefaultSessionRepository(
     private val wiper: LocalDataWiper,
     private val unsentActions: suspend () -> Int,
     /** True when another account on this phone is on that server already. */
-    private val takenByAnother: (Account) -> Boolean = { false }
+    private val takenByAnother: (Account) -> Boolean = { false },
+    /** Tells that server what this phone is called. */
+    private val namePhone: suspend (Connection) -> AppResult<Unit> = { AppResult.Success(Unit) }
 ) : SessionRepository {
     private val mutableAccount = MutableStateFlow(store.read()?.toAccount())
     override val account: StateFlow<Account?> = mutableAccount
 
     private val mutableKeyRejected = MutableStateFlow(false)
     override val keyRejected: StateFlow<Boolean> = mutableKeyRejected
+
+    /** The key the server knows this phone's name for. */
+    private var namedKey: String? = null
+
+    /** Best effort: the name only labels the phone on the web, so a failure waits for the next refresh. */
+    private suspend fun tellName() {
+        val key = store.read()?.apiKey ?: return
+        if (key == namedKey) return
+        if (namePhone(SessionConnection(store)) is AppResult.Success) namedKey = key
+    }
 
     override fun markKeyRejected() {
         if (mutableAccount.value != null) mutableKeyRejected.value = true
@@ -176,6 +188,7 @@ class DefaultSessionRepository(
         store.save(account.toStored(key, allowInsecure))
         mutableAccount.value = account
         mutableKeyRejected.value = false
+        tellName()
         return ConnectOutcome.Connected(account)
     }
 
@@ -184,10 +197,14 @@ class DefaultSessionRepository(
         val api = candidateApi.create(SessionConnection(store))
         when (val result = ConnectionTest(api).run { }) {
             is ConnectionTestResult.Passed -> {
+                // Signed out, or given another key, while the server was answering: that answer is no longer ours.
+                if (store.read()?.apiKey != stored.apiKey) return
                 val account = result.identity.toAccount(stored.serverUrl)
-                if (account == mutableAccount.value) return
-                store.save(account.toStored(stored.apiKey, stored.allowInsecure))
-                mutableAccount.value = account
+                if (account != mutableAccount.value) {
+                    store.save(account.toStored(stored.apiKey, stored.allowInsecure))
+                    mutableAccount.value = account
+                }
+                tellName()
             }
             is ConnectionTestResult.Stopped ->
                 if (result.failure == ConnectFailure.KeyRejected) markKeyRejected()

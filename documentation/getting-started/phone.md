@@ -12,20 +12,20 @@ This page connects the NotesMCP phone app (Android) to your server. The app show
 
 This is the simplest way, and it works without a password.
 
-1. On the web, open **Settings › MCP server** and find **Connect a phone**.
+1. On the web, open **Settings › Phone**.
 2. Optional: tick **Let this phone run agents** if you want to use your agents from the phone. This gives the phone an admin key. The app then always asks for your screen lock, or an app PIN. Leave it off otherwise.
-3. Select **Show QR code**. Settings shows the code, the address the phone will connect to, and any other addresses of this computer.
+3. Select **Show QR code**. Settings shows the code and the address the phone will connect to. That is the address you opened Settings at or, on `localhost`, this computer's address on your network; to use another, such as a Tailscale address, open Settings there first.
 4. In the app, open **Connect**, tap **Scan QR code**, and point the camera at the code.
 
-The app checks four things in turn: **Server answers**, **Key accepted**, **Who the key is** and **Key type checked**. When all pass, it opens your lists.
+The app checks four things in turn: **Server answers**, **Key accepted**, **Who the key is** and **Key type checked**. When all pass, it opens your lists, and Settings › Phone says the phone is connected.
 
-Making the code makes a key for the phone, shown only in that code. The key is a person key: the phone's changes apply directly and count as yours, without Review. It appears in **Settings › API keys** as "Phone (connected from Settings)".
+Making the code makes a key for the phone, shown only in that code. The key is a person key: the phone's changes apply directly and count as yours, without Review. **Settings › Phone** lists the phone by its own name with when it was last used, and **Disconnect** ends its key. A code you made but did not scan stays listed as "Code not used yet" until you remove it or make another.
 
-??? note "Settings says the phone cannot reach this computer"
-    If NotesMCP listens only on `127.0.0.1`, **Show QR code** explains why a phone cannot connect and offers **Open Network**. Choose **My home network** or **The internet** there, restart NotesMCP, and try again.
+??? note "Settings says a phone cannot reach NotesMCP"
+    If NotesMCP listens only on `127.0.0.1`, Settings › Phone says so and offers **Open Network** in place of the code. Choose **My home network** or **The internet** there, restart NotesMCP, and try again.
 
-??? note "A phone already uses a key"
-    If a phone is already connected, Settings shows **Key in use** with two choices: **Connect another phone** makes a second key, and **Replace the key** makes a new one for the same phone. The old key keeps working until the new code is scanned, then stops.
+??? note "Another phone, or the same one again"
+    Every code makes a key for one more phone; the phones already connected keep working. If you connect a phone a second time, for example to let it run agents, disconnect its older entry.
 
 !!! tip
     **Copy link** under the code copies the same connection as a `notesmcp://connect` link. Opening that link on the phone fills in the address and key on the app's Connect screen; tap **Connect** to finish. On a phone that is already connected it adds the server as another account. Treat it like a password: anyone with the link can use the key.
@@ -34,7 +34,7 @@ Making the code makes a key for the phone, shown only in that code. The key is a
 
 The app can be connected to up to five NotesMCP servers at once, for example one at home and one at work. Each is an account with its own lists, unsent changes and attachments; nothing moves between them.
 
-- **Add one:** open **Menu**, tap the account's name at the top, and choose **Add account**. Connecting to a server the phone already has renews that account's key instead of adding it twice; the old key keeps working until you revoke it in **Settings › API keys**. With five accounts, a connect link does nothing until you sign out of one.
+- **Add one:** open **Menu**, tap the account's name at the top, and choose **Add account**. Connecting to a server the phone already has renews that account's key instead of adding it twice; the old key keeps working until you disconnect it in **Settings › Phone**. With five accounts, a connect link does nothing until you sign out of one.
 - **Switch:** tap the account's name in **Menu** and choose another. Each account stays as you left it, with anything you were typing. A dot marks an account where something waits for you: changes to review, or an agent asking.
 - **Notifications** come from every account and name it. To silence one, open it and turn off **Settings › This account › Notifications from this account**. Its **Name** is there too.
 - **Quick add** shows the account it saves to; tap it to choose another.
@@ -55,7 +55,7 @@ If you cannot show a QR code to the phone, sign in with your web password and a 
 
 Signing in with a password works only when both a password and sign-in codes are set up, so a password alone never gives a phone a key. A wrong password and a wrong code get the same answer, and repeated failures from another computer are slowed down.
 
-A phone that signed in this way gets its own key, listed as "Phone (signed in with the password)". Changing the password, or **Sign out every browser** in **Settings › Sign-in**, ends those keys too. Phones paired with the QR code keep working.
+A phone that signed in this way gets its own key, listed in **Settings › Phone** like the others. Changing the password, or **Sign out every browser** in **Settings › Sign-in**, ends those keys too. Phones paired with the QR code keep working.
 
 ## Connect with a key
 
@@ -63,7 +63,7 @@ You can also paste a key. In **Connect**, choose **With a key**, enter the serve
 
 ## Plain http and HTTPS
 
-The app accepts a plain `http://` address only for private addresses, such as `192.168.x.x`, `localhost` or a Tailscale address. That covers **My home network**. For any other address, use `https://`. The app refuses plain http there and offers **I understand the risk, use plain http for this server**; tick it only on a network you trust, because the key would cross it readable.
+The app accepts a plain `http://` address only for private addresses, such as `192.168.x.x`, `localhost`, or a Tailscale address or name (`100.x.x.x`, `*.ts.net`). That covers **My home network**. For any other address, use `https://`. The app refuses plain http there and offers **I understand the risk, use plain http for this server**; tick it only on a network you trust, because the key would cross it readable.
 
 ## The app lock
 

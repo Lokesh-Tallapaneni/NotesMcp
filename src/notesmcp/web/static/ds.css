@@ -2,12 +2,6 @@
    They come first in this file and every declaration is !important, which is how an inline style behaved:
    it beat any normal component rule (even `body.v3 :focus-visible`) and lost only to a component rule that is
    itself !important and comes later (`[hidden]`, the phone grid override). */
-.s-00486df {
-  background: #fff !important;
-  padding: 8px !important;
-  border-radius: var(--r-panel) !important;
-  line-height: 0 !important;
-}
 .s-01b9273 {
   padding: 16px 20px !important;
 }
@@ -586,12 +580,6 @@
 }
 .s-dc39b8f {
   width: 40% !important;
-}
-.s-dc89d3d {
-  display: flex !important;
-  gap: 20px !important;
-  align-items: center !important;
-  flex-wrap: wrap !important;
 }
 .s-dd0036b {
   display: flex !important;
@@ -5731,6 +5719,80 @@ table.key-grid td b {
 .reach-out:empty {
   display: none;
 }
+/* Settings › Phone: what to do, the square for the one action or the code, and a status line, each in a place of
+   its own that never moves; the status keeps room for its longest text. */
+.phone-connect {
+  display: grid;
+  grid-template: "tile how" auto "tile opts" 1fr / 224px minmax(0, 1fr);
+  gap: 12px 28px;
+  padding: 20px;
+}
+.phone-connect :is(h3, ol, p) {
+  margin: 0;
+}
+.phone-how {
+  grid-area: how;
+}
+.phone-how ol {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-left: 18px;
+}
+.phone-tile {
+  grid-area: tile;
+  display: grid;
+  place-items: center;
+  height: 224px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+}
+/* White in both themes, so any camera reads the code. */
+.phone-tile.has-code {
+  background: #fff;
+}
+.phone-tile svg {
+  display: block;
+  width: 214px;
+  height: 214px;
+}
+.phone-opts {
+  grid-area: opts;
+}
+.phone-connect .phone-note {
+  margin-left: 26px;
+}
+.phone-connect .phone-status {
+  min-height: 44px;
+  margin-top: 12px;
+}
+#phone-list:empty {
+  display: none;
+}
+#phone-list > h3 {
+  margin: 12px 0 10px;
+}
+#phone-list .set-ctl .btn {
+  min-width: 104px;
+  justify-content: center;
+}
+@media (max-width: 599.98px) {
+  .phone-connect {
+    grid-template: "how" auto "tile" auto "opts" auto / minmax(0, 1fr);
+    gap: 16px;
+    padding: 16px;
+  }
+  .phone-connect .phone-status {
+    min-height: 68px;
+  }
+  /* Cancel, not Disconnect, takes the place of the button just tapped. */
+  #phone-list .set-ctl {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+  }
+}
 .reach-phone {
   display: flex;
   flex-wrap: wrap;
@@ -8664,10 +8726,6 @@ body[data-page="settings"] .wh-url {
 }
 body[data-page="settings"] .wh-lede {
   margin: var(--sp-sm) 0 0;
-}
-/* A checkbox's footnote sits on its own line under the label. */
-body[data-page="settings"] .check-note {
-  margin: -12px 0 0 28px;
 }
 /* A command to type stays on one line. */
 body[data-page="settings"] .cmd {

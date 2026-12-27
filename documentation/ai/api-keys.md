@@ -67,7 +67,7 @@ A key asks `get_current_agent` for its own `scope` and `kind`. That tool is in t
 
 === "Connect an AI tool"
 
-    Settings › MCP server › **Connect an AI tool** › **Another computer** makes a key for one tool and puts it in that tool's setup text. The key has `write` scope and a label naming the tool, such as "Claude Code (connected from Settings)". **Apply its changes without review** makes it a person key; **Limit to some projects or actions** limits an agent key.
+    Settings › AI tools › **Connect an AI tool** › **Another computer** makes a key for one tool and puts it in that tool's setup text. The key has `write` scope and a label naming the tool, such as "Claude Code (connected from Settings)". **Apply its changes without review** makes it a person key; **Limit to some projects or actions** limits an agent key.
 
     Making a key for the same tool again does not pile up keys. If the tool's key is already in use, NotesMCP shows it and offers **Replace the key** instead of making another; a key that was never used is replaced at once.
 
@@ -149,7 +149,7 @@ Rotate a key before it expires, or when you want to replace it. The steps below 
 
 === "A key made with Connect an AI tool"
 
-    1. Open Settings › MCP server › Connect an AI tool › **Another computer**, press the tool, then **Make a key for ...**.
+    1. Open Settings › AI tools › Connect an AI tool › **Another computer**, press the tool, then **Make a key for ...**.
     2. NotesMCP shows the key in use instead of making another. Press **Replace the key…**, then **Replace key**.
     3. Paste the new setup text into the tool.
 

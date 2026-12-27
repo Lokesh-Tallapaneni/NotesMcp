@@ -14,7 +14,7 @@ HTTP shares one running server between your browser, your phone and every AI too
 ## The quickest path: Claude Code on this computer
 
 1. Make sure NotesMCP is running (`notesmcp --web`).
-2. In the web dashboard, open **Settings › MCP server**.
+2. In the web dashboard, open **Settings › AI tools**.
 3. Under **Connect an AI tool**, leave **This computer** selected and select **Claude Code**.
 4. Select **Copy** and run the command in a terminal:
 
@@ -33,7 +33,7 @@ No key is needed: programs on the computer that runs NotesMCP are trusted. A too
 
 A tool on another computer needs a key, and NotesMCP must be reachable from that computer (see **Settings › Network** and [Reaching your server](../deploy/network.md)).
 
-1. In **Settings › MCP server › Connect an AI tool**, select **Another computer**.
+1. In **Settings › AI tools › Connect an AI tool**, select **Another computer**.
 2. Optional choices:
     - **Apply its changes without review** makes a key that acts as you, so its changes skip Review.
     - **Limit to some projects or actions** restricts a reviewed key to the projects and action groups you tick. A key that acts as you cannot be limited.
@@ -91,7 +91,7 @@ The session then has that key's scope and kind. A person key is not reviewed. An
 | **A stdio-only client** | The client's MCP servers. It runs NotesMCP's bridge (`--mcp-bridge`), which starts NotesMCP when needed. |
 | **Another MCP client** | The URL and headers, for any client that supports HTTP MCP. |
 
-To write the configuration yourself, open **Write the config by hand** at the bottom of **Settings › MCP server** and switch between **HTTP** and **Local (stdio)**. Details per client: [Claude Code](../ai/claude-code.md), [Claude Desktop](../ai/claude-desktop.md), [Other MCP clients](../ai/other-clients.md).
+To write the configuration yourself, open **Write the config by hand** at the bottom of **Settings › AI tools** and switch between **HTTP** and **Local (stdio)**. Details per client: [Claude Code](../ai/claude-code.md), [Claude Desktop](../ai/claude-desktop.md), [Other MCP clients](../ai/other-clients.md).
 
 ## Make a key from the command line
 
@@ -105,7 +105,7 @@ notesmcp --mint-key "Claude Code" --kind agent --scope write
 
 ## Which tools the agent sees
 
-By default an agent sees every tool. **Settings › MCP server › Tools agents can see** shows the current set; to change it, set `NOTESMCP_MCP_TOOLSET` to `full`, `core` (read, search, create and edit) or `search` (agents look tools up when they need them) and restart. Every tool is listed in [MCP tools](../reference/mcp-tools.md).
+By default an agent sees every tool. **Settings › AI tools › Tools agents can see** shows the current set; to change it, set `NOTESMCP_MCP_TOOLSET` to `full`, `core` (read, search, create and edit) or `search` (agents look tools up when they need them) and restart. Every tool is listed in [MCP tools](../reference/mcp-tools.md).
 
 ## Next step
 

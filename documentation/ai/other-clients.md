@@ -3,7 +3,7 @@
 This page is for connecting any MCP client other than Claude Code and Claude Desktop: Cursor, other editors and agent frameworks, or your own program. It lists the values every client needs and what to do when a client only speaks stdio.
 
 !!! tip "The quickest way"
-    Settings › MCP server › **Connect an AI tool** has ready entries for **Cursor**, **A stdio-only client** and **Another MCP client**. Choose **This computer** or **Another computer**, press the client, and copy what it shows.
+    Settings › AI tools › **Connect an AI tool** has ready entries for **Cursor**, **A stdio-only client** and **Another MCP client**. Choose **This computer** or **Another computer**, press the client, and copy what it shows.
 
 ## The values for an HTTP client
 
@@ -29,7 +29,7 @@ Clients that read an `mcpServers` file take an entry like this, which is what **
 }
 ```
 
-Some clients want the transport named. Settings › MCP server › **Write the config by hand** (HTTP) shows that form:
+Some clients want the transport named. Settings › AI tools › **Write the config by hand** (HTTP) shows that form:
 
 ```json
 {
@@ -63,7 +63,7 @@ The server keeps an MCP session per client and returns its id in the `Mcp-Sessio
 ## Cursor
 
 1. Open `.cursor/mcp.json` in your project (or Cursor's Settings › MCP).
-2. Add the entry from Settings › MCP server › Connect an AI tool › **Cursor**. On this computer it is:
+2. Add the entry from Settings › AI tools › Connect an AI tool › **Cursor**. On this computer it is:
 
     ```json
     {

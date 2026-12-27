@@ -18,7 +18,7 @@ pytestmark = pytest.mark.e2e
 
 GROUPS = {
     "Account": ["Profile", "Appearance", "Reminders"],
-    "Connections": ["Sources", "MCP server", "Automations", "Webhooks"],
+    "Connections": ["Sources", "Phone", "AI tools", "Automations", "Webhooks"],
     "Security": ["Sign-in", "Network", "API keys", "Master key"],
     "System": ["Agents", "Data"],
 }
@@ -60,13 +60,11 @@ def _flow(server: Server) -> dict[str, Any]:
         out["password_in_signin"] = page.locator("#pane #password-form").count()
         # A link to an old tab still opens it.
         page.goto(f"{server.base_url}/settings?tab=mcp")
-        expect(page.get_by_role("tab", name="MCP server")).to_have_attribute(
-            "aria-selected", "true"
-        )
+        expect(page.get_by_role("tab", name="AI tools")).to_have_attribute("aria-selected", "true")
         expect(page.locator("#connect-ai .panel")).to_be_visible()
         out["mcp_cards_lined_up"] = page.evaluate(
             """() => Math.abs(document.querySelector('#connect-ai .panel').getBoundingClientRect().left
-                - document.querySelector('#connect-phone').getBoundingClientRect().left) < 1"""
+                - document.querySelector('#toolset').getBoundingClientRect().left) < 1"""
         )
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         _sign_in(phone, server)
@@ -87,7 +85,7 @@ async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> No
     assert out["after_arrow"] == "Sources"
     assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 1
     assert out["phone_heads"] == list(GROUPS) and out["phone_no_overflow"]
-    assert out["mcp_cards_lined_up"], "Connect an AI tool lines up with Connect a phone"
+    assert out["mcp_cards_lined_up"], "Connect an AI tool lines up with the card under it"
 
 
 def _agent_limits(server: Server) -> dict[str, Any]:

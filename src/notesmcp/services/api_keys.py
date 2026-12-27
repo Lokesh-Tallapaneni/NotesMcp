@@ -74,8 +74,8 @@ async def mint(
     )
 
 
-# What to do when a tool or phone already has a key: keep the one in use (the default), replace the
-# one named (it works until the new key is first used), or add another (a second phone); a
+# What to do when a tool already has a key: keep the one in use (the default), replace the
+# one named (it works until the new key is first used), or add another; a
 # never-used key is always replaced.
 ExistingKey = Literal["keep", "replace", "another"]
 
@@ -95,26 +95,16 @@ async def key_for_label(
     existing: ExistingKey,
     make: Callable[[], Awaitable[ak.MintedKey]],
     replaces: str | None = None,
-    fits: Callable[[ak.APIKey], bool] | None = None,
 ) -> LabelledKey:
-    """One key per tool or phone: pressing its button again does not pile up keys.
-
-    A key in use that does not ``fits`` (it reaches less than asked) is replaced, not kept: its
-    client keeps working until the new key is first used.
-    """
+    """One key per tool: pressing its button again does not pile up keys."""
     if existing == "replace":
         if replaces is None:
             raise ValidationError(field="replaces", reason="name the key to replace")
         return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
     if existing == "keep":
         in_use = [k for k in await live_keys(agg, label) if k.last_used_at]
-        kept = [k for k in in_use if fits is None or fits(k)]
-        if kept:
-            return LabelledKey(minted=None, kept=kept[0])
         if in_use:
-            return LabelledKey(
-                minted=await _replace_key(agg, label, in_use[0].prefix, make), kept=None
-            )
+            return LabelledKey(minted=None, kept=in_use[0])
     return LabelledKey(minted=await new_key_for_label(agg, label=label, make=make), kept=None)
 
 

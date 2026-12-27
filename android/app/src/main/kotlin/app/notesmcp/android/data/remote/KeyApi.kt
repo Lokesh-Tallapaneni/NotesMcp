@@ -12,6 +12,13 @@ class KeyApi(private val client: ApiClient) {
     suspend fun endOwnKey(): AppResult<Unit> =
         client.delete(Endpoints.OWN_KEY, strategy = JsonElement.serializer()).map { }
 
+    /** Tells the server what this phone is called, so the web can list it by name. */
+    suspend fun nameOwnKey(deviceName: String): AppResult<Unit> = client.patch(
+        Endpoints.OWN_KEY,
+        ApiClient.defaultJson.encodeToString(DeviceNameDto.serializer(), DeviceNameDto(deviceName)),
+        JsonElement.serializer()
+    ).map { }
+
     /** Every key minted on the server, revoked and expired ones included; an admin key only. */
     suspend fun keys(): AppResult<ApiKeysDto> =
         client.get(Endpoints.API_KEYS, mapOf("limit" to KEY_PAGE.toString()), ApiKeysDto.serializer())
@@ -28,6 +35,9 @@ class KeyApi(private val client: ApiClient) {
         const val KEY_PAGE = 200
     }
 }
+
+@Serializable
+private data class DeviceNameDto(@SerialName("device_name") val deviceName: String)
 
 @Serializable
 data class ApiKeysDto(val items: List<ApiKeyDto>)

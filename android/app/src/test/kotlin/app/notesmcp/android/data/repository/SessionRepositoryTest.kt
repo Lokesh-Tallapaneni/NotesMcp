@@ -5,6 +5,7 @@ import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.secure.StoredSession
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.KeyApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.address.AddressResult
 import app.notesmcp.android.domain.model.KeyKind
@@ -64,8 +65,12 @@ class SessionRepositoryTest {
         candidateApi = CandidateApiFactory { NotesApi(ApiClient(OkHttpClient(), it, dispatchers)) },
         wiper = { wipes++ },
         unsentActions = { unsent },
-        takenByAnother = { taken }
+        takenByAnother = { taken },
+        namePhone = { KeyApi(ApiClient(OkHttpClient(), it, dispatchers)).nameOwnKey("Pixel 8") }
     )
+
+    private val names = mutableListOf<String>()
+    private var whenAsked: (String?) -> Unit = {}
 
     private fun healthyServer() {
         routes["/healthz"] = json("""{"status":"ok"}""")
@@ -82,8 +87,11 @@ class SessionRepositoryTest {
     fun setUp() {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                whenAsked(request.path?.substringBefore('?'))
+                if (request.method == "PATCH") names += "${request.path} ${request.body.readUtf8()}"
+                return routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+            }
         }
         server.start()
     }
@@ -107,6 +115,56 @@ class SessionRepositoryTest {
         assertEquals("Asia/Kolkata", account.serverTimezone)
         assertEquals(ConnectStep.entries, steps)
         assertEquals("nmcp_abcd1234.secret", store.session?.apiKey)
+    }
+
+    @Test
+    fun `connecting tells the server what this phone is called, once`() = runTest {
+        healthyServer()
+        routes["/api/v1/api-keys/current"] = MockResponse().setResponseCode(204)
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        repository.refreshIdentity()
+        assertEquals(listOf("""/api/v1/api-keys/current {"device_name":"Pixel 8"}"""), names)
+    }
+
+    @Test
+    fun `a name the server did not take leaves the phone connected and is sent again`() = runTest {
+        healthyServer()
+        val repository = repository()
+        val outcome = repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        assertTrue(outcome is ConnectOutcome.Connected)
+        repository.refreshIdentity()
+        assertEquals(2, names.size)
+    }
+
+    @Test
+    fun `signing out while a refresh waits for the server stays signed out`() = runTest {
+        healthyServer()
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        whenAsked = { path -> if (path == "/api/v1/messages/peers/me") repository.forget() }
+        repository.refreshIdentity()
+        assertNull(repository.account.value)
+        assertNull(store.session)
+    }
+
+    @Test
+    fun `a key that replaced another is named too`() = runTest {
+        healthyServer()
+        routes["/api/v1/api-keys/current"] = MockResponse().setResponseCode(204)
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        repository.replaceKey(checkNotNull(store.session).copy(apiKey = "nmcp_efgh5678.secret"))
+        repository.refreshIdentity()
+        assertEquals(2, names.size)
+    }
+
+    @Test
+    fun `a key the server refuses is not named`() = runTest {
+        healthyServer()
+        routes["/api/v1/health"] = MockResponse().setResponseCode(401).setBody(Fixtures.load("error_401_revoked_key"))
+        connect()
+        assertEquals(emptyList<String>(), names)
     }
 
     @Test

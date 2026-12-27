@@ -113,6 +113,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "settings_connect_ai",
         "settings_connect_ai_clients",
         "settings_connect_phone",
+        "settings_phone_address",
         "settings_disconnect_source",
         "settings_keys_list",
         "settings_keys_mint",
@@ -187,6 +188,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "serve_attachment",
             # Always on with read: every key, fenced or limited, may end itself.
             "settings_keys_revoke_own",
+            "settings_keys_name_own",
             "summarize_items",
         }
     ),

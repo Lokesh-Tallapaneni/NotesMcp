@@ -1,7 +1,8 @@
 """API keys: list, mint, limit and revoke them, and the keys made for an AI tool or a phone.
 
 HTTP only. ``SettingsAuthMiddleware`` gates every route here like a settings route: a session or an
-admin key, and a CSRF token for a browser's writes; any key may end itself (``DELETE /current``).
+admin key, and a CSRF token for a browser's writes; any key may end itself (``DELETE /current``) and
+a phone's may say which phone it is (``PATCH /current``).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from notesmcp.web.schemas import (
     KeyProjectRequest,
     KeyProjectResponse,
     MintedKeyResponse,
+    PhoneAddressResponse,
 )
 
 router = APIRouter(prefix="/api-keys", tags=["api-keys"])
@@ -147,11 +149,19 @@ def _key_row(key: APIKey, limits: key_service.KeyLimitsView) -> ApiKeyRowRespons
         if groups is None
         else [KeyActionGroupResponse.model_validate(g) for g in groups],
         reach=limits["reach"],
+        phone=connect_phone.is_phone_key(key),
+        device_name=key.device_name,
     )
 
 
 def _group_choices() -> list[KeyGroupChoiceResponse]:
     return [KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()]
+
+
+@router.patch("/current", status_code=204)
+async def settings_keys_name_own(svc: Agg, device_name: Annotated[str, Body(embed=True)]) -> None:
+    """Name the phone this call is made from; the app does when it connects."""
+    await connect_phone.name_own_phone(svc, device_name)
 
 
 @router.delete("/current", status_code=204)
@@ -269,71 +279,47 @@ def _kept(got: LabelledKey) -> KeptKeyResponse | None:
     )
 
 
+@router.get("/phone")
+async def settings_phone_address(request: Request) -> PhoneAddressResponse:
+    """The address a phone would connect to, and whether a phone can reach it at all."""
+    address, reachable = await _phone_address(request)
+    return PhoneAddressResponse(reachable=reachable, address=address)
+
+
 @router.post("/phone", dependencies=[needs_person("make a phone key")])
 async def settings_connect_phone(
     request: Request,
     svc: Agg,
-    existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
-    replaces: Annotated[str | None, Body(None, embed=True)] = None,
     admin: Annotated[Flag, Body(False, embed=True)] = False,
 ) -> ConnectPhoneResponse:
-    """Create a person key for the phone app; return its QR code and the address to use.
+    """Create a person key for one more phone; return its QR code and the address to use.
 
-    ``admin`` makes a key that also runs this server's agents; the app then always locks.
-
-    No key is made when a phone cannot reach the server (it listens on this computer only). A key
-    from an earlier click that was never used is replaced, so clicking again does not pile up keys.
-    A key a phone already uses is kept and no code is shown (``kept``), unless ``existing`` is
-    ``another`` (a second phone), or ``replace`` with the key it replaces as ``replaces``: that
-    phone keeps working until the new code is scanned.
+    ``admin`` makes a key that also runs this server's agents; the app then always locks. Phones
+    already connected keep their keys; a key from an earlier code that was never used is replaced,
+    so showing the code again does not pile up keys. No key is made when a phone cannot reach the
+    server (it listens on this computer only).
     """
-    bind_host = request.app.state.settings.web_host
-    candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
-    base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
+    with_agents = read_flag(admin, "admin", default=False)
+    address, reachable = await _phone_address(request)
     if not reachable:
         return ConnectPhoneResponse(
-            reachable=False,
-            address=base,
-            link=None,
-            qr_svg=None,
-            other_addresses=[],
-            key_prefix=None,
-            kept=None,
-            note=(
-                "A phone cannot reach NotesMCP yet: it is open on this computer only. In Settings, "
-                "Access, choose My home network, then try again. No key was created."
-            ),
+            reachable=False, address=address, link=None, qr_svg=None, key_prefix=None
         )
-    others = [connect_phone.with_host(base, a) for a in candidates]
-    got = await connect_phone.phone_key(
-        svc, existing, replaces, admin=read_flag(admin, "admin", default=False)
-    )
-    if got.minted is None:
-        return ConnectPhoneResponse(
-            link=None,
-            qr_svg=None,
-            address=base,
-            reachable=True,
-            other_addresses=others,
-            key_prefix=None,
-            kept=_kept(got),
-            note=(
-                "A phone already uses a key, so no new key was made. Connect another phone, or "
-                "replace the key; the phone using it keeps working until the new code is scanned."
-            ),
-        )
-    link = connect_phone.deep_link(base, got.minted.token)
+    minted = await connect_phone.mint_phone_key(svc, admin=with_agents)
+    link = connect_phone.deep_link(address, minted.token)
     return ConnectPhoneResponse(
-        link=link,
-        qr_svg=connect_phone.qr_svg(link),
-        address=base,
         reachable=True,
-        other_addresses=others,
-        key_prefix=got.minted.prefix,
-        kept=None,
-        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera."
-        + (" The old key stops working once it connects." if existing == "replace" else ""),
+        address=address,
+        link=link,
+        qr_svg=connect_phone.qr_svg(link, fits_box=True),
+        key_prefix=minted.prefix,
     )
+
+
+async def _phone_address(request: Request) -> tuple[str, bool]:
+    bind_host = request.app.state.settings.web_host
+    candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
+    return connect_phone.phone_base_url(str(request.base_url), candidates)
 
 
 __all__ = ["router"]
