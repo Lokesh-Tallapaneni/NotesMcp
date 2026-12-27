@@ -222,7 +222,7 @@ Each webhook card shows its host, its events and project, and its state: "On · 
 
 - **Edit**: change the address, events, project or rules.
 - **Turn off** / **Turn on**.
-- **Call log**: the recent deliveries, with when, the event, the result (**Delivered**, **Will retry**, **Gave up**, with the HTTP status and number of tries), how long it took, and the start of the receiver's answer. Delivered entries are kept for a week; the last 100 failed ones are kept. Deleting a record for good erases its values from the entries about it; their time, event and result stay. A delivery still waiting to be retried keeps its values until it succeeds or gives up.
+- **Call log**: the recent deliveries, with when, the event, the result (**Delivered**, **Will retry**, **Gave up**, with the HTTP status and number of tries), how long it took, and the start of the receiver's answer. Delivered entries are kept for a week; the last 100 failed ones are kept. Deleting a record for good erases its values from the entries about it, and removing a field of a record type with its values erases the entries about that type's records; their time, event and result stay. A delivery still waiting to be retried keeps its values until it succeeds or gives up.
 - **New secret…**: makes a new signing secret, shown once. The old secret stops working at once, so the receiver rejects deliveries until you give it the new one.
 - **Delete…**: stops all deliveries and deletes the call log and the secret. It cannot be undone.
 

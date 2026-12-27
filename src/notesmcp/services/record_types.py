@@ -492,6 +492,8 @@ async def edit_type(
             if logged is not None:
                 await logged.read()  # what was logged since
                 await agg.cache.records.update_event_values(logged.changed)
+            if removed_values == "delete":
+                await agg.cache.records.erase_type_deliveries(type_id)
         agg.announce_record_change(plan.project_id)
         return updated
     raise ConflictError("the type or its records kept changing while it was edited; try again")

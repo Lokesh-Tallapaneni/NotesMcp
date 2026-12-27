@@ -330,20 +330,35 @@ class RecordsMixin(CacheHost):
     async def delete_record(self, record_id: str) -> None:
         """Delete it with its History, and erase its values from the runs and webhook deliveries
         already finished (they stay as history, and runs count toward the messages a minute)."""
-        db = self._db
-        await db.execute(
+        await self._erase_finished_deliveries("?", record_id)
+        await self._db.execute("DELETE FROM records WHERE id = ?", (record_id,))
+
+    @writes
+    async def erase_type_deliveries(self, type_id: str) -> None:
+        """The same for every record of a type, once an edit deleted a field's values. What is
+        still waiting goes out as it happened and is erased when done, as for a deleted record:
+        its link stops naming one."""
+        of_type = "SELECT id FROM records WHERE type_id = ?"
+        await self._erase_finished_deliveries(of_type, type_id)
+        for table in ("automation_run_records", "webhook_attempt_records"):
+            await self._db.execute(
+                f"UPDATE {table} SET record_id = '' WHERE record_id IN ({of_type})", (type_id,)
+            )
+
+    async def _erase_finished_deliveries(self, record_ids: str, param: str) -> None:
+        """``record_ids`` is the SQL naming the records, with one parameter."""
+        await self._db.execute(
             "UPDATE automation_runs SET request = '{}', response_excerpt = NULL, failure = NULL "
             "WHERE status <> 'pending' AND id IN "
-            "(SELECT run_id FROM automation_run_records WHERE record_id = ?)",
-            (record_id,),
+            f"(SELECT run_id FROM automation_run_records WHERE record_id IN ({record_ids}))",
+            (param,),
         )
-        await db.execute(
+        await self._db.execute(
             "UPDATE webhook_attempts SET payload = '{}', response_excerpt = NULL "
             "WHERE status <> 'pending' AND id IN "
-            "(SELECT attempt_id FROM webhook_attempt_records WHERE record_id = ?)",
-            (record_id,),
+            f"(SELECT attempt_id FROM webhook_attempt_records WHERE record_id IN ({record_ids}))",
+            (param,),
         )
-        await db.execute("DELETE FROM records WHERE id = ?", (record_id,))
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""

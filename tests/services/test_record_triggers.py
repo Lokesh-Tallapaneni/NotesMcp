@@ -647,6 +647,39 @@ async def test_values_logged_under_a_fields_old_name_go_when_the_renamed_field_i
     assert "Won" not in str(await svc.cache.records.list_record_events_after(0, limit=50))
 
 
+async def test_deleting_a_fields_values_empties_the_finished_calls_and_a_waiting_one_when_done(
+    svc: AggregatorService, receiver: Receiver, sales: Sales
+) -> None:
+    hook = await _hook(svc, ["record.created"])
+    await _automation(svc, events=["record.created"], message="{{ record.fields.stage }}")
+    await sales.write(name="Sent", stage="Lost")
+    assert len(await _bodies(svc)) == 1 and await _texts(svc, receiver) == ["Lost"]
+    await sales.write(name="Waiting", stage="Lost")
+    now = datetime.now(UTC)
+    down = httpx.MockTransport(lambda _: httpx.Response(500, text="echo Lost"))
+
+    async def calls(at: datetime) -> dict[str, str]:
+        await deliver_due(svc.cache, svc.credential_store, at, allow_private=True,
+                          day=svc.local_day, transport=down)  # fmt: skip
+        rows = await webhooks.list_attempts(svc, hook.id)
+        return {r.status: r.payload + (r.response_excerpt or "") for r in rows}
+
+    async def runs() -> list[str]:
+        async with svc.cache._db.query("SELECT request FROM automation_runs ORDER BY id") as cur:
+            return [str(r["request"]) async for r in cur]
+
+    assert all("Lost" in text for text in (await calls(now)).values())
+    assert "Lost" in (await runs())[0]
+    await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    left = await calls(now)
+    assert left["sent"] == "{}" and (await runs())[0] == "{}"
+    assert "Lost" in left["pending"], "it goes out as it happened"
+    for n in range(1, 6):
+        left = await calls(now + timedelta(hours=n))
+    assert set(left) == {"sent", "failed"} and "Lost" not in str(left)
+
+
 async def test_a_type_edit_reads_the_log_before_its_write_block_and_revives_nothing_erased(
     svc: AggregatorService, sales: Sales, monkeypatch: pytest.MonkeyPatch
 ) -> None:
