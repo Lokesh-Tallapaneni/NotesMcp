@@ -14,8 +14,10 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.errors import ConfigError
 from notesmcp.security import api_keys as ak
 from notesmcp.security.public_listener import mark_remote
+from notesmcp.security.session import COOKIE_NAME
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator, sign_in
 
@@ -103,6 +105,31 @@ def test_create_list_and_get(server: Server) -> None:
     assert one["attach_command"] == "codex --remote ws://127.0.0.1:1"
 
 
+def test_a_create_that_cannot_start_the_agent_leaves_nothing(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(agent_id: str) -> None:
+        raise ConfigError("agents run in another NotesMCP server on this database")
+
+    keys = len(asyncio.run(server.agg.cache.list_api_keys()))
+    body = {"name": "Planner", "runtime": "claude", "workdir": str(server.folder)}
+    with monkeypatch.context() as patch:
+        patch.setattr(server.sup, "start_agent", broken)
+        assert server.local.post(P, json=body, headers=H).status_code >= 400
+    # Nothing a later server start would run, no working key, and the name is free again.
+    assert server.local.get(P, headers=H).json()["items"] == []
+    live = [k for k in asyncio.run(server.agg.cache.list_api_keys()) if k["revoked_at"] is None]
+    assert len(live) <= keys
+    server.create("Planner")
+
+
+def test_each_runtime_says_whether_it_asks_before_commands(server: Server) -> None:
+    listed = server.local.get(f"{P}/runtimes", headers=H).json()
+    runtimes = listed["items"] if isinstance(listed, dict) else listed
+    asks = {r["runtime"]: r["asks_before_commands"] for r in runtimes}
+    assert asks == {"claude": True, "codex": False, "hermes": False}
+
+
 def test_duplicate_name_is_409(server: Server) -> None:
     server.create("Planner")
     body = {"name": "PLANNER", "runtime": "claude", "workdir": str(server.folder)}
@@ -146,7 +173,7 @@ def test_a_signed_in_phone_may_add_an_agent_without_full_access(server: Server, 
     assert r.json()["permission_mode"] == mode
 
 
-def test_full_access_is_given_only_on_this_computer(server: Server) -> None:
+def test_a_key_from_another_device_cannot_give_full_access(server: Server) -> None:
     body = {
         "name": "Phone",
         "runtime": "claude",
@@ -156,6 +183,76 @@ def test_full_access_is_given_only_on_this_computer(server: Server) -> None:
     r = server.remote.post(P, json=body, headers=server.token())
     assert (r.status_code, r.json()["code"]) == (403, "local_only")
     assert "give an agent full access" in r.json()["message"]
+    assert server.local.get(P, headers=H).json()["items"] == []
+
+
+def _full(server: Server, **changes: Any) -> dict[str, Any]:
+    body = {
+        "name": "Elsewhere",
+        "runtime": "claude",
+        "workdir": str(server.folder),
+        "permission_mode": "full",
+        "runs_unasked_ok": True,
+    }
+    return {**body, **changes}
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, {"runtime": "codex", "permission_mode": "read-only"}, {"runtime": "hermes"}]
+)
+def test_a_signed_in_person_elsewhere_may_add_an_agent_that_runs_any_command(
+    server: Server, changes: dict[str, str]
+) -> None:
+    sign_in(server.remote, MASTER)
+    assert server.remote.get(P, headers=H).json()["full_here"] is True
+    r = server.remote.post(P, json=_full(server, **changes), headers=H)
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"runs_unasked_ok": False},
+        {"runs_unasked_ok": "yes"},
+        {"runs_unasked_ok": None, "runtime": "codex", "permission_mode": "read-only"},
+    ],
+)
+def test_elsewhere_the_server_itself_asks_for_the_confirmation(
+    server: Server, changes: dict[str, Any]
+) -> None:
+    sign_in(server.remote, MASTER)
+    r = server.remote.post(P, json=_full(server, **changes), headers=H)
+    assert r.status_code == 422 and "runs_unasked_ok" in r.text
+    assert server.local.get(P, headers=H).json()["items"] == []
+
+
+def test_a_key_sent_beside_a_session_cookie_still_acts_as_the_key(server: Server) -> None:
+    sign_in(server.remote, MASTER)
+    r = server.remote.post(P, json=_full(server), headers=server.token())
+    assert (r.status_code, r.json()["code"]) == (403, "local_only")
+
+
+def test_folders_open_here_and_for_a_signed_in_person_elsewhere_but_not_for_a_key(
+    server: Server,
+) -> None:
+    (server.folder / "app").mkdir()
+    ask = {"path": str(server.folder)}
+    r = server.remote.get(f"{P}/folders", params=ask, headers=server.token())
+    assert (r.status_code, r.json()["code"]) == (403, "local_only")
+    sign_in(server.remote, MASTER)
+    for client in (server.local, server.remote):
+        r = client.get(f"{P}/folders", params=ask, headers=H)
+        assert r.status_code == 200, r.text
+        assert [f["name"] for f in r.json()["folders"]] == ["app"]
+    r = server.local.get(f"{P}/folders", params=ask, headers=server.token("agent"))
+    assert r.status_code == 403
+    r = server.local.get(f"{P}/folders", params={"path": "nope"}, headers=H)
+    assert (r.status_code, r.json()["details"]["field"]) == (422, "path")
+
+
+def test_an_ended_session_elsewhere_cannot_give_full_access(server: Server) -> None:
+    forged = {**H, "Cookie": f"{COOKIE_NAME}=forged"}
+    assert server.remote.post(P, json=_full(server), headers=forged).status_code == 401
     assert server.local.get(P, headers=H).json()["items"] == []
 
 

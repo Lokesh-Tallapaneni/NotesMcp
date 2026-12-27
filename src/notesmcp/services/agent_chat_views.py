@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.plain_text import first_plain_line
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.services._agent_reads import (
     DIRECT_PREFIX,
@@ -179,7 +180,7 @@ class ChatView:
 
 
 def _preview(body: str) -> str:
-    line = body.strip().splitlines()[0] if body.strip() else ""
+    line = first_plain_line(body)
     return line if len(line) <= PREVIEW_CHARS else line[: PREVIEW_CHARS - 1] + "…"
 
 

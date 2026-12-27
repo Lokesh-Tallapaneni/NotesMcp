@@ -27,8 +27,8 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import (
     ConfigError,
     ConflictError,
-    LocalOnlyError,
     NotFoundError,
+    SignedInOnlyError,
     ValidationError,
 )
 from notesmcp.core.ulid import new_ulid
@@ -104,6 +104,8 @@ class RuntimeStatus:
     reason: str | None
     # The permission modes its agents may have.
     modes: tuple[str, ...] = PERMISSION_MODES
+    # Whether it asks before running a command; one that never does is warned about in every mode.
+    asks_before_commands: bool = True
 
 
 def workdir_example() -> str:
@@ -128,7 +130,11 @@ def runtimes_status() -> list[RuntimeStatus]:
     for spec in runtime_registry.specs():
         found = find_runtime_program(spec.name) is not None
         reason = None if found else spec.missing_text()
-        out.append(RuntimeStatus(spec.name, spec.label, found, reason, spec.modes))
+        out.append(
+            RuntimeStatus(
+                spec.name, spec.label, found, reason, spec.modes, spec.asks_before_commands
+            )
+        )
     return out
 
 
@@ -304,7 +310,8 @@ def _protected_dirs(settings: Settings) -> list[Path]:
     return [d.expanduser().resolve() for d in dirs]
 
 
-def _checked_workdir(workdir: str, settings: Settings) -> str:
+def checked_workdir(workdir: str, settings: Settings) -> str:
+    """The resolved working folder, refused when an agent may not work there."""
     path = Path(workdir.strip()).expanduser()
     if not workdir.strip() or not path.is_absolute():
         raise ValidationError(field="workdir", reason="Give the full path of a folder.")
@@ -372,21 +379,33 @@ async def create_agent(
     role: str | None = None,
     known_actions: frozenset[str],
     local: bool,
+    signed_in: bool = False,
+    runs_unasked_ok: bool = False,
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents); ``local``
     is whether the caller is this computer, the only one shown how to attach to its session.
 
-    Only this computer may add an agent that runs any command: one with full access, or one
-    whose runtime runs commands without asking whatever its mode.
+    Only this computer, or a person signed in to the web pages from any device (``signed_in``),
+    may add an agent that runs any command: one with full access, or one whose runtime runs
+    commands without asking whatever its mode. From another device that person must say so
+    (``runs_unasked_ok``, the form's tick), and an API key from there may not at all.
     """
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
     mode = _checked_mode(permission_mode, runtime)
-    if not local and mode == "full":
-        raise LocalOnlyError("give an agent full access")
-    if not local and not _asks_before_commands(runtime):
-        raise LocalOnlyError("add an agent that runs commands without asking")
-    folder = _checked_workdir(workdir, agg.settings)
+    trusted = local or signed_in
+    if not trusted and mode == "full":
+        raise SignedInOnlyError("give an agent full access")
+    if not trusted and not _asks_before_commands(runtime):
+        raise SignedInOnlyError("add an agent that runs commands without asking")
+    unasked = mode == "full" or not _asks_before_commands(runtime)
+    if unasked and not local and not runs_unasked_ok:
+        raise ValidationError(
+            field="runs_unasked_ok",
+            reason="this agent runs commands on the server's computer without asking; "
+            "send true to confirm you trust it to",
+        )
+    folder = checked_workdir(workdir, agg.settings)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
@@ -421,9 +440,19 @@ async def create_agent(
         await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
         raise
     logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
-    if sup is not None:
-        await sup.start_agent(agent_id)
-    return await get_agent(agg, sup, agent_id, local=local)
+    try:
+        if sup is not None:
+            await sup.start_agent(agent_id)
+        return await get_agent(agg, sup, agent_id, local=local)
+    except BaseException:
+        # The caller is told it was not added, so nothing may stay that starts later or runs on.
+        try:
+            await delete_agent(agg, sup, agent_id)
+        except Exception:  # why it was not added is what the caller has to hear
+            logger.exception("managed_agent_cleanup_failed", extra={"agent_id": agent_id})
+            # The deletion undid its own revoking; the agent stays listed, but without access.
+            await ak.revoke(cache, prefix=minted.prefix)
+        raise
 
 
 async def update_agent(
@@ -454,7 +483,7 @@ async def update_agent(
         fields["name"] = _checked_name(name)
         await _require_free_name(agg, fields["name"], other_than=agent_id)
     if workdir is not None:
-        fields["workdir"] = _checked_workdir(workdir, agg.settings)
+        fields["workdir"] = checked_workdir(workdir, agg.settings)
     switch = runtime is not None and _checked_runtime(runtime) != row.runtime
     if switch:
         fields.update(runtime=runtime, session_ref=None)

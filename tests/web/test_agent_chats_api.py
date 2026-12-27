@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -719,6 +720,18 @@ def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) 
     (only,) = r.json()["items"]
     assert only["snippet"].startswith("…") and only["snippet"].endswith("…")
     assert "needle" in only["snippet"] and len(only["snippet"]) <= 162
+
+
+def test_a_snippet_keeps_literal_code_and_reads_only_around_the_match(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    _answer(server, "nmcp_plan", "**Rename** `__init__` in List<T>")
+    _answer(server, "nmcp_plan", "[" * 60_000 + " **needle** at the end")
+    search = lambda q: server.client.get(f"{UI}/search", params={"q": q}, headers=H).json()  # noqa: E731
+    assert search("init")["items"][0]["snippet"] == "Rename __init__ in List<T>"
+    began = time.perf_counter()
+    (only,) = search("needle")["items"]
+    assert time.perf_counter() - began < 5, "cleaning up the whole message takes minutes"
+    assert only["snippet"].startswith("…[") and only["snippet"].endswith("[ needle at the end")
 
 
 def _group(server: Server, name: str, members: list[str]) -> dict[str, Any]:

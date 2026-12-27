@@ -700,7 +700,98 @@ async def test_on_a_phone_chats_are_the_page_and_the_rest_is_under_manage(live: 
     assert out["manage_after_reload"] is True
 
 
-async def test_another_device_adds_agents_but_never_with_full_access(live: Live) -> None:
+@pytest.mark.parametrize("size", [WIDE, PHONE])
+async def test_the_working_folder_is_picked_from_the_servers_folders(live: Live, size: Any) -> None:
+    (live.root / "work" / "app").mkdir(parents=True)
+
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{live.base_url}/agents")
+        page.locator("#list .empty").get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        dialog.get_by_role("button", name="Browse folders").click()
+        box = dialog.locator("#as-folders")
+        use = box.get_by_role("button", name="Use this folder")
+        expect(use).to_be_disabled()  # it opens at the home folder
+        page.evaluate(
+            "p => document.querySelector('[data-as-open]').setAttribute('data-as-open', p)",
+            str(live.root / "work"),
+        )
+        box.locator("[data-as-open]").first.click()
+        box.get_by_role("button", name="app", exact=True).click()
+        expect(box.locator(".as-folder-path")).to_contain_text("app")
+        wide = dialog.evaluate("d => d.scrollWidth - d.clientWidth")
+        use.click()
+        expect(box).to_be_hidden()
+        return {"picked": dialog.get_by_label("Working folder").input_value(), "wide": wide}
+
+    out = await _browse(live, size, run)
+    assert out["errors"] == []
+    assert out["picked"] == str((live.root / "work" / "app").resolve())
+    assert out["wide"] <= 1
+
+
+async def test_a_signed_in_person_elsewhere_is_warned_before_full_access(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        sent: list[dict[str, Any]] = []
+
+        def as_remote(route: Any) -> None:
+            if route.request.method == "POST":  # only what is sent matters: no agent is made
+                sent.append(route.request.post_data_json)
+                route.abort()
+                return
+            answer = route.fetch()
+            body = answer.json()
+            body["can_manage"] = False
+            body["full_here"] = True
+            route.fulfill(response=answer, body=json.dumps(body))
+
+        page.route("**/api/v1/agents", as_remote)
+        page.goto(f"{live.base_url}/agents")
+        page.locator("#list .empty").get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        dialog.get_by_role("button", name="Full access").click()
+        create = dialog.get_by_role("button", name="Create agent")
+        before = create.is_disabled()
+        note = dialog.locator("[data-as-mode-note]").inner_text()
+        dialog.get_by_label("I trust it to run any command on the server's computer").check()
+        after = create.is_disabled()
+        dialog.locator("[name=name]").fill("Elsewhere")
+        dialog.locator("[name=workdir]").fill("/srv/work")
+        create.click()
+        page.wait_for_function("document.getElementById('as-form-err').textContent")
+        return {"before": before, "note": note, "after": after, "sent": sent}
+
+    out = await _browse(live, WIDE, run)
+    assert [b["runs_unasked_ok"] for b in out["sent"]] == [True]
+    assert out["note"].startswith("Warning: it may run any command on the server's computer")
+    assert (out["before"], out["after"]) == (True, False)
+
+
+async def test_a_runtime_that_never_asks_is_warned_about_in_every_mode(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{live.base_url}/agents")
+        page.locator("#list .empty").get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        create = dialog.get_by_role("button", name="Create agent")
+        tick = dialog.locator("[name=full_ok]")
+        claude = (create.is_enabled(), tick.is_visible())
+        dialog.get_by_label("Runtime").select_option("codex")
+        note = dialog.locator("[data-as-mode-note]").inner_text()
+        codex = (create.is_enabled(), tick.is_visible())
+        tick.check()
+        ticked = create.is_enabled()
+        dialog.get_by_label("Runtime").select_option("claude")
+        back = (create.is_enabled(), tick.is_visible())
+        return {"claude": claude, "note": note, "codex": codex, "ticked": ticked, "back": back}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["claude"] == out["back"] == (True, False)
+    assert out["codex"] == (False, True) and out["ticked"] is True
+    assert "Codex runs commands on this computer without asking" in out["note"]
+
+
+async def test_another_device_without_the_right_sees_full_access_switched_off(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         def as_remote(route: Any) -> None:
             answer = route.fetch()

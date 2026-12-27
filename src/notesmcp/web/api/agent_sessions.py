@@ -1,11 +1,13 @@
 """Managed agent sessions, for a person's admin key (HTTP only, never MCP tools).
 
-Creating, deleting and changing an agent work only on the server's computer; starting, stopping,
-restarting, reading turns and resuming a paused thread work from anywhere, the phone included.
+Changing an agent works only on the server's computer; adding, starting, stopping, restarting and
+deleting one, reading turns and resuming a paused thread work from anywhere, the phone included.
+An agent that runs any command is added on that computer or by a person signed in to the web pages.
 """
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from typing import Annotated
 
@@ -13,19 +15,24 @@ from veloce import APIRouter, Body, Request
 
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.actions import all_action_names
+from notesmcp.services import agent_folders
 from notesmcp.services import agent_sessions as service
 from notesmcp.services.agent_sessions import AgentView
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import (
     Agg,
+    Flag,
     is_local_caller,
+    is_signed_in_page,
     needs_local,
+    needs_local_or_signed_in,
     needs_person,
     needs_scope,
     needs_sign_in,
 )
 from notesmcp.web.schemas import (
+    AgentFoldersResponse,
     AgentModelResponse,
     AgentPausedThreadResponse,
     AgentRuntimeResponse,
@@ -59,7 +66,7 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
         can_manage=local,
         pair_limit=sup.pair_limit if sup is not None else service.DEFAULT_PAIR_LIMIT,
         workdir_example=service.workdir_example(),
-        full_here=local,
+        full_here=local or await is_signed_in_page(request),
         workdirs=await service.recent_workdirs(agg),
     )
 
@@ -69,6 +76,20 @@ async def agent_sessions_runtimes() -> AgentRuntimesResponse:
     """Claude Code, Codex, Hermes Agent and OpenCode, and whether each is installed here."""
     found = [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
     return AgentRuntimesResponse.whole(found)
+
+
+@router.get(
+    "/folders",
+    dependencies=[
+        needs_scope("admin"),
+        _PERSON,
+        needs_local_or_signed_in("browse this computer's folders"),
+    ],
+)
+async def agent_sessions_folders(agg: Agg, path: str | None = None) -> AgentFoldersResponse:
+    """The folders in one folder of this computer (the home folder first), to pick an agent's."""
+    found = await asyncio.to_thread(agent_folders.list_folders, path, agg.settings)
+    return AgentFoldersResponse(**asdict(found))
 
 
 @router.post(
@@ -89,11 +110,13 @@ async def agent_sessions_create(
     projects: Annotated[list[str] | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
     role: Annotated[str | None, Body(None, embed=True)] = None,
+    runs_unasked_ok: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
     """Add an agent with its own key, and start it.
 
-    A phone signed in with an admin key may add one too, but only this computer may add one that
-    runs any command on it (full access, or a runtime that never asks before a command).
+    An admin key on another device may add one too, but one that runs any command on this computer
+    (full access, or a runtime that never asks before a command) is added only from this computer
+    or by a person signed in to the web pages, who confirms it with `runs_unasked_ok`.
     """
     require_text(name, "name")
     require_text(runtime, "runtime")
@@ -113,9 +136,11 @@ async def agent_sessions_create(
             role=role,
             known_actions=all_action_names(request.app),
             local=is_local_caller(request),
+            signed_in=await is_signed_in_page(request),
+            runs_unasked_ok=runs_unasked_ok is True,
         )
     finally:
-        # The agent row may be stored even when its start then fails.
+        # An agent that cannot start is stored and removed again: other pages may have seen it.
         _agents_changed(request)
     answer_created()
     return _agent(view)

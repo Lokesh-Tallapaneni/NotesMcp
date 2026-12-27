@@ -30,7 +30,7 @@ Runtimes differ in four things beyond answering messages. The web dashboard offe
 | Ask | The **Ask me** permission mode is available (see [Permissions and asks](permissions.md#ask-me)). | Yes | No | Yes, before file edits only | Yes |
 | Fork | A new conversation can start **Remembering** the agent's latest one, from a copy of its session (see [Conversations and groups](conversations.md#start-a-conversation)). | Yes | No | No | Yes |
 
-One more difference matters for safety: Codex and Hermes Agent run commands without asking, whatever the mode, so an agent on either can be added only from the server's computer. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes).
+One more difference matters for safety: Codex and Hermes Agent run commands without asking, whatever the mode, so an agent on either can be added only from the server's computer, or from another device when you are signed in to the web dashboard and accept a warning. See [Permissions and asks](permissions.md#how-each-runtime-applies-the-modes).
 
 ### Claude Code
 

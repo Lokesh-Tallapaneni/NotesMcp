@@ -214,17 +214,17 @@ def test_a_workdir_cannot_hold_the_servers_own_keys_or_data(tmp_path: Path) -> N
     # as is the data directory itself: an agent reads everything under its workdir.
     for bad in (tmp_path, data):
         with pytest.raises(ValidationError) as caught:
-            svc._checked_workdir(str(bad), settings)
+            svc.checked_workdir(str(bad), settings)
         assert caught.value.field == "workdir"
     # A drive root and the home folder are too broad (they hold ~/.ssh, ~/.aws, etc.).
     with pytest.raises(ValidationError):
-        svc._checked_workdir(str(Path(tmp_path.anchor)), settings)
+        svc.checked_workdir(str(Path(tmp_path.anchor)), settings)
     with pytest.raises(ValidationError):
-        svc._checked_workdir(str(Path.home()), settings)
+        svc.checked_workdir(str(Path.home()), settings)
     # A plain project folder beside the data directory is fine.
     proj = tmp_path / "proj"
     proj.mkdir()
-    assert svc._checked_workdir(str(proj), settings) == str(proj.resolve())
+    assert svc.checked_workdir(str(proj), settings) == str(proj.resolve())
 
 
 async def test_duplicate_name_in_any_case_is_a_conflict(env: Env) -> None:
@@ -507,6 +507,27 @@ async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
         body="status?", reply_to=None,
     )  # fmt: skip
     assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+async def test_an_agent_that_started_but_could_not_be_answered_for_is_not_kept(
+    env: Env, monkeypatch: pytest.MonkeyPatch, cleanup_fails: bool
+) -> None:
+    async def broken(*_: Any, **__: Any) -> None:
+        raise ValidationError(field="database", reason="the read failed")
+
+    async def also_broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(svc, "get_agent", broken)
+    if cleanup_fails:
+        monkeypatch.setattr(env.agg.credential_store, "delete", also_broken)
+    # Why it was not added is what the caller hears, whatever the cleanup met.
+    with pytest.raises(ValidationError, match="the read failed"):
+        await env.create("Planner")
+    assert all(k["revoked_at"] for k in await env.agg.cache.list_api_keys())
+    left = await env.agg.cache.agents.list_managed_agents()
+    assert [(a.name, a.enabled) for a in left] == ([("Planner", False)] if cleanup_fails else [])
 
 
 async def test_a_delete_that_fails_part_way_leaves_the_agent_whole(

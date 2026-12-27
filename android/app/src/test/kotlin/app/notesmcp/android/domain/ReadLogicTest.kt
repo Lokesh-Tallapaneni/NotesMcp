@@ -259,6 +259,14 @@ class ReadLogicTest {
         assertEquals("code", Markdown.preview("```\ncode", 140))
     }
 
+    @Test
+    fun `a message of a picture is previewed as its description and marks alone as written`() {
+        assertEquals("Graph", Markdown.messagePreview("![Graph](attachment:a1)\nMore", 140))
+        assertEquals("More", Markdown.messagePreview("![](attachment:a1)\nMore", 140))
+        assertEquals("---", Markdown.messagePreview("---", 140))
+        assertEquals("", Markdown.preview("![Graph](attachment:a1)", 140))
+    }
+
     // ---- Graph
     private fun node(id: String, parent: String? = null) =
         GraphNode(id, id, TaskStatus.OPEN, parent, null, 0, 0, "local")
