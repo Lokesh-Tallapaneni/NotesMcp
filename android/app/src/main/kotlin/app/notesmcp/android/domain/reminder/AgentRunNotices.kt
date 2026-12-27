@@ -41,8 +41,8 @@ object AgentRunNotices {
         .filter { (alert, at) -> at >= now.minus(AgentChatNotices.WINDOW) && alert.key !in alreadyShown }
         .map { it.first }
 
-    /** An agent works on a run or is about to, so its ask may come within minutes. */
+    /** An agent works on a run, so its ask may come within minutes; one that waits its turn can wait for days. */
     fun checkSoon(view: RunsView): Boolean = view.groups
         .flatMap { group -> group.runs.map { it.status } + listOfNotNull(group.ongoing?.status) }
-        .any { it == RunStatus.WORKING || it == RunStatus.QUEUED }
+        .any { it == RunStatus.WORKING }
 }

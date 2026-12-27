@@ -105,7 +105,8 @@ fun AgentChatRoute(
     LaunchedEffect(state.newRun) {
         val run = state.newRun ?: return@LaunchedEffect
         viewModel.onEvent(ChatEvent.RunOpened)
-        links.onRun(run)
+        // One ongoing chat: the new run is in this conversation, which is read again already.
+        if (run.chatId != viewModel.state.value.chat?.id) links.onRun(run)
     }
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     // Read again whenever the screen comes back; the live stream keeps it current while it is shown.

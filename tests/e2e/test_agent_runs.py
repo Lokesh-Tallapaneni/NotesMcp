@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agent_sessions.runtime import TurnError
 from notesmcp.services import automation_agent_runs as runs
 from notesmcp.services import automation_delivery as delivery
@@ -226,3 +227,39 @@ async def test_a_page_that_fails_to_load_offers_another_try_and_a_refresh_keeps_
 
     out = await _browse(live, PHONE, run)
     assert out["kept"] == 1
+
+
+async def test_a_run_stopped_part_way_or_never_started_runs_again(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        _automation(page, live, agent["id"])
+        page.goto(f"{live.base_url}/agents?tab=runs")
+        _happen(live, "Login times out")
+        store = live.svc.cache.automation_agents
+        (waiting,) = live.call(store.list_open_agent_runs("waiting", limit=5))
+        live.call(
+            store.end_agent_run(
+                waiting.id, "failed", was=("waiting",), reason="no room", at=live.svc.clock()
+            )
+        )
+        page.goto(f"{live.base_url}/agents?run={waiting.id}")
+        pane = page.locator(".ac-chat")
+        expect(pane.locator(".run-foot")).to_contain_text("no room")
+        pane.get_by_role("button", name="Run again").click()
+        expect(pane.locator(".ac-agent")).to_be_visible()
+        # What a stop leaves when part of the answer was written: a turn that is done, by you.
+        agents = live.svc.cache.agents
+        for _ in range(50):
+            (turn,) = live.call(agents.list_agent_turns(agent["id"], after=None, limit=1))
+            if turn.outcome == "done":
+                break
+            page.wait_for_timeout(100)
+        live.call(agents.update_agent_turn(turn.id, outcome="done", error=STOPPED_BY_YOU))
+        _advance(live)
+        page.reload()
+        expect(pane.locator(".ac-run")).to_contain_text("Stopped by you")
+        expect(pane.get_by_role("button", name="Run again")).to_be_visible()
+        return {}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []

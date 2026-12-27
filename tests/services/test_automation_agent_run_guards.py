@@ -13,9 +13,11 @@ import pytest
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agent_sessions.runtime import TurnError
+from notesmcp.agents.chat_routing import LOOPBACK_PREFIX
 from notesmcp.aggregator.archive_purge import purge_items
-from notesmcp.core.errors import ConflictError
+from notesmcp.core.errors import ConflictError, DatabaseBusyError
 from notesmcp.core.ids import ItemId
+from notesmcp.security import api_keys
 from notesmcp.security.scope import Actor, PersonKeyRequiredError, acting_as
 from notesmcp.services import (
     agent_chats,
@@ -324,3 +326,149 @@ async def test_the_overview_counts_runs_that_could_not_start(asked: Any) -> None
     await _queue(env, "Bug")
     found = await views.overview(env.agg, env.sup, automation.id)
     assert (found.ran, found.skipped, found.not_started) == (0, 0, 1)
+
+
+async def test_what_a_self_run_agent_does_for_a_run_starts_no_run(asked: Any) -> None:
+    env, agent = asked
+    minted = await api_keys.mint(env.agg.cache, label="Reviewer")
+    reviewer = Actor(prefix=minted.prefix, label="Reviewer", scope="write", kind="agent")
+    await agent_messaging.register(
+        env.agg, prefix=reviewer.prefix, display_name="Reviewer", about=None
+    )
+    gate = _hold(env)
+    await _automation(env, agent.id, agent={"start": "auto"})
+    await _queue(env, "Bug")
+    await _in_a_turn(env)
+    with acting_as(_bot(agent)):
+        sent = await agent_messaging.send(
+            env.agg, env.wake, from_prefix=agent.key_prefix, to_prefix=reviewer.prefix,
+            body="File it", reply_to=None, chat_id=None, publish_event=None,
+        )  # fmt: skip
+    # Not sent yet: what it does meanwhile is its own.
+    with acting_as(reviewer):
+        await env.agg.add_item(title="Own work")
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    assert len(await _runs(env)) == 2
+    await agent_chats.approve(env.agg, env.wake, [sent.message.id])
+    with acting_as(reviewer):
+        await env.agg.add_item(title="Made for the run")
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    assert not any("Made for" in r.title for r in await _runs(env))
+    gate.set()
+
+
+async def test_an_item_moved_while_its_prompt_waits_never_reaches_the_agent(asked: Any) -> None:
+    env, _ = asked
+    mine = str((await env.agg.create_project("Mine")).id)
+    secret = str((await env.agg.create_project("Secret")).id)
+    fenced = await env.create("Kept", projects=[mine])
+    await _automation(env, fenced.id)
+    moved = await env.agg.add_item(title="Moves out", project_id=mine)
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    (run,) = await _runs(env)
+    await env.agg.cache.automation_agents.approve_agent_run(run.id)
+    # Its prompt is posted while the agent is stopped, so nothing reads it yet.
+    await agent_sessions.stop_agent(env.agg, env.sup, fenced.id)
+    await env.agg.cache.automation_agents.begin_agent_run(run.id, at=env.agg.clock())
+    chat = await agent_conversations.start_agent_conversation(
+        env.agg, fenced.id, title="t", publish_event=None
+    )
+    posted = await agent_chats.post_from_owner(
+        env.agg, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=chat.chat.id,
+        body="Look at Moves out", reply_to=None, publish_event=None,
+    )  # fmt: skip
+    await env.agg.cache.automation_agents.set_agent_run_message(
+        run.id, chat_id=chat.chat.id, message_id=posted.messages[0].id
+    )
+    await env.agg.set_project(moved.id, secret)
+    await agent_sessions.start_agent(env.agg, env.sup, fenced.id)
+    (failed,) = await _settled(env)
+    assert failed.status_text == "Failed: Kept may not read the project this is in"
+    assert env.script.texts == []
+
+
+async def test_deleted_records_reach_a_kept_agent_and_do_not_block_each_other(asked: Any) -> None:
+    env, _ = asked
+    project = await _deals(env)
+    fenced = await env.create("Kept", projects=[project])
+    await _automation(env, fenced.id, events=["record.deleted"],
+                      message="Gone", agent={"start": "auto"})  # fmt: skip
+    for name in ("Acme", "Bolt"):
+        done = await records.write_record(env.agg, project, "Deal", {"name": name}, author="t")
+        await records.delete_record(env.agg, str(done.record["id"]))
+    await delivery.deliver_due(env.agg, env.agg.clock())
+    assert await _advance(env) == 2
+    assert {r.status for r in await _settled(env)} == {"done"}
+    assert not any("type:" in text for text in env.script.texts)
+
+
+async def test_a_busy_database_leaves_the_run_queued(
+    asked: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env, agent = asked
+    await _automation(env, agent.id, agent={"start": "auto"})
+    start = agent_conversations.start_agent_conversation
+
+    async def busy(*args: Any, **kw: Any) -> Any:
+        raise DatabaseBusyError("locked")
+
+    monkeypatch.setattr(agent_conversations, "start_agent_conversation", busy)
+    await _queue(env, "Bug")
+    assert await _advance(env) == 0
+    assert [r.status for r in await _runs(env)] == ["queued"]
+    monkeypatch.setattr(agent_conversations, "start_agent_conversation", start)
+    assert {r.status for r in await _settled(env)} == {"done"}
+
+
+async def test_run_again_right_after_a_stop_and_only_once(asked: Any) -> None:
+    env, agent = asked
+    await _automation(env, agent.id, agent={"start": "auto"})
+    await _queue(env, "Bug")
+    await _in_a_turn(env)
+    agents = env.agg.cache.agents
+    (turn,) = await agents.list_agent_turns(agent.id, after=None, limit=1)
+    (run,) = await _runs(env)
+
+    async def answered() -> bool:
+        (now,) = await agents.list_agent_turns(agent.id, after=None, limit=1)
+        return now.outcome == "done"
+
+    await until(answered)
+    await agents.update_agent_turn(turn.id, outcome="done", error=STOPPED_BY_YOU)
+    gate = _hold(env)
+    # No pass has seen the stop yet.
+    again = await runs.run_again(env.agg, env.wake, env.sup, run.id)
+    with pytest.raises(ConflictError, match="already runs again"):
+        await runs.run_again(env.agg, env.wake, env.sup, run.id)
+    assert {r.id for r in await _runs(env)} == {run.id, again}
+    gate.set()
+
+
+async def test_an_agent_that_gave_up_gets_no_more_runs(asked: Any) -> None:
+    env, agent = asked
+    await _automation(env, agent.id, agent={"start": "auto"})
+    # What giving up after repeated crashes leaves: switched on, with no worker.
+    await agent_sessions.stop_agent(env.agg, env.sup, agent.id)
+    await env.agg.cache.agents.update_managed_agent(agent.id, enabled=True, state="failed")
+    await _queue(env, "Bug")
+    assert await _advance(env) == 0
+    (run,) = await _runs(env)
+    assert run.status_text == "Triage bot stopped after an error"
+
+
+async def test_an_item_purged_while_its_prompt_is_written_leaves_nothing(
+    asked: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env, agent = asked
+    await _automation(env, agent.id)
+    render = delivery.render_for
+
+    async def purged_meanwhile(agg: Any, draft: Any, ctx: Any) -> Any:
+        done = await render(agg, draft, ctx)
+        await env.agg.archive_item(ItemId(ctx.item_id))
+        await purge_items(env.agg, [ctx.item_id])
+        return done
+
+    monkeypatch.setattr(delivery, "render_for", purged_meanwhile)
+    await _queue(env, "Salary")
+    assert await _runs(env) == []

@@ -31,6 +31,7 @@ from notesmcp.agent_sessions.conversation_limits import read_limits
 from notesmcp.agent_sessions.fence import clean_name, fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
+from notesmcp.agent_sessions.run_access import may_read_run
 from notesmcp.agent_sessions.runtime import (
     AsksPerson,
     Interruptible,
@@ -1076,7 +1077,7 @@ class ManagedAgent:
         for run in runs.values():
             if not run.about:
                 continue
-            known = run.item_id or run.record_id
+            known = run.about_id
             what = f"Its id is {known}." if known else ""
             block = fence(f"{run.title}\n{run.about}", marker=marker, writer=_RUN_WRITER)
             parts.append(f"{_RUN_HEAD} {what}\n{block}\n\n")
@@ -1100,6 +1101,12 @@ class ManagedAgent:
             chat = await cache.agents.get_chat(batch.chat.id)
             if chat is not None and chat.paused_at is not None:
                 return None
+            for run in (
+                await cache.automation_agents.get_runs_of_messages([r.id for r in batch.rows])
+            ).values():
+                # Taken back unread; the run then ends saying why. A retried one was read already.
+                if run.message_id and not await may_read_run(cache, run):
+                    await cache.agents.delete_unread_message(run.message_id)
             rows = tuple(await cache.agents.list_unread_rows_by_id([r.id for r in batch.rows]))
             if not rows:
                 return None

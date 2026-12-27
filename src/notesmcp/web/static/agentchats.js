@@ -263,13 +263,13 @@
       return shown;
     }
     function back() {
-      openId = null; view = null; paintedId = null; runPane.close();
+      openId = null; view = null; paintedId = null; chatHost.innerHTML = ""; runPane.close();
       root.setAttribute("data-view", "list");
       history.pushState({}, "", "/agents");
       paintList();
     }
     function loadView(first) {
-      var id = openId, asked = Date.now();
+      var id = openId, asked = Date.now(); if (!id) return Promise.resolve();
       return NM.server.agentChats.view(id).then(function (v) {
         if (id !== openId) return;
         var before = view;
@@ -1143,7 +1143,7 @@
       var id = e.state && e.state.chat, was = e.state && e.state.side;
       if (id) open(id, { fromHistory: true });
       else if (was) openSide(was.kind, was.id, { fromHistory: true });
-      else { openId = null; view = null; paintedId = null; runPane.close(); root.setAttribute("data-view", "list"); paintList(); }
+      else { openId = null; view = null; paintedId = null; chatHost.innerHTML = ""; runPane.close(); root.setAttribute("data-view", "list"); paintList(); }
     });
     window.addEventListener("pagehide", function () { if (ticker) { clearInterval(ticker); ticker = null; } });
 

@@ -84,8 +84,11 @@ internal suspend fun AccountContainer.tellRunsWaiting(announceNew: Boolean = tru
     val notice = AgentRunNotices.plan(view, settings.notified())
     if (notice == null) {
         phone.agentRunNotifier.clear(id)
-    } else if (!notice.fresh || announceNew) {
-        if (announce { phone.agentRunNotifier.show(it, notice) }) settings.markNotified(notice.keys)
+    } else {
+        val aloud = notice.fresh && announceNew
+        val shown = announce { phone.agentRunNotifier.show(it, notice, aloud) }
+        // A new run only counted here is announced by the next check.
+        if (shown && aloud) settings.markNotified(notice.keys)
     }
     return view
 }

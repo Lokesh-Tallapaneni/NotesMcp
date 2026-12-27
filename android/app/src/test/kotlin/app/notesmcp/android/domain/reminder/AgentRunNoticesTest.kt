@@ -75,8 +75,10 @@ class AgentRunNoticesTest {
     }
 
     @Test
-    fun `another look soon only while a run works or waits for its turn`() {
-        assertTrue(AgentRunNotices.checkSoon(view(run("1", 1, RunStatus.QUEUED))))
+    fun `another look soon only while a run works`() {
+        assertTrue(AgentRunNotices.checkSoon(view(run("1", 1, RunStatus.WORKING))))
+        // Its agent may be stopped for days.
+        assertFalse(AgentRunNotices.checkSoon(view(run("1", 1, RunStatus.QUEUED))))
         assertFalse(AgentRunNotices.checkSoon(view(run("1", 1), run("2", 1, RunStatus.DONE))))
     }
 }

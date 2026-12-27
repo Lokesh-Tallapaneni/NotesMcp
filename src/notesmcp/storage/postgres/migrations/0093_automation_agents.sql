@@ -42,6 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_agent_runs_automation
     ON automation_agent_runs (automation_id, id);
 CREATE INDEX IF NOT EXISTS idx_automation_agent_runs_message ON automation_agent_runs (message_id);
 CREATE INDEX IF NOT EXISTS idx_automation_agent_runs_item ON automation_agent_runs (item_id);
+CREATE INDEX IF NOT EXISTS idx_automation_agent_runs_chat ON automation_agent_runs (chat_id);
 CREATE INDEX IF NOT EXISTS idx_automation_agent_runs_started ON automation_agent_runs (started_at);
 
 -- The conversations runs happen in: listed under Runs, not among the agent's own. Once the

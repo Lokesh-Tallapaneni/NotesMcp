@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from notesmcp.cache._record_events import DELETED_OF_TYPE
 from notesmcp.core.conditions import from_flat
 
 
@@ -142,6 +143,19 @@ class StoredAgentRun:
     queued_at: str
     started_at: str | None
     ended_at: str | None
+
+    @property
+    def deleted_record_type(self) -> str | None:
+        """The type of the record this was about, once that record is deleted."""
+        found = self.record_id or ""
+        if not found.startswith(DELETED_OF_TYPE):
+            return None
+        return found.removeprefix(DELETED_OF_TYPE)
+
+    @property
+    def about_id(self) -> str | None:
+        """The item or record this is about; None once a record is deleted."""
+        return self.item_id or (None if self.deleted_record_type else self.record_id)
 
 
 @dataclass(frozen=True, slots=True)

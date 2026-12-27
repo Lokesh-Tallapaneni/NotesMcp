@@ -162,7 +162,7 @@ internal fun DetailScreen(
             catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
             onBack = onBack,
             onAdded = onAdded,
-            links = runLinks(onOpen, onJump),
+            links = runLinks(container, onOpen, onJump),
             focusPost = route.postId,
             exportChat = container::exportChat
         )
@@ -170,7 +170,7 @@ internal fun DetailScreen(
             viewModel = resourceModel("agent-run:${route.id}", scope, container, container.agentRuns.run(route.id)),
             catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
             changes = container.live.chatChanges(),
-            links = runLinks(onOpen, onJump),
+            links = runLinks(container, onOpen, onJump),
             onOpenChat = { onOpen(DetailRoute.AgentChat(it)) },
             onBack = onBack
         )
@@ -183,7 +183,7 @@ internal fun DetailScreen(
             ),
             changes = container.live.chatChanges(),
             runs = runActions(container, onOpen),
-            links = runLinks(onOpen, onJump),
+            links = runLinks(container, onOpen, onJump),
             onBack = onBack
         )
         is DetailRoute.Conversations -> {
@@ -573,11 +573,16 @@ internal fun TopLevelScreen(
 }
 
 /** Where a run and its conversation lead. */
-private fun runLinks(onOpen: (DetailRoute) -> Unit, onJump: (JumpTarget) -> Unit) = RunLinks(
+private fun runLinks(
+    container: AccountContainer,
+    onOpen: (DetailRoute) -> Unit,
+    onJump: (JumpTarget) -> Unit
+) = RunLinks(
     onItem = { onOpen(DetailRoute.Item(it)) },
     onAutomation = { onOpen(DetailRoute.Automation(it)) },
     onReview = { onJump(JumpTarget.Screen("/review")) },
-    onRun = { run -> onOpen(run.chatId?.let { DetailRoute.AgentChat(it) } ?: DetailRoute.AgentRun(run.id)) }
+    onRun = { run -> onOpen(run.chatId?.let { DetailRoute.AgentChat(it) } ?: DetailRoute.AgentRun(run.id)) },
+    runAgain = container.agentRuns::runAgain
 )
 
 private fun runActions(container: AccountContainer, onOpen: (DetailRoute) -> Unit) = RunListActions(

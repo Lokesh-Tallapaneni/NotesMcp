@@ -21,15 +21,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.changesUnder
 import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.RunPage
+import app.notesmcp.android.domain.model.RunStatus
 import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.clockFormat
+import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Divider
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -45,7 +49,9 @@ class RunLinks(
     val onAutomation: (String) -> Unit,
     val onReview: () -> Unit,
     /** A run that was started again: its conversation, or its page while it waits for its turn. */
-    val onRun: (AgentRun) -> Unit
+    val onRun: (AgentRun) -> Unit,
+    /** Runs a failed run again: the new run. */
+    val runAgain: suspend (String) -> AppResult<AgentRun>
 )
 
 private const val HOURS_A_DAY = 24L
@@ -192,6 +198,28 @@ internal fun RunFoot(text: String, buttons: @Composable RowScope.() -> Unit) {
 }
 
 /**
+ * How a run that failed or was stopped ended, with Run again. The run's own status decides: one stopped part way has
+ * an answer, so its message reads as answered.
+ */
+@Composable
+private fun RunEnd(post: ChatPost, told: RunPage, onEvent: (ChatEvent) -> Unit) {
+    val failed = told.run.status == RunStatus.FAILED
+    if (post.status == MessageStatus.FAILED || post.status == MessageStatus.STOPPED) {
+        StatusLine(post, onEvent)
+    } else if (failed) {
+        RowDetail(told.run.statusText)
+    }
+    // Sent again as a message it would lose its item and its automation, so it runs again as a run.
+    if (failed && told.prompt.isNotEmpty()) {
+        AppButton(
+            stringResource(R.string.run_again),
+            { onEvent(ChatEvent.RunAgain(post, told.run.id)) },
+            style = ButtonStyle.QUIET
+        )
+    }
+}
+
+/**
  * One post of a chat. A run's prompt is a box of its own, with its line when it did not get through, and the run's
  * first answer leads to what it changed; any other post is its bubble.
  */
@@ -204,9 +232,7 @@ internal fun ChatPostRow(index: Int, chat: Chat, state: AgentChatState, actions:
         val several = state.hasEarlier || posts.count { it.run != null } > 1
         Column {
             RunPrompt(post, told, several, links)
-            if (post.status == MessageStatus.FAILED || post.status == MessageStatus.STOPPED) {
-                StatusLine(post, actions.onEvent)
-            }
+            RunEnd(post, told, actions.onEvent)
         }
         return
     }

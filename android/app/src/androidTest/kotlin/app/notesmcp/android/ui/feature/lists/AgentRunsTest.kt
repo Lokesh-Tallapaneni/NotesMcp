@@ -24,7 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-internal val noRunLinks = RunLinks({}, {}, {}, {})
+internal val noRunLinks = RunLinks({}, {}, {}, {}, { error("not asked") })
 internal val noRunActions = RunListActions({}, {}, {}, { AppResult.Success(Unit) })
 
 /** Runs of automations: the rows that open a run or its chat, and the page that starts or skips one. */
@@ -80,6 +80,16 @@ class AgentRunsTest {
             listOf(CatalogAction.SkipRun("r1", "Login fails"), CatalogAction.StartRun("r1", "Login fails")),
             sent
         )
+    }
+
+    @Test
+    fun aRunThatNeverStartedRunsAgain() {
+        val failed = waiting.copy(status = RunStatus.FAILED, statusText = "Failed: no room")
+        var again = 0
+        show { RunAnswer(RunPage(failed, "Triage", "Look at it", "", now, null), true, { again++ }) {} }
+        rule.onNodeWithText("Failed: no room").assertIsDisplayed()
+        rule.onNodeWithText("Run again").performClick()
+        assertEquals(1, again)
     }
 
     @Test

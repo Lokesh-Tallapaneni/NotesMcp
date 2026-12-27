@@ -12,15 +12,15 @@ private const val RUNS = "runs"
 /** Says that runs of automations wait for you; one notification per account, replaced as their number changes. */
 class AgentRunNotifier(private val context: Context) {
     /**
-     * Returns false when the app's notifications or this channel are switched off, so the notice is kept. With
-     * nothing new to say it only corrects a notice still showing, silently: one you swiped away stays away.
+     * Returns false when the app's notifications or this channel are switched off, so the notice is kept. Not
+     * [aloud] it only corrects a notice still showing, silently: one you swiped away stays away.
      */
-    fun show(from: NoticeFrom, notice: RunNotice): Boolean {
-        if (!notice.fresh && !isShown(from)) return true
+    fun show(from: NoticeFrom, notice: RunNotice, aloud: Boolean): Boolean {
+        if (!aloud && !isShown(from)) return true
         if (!openChannel(context, AGENT_CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
         val open = opening(context, from, DeepLink.runUri(notice.runId))
         val shown = agentNotification(context, from, runNoticeTitle(context, notice), notice.title, open)
-            .setOnlyAlertOnce(!notice.fresh)
+            .setOnlyAlertOnce(!aloud)
             .build()
         NotificationManagerCompat.from(context).notify(from.tag(RUNS), RUNS.hashCode(), shown)
         return true

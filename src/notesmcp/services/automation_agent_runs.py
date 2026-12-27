@@ -16,11 +16,18 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
+from notesmcp.agent_sessions.run_access import may_read_run
 from notesmcp.agents.chat_routing import LOOPBACK_PREFIX
 from notesmcp.aggregator.event_context import EventContext
 from notesmcp.cache.automation_agents import NewAgentRun, RunWindow, StoredAgentRun
 from notesmcp.cache.automations import AgentAction, StoredAutomation
-from notesmcp.core.errors import ConflictError, NotesMCPError, NotFoundError, ValidationError
+from notesmcp.core.errors import (
+    ConflictError,
+    DatabaseBusyError,
+    NotesMCPError,
+    NotFoundError,
+    ValidationError,
+)
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys
 from notesmcp.security.scope import require_person, require_scope
@@ -142,19 +149,6 @@ async def readable_by_agent(
     agent = await cache.agents.get_managed_agent(action.agent_id)
     fence = await api_keys.key_fence(cache, agent.key_prefix) if agent is not None else None
     return [c for c in contexts if fence is None or fence.can_read(c.project_id)]
-
-
-async def _may_read(cache: UnifiedCache, run: StoredAgentRun) -> bool:
-    """Whether the agent may read what the run is about now: it may have moved since."""
-    fence = await api_keys.key_fence(cache, run.agent_prefix)
-    if fence is None:
-        return True
-    row = None
-    if run.item_id is not None:
-        row = await cache.get_item_row(run.item_id)
-    elif run.record_id is not None:
-        row = await cache.records.get_record(run.record_id)
-    return row is not None and fence.can_read(row["project_id"])
 
 
 # Changes made by runs --------------------------------------------------------------------------
@@ -295,6 +289,8 @@ async def _ended(
     if await cache.agents.get_managed_agent(run.agent_id) is None:
         return "failed", AGENT_DELETED.format(name=run.agent_name), now.isoformat()
     message = await cache.agents.get_chat_message(run.message_id) if run.message_id else None
+    if message is None and run.about_id is not None and not await may_read_run(cache, run):
+        return "failed", _MAY_NOT_READ.format(name=run.agent_name), now.isoformat()
     if message is None:
         return "skipped", "its prompt was removed before the agent read it", now.isoformat()
     if turn is None:
@@ -319,7 +315,7 @@ async def _start_queued(
     if not queued:
         return 0
     working = await store.list_open_agent_runs("working", limit=500)
-    busy_items = {r.item_id or r.record_id for r in working} - {None}
+    busy_items = {r.about_id for r in working} - {None}
     busy = {r.automation_id for r in working}
     automations = {a.id: a for a in await cache.automations.list_automations()}
     agents = {a.id: a for a in await cache.agents.list_managed_agents()}
@@ -338,13 +334,15 @@ async def _start_queued(
         if agent is None:
             await _end_unstarted(agg, run, "failed", AGENT_DELETED.format(name=run.agent_name))
             continue
-        if not await _may_read(cache, run):
+        if not await may_read_run(cache, run):
             await _end_unstarted(agg, run, "failed", _MAY_NOT_READ.format(name=agent.name))
             continue
-        about = run.item_id or run.record_id
+        about = run.about_id
         hold = None
         if not agent.enabled and not run.by_person:
             hold = f"{agent.name} is stopped"
+        elif agent.state == "failed" and not run.by_person:
+            hold = f"{agent.name} stopped after an error"
         elif hour[automation.id] >= action.per_hour:
             hold = f"At most {action.per_hour} an hour start"
         elif about in busy_items:
@@ -409,6 +407,8 @@ async def _start(
                 run.id, chat_id=chat_id, message_id=sent.messages[0].id
             )
             await announce(agg, run.id, automation.id, "working")
+    except DatabaseBusyError:
+        raise  # still queued, so the next pass tries again
     except NotesMCPError as exc:
         logger.warning("automation_agent_run_not_started",
                        extra={"run_id": run.id, "error": str(exc)})  # fmt: skip
@@ -416,7 +416,11 @@ async def _start(
         return False
     if run.by_person:
         # Run on a stopped agent asks it to answer, as writing to it does.
-        await agent_chats.start_recipients(agg, sup, sent)
+        try:
+            await agent_chats.start_recipients(agg, sup, sent)
+        except Exception:
+            # The run has started: its prompt waits in the conversation until the agent runs.
+            logger.exception("automation_agent_not_started", extra={"run_id": run.id})
     return True
 
 
@@ -469,6 +473,9 @@ async def run_again(
     require_person("start an automation's run")
     require_scope("admin")
     cache = agg.cache
+    # One stopped a moment ago reads as working until the next pass.
+    async with agg.agent_runs_pass:
+        await _settle(agg)
     async with cache.transaction():
         run = await require_run(cache, run_id)
         if run.status != "failed":
@@ -479,6 +486,17 @@ async def run_again(
         automation = await cache.automations.get_automation(run.automation_id)
         if automation is None or automation.agent is None:
             raise ConflictError("this automation no longer asks an agent", details={"run": run_id})
+        opened = [
+            r
+            for status in ("waiting", "queued", "working")
+            for r in await cache.automation_agents.list_open_agent_runs(status, limit=500)
+        ]
+        if any(
+            (r.automation_id, r.title, r.prompt, r.about)
+            == (run.automation_id, run.title, run.prompt, run.about)
+            for r in opened
+        ):
+            raise ConflictError("this already runs again", details={"run": run_id})
         again = NewAgentRun(
             id=new_ulid(), automation_id=run.automation_id, agent_id=run.agent_id,
             agent_name=run.agent_name, agent_prefix=run.agent_prefix, event=run.event,

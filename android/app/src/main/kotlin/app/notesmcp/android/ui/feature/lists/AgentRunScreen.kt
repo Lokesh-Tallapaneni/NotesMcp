@@ -11,27 +11,38 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.RunPage
 import app.notesmcp.android.domain.model.RunStatus
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 
 /**
  * A run that has not started: what it will tell its agent, with Skip and Run while it waits for you. Once it starts
@@ -49,12 +60,15 @@ fun AgentRunRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val page = (state as? ResourceState.Content)?.value
+    val again = rememberRunAgain(links)
     FollowChanges(viewModel, changes, catalogState.notice?.id)
     LaunchedEffect(page?.run?.chatId) { page?.run?.chatId?.let(onOpenChat) }
     PageWithFoot(
         page?.let { shown ->
             {
-                RunAnswer(shown, enabled = !catalogState.busy) { catalog.onEvent(CatalogEvent.Run(it)) }
+                RunAnswer(shown, enabled = !catalogState.busy && !again.busy, onAgain = { again.run(shown.run.id) }) {
+                    catalog.onEvent(CatalogEvent.Run(it))
+                }
             }
         }
     ) {
@@ -74,6 +88,11 @@ fun AgentRunRoute(
             item(key = "run-told") { ToldBox(shown, toldLine(shown), links, Modifier.padding(horizontal = Spacing.lg)) }
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+        ToastHost(
+            again.error?.let { ToastMessage(again.tries, it.message()) },
+            { again.error = null },
+            Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -89,7 +108,7 @@ private fun toldLine(page: RunPage): String {
 
 /** Until when it waits, or how it stands, with Skip and Run while they still change something. */
 @Composable
-internal fun RunAnswer(page: RunPage, enabled: Boolean, onAction: (CatalogAction) -> Unit) {
+internal fun RunAnswer(page: RunPage, enabled: Boolean, onAgain: () -> Unit = {}, onAction: (CatalogAction) -> Unit) {
     val run = page.run
     val waits = run.status == RunStatus.WAITING
     val until = page.expiresAt?.takeIf { waits }?.let { stringResource(R.string.run_expires, untilText(it)) }
@@ -109,7 +128,36 @@ internal fun RunAnswer(page: RunPage, enabled: Boolean, onAction: (CatalogAction
                 enabled = enabled
             )
         }
+        if (run.status == RunStatus.FAILED && page.prompt.isNotEmpty()) {
+            AppButton(stringResource(R.string.run_again), onAgain, enabled = enabled)
+        }
     }
+}
+
+/** Run again on a run that never started: opens the new run, or says why there is none. */
+private class RunAgain(private val scope: CoroutineScope, private val links: RunLinks) {
+    var busy by mutableStateOf(false)
+    var error by mutableStateOf<AppError?>(null)
+    var tries = 0L
+
+    fun run(runId: String) {
+        if (busy) return
+        busy = true
+        tries++
+        scope.launch {
+            when (val result = links.runAgain(runId)) {
+                is AppResult.Success -> links.onRun(result.value)
+                is AppResult.Failure -> error = result.error
+            }
+            busy = false
+        }
+    }
+}
+
+@Composable
+private fun rememberRunAgain(links: RunLinks): RunAgain {
+    val scope = rememberCoroutineScope()
+    return remember { RunAgain(scope, links) }
 }
 
 /** Reads the page again on each live change, and when an action ends ([noticeId]), stream or no stream. */

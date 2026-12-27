@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.SingleFlight
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
@@ -32,17 +33,23 @@ class AgentRunsRepository(
     /** Automations whose earlier runs were asked for: each refresh reads all of theirs, while the app runs. */
     private val shownWhole: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    fun runs(): Resource<RunsView> = DispatchedResource(
-        CachedResource(
-            "agent-runs",
-            AgentRunsViewDto.serializer(),
-            snapshots,
-            json,
-            clock,
-            { read() },
-            toDomain = { it.toRunsView() }
+    private val runsFlight = SingleFlight<AppResult<Unit>>()
+
+    /** One read at a time, so a slow older answer never brings back a run you skipped. */
+    fun runs(): Resource<RunsView> = OneAtATime(
+        DispatchedResource(
+            CachedResource(
+                "agent-runs",
+                AgentRunsViewDto.serializer(),
+                snapshots,
+                json,
+                clock,
+                { read() },
+                toDomain = { it.toRunsView() }
+            ),
+            work
         ),
-        work
+        runsFlight
     )
 
     /** Lists every kept run of [automationId], not only its latest. */

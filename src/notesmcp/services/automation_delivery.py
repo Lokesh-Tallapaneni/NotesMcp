@@ -165,6 +165,14 @@ async def _queue_agent_runs(
         )  # fmt: skip
         if not moved:
             return 0
+        # An item deleted for good while its prompt was written leaves nothing behind.
+        kept_items = {str(r["id"]) for r in await cache.get_item_rows_by_ids(
+            sorted({r.item_id for r in runs if r.item_id}))}  # fmt: skip
+        runs = [
+            r
+            for r in runs
+            if r.item_id is None or r.event == "item.deleted" or r.item_id in kept_items
+        ]
         await cache.automation_agents.add_agent_runs(runs, at=now)
         for run in runs:
             tell = {"automation": automation.name, "title": run.title}

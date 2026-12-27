@@ -78,13 +78,15 @@
   }
   function overLink(automationId, name) { return '<button type="button" class="link" data-run-over="' + esc(automationId) + '">' + esc(name) + "</button>"; }
   /* A run that has not started: what it will tell the agent, with Skip and Run while it waits for you. */
+  function againButton(id) { return '<button type="button" class="btn" data-run-again="' + esc(id) + '">Run again</button>'; }
   function runHtml(page) {
     var r = page.run, foot = r.status_text;
     if (r.status === "waiting") foot = "Skipped " + NM.until(page.expires_at) + " if you don't answer";
     var skip = r.status === "waiting" || r.status === "queued" ? '<button type="button" class="btn" data-run-skip="' + esc(r.id) + '">Skip</button>' : "";
     var run = r.status === "waiting" ? '<button type="button" class="btn primary" data-run-start="' + esc(r.id) + '">Run</button>' : "";
+    var again = r.status === "failed" && page.prompt ? againButton(r.id) : "";
     return headHtml(r.title, overLink(r.automation_id, page.automation_name) + " · " + esc(r.agent_name)) +
-      '<div class="ac-log" tabindex="0">' + toldHtml(page, toldLine(page)) + '</div><div class="run-foot"><p class="meta" role="status">' + esc(foot) + "</p>" + skip + run + "</div>";
+      '<div class="ac-log" tabindex="0">' + toldHtml(page, toldLine(page)) + '</div><div class="run-foot"><p class="meta" role="status">' + esc(foot) + "</p>" + skip + run + again + "</div>";
   }
 
   function figure(label, value) { return "<div><dt>" + label + "</dt><dd>" + value + "</dd></div>"; }
@@ -123,8 +125,10 @@
     var several = !!view.next_cursor || view.posts.filter(function (x) { return x.run; }).length > 1;
     var W = NM.agentChatWords, day = W.when(p.created_at), time = NM.clockIn(new Date(p.created_at));
     var line = several ? day + (day === time ? "" : " " + time) : p.run.run.agent_name + " was told, " + NM.ago(p.created_at);
-    // Sent again as a message it would lose its item and its automation, so it runs again as a run.
-    if (status && p.run.prompt) status += '<p><button type="button" class="btn" data-run-again="' + esc(p.run.run.id) + '">Run again</button></p>';
+    // Sent again as a message it would lose its item and its automation, so it runs again as a run. The run's own
+    // status decides: one stopped part way has an answer, so its message reads as answered.
+    var ended = p.run.run;
+    if (ended.status === "failed") status = (status || '<p class="meta">' + esc(ended.status_text) + "</p>") + (p.run.prompt ? "<p>" + againButton(ended.id) + "</p>" : "");
     return '<article class="ac-run" id="post-' + esc(p.id) + '" data-post="' + esc(p.id) + '">' + toldHtml(p.run, line, several) + status + "</article>";
   }
   /* Under a run's first answer: how many changes it made, where you can undo them. */
@@ -164,7 +168,7 @@
         if (side !== asked || mine !== reads) return;
         var gone = err.status === 404;
         // A refresh that failed keeps what is on the page; the next change or answer reads it again.
-        if (!gone && host.querySelector(".run-foot")) return;
+        if (!gone && host.querySelector(".run-foot")) { host.querySelectorAll(".run-foot button").forEach(function (b) { b.disabled = false; }); return; }
         host.innerHTML = headHtml(run ? "Run" : "Automation", "") + '<div class="empty">' + (gone ? (run ? "This run is no longer kept." : "This automation was deleted.") : "This did not load: " + esc(err.message) + '<p><button type="button" class="btn" data-run-retry>Try again</button></p>') + "</div>";
       });
     }

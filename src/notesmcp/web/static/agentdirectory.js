@@ -63,13 +63,18 @@
 
     // A list a chat change skipped (it was not on screen): read again when it is shown.
     var stale = { agents: false, groups: false, runs: false };
+    // An answer older than the one on show is dropped: a slow read never brings back a run you skipped.
+    var runsAsked = 0, runsShown = 0;
     function loadRuns() {
+      var mine = ++runsAsked;
       return Promise.all([NM.server.agentRuns.list()].concat(Object.keys(allRuns).map(function (id) {
         return NM.server.agentRuns.list(id).catch(function (err) { if (err.status !== 404) throw err; delete allRuns[id]; return { groups: [] }; });
       }))).then(function (r) {
         var whole = {};
         r.slice(1).forEach(function (v) { v.groups.forEach(function (g) { whole[g.automation_id] = g; }); });
         r[0].groups = r[0].groups.map(function (g) { return whole[g.automation_id] || g; });
+        if (mine < runsShown) return runs;
+        runsShown = mine;
         return r[0];
       });
     }

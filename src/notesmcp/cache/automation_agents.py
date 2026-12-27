@@ -155,32 +155,41 @@ class AutomationAgentStore(CacheRepository):
             return {str(r["message_id"]): _run(r) async for r in cur}
 
     async def list_run_windows(self, since: str) -> list[RunWindow]:
-        """When agents worked on runs, for turns not over by ``since``, with the names each key is
-        logged under: the turns that read a run's prompt, and those that read what an agent wrote
-        to another agent during such a turn."""
+        """When agents worked on runs, for work not over by ``since``, with the names each key is
+        logged under: the turns that read a run's prompt, and what another agent did with a
+        message sent to it during such work. An agent run outside this server has no turns: its
+        work lasts from the message to its answer, or a day without one."""
         chain = (datetime.fromisoformat(since) - _CHAIN).isoformat()
         async with self._db.query(
-            "WITH RECURSIVE in_runs (id, agent_id, started_at, ended_at) AS ("
-            "SELECT t.id, t.agent_id, t.started_at, t.ended_at FROM automation_run_prompts p "
+            "WITH RECURSIVE in_runs (prefix, started_at, ended_at) AS ("
+            "SELECT a.key_prefix, t.started_at, t.ended_at FROM automation_run_prompts p "
             "JOIN agent_turn_messages l ON l.message_id = p.message_id "
             "JOIN agent_turns t ON t.id = l.turn_id "
+            "JOIN managed_agents a ON a.id = t.agent_id "
             "WHERE t.ended_at IS NULL OR t.ended_at >= ? "
-            "UNION SELECT t.id, t.agent_id, t.started_at, t.ended_at FROM in_runs s "
-            "JOIN managed_agents a ON a.id = s.agent_id "
-            "JOIN agent_messages m ON m.from_prefix = a.key_prefix "
+            "UNION SELECT m.to_prefix, COALESCE(t.started_at, m.created_at), "
+            "CASE WHEN t.id IS NOT NULL THEN t.ended_at ELSE (SELECT MAX(r.created_at) "
+            "FROM agent_messages r WHERE r.from_prefix = m.to_prefix "
+            "AND r.created_at >= m.created_at AND r.reply_to = m.id) END "
+            "FROM in_runs s JOIN agent_messages m ON m.from_prefix = s.prefix "
             "AND m.created_at >= s.started_at "
             "AND (s.ended_at IS NULL OR m.created_at <= s.ended_at) "
-            "JOIN agent_turn_messages l ON l.message_id = m.id "
-            "JOIN agent_turns t ON t.id = l.turn_id) "
-            "SELECT a.key_prefix, k.label, w.started_at, w.ended_at FROM in_runs w "
-            "JOIN managed_agents a ON a.id = w.agent_id "
-            "LEFT JOIN api_keys k ON k.prefix = a.key_prefix "
+            "LEFT JOIN managed_agents a ON a.key_prefix = m.to_prefix "
+            "LEFT JOIN agent_turn_messages l ON l.message_id = m.id "
+            "LEFT JOIN agent_turns t ON t.id = l.turn_id "
+            "WHERE t.id IS NOT NULL OR (a.id IS NULL AND m.created_at >= ? "
+            # The person's key is no agent, and a message that waits for approval was not sent.
+            "AND EXISTS (SELECT 1 FROM api_keys k WHERE k.prefix = m.to_prefix "
+            "AND k.kind = 'agent') AND NOT EXISTS (SELECT 1 FROM agent_message_chat c "
+            "WHERE c.message_id = m.id AND c.held IS NOT NULL))) "
+            "SELECT w.prefix, k.label, w.started_at, w.ended_at FROM in_runs w "
+            "LEFT JOIN api_keys k ON k.prefix = w.prefix "
             "WHERE w.ended_at IS NULL OR w.ended_at >= ?",
-            (chain, since),
+            (chain, chain, since),
         ) as cur:
             return [
                 RunWindow(
-                    prefix=str(r["key_prefix"]),
+                    prefix=str(r["prefix"]),
                     label=r["label"],
                     started_at=str(r["started_at"]),
                     ended_at=r["ended_at"],
