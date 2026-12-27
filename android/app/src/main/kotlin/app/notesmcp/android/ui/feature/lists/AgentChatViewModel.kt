@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.repository.AgentChatStore
 import app.notesmcp.android.domain.format.AgentTags
 import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
@@ -123,7 +125,9 @@ data class AgentChatState(
     /** Saved notes and tasks matching the title typed after "[[". */
     val notes: List<NoteSuggestion> = emptyList(),
     /** An answer just kept as a note or task; the shell's "Added to Notes" toast takes it, with Undo. */
-    val saved: AddedItem? = null
+    val saved: AddedItem? = null,
+    /** The run that Run again just made; the screen opens it. */
+    val newRun: AgentRun? = null
 ) {
     val chat: Chat? get() = view?.chat
 
@@ -167,6 +171,18 @@ internal const val CHAT_BUSY = "chat"
 /** The state without notice [id] once it has been shown; a newer notice stays. */
 private fun AgentChatState.withoutNotice(id: Long): AgentChatState = if (notice?.id == id) copy(notice = null) else this
 
+/** The state once [event], which nothing has to be asked for, happened. */
+private fun AgentChatState.after(event: ChatEvent.OnScreen): AgentChatState = when (event) {
+    is ChatEvent.Mention -> withMention(event.name)
+    is ChatEvent.ReplyTo -> copy(replyTo = event.post)
+    ChatEvent.CancelReply -> copy(replyTo = null)
+    ChatEvent.SavedShown -> copy(saved = null)
+    ChatEvent.RunOpened -> copy(newRun = null)
+    ChatEvent.CancelMode -> copy(askSendWaiting = null)
+    is ChatEvent.NoticeShown -> withoutNotice(event.id)
+    ChatEvent.Archived -> copy(closed = true)
+}
+
 /** Marks [key] busy; false when it already was, so the second tap is dropped. */
 private fun MutableStateFlow<AgentChatState>.markBusy(key: String): Boolean {
     if (key in value.busy) return false
@@ -175,18 +191,21 @@ private fun MutableStateFlow<AgentChatState>.markBusy(key: String): Boolean {
 }
 
 sealed interface ChatEvent {
+    /** Changes only what the screen shows; see [after]. */
+    sealed interface OnScreen : ChatEvent
+
     data class Typed(val text: String) : ChatEvent
 
-    data class Mention(val name: String) : ChatEvent
+    data class Mention(val name: String) : OnScreen
 
     /** A note picked after "[[": its title closes the brackets. */
     data class LinkNote(val title: String) : ChatEvent
 
     data object Send : ChatEvent
 
-    data class ReplyTo(val post: ChatPost) : ChatEvent
+    data class ReplyTo(val post: ChatPost) : OnScreen
 
-    data object CancelReply : ChatEvent
+    data object CancelReply : OnScreen
 
     /** The chat could not be exported for sharing; said in the chat's own toast. */
     data object ShareFailed : ChatEvent
@@ -194,7 +213,7 @@ sealed interface ChatEvent {
     /** Keep an agent's answer as a note, or as a task in the Inbox. */
     data class Save(val post: ChatPost, val asTask: Boolean) : ChatEvent
 
-    data object SavedShown : ChatEvent
+    data object SavedShown : OnScreen
 
     data class Approve(val post: ChatPost) : ChatEvent
 
@@ -208,11 +227,17 @@ sealed interface ChatEvent {
 
     data class SendAgain(val post: ChatPost) : ChatEvent
 
+    /** Run the failed or stopped run [runId] again; [post] is its prompt. */
+    data class RunAgain(val post: ChatPost, val runId: String) : ChatEvent
+
+    /** The new run was opened. */
+    data object RunOpened : OnScreen
+
     data class SetMode(val mode: ChatMode) : ChatEvent
 
     data class ConfirmMode(val sendWaiting: Boolean) : ChatEvent
 
-    data object CancelMode : ChatEvent
+    data object CancelMode : OnScreen
 
     data object Resume : ChatEvent
 
@@ -230,7 +255,7 @@ sealed interface ChatEvent {
     data class Rename(val name: String) : ChatEvent
 
     /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
-    data object Archived : ChatEvent
+    data object Archived : OnScreen
 
     /** The screen came into view ([shown]) or left it; only a chat on show is marked read. */
     data class Shown(val shown: Boolean) : ChatEvent
@@ -241,7 +266,7 @@ sealed interface ChatEvent {
 
     data object Refresh : ChatEvent
 
-    data class NoticeShown(val id: Long) : ChatEvent
+    data class NoticeShown(val id: Long) : OnScreen
 }
 
 /** One open chat: its posts, approvals and queue from the server, messages still on this phone, and live answers. */
@@ -252,6 +277,7 @@ class AgentChatViewModel(
     private val now: () -> Instant = Instant::now,
     private val saver: AnswerSaver? = null,
     notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() },
+    private val runAgain: suspend (String) -> AppResult<AgentRun> = { AppResult.Failure(AppError.Offline) },
     savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
     private val resource = store.chatView(chatId)
@@ -293,15 +319,10 @@ class AgentChatViewModel(
                 mutableState.update { it.copy(draft = completeLink(it.draft, event.title)) }
                 draftNotes.typed(mutableState.value.draft)
             }
-            is ChatEvent.Mention -> mutableState.update { it.withMention(event.name) }
             ChatEvent.Send -> send()
-            is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
             is ChatEvent.Save -> save(event.post, event.asTask)
-            ChatEvent.SavedShown -> mutableState.update { it.copy(saved = null) }
-            ChatEvent.CancelReply -> mutableState.update { it.copy(replyTo = null) }
             is ChatEvent.SetMode -> setMode(event.mode)
             is ChatEvent.ConfirmMode -> confirmMode(event.sendWaiting)
-            ChatEvent.CancelMode -> mutableState.update { it.copy(askSendWaiting = null) }
             is ChatEvent.LoadSteps -> loadSteps(event.postId)
             ChatEvent.LoadEarlier -> loadEarlier()
             ChatEvent.Refresh -> refresh()
@@ -309,12 +330,11 @@ class AgentChatViewModel(
                 shown = event.shown
                 markReadIfSeen()
             }
-            is ChatEvent.NoticeShown -> mutableState.update { it.withoutNotice(event.id) }
             ChatEvent.ShareFailed -> notice(ChatNotice.Kind.SHARE_FAILED)
-            ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
             ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.AnswerAsk,
             is ChatEvent.Rename ->
                 actOnChat(event)
+            is ChatEvent.OnScreen -> mutableState.update { it.after(event) }
             else -> actOnPost(event)
         }
     }
@@ -339,6 +359,9 @@ class AgentChatViewModel(
             // The picked agents go with it, so it still reaches them after a rename.
             is ChatEvent.SendAgain -> perform(event.post, {
                 store.post(chat, event.post.body, event.post.replyTo, event.post.mentions)
+            }) { }
+            is ChatEvent.RunAgain -> perform(event.post, {
+                runAgain(event.runId).map { run -> mutableState.update { it.copy(newRun = run) } }
             }) { }
             else -> Unit
         }

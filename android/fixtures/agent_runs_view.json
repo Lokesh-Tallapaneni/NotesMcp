@@ -37,7 +37,12 @@
           "record_id": null,
           "chat_id": "chat:01JG0CHAT0000000000000002",
           "changes": 0,
-          "asking": "Run npm test",
+          "asking": {
+            "id": "ask-1",
+            "author": "Triage bot",
+            "label": "Run npm test",
+            "at": "2026-12-27T09:52:00.000000+00:00"
+          },
           "at": "2026-12-27T09:50:00.000000+00:00"
         },
         {

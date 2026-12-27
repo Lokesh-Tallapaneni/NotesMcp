@@ -24,7 +24,9 @@ private fun AgentRunGroupDto.toGroup() = RunGroup(
     enabled,
     waiting,
     runsThisWeek,
-    ongoing?.let { OngoingRuns(it.chatId, runStatusOf(it.status), it.statusText, it.asking, instantOf(it.at)) },
+    ongoing?.let {
+        OngoingRuns(it.chatId, runStatusOf(it.status), it.statusText, it.asking?.toChatAsking(), instantOf(it.at))
+    },
     runs.map { it.toRun() },
     more
 )
@@ -40,7 +42,7 @@ fun AgentRunDto.toRun() = AgentRun(
     recordId = recordId,
     chatId = chatId,
     changes = changes,
-    asking = asking,
+    asking = asking?.toChatAsking(),
     at = instantOf(at)
 )
 
@@ -52,10 +54,11 @@ fun AutomationOverviewDto.toOverview() = AutomationOverview(
     name = name,
     enabled = enabled,
     agentName = agentName,
-    asksFirst = start == "ask",
+    asksFirst = start?.let { it == "ask" },
     waiting = waiting,
     ran = ran,
     skipped = skipped,
+    notStarted = notStarted,
     usualSeconds = usualSeconds,
     days = days.map { RunDay(LocalDate.parse(it.date), it.ran, it.skipped) },
     did = did.map { RunDid(it.label, it.count) },

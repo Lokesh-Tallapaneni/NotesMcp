@@ -104,6 +104,7 @@ def test_runs_wait_for_the_person_and_skip_answers_once(
     assert skipped.status_code == 200, skipped.text
     assert skipped.json()["run"]["status_text"] == "Skipped by you"
     assert c.post(f"/api/v1/agent-runs/{run['id']}/start", json={}).status_code == 409
+    assert c.post(f"/api/v1/agent-runs/{run['id']}/again", json={}).status_code == 409
     found = c.get(f"/api/ui/automations/{automation}/view").json()
     assert (found["skipped"], found["waiting"], len(found["days"])) == (1, 0, 14)
     assert c.get("/api/ui/agent-runs/nope/view").status_code == 404
@@ -123,6 +124,7 @@ def test_an_agents_admin_key_sees_no_runs_and_starts_none(
         ("GET", f"/api/ui/automations/{automation}/view"),
         ("POST", f"/api/v1/agent-runs/{run}/start"),
         ("POST", f"/api/v1/agent-runs/{run}/skip"),
+        ("POST", f"/api/v1/agent-runs/{run}/again"),
     ):
         assert c.request(method, url, headers=agent).status_code == 403, url
 

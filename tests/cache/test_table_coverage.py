@@ -42,6 +42,7 @@ ITEM_ID_COLUMNS = frozenset(
 _ITEM_ID_SUFFIX = re.compile(r"(^|_)item_id$")
 
 EXCLUDED_FROM_PURGE: dict[tuple[str, str], str] = {
+    ("automation_agent_runs", "item_id"): "forget_items: a started run stays, blanked",
     ("item_changes", "item_id"): "change history is kept on purpose after a purge",
     ("record_item_links", "item_id"): "removed by ON DELETE CASCADE from items",
     ("item_archived_at", "item_id"): "removed by ON DELETE CASCADE from items",
@@ -139,6 +140,7 @@ NOT_EXPORTED: dict[str, str] = {
     "automation_runs": "the automation delivery queue and history of this server",
     "automation_agents": "which of this server's agents an automation asks",
     "automation_agent_runs": "the agent runs of this server's automations and their history",
+    "automation_run_prompts": "which agent messages were those runs' prompts",
     "automation_chats": "which agent conversations those runs hold",
 }
 

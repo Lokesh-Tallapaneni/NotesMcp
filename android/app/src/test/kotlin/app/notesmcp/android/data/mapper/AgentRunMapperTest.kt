@@ -12,7 +12,6 @@ import app.notesmcp.android.domain.model.RunStatus
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentRunMapperTest {
@@ -27,7 +26,7 @@ class AgentRunMapperTest {
             listOf(RunStatus.WAITING, RunStatus.WORKING, RunStatus.DONE, RunStatus.SKIPPED),
             triage.runs.map { it.status }
         )
-        assertEquals(listOf(null, "Run npm test", null, null), triage.runs.map { it.asking })
+        assertEquals(listOf(null, "Run npm test", null, null), triage.runs.map { it.asking?.label })
         assertNull(triage.runs.first().chatId)
         assertEquals(2, triage.more)
         assertEquals("Done, 5 runs", digest.ongoing?.statusText)
@@ -45,7 +44,8 @@ class AgentRunMapperTest {
     fun `the overview has every day and where Open goes`() {
         val view = json.decodeFromString(AutomationOverviewDto.serializer(), Fixtures.load("automation_view"))
             .toOverview()
-        assertTrue(view.asksFirst)
+        assertEquals(true, view.asksFirst)
+        assertEquals(1, view.notStarted)
         assertEquals(14 to 12, view.days.size to view.days.sumOf { it.ran })
         assertEquals(RunStatus.WAITING, view.openRun?.status)
     }

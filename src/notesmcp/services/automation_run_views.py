@@ -15,10 +15,12 @@ from statistics import median
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
-from notesmcp.cache._automation_rows import StoredAgentRun, StoredAutomation
+from notesmcp.cache.automation_agents import StoredAgentRun
+from notesmcp.cache.automations import StoredAutomation
 from notesmcp.core.automation_events import trigger_label
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import require_person, require_scope
+from notesmcp.services._agent_reads import ChatAsking
 from notesmcp.services.automation_agent_runs import ASK_EXPIRES, SKIPPED_BY_YOU, require_run
 
 if TYPE_CHECKING:
@@ -71,7 +73,7 @@ class RunView:
     chat_id: str | None
     changes: int
     # What its agent asks to do and waits for, while it works; None when it asks nothing.
-    asking: str | None
+    asking: ChatAsking | None
     at: str
 
 
@@ -83,7 +85,7 @@ class OngoingChat:
     runs: int
     status: str
     status_text: str
-    asking: str | None
+    asking: ChatAsking | None
     at: str
 
 
@@ -144,6 +146,8 @@ class Overview:
     waiting: int
     ran: int
     skipped: int
+    # Runs that failed before their agent was told.
+    not_started: int
     # The median time from start to end; None before a run ended.
     usual_seconds: int | None
     days: list[DayCount]
@@ -175,12 +179,14 @@ def _at(run: StoredAgentRun) -> str:
     return run.ended_at or run.started_at or run.queued_at
 
 
-def _asking(sup: Supervisor | None, run: StoredAgentRun) -> str | None:
+def _asking(sup: Supervisor | None, run: StoredAgentRun) -> ChatAsking | None:
     if sup is None or run.status != "working" or run.chat_id is None:
         return None
     view = sup.current_progress(run.agent_id, run.chat_id)
     asking = view.asking if view is not None else None
-    return asking["label"] if asking else None
+    if not asking:
+        return None
+    return ChatAsking(asking["id"], run.agent_name, asking["label"], asking["at"])
 
 
 def _view(run: StoredAgentRun, changes: Mapping[str, int], sup: Supervisor | None) -> RunView:
@@ -364,6 +370,7 @@ async def overview(agg: AggregatorService, sup: Supervisor | None, automation_id
         waiting=len(waiting),
         ran=len(ran),
         skipped=len(skipped),
+        not_started=sum(r.started_at is None and r.status == "failed" for r in runs),
         usual_seconds=round(median(took)) if took else None,
         days=[DayCount(d.isoformat(), per_day[d], skips[d]) for d in dates],
         did=[DidCount(label, count) for label, count in did.most_common()],

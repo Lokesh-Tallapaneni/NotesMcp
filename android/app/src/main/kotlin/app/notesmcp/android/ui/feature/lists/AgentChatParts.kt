@@ -250,13 +250,7 @@ internal fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
                 color = if (status == MessageStatus.FAILED) AppTheme.colors.signal else AppTheme.colors.ink3,
                 style = AppTheme.type.caption
             )
-            if (status.canSendAgain() && post.queuedOnPhone == null) {
-                AppButton(
-                    stringResource(R.string.agents_chat_send_again),
-                    { onEvent(ChatEvent.SendAgain(post)) },
-                    style = ButtonStyle.QUIET
-                )
-            }
+            if (status.canSendAgain() && post.queuedOnPhone == null) AgainButton(post, onEvent)
         }
         if (open) {
             post.recipients.forEach { r ->
@@ -267,6 +261,25 @@ internal fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** Send again; the prompt of a run would lose its item and its automation that way, so it runs again as a run. */
+@Composable
+private fun AgainButton(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
+    val told = post.run
+    if (told == null) {
+        AppButton(
+            stringResource(R.string.agents_chat_send_again),
+            { onEvent(ChatEvent.SendAgain(post)) },
+            style = ButtonStyle.QUIET
+        )
+    } else if (told.prompt.isNotEmpty()) {
+        AppButton(
+            stringResource(R.string.run_again),
+            { onEvent(ChatEvent.RunAgain(post, told.run.id)) },
+            style = ButtonStyle.QUIET
+        )
     }
 }
 

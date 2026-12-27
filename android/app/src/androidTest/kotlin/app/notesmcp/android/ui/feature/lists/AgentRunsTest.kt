@@ -24,7 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-internal val noRunLinks = RunLinks({}, {}, {})
+internal val noRunLinks = RunLinks({}, {}, {}, {})
 internal val noRunActions = RunListActions({}, {}, {}, { AppResult.Success(Unit) })
 
 /** Runs of automations: the rows that open a run or its chat, and the page that starts or skips one. */

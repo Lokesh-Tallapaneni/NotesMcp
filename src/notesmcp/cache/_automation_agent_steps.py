@@ -3,6 +3,7 @@ the runs left behind when it is turned off."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.cache._automation_rows import StoredAutomation
@@ -13,6 +14,13 @@ if TYPE_CHECKING:
 TURNED_OFF: Final[str] = "the automation was turned off"
 _CHANGED: Final[str] = "the automation was changed"
 UNSTARTED: Final[str] = "status IN ('waiting', 'queued')"
+ENDED: Final[str] = "status IN ('done', 'skipped', 'failed')"
+# A run about a record deleted for good keeps none of its values once nothing needs them.
+_ERASE_ENDED: Final[str] = (
+    "UPDATE automation_agent_runs SET title = '(a deleted record)', prompt = '', about = '' "
+    f"WHERE record_id IS NOT NULL AND {ENDED} "
+    "AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id = automation_agent_runs.record_id)"
+)
 
 
 async def save_agent_action(
@@ -48,11 +56,34 @@ async def skip_unstarted(db: Database, automation_id: str, reason: str, *, at: s
         f"WHERE automation_id = ? AND {UNSTARTED}",
         (reason, at, automation_id),
     )
+    await erase_ended(db)
+
+
+async def erase_ended(db: Database) -> None:
+    """Blank the ended runs whose record was deleted for good."""
+    await db.execute(_ERASE_ENDED)
+
+
+async def forget_items(db: Database, item_ids: Sequence[str]) -> None:
+    """Items deleted for good: a run not started goes with its item, one that started keeps its
+    place (its agent may still work) and nothing of what the item said."""
+    marks = ", ".join("?" * len(item_ids))
+    await db.execute(
+        f"DELETE FROM automation_agent_runs WHERE {UNSTARTED} AND item_id IN ({marks})", item_ids
+    )
+    await db.execute(
+        "UPDATE automation_agent_runs SET title = '(a deleted item)', prompt = '', about = '', "
+        f"item_id = NULL WHERE item_id IN ({marks})",
+        item_ids,
+    )
 
 
 __all__ = [
+    "ENDED",
     "TURNED_OFF",
     "UNSTARTED",
+    "erase_ended",
+    "forget_items",
     "save_agent_action",
     "skip_unstarted",
 ]

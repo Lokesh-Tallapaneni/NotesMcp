@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 
+from notesmcp.agent_sessions.runtime import TurnError
 from notesmcp.services import automation_agent_runs as runs
 from notesmcp.services import automation_delivery as delivery
+from tests.agent_sessions.fake_runtime import Script
 from tests.e2e.test_agent_chats import PHONE, WIDE, H, Live, _agent, _browse, live
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -165,3 +168,61 @@ async def test_a_waiting_link_opens_the_run_and_an_edit_link_its_form(live: Live
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert "edit=" not in out["url"], "a reload does not open the form again"
+
+
+async def test_a_failed_run_runs_again_as_a_run(live: Live) -> None:
+    def behave(text: str, n: int) -> str:
+        if n < 3:  # one try and its retry
+            raise TurnError("failed", "the model refused")
+        return "ok"
+
+    live.scripts["planner"] = Script(behaviour=behave)
+
+    def run(page: Any) -> dict[str, Any]:
+        _automation(page, live, _agent(page, live, "Planner")["id"], start="auto")
+        page.goto(f"{live.base_url}/agents?tab=runs")
+        _happen(live, "Login times out")
+        failed = page.locator(".ac-list .as-failed")
+        for _ in range(100):
+            _advance(live)
+            if failed.count():
+                break
+            page.wait_for_timeout(100)
+        page.locator(".ac-list [data-chat]").click()
+        pane = page.locator(".ac-chat")
+        expect(pane.get_by_role("button", name="Send again")).to_have_count(0)
+        live.scripts["planner"].behaviour = lambda text, n: "ok"
+        pane.get_by_role("button", name="Run again").click()
+        _until_done(page, live)
+        expect(pane.locator(".ac-agent")).to_be_visible()
+        return {"runs": page.locator(".ac-list [data-chat]").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == [] and out["runs"] == 2
+    assert "It broke." in live.scripts["planner"].texts[-1], "it lost what it is about"
+
+
+async def test_a_page_that_fails_to_load_offers_another_try_and_a_refresh_keeps_it(
+    live: Live,
+) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _automation(page, live, _agent(page, live, "Planner")["id"])
+        _happen(live, "Login times out")
+        page.goto(f"{live.base_url}/agents?tab=runs")
+        view = re.compile(r"/api/ui/agent-runs/[^/]+/view")
+        page.route(view, lambda route: route.fulfill(status=503, json={"error": "busy"}))
+        page.locator("[data-run]").click()
+        pane = page.locator(".ac-chat")
+        expect(pane).to_contain_text("This did not load")
+        expect(pane.get_by_role("button", name="Back to runs")).to_have_count(1)
+        page.unroute(view)
+        pane.get_by_role("button", name="Try again").click()
+        expect(pane.locator(".run-prompt")).to_be_visible()
+        page.route(view, lambda route: route.fulfill(status=503, json={"error": "busy"}))
+        with page.expect_response(view):
+            _happen(live, "Another")
+        page.wait_for_timeout(300)
+        return {"kept": pane.locator(".run-prompt").count()}
+
+    out = await _browse(live, PHONE, run)
+    assert out["kept"] == 1

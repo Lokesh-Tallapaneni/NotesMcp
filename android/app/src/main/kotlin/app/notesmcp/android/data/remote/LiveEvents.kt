@@ -184,7 +184,7 @@ class LiveEvents(
     private data class SessionEventDto(val id: String, val state: String)
 
     @Serializable
-    private data class RunEventDto(val id: String, val status: String)
+    private data class RunEventDto(val id: String?, val status: String)
 
     @Serializable
     private data class ChangeEventDto(val op: String? = null)

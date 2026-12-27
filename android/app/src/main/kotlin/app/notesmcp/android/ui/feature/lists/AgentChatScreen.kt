@@ -102,6 +102,11 @@ fun AgentChatRoute(
         onAdded(saved)
         viewModel.onEvent(ChatEvent.SavedShown)
     }
+    LaunchedEffect(state.newRun) {
+        val run = state.newRun ?: return@LaunchedEffect
+        viewModel.onEvent(ChatEvent.RunOpened)
+        links.onRun(run)
+    }
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     // Read again whenever the screen comes back; the live stream keeps it current while it is shown.
     WhileVisible(viewModel) {

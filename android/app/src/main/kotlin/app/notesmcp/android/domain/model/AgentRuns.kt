@@ -20,7 +20,7 @@ data class AgentRun(
     /** What its agent changed, which can be undone in Review. */
     val changes: Int,
     /** What its agent asks to do and waits for, while it works. */
-    val asking: String?,
+    val asking: ChatAsking?,
     val at: Instant
 )
 
@@ -29,7 +29,7 @@ data class OngoingRuns(
     val chatId: String,
     val status: RunStatus,
     val statusText: String,
-    val asking: String?,
+    val asking: ChatAsking?,
     val at: Instant
 )
 
@@ -69,11 +69,13 @@ data class AutomationOverview(
     val name: String,
     val enabled: Boolean,
     val agentName: String,
-    /** You approve each run; otherwise it starts by itself. */
-    val asksFirst: Boolean,
+    /** You approve each run, or it starts by itself; null when the automation no longer asks an agent. */
+    val asksFirst: Boolean?,
     val waiting: Int,
     val ran: Int,
     val skipped: Int,
+    /** Runs that failed before their agent was told. */
+    val notStarted: Int,
     val usualSeconds: Long?,
     val days: List<RunDay>,
     val did: List<RunDid>,

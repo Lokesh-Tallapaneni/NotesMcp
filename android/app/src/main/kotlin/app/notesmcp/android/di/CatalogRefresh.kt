@@ -11,11 +11,14 @@ internal class CatalogRefresh(
     private val readRepository: ReadRepository,
     private val taskRepository: TaskRepository,
     private val todayRepository: TodayRepository,
-    private val countsRepository: CountsRepository
+    private val countsRepository: CountsRepository,
+    /** Corrects the notification that names how many runs wait. */
+    private val runsAnswered: () -> Unit
 ) {
     suspend fun after(action: CatalogAction) {
         // The badge counts runs that wait; the run screens read again when their action is done.
         if (action is CatalogAction.StartRun || action is CatalogAction.SkipRun) {
+            runsAnswered()
             countsRepository.refresh()
             return
         }

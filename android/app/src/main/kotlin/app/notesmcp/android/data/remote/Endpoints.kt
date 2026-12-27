@@ -120,6 +120,8 @@ internal object Endpoints {
 
     fun agentRunSkip(runId: String) = "$API/agent-runs/$runId/skip"
 
+    fun agentRunAgain(runId: String) = "$API/agent-runs/$runId/again"
+
     fun automationView(automationId: String) = "$UI/automations/$automationId/view"
 
     fun item(id: String) = "$ITEMS/$id"

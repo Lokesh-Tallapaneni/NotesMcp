@@ -91,10 +91,10 @@
   /* What one automation did over the last 14 days: figures, runs a day, and what its agent changed. */
   function overviewHtml(o) {
     var sub = [esc(o.agent_name), o.start === "ask" ? "you approve each run" : o.start === "auto" ? "automatic" : "", o.enabled ? "" : "off"].filter(Boolean).join(" · ");
-    var figures = '<dl class="run-figures">' + figure("Runs", o.ran) + (o.skipped ? figure("Skipped", o.skipped) : "") + (o.usual_seconds === null ? "" : figure("Usual time", took(o.usual_seconds))) + "</dl>";
-    var any = o.ran + o.skipped > 0, max = Math.max.apply(null, [1].concat(o.did.map(function (d) { return d.count; })));
+    var figures = '<dl class="run-figures">' + figure("Runs", o.ran) + (o.skipped ? figure("Skipped", o.skipped) : "") + (o.not_started ? figure("Could not start", o.not_started) : "") + (o.usual_seconds === null ? "" : figure("Usual time", took(o.usual_seconds))) + "</dl>";
+    var ended = o.ran + o.skipped > 0, any = ended || o.not_started > 0, max = Math.max.apply(null, [1].concat(o.did.map(function (d) { return d.count; })));
     var legend = o.skipped ? '<div class="legend meta"><span><i class="sw run-sw-ran"></i>Ran</span><span><i class="sw run-sw-skipped"></i>Skipped</span></div>' : "";
-    var days = any ? '<section><div class="run-section-head"><h3>Runs a day, last 14 days</h3>' + legend + '</div><div class="col-chart" data-run-days></div><details><summary class="meta">Show as a table</summary><table><thead><tr><th>Day</th><th>Ran</th><th>Skipped</th></tr></thead><tbody>' +
+    var days = ended ? '<section><div class="run-section-head"><h3>Runs a day, last 14 days</h3>' + legend + '</div><div class="col-chart" data-run-days></div><details><summary class="meta">Show as a table</summary><table><thead><tr><th>Day</th><th>Ran</th><th>Skipped</th></tr></thead><tbody>' +
       o.days.map(function (d) { return "<tr><td>" + dayLabel(d.date) + "</td><td>" + d.ran + "</td><td>" + d.skipped + "</td></tr>"; }).join("") + "</tbody></table></details></section>" : "";
     var did = o.did.length ? '<section><div class="run-section-head"><h3>What it changed</h3><a class="link" href="/review">See all ' + o.changes + ' in Review</a></div><div class="run-did">' + o.did.map(function (d) {
       return "<span>" + esc(d.label) + '</span><span class="bar" aria-hidden="true"><i style="width:' + Math.round(d.count / max * 100) + '%"></i></span><b>' + d.count + "</b>";
@@ -123,6 +123,8 @@
     var several = !!view.next_cursor || view.posts.filter(function (x) { return x.run; }).length > 1;
     var W = NM.agentChatWords, day = W.when(p.created_at), time = NM.clockIn(new Date(p.created_at));
     var line = several ? day + (day === time ? "" : " " + time) : p.run.run.agent_name + " was told, " + NM.ago(p.created_at);
+    // Sent again as a message it would lose its item and its automation, so it runs again as a run.
+    if (status && p.run.prompt) status += '<p><button type="button" class="btn" data-run-again="' + esc(p.run.run.id) + '">Run again</button></p>';
     return '<article class="ac-run" id="post-' + esc(p.id) + '" data-post="' + esc(p.id) + '">' + toldHtml(p.run, line, several) + status + "</article>";
   }
   /* Under a run's first answer: how many changes it made, where you can undo them. */
@@ -139,7 +141,7 @@
   /* The chat pane while it shows a run that has not started ("run") or what an automation did
      ("automation"). hooks: openChat(id) when the run is a conversation now, changed() after Run or Skip. */
   function pane(host, hooks) {
-    var side = null;
+    var side = null, reads = 0;
     function open(kind, id, toOpenRun) {
       if (!side || side.kind !== kind || side.id !== id) host.innerHTML = '<div class="empty">Loading…</div>';
       side = { kind: kind, id: id };
@@ -147,11 +149,11 @@
     }
     /* ``toOpenRun``: a link to what waits for you goes on to that run. */
     function load(toOpenRun) {
-      var asked = side;
+      var asked = side, mine = ++reads;
       if (!asked) return Promise.resolve();
       var run = asked.kind === "run";
       return (run ? NM.server.agentRuns.get(asked.id) : NM.server.agentRuns.overview(asked.id)).then(function (d) {
-        if (side !== asked) return;
+        if (side !== asked || mine !== reads) return;
         // Once it starts, a run is its conversation.
         var goTo = run ? d.run : toOpenRun === true && d.open_run;
         if (goTo && goTo.chat_id) { hooks.openChat(goTo.chat_id); return; }
@@ -159,8 +161,11 @@
         paint(run ? runHtml(d) : overviewHtml(d));
         if (!run) drawDays(host, d);
       }, function (err) {
-        if (side !== asked) return;
-        host.innerHTML = '<div class="empty">' + (err.status === 404 ? (run ? "This run is no longer kept." : "This automation was deleted.") : "This did not load: " + esc(err.message)) + "</div>";
+        if (side !== asked || mine !== reads) return;
+        var gone = err.status === 404;
+        // A refresh that failed keeps what is on the page; the next change or answer reads it again.
+        if (!gone && host.querySelector(".run-foot")) return;
+        host.innerHTML = headHtml(run ? "Run" : "Automation", "") + '<div class="empty">' + (gone ? (run ? "This run is no longer kept." : "This automation was deleted.") : "This did not load: " + esc(err.message) + '<p><button type="button" class="btn" data-run-retry>Try again</button></p>') + "</div>";
       });
     }
     /* A refresh keeps the place read to, an opened table and the focused button. */
@@ -178,10 +183,19 @@
       var run = btn.hasAttribute("data-run-start"), id = btn.getAttribute(run ? "data-run-start" : "data-run-skip");
       host.querySelectorAll(".run-foot button").forEach(function (b) { b.disabled = true; });
       (run ? NM.server.agentRuns.start(id) : NM.server.agentRuns.skip(id)).then(function (d) {
-        NM.toast((run ? "Started: " : "Skipped: ") + d.run.title);
+        NM.toast((!run ? "Skipped: " : d.run.status === "queued" ? "Starts when it can: " : "Started: ") + d.run.title);
       }, NM.showError).then(function () { load(); hooks.changed(); if (NM.refreshNav) NM.refreshNav(); });
     }
-    return { open: open, load: load, answer: answer, shown: function () { return side; }, close: function () { side = null; } };
+    /* A failed or stopped run, again: the new run opens, as its conversation once it starts. */
+    function again(btn) {
+      btn.disabled = true;
+      NM.server.agentRuns.again(btn.getAttribute("data-run-again")).then(function (d) {
+        NM.toast((d.run.status === "queued" ? "Starts when it can: " : "Started: ") + d.run.title);
+        if (d.run.chat_id) hooks.openChat(d.run.chat_id); else hooks.openRun(d.run.id);
+        hooks.changed();
+      }).catch(function (err) { btn.disabled = false; NM.showError(err); });
+    }
+    return { open: open, load: load, answer: answer, again: again, shown: function () { return side; }, close: function () { side = null; } };
   }
 
   NM.agentRuns = {

@@ -576,7 +576,8 @@ internal fun TopLevelScreen(
 private fun runLinks(onOpen: (DetailRoute) -> Unit, onJump: (JumpTarget) -> Unit) = RunLinks(
     onItem = { onOpen(DetailRoute.Item(it)) },
     onAutomation = { onOpen(DetailRoute.Automation(it)) },
-    onReview = { onJump(JumpTarget.Screen("/review")) }
+    onReview = { onJump(JumpTarget.Screen("/review")) },
+    onRun = { run -> onOpen(run.chatId?.let { DetailRoute.AgentChat(it) } ?: DetailRoute.AgentRun(run.id)) }
 )
 
 private fun runActions(container: AccountContainer, onOpen: (DetailRoute) -> Unit) = RunListActions(

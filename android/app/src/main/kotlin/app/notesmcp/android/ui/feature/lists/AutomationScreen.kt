@@ -70,7 +70,9 @@ fun AutomationRoute(
 @Composable
 private fun stateLine(overview: AutomationOverview): String = listOfNotNull(
     overview.agentName.ifEmpty { null },
-    stringResource(if (overview.asksFirst) R.string.automation_asks_first else R.string.automation_automatic),
+    overview.asksFirst?.let {
+        stringResource(if (it) R.string.automation_asks_first else R.string.automation_automatic)
+    },
     stringResource(R.string.automation_off).takeUnless { overview.enabled }
 ).joinToString(" · ")
 
@@ -90,12 +92,13 @@ private fun OverviewFoot(overview: AutomationOverview, runs: RunListActions) {
 }
 
 internal fun LazyListScope.overview(overview: AutomationOverview, links: RunLinks) {
-    if (overview.ran + overview.skipped == 0) {
-        item(key = "overview-none") { MutedText(stringResource(R.string.automation_no_runs)) }
-    } else {
+    val ended = overview.ran + overview.skipped > 0
+    if (ended || overview.notStarted > 0) {
         item(key = "overview-figures") { Figures(overview) }
-        item(key = "overview-days") { Days(overview) }
+    } else {
+        item(key = "overview-none") { MutedText(stringResource(R.string.automation_no_runs)) }
     }
+    if (ended) item(key = "overview-days") { Days(overview) }
     if (overview.did.isNotEmpty()) {
         item(key = "overview-did") { Did(overview.did, overview.changes, links) }
     }
@@ -112,6 +115,9 @@ private fun Figures(overview: AutomationOverview) {
     ) {
         Figure(stringResource(R.string.automation_runs), overview.ran.toString())
         if (overview.skipped > 0) Figure(stringResource(R.string.automation_skipped), overview.skipped.toString())
+        if (overview.notStarted > 0) {
+            Figure(stringResource(R.string.automation_not_started), overview.notStarted.toString())
+        }
         overview.usualSeconds?.let { Figure(stringResource(R.string.automation_usual_time), tookText(it)) }
     }
 }

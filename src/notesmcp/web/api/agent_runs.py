@@ -49,6 +49,17 @@ async def agent_run_skip(request: Request, agg: Agg, run_id: str) -> AutomationA
     return await _page(request, agg, run_id)
 
 
+@router.post("/{run_id}/again", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_run_again(
+    request: Request, agg: Agg, run_id: str
+) -> AutomationAgentRunPageResponse:
+    """Run a failed or stopped run again: answers the new run, told the same and under the same
+    limits. 409 when it did not fail, or what it was about was deleted."""
+    sup = app_state.agent_supervisor(request.app)
+    again = await service.run_again(agg, get_wake(request), sup, run_id)
+    return await _page(request, agg, again)
+
+
 @ui_router.get("/agent-runs/view", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_runs_view(
     request: Request, agg: Agg, automation_id: Annotated[str | None, Query()] = None

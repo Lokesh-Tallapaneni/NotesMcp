@@ -20,6 +20,7 @@ import app.notesmcp.android.data.outbox.DiscardHold
 import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
 import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.clearNotices
+import app.notesmcp.android.data.reminder.tellRunsWaiting
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.FileApi
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -237,8 +239,11 @@ class AccountContainer(val phone: AppContainer, val id: String, private val file
             sessionRepository,
             connectivity,
             readRepository,
-            sync
-        ) { outbox.repository }
+            sync,
+            EditingCalls({ scope.launch { accountWork.withLock { tellRunsWaiting(announceNew = false) } } }) {
+                outbox.repository
+            }
+        )
     }
 
     /** The phone's settings, with this account's own tabs, recents and shown notifications. */

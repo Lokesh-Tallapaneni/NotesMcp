@@ -12,6 +12,7 @@ from notesmcp.core.plain_text import first_plain_line
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.services._agent_reads import (
     DIRECT_PREFIX,
+    ChatAsking,
     member_names,
     member_names_of_chats,
     unstarted_direct_agent,
@@ -111,17 +112,6 @@ class UnreadAnswer:
     at: str
     author: str
     preview: str
-
-
-@dataclass(frozen=True, slots=True)
-class ChatAsking:
-    """An agent in the chat waiting for the person's Allow or Deny on a tool call."""
-
-    # Answered at /agent-chats/{chat}/asks/{id}, so a phone can answer from its notification.
-    id: str
-    author: str
-    label: str
-    at: str
 
 
 @dataclass(frozen=True, slots=True)

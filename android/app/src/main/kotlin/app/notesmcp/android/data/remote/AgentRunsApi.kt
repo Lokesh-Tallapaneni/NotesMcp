@@ -19,8 +19,13 @@ class AgentRunsApi(private val client: ApiClient) {
     suspend fun run(runId: String): AppResult<AgentRunPageDto> =
         client.get(Endpoints.agentRunView(runId), strategy = AgentRunPageDto.serializer())
 
-    suspend fun start(runId: String): AppResult<Unit> =
-        client.post(Endpoints.agentRunStart(runId), strategy = JsonElement.serializer()).map { }
+    /** The run as it stands now: started, or waiting for its turn. */
+    suspend fun start(runId: String): AppResult<AgentRunPageDto> =
+        client.post(Endpoints.agentRunStart(runId), strategy = AgentRunPageDto.serializer())
+
+    /** Runs a failed or stopped run again: the new run. */
+    suspend fun again(runId: String): AppResult<AgentRunPageDto> =
+        client.post(Endpoints.agentRunAgain(runId), strategy = AgentRunPageDto.serializer())
 
     suspend fun skip(runId: String): AppResult<Unit> =
         client.post(Endpoints.agentRunSkip(runId), strategy = JsonElement.serializer()).map { }

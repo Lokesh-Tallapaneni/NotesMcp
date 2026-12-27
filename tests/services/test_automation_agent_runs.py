@@ -155,6 +155,7 @@ async def test_what_a_run_changes_starts_no_other_run(asked: Any) -> None:
     await _automation(env, agent.id, name="Second")
     (first,) = await _queue(env, "Bug")
     await _advance(env)
+    await until(lambda: env.script.texts)
     prefix = agent.key_prefix
     bot = Actor(prefix=prefix, label="Triage bot", scope="write", kind="agent")
     with acting_as(bot):
@@ -399,6 +400,7 @@ async def test_a_record_a_run_writes_starts_no_other_run(asked: Any) -> None:
                       agent={"start": "auto"})  # fmt: skip
     await _queue(env, "Bug")
     await _advance(env)
+    await until(lambda: env.script.texts)
     # The record log names an agent by its key's label, as a request through that key does.
     label = "Agent session: Triage bot"
     bot = Actor(prefix=agent.key_prefix, label=label, scope="write", kind="agent")

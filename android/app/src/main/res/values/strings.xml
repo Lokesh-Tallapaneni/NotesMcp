@@ -766,6 +766,7 @@
     <string name="run_prompt">Prompt</string>
     <string name="run_skip">Skip</string>
     <string name="run_start">Run</string>
+    <string name="run_again">Run again</string>
     <string name="run_expires">Skipped %1$s if you don\'t answer</string>
     <plurals name="run_changes">
         <item quantity="one">See its %d change in Review</item>
@@ -784,6 +785,7 @@
     <string name="automation_runs">Runs</string>
     <string name="automation_ran">Ran</string>
     <string name="automation_skipped">Skipped</string>
+    <string name="automation_not_started">Could not start</string>
     <string name="automation_usual_time">Usual time</string>
     <string name="automation_days">Runs a day, last 14 days</string>
     <string name="automation_as_table">Show as a table</string>
@@ -797,6 +799,7 @@
     </plurals>
     <string name="automation_edit_on_web">Change it on the web, in Settings › Automations.</string>
     <string name="agents_notice_run">%1$s waits for you</string>
+    <string name="notice_run_queued">Starts when it can: %1$s</string>
     <string name="notice_run_skipped">Skipped: %1$s</string>
     <string name="agents_new_agent_title">New agent</string>
     <string name="agents_new_agent_note">NotesMCP starts it now and with the server, and it answers every message sent to it.</string>

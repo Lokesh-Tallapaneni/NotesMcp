@@ -122,6 +122,13 @@ class LiveEventsTest {
     }
 
     @Test
+    fun `several runs that ended together are one event without a run`() = runTest {
+        val data = """{"type": "agent_run", "id": null, "automation": null, "status": "skipped", "seq": 7}"""
+        stream("id: 7\nevent: agent_run\ndata: $data\n\n")
+        assertEquals(LiveFrame("7", LiveEvent.AgentRunChanged(null, "skipped")), read().second.single())
+    }
+
+    @Test
     fun `a refused stream says so and a phone with no key does not connect`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "30").setBody("{}"))
         assertEquals(StreamEnd.REFUSED, read().first)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.web.schemas._base import WireModel
-from notesmcp.web.schemas.agent_chats import AutomationAgentRunResponse
+from notesmcp.web.schemas.agent_chats import AgentChatAskingResponse, AutomationAgentRunResponse
 from notesmcp.web.schemas.common import PageFields
 
 
@@ -224,7 +224,7 @@ class AutomationOngoingChatResponse(WireModel):
     runs: int
     status: str
     status_text: str
-    asking: str | None
+    asking: AgentChatAskingResponse | None
     at: str
 
 
@@ -266,6 +266,8 @@ class AutomationOverviewResponse(WireModel):
     waiting: int
     ran: int
     skipped: int
+    # Runs that failed before their agent was told.
+    not_started: int
     # Median seconds from start to end; null before a run ended.
     usual_seconds: int | None
     # One entry per day, oldest first.

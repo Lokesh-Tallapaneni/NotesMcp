@@ -365,6 +365,8 @@ async def matching(
     contexts = await contexts_for(
         cache, changes, records, wanted=draft.events, day=day, base=server_url(agg.settings)
     )
+    if draft.agent is not None:
+        contexts = await agent_runs.readable_by_agent(cache, draft.agent, contexts)
     kept = await matching_contexts(cache, draft.conditions, contexts, day=day)
     expression = draft.conditions.get("expression")
     if not expression or not kept:
@@ -604,6 +606,9 @@ async def save_automation(
         draft_only = not _may_change_live()
         if not await agg.cache.automations.save_automation(stored, only_draft=draft_only):
             raise ValidationError(field="enabled", reason=_ON_NOW)
+        if old is not None and old.agent is not None:
+            # Another agent, or none, skipped what waited.
+            await agent_runs.announce(agg, None, old.id, "skipped")
     if enabled:
         agg.automations_changed()
     return await get_automation(agg, stored.id)
@@ -633,6 +638,8 @@ async def set_enabled(
         )
     if enabled:
         agg.automations_changed()
+    elif old.agent is not None:
+        await agent_runs.announce(agg, None, automation_id, "skipped")
     return await get_automation(agg, automation_id)
 
 
@@ -651,6 +658,8 @@ async def delete_automation(agg: AggregatorService, automation_id: str) -> None:
             field="enabled",
             reason="only a person's admin key removes an automation that is on or has run",
         )
+    if old.agent is not None:
+        await agent_runs.announce(agg, None, automation_id, "skipped")
 
 
 async def list_runs(agg: AggregatorService, automation_id: str) -> list[StoredRun]:

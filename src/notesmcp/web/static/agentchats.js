@@ -454,7 +454,7 @@
       });
     }, 30000);
     function retryHtml(p) {
-      return p.recipients.some(function (r) { return r.status === "failed" || r.status === "stopped"; }) ? ' <button type="button" class="btn quiet" data-ac-again="' + NM.esc(p.id) + '">Send again</button>' : "";
+      return !p.run && p.recipients.some(function (r) { return r.status === "failed" || r.status === "stopped"; }) ? ' <button type="button" class="btn quiet" data-ac-again="' + NM.esc(p.id) + '">Send again</button>' : "";
     }
     function postOf(messageId) {
       return view.posts.concat(view.queued).filter(function (p) {
@@ -992,6 +992,8 @@
       if (btn.hasAttribute("data-run-over")) { openSide("automation", btn.getAttribute("data-run-over")); return; }
       if (btn.hasAttribute("data-run-back")) { back(); return; }
       if (btn.hasAttribute("data-run-start") || btn.hasAttribute("data-run-skip")) { runPane.answer(btn); return; }
+      if (btn.hasAttribute("data-run-again")) { runPane.again(btn); return; }
+      if (btn.hasAttribute("data-run-retry")) { runPane.load(); return; }
       if (btn.hasAttribute("data-ac-hit")) {
         var post = btn.getAttribute("data-ac-hit");
         open(btn.getAttribute("data-ac-hit-chat")).then(function () { reveal(post); });
@@ -1083,7 +1085,6 @@
         });
       } else if (btn.hasAttribute("data-ac-again")) {
         var ap = view.posts.filter(function (x) { return x.id === btn.getAttribute("data-ac-again"); })[0];
-        // The picked agents go with it, so it still reaches them after a rename.
         var again = { body: ap.body, reply_to: ap.reply_to };
         if (ap.mentions && ap.mentions.length) again.mentions = ap.mentions;
         did(btn, NM.server.agentChats.post(openId, again), "");
@@ -1151,7 +1152,6 @@
       if (ev && ev.chat === openId) soon("view", loadView);
     });
     NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", function () { loadList(true); }); });
-    // Runs move in bursts (one event can start several); the lists and the open pane are read once.
     NM.onLive("agent_run", function () {
       soon("list", function () { loadList(true); });
       if (runPane.shown()) soon("side", runPane.load); else if (openId) soon("view", loadView);

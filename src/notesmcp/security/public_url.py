@@ -29,7 +29,7 @@ NOT_PUBLIC: Final[str] = "that address is not a public web server"
 # Reserved, private and metadata ranges rejected explicitly, so the guard does not depend on the
 # running interpreter's ``is_global`` being current: CPython before 3.11.9 / 3.12.3 (CVE-2024-4032)
 # classified 100.64.0.0/10 as global, and some clouds expose instance metadata inside that
-# range and at the link-local 169.254.0.0/16 (AWS/GCP/Azure).
+# range and at the link-local 169.254.0.0/16.
 _FORBIDDEN_NETS: Final = tuple(
     ipaddress.ip_network(n)
     for n in (

@@ -264,13 +264,16 @@ A run that waits shows under **Agents › Runs**, on the web and in the Android 
 
 Once it starts, a run is a normal conversation: watch the steps, stop it, or write back. Under its answer, **See its changes in Review** leads to what it changed, where you can undo it.
 
+If a run failed or you stopped it, **Run again** starts a new run told the same thing. It counts towards the same limits.
+
 ### See what an automation did
 
 Press the automation's name in **Runs**: how many runs there were, how long they usually take, the runs of each of the last 14 days and what they changed.
 
 ### Limits to know
 
-- What a run changes never starts another run, of this automation or any other. Changes are matched by agent and time, so work the same agent does in another conversation during a run counts as the run's too. A change that reaches this server later through a source's sync, or that another agent makes on its behalf, is not recognised; the hourly limit bounds it.
+- What a run changes never starts another run, of this automation or any other. That includes what another agent changes because the run's agent asked it. Changes are matched by agent and time, so work the same agent does in another conversation while it answers a run counts as the run's too. A change that reaches this server later through a source's sync is not recognised; the hourly limit bounds it.
+- An agent that is limited to some projects is only asked about items and records in those projects. An event elsewhere starts no run, and a run whose item has since moved out of them fails and says so.
 - One item has one run at a time; the next waits.
 - A field you place in the prompt itself reads to the agent as your own words. Prefer the item it gets anyway over `{{ item.body }}` in the prompt.
 - If its agent is deleted, the automation turns off and says why.

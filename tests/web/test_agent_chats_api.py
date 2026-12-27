@@ -36,6 +36,7 @@ LOCAL = messaging.LOOPBACK_PREFIX
 
 class FakeSupervisor:
     pair_limit = 20
+    runs_agents = True
 
     def __init__(self) -> None:
         self.progress: dict[str, ProgressView] = {}

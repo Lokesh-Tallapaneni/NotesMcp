@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.feature.lists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.AgentState
@@ -19,6 +20,7 @@ import app.notesmcp.android.domain.model.RunPage
 import app.notesmcp.android.domain.model.RunStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +87,31 @@ class AgentChatBodyTest {
         rule.onNodeWithText("Set to high.").assertIsDisplayed()
         rule.onNodeWithText("Look at Login fails").assertIsDisplayed()
         rule.onNodeWithText("You: Look at", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRunThatFailedRunsAgainInsteadOfBeingSentAgain() {
+        val run = AgentRun(
+            "r1", "au1", "Login fails", RunStatus.FAILED, "Failed", "Planner", null, null, chat.id, 0, null, at
+        )
+        val prompt = ChatPost(
+            "p1", chat.id, "You", "local", true, "Look at it", at, replyTo = null, mentions = emptyList(),
+            mentionsAll = false, held = null, editedBy = null, notice = false,
+            recipients = listOf(Recipient("p1", planner.prefix, "Planner", MessageStatus.FAILED, null)), steps = 0,
+            run = RunPage(run, "Triage", "Look at it", "", at, null)
+        )
+        val events = mutableListOf<ChatEvent>()
+        val view = ChatView(chat, listOf(prompt), emptyList(), emptyList(), emptyList(), null)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AgentChatScreen(AgentChatState(view = view), {
+                    events += it
+                }, AgentActions(allowed = false, onCatalog = {}), {}, noRunLinks)
+            }
+        }
+        rule.onNodeWithText("Send again").assertDoesNotExist()
+        rule.onNodeWithText("Run again").performClick()
+        assertEquals(ChatEvent.RunAgain(prompt, "r1"), events.last())
     }
 
     @Test

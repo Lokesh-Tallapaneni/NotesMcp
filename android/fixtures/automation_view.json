@@ -7,6 +7,7 @@
   "waiting": 1,
   "ran": 12,
   "skipped": 1,
+  "not_started": 1,
   "usual_seconds": 125,
   "days": [
     {

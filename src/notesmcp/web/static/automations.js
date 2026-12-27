@@ -165,7 +165,7 @@
   function noteHtml() {
     var g = agentOf(then.agent);
     if (then.start === "ask") return '<p class="then-note">Each run waits on the Agents page, web and phone, until you press Run or Skip. After 24 hours it is skipped.</p>';
-    if (g && g.permission_mode === "full") return '<p class="then-note then-warn"><b>' + NM.esc(g.name) + " can change anything on this computer</b> and starts without asking you. Text in an item, such as a GitHub issue, could mislead it.</p>";
+    if (g && g.permission_mode === "full") return '<p class="then-note then-warn"><b>' + NM.esc(g.name) + " can change anything on this computer</b> and starts without asking you. Text in an item that others can write could mislead it.</p>";
     return '<p class="then-note">It starts at once. Its changes show in Review, where you can undo them.</p>';
   }
   function capHtml(name, text, max, note) {
@@ -457,7 +457,7 @@
       '<p class="meta">' + NM.esc(summary(a)) + "</p>" +
       (a.updated_by.indexOf("agent:") === 0 ? '<p class="meta">Written by ' + NM.esc(a.updated_by.slice(6)) + ".</p>" : "") +
       '<pre class="auto-msg">' + NM.esc(a.message) + "</pre>" +
-      (a.agent && a.agent.start === "auto" && a.agent.permission_mode === "full" ? '<p class="then-note then-warn"><b>' + NM.esc(a.agent.name) + " can change anything on this computer</b> and starts without asking you. Text in an item, such as a GitHub issue, could mislead it.</p>" : "") +
+      (a.agent && a.agent.start === "auto" && a.agent.permission_mode === "full" ? '<p class="then-note then-warn"><b>' + NM.esc(a.agent.name) + " can change anything on this computer</b> and starts without asking you. Text in an item that others can write could mislead it.</p>" : "") +
       '<p class="meta u-my-8-12">' + (a.agent ? "It starts" : "It sends") + ' with what happens from now on, never what happened before.</p>' +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-auto-cancel>Cancel</button><button type="button" class="btn primary" data-turn-on="' + NM.esc(a.id) + '" data-seen="' + NM.esc(seen) + '">Turn on</button></div>');
     dlg.querySelector("[data-turn-on]").focus();

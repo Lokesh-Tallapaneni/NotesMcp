@@ -15,17 +15,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents.chat_routing import LOOPBACK_PREFIX
 from notesmcp.aggregator.event_context import EventContext
-from notesmcp.cache._automation_rows import (
-    AgentAction,
-    NewAgentRun,
-    RunWindow,
-    StoredAgentRun,
-    StoredAutomation,
-)
+from notesmcp.cache.automation_agents import NewAgentRun, RunWindow, StoredAgentRun
+from notesmcp.cache.automations import AgentAction, StoredAutomation
 from notesmcp.core.errors import ConflictError, NotesMCPError, NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
+from notesmcp.security import api_keys
 from notesmcp.security.scope import require_person, require_scope
 from notesmcp.services import agent_chats, agent_conversations
 from notesmcp.services._agent_reads import require_managed_agent
@@ -56,6 +53,8 @@ _HOUR: Final = timedelta(hours=1)
 SKIPPED_BY_YOU: Final[str] = "by you"
 NOT_ANSWERED: Final[str] = "nobody answered in 24 hours"
 AGENT_DELETED: Final[str] = "{name} was deleted"
+_MAY_NOT_READ: Final[str] = "{name} may not read the project this is in"
+_TRIED_AGAIN: Final[str] = "It could not start and is tried again"
 _LOG_EVENT: Final[str] = "agent_run"
 
 
@@ -135,6 +134,29 @@ def _item_facts(item: Mapping[str, Any]) -> list[str]:
     ]
 
 
+async def readable_by_agent(
+    cache: UnifiedCache, action: AgentAction, contexts: Sequence[EventContext]
+) -> list[EventContext]:
+    """The events in projects the agent's key may read: an agent kept to some projects is never
+    told of an item or record in another."""
+    agent = await cache.agents.get_managed_agent(action.agent_id)
+    fence = await api_keys.key_fence(cache, agent.key_prefix) if agent is not None else None
+    return [c for c in contexts if fence is None or fence.can_read(c.project_id)]
+
+
+async def _may_read(cache: UnifiedCache, run: StoredAgentRun) -> bool:
+    """Whether the agent may read what the run is about now: it may have moved since."""
+    fence = await api_keys.key_fence(cache, run.agent_prefix)
+    if fence is None:
+        return True
+    row = None
+    if run.item_id is not None:
+        row = await cache.get_item_row(run.item_id)
+    elif run.record_id is not None:
+        row = await cache.records.get_record(run.record_id)
+    return row is not None and fence.can_read(row["project_id"])
+
+
 # Changes made by runs --------------------------------------------------------------------------
 
 
@@ -150,8 +172,8 @@ async def without_run_changes(
     changes: Sequence[Mapping[str, Any]],
     records: Sequence[Mapping[str, Any]],
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
-    """Both logs' rows without what an agent changed while it worked on a run, so a run never
-    starts another run, of this automation or any other."""
+    """Both logs' rows without what an agent changed while it answered a run (or another agent
+    did that it asked), so a run never starts another run, of this automation or any other."""
     by_agents = [str(c["at"]) for c in changes if c.get("by_agent")]
     by_agents += [str(r["at"]) for r in records if r["actor_kind"] == "agent"]
     if not by_agents:
@@ -205,10 +227,14 @@ def new_run(
 
 
 async def announce(
-    agg: AggregatorService, run_id: str, automation_id: str, status: str, **notify: str
+    agg: AggregatorService,
+    run_id: str | None,
+    automation_id: str | None,
+    status: str,
+    **notify: str,
 ) -> None:
-    """Tell open pages once the write under way has committed. ``notify`` says what now waits for
-    the person, for a page that shows no runs."""
+    """Tell open pages once the write under way has committed. The ids are None when several runs
+    ended at once. ``notify`` says what now waits for the person, for a page that shows no runs."""
     event: dict[str, object] = {
         "type": _LOG_EVENT, "id": run_id, "automation": automation_id, "status": status,
     }  # fmt: skip
@@ -238,11 +264,13 @@ async def advance(agg: AggregatorService, wake: WakeRegistry, sup: Supervisor | 
     store = agg.cache.automation_agents
     if not await store.has_open_agent_runs():
         return 0
-    now = agg.clock()
-    await _settle(agg)
-    if await store.expire_agent_runs(now - ASK_EXPIRES, reason=NOT_ANSWERED, at=now):
-        await agg.publish_event({"type": _LOG_EVENT, "status": "skipped"})
-    return await _start_queued(agg, wake, sup, now)
+    # The limits are read, then runs start: two passes at once would both find room.
+    async with agg.agent_runs_pass:
+        now = agg.clock()
+        await _settle(agg)
+        if await store.expire_agent_runs(now - ASK_EXPIRES, reason=NOT_ANSWERED, at=now):
+            await announce(agg, None, None, "skipped")
+        return await _start_queued(agg, wake, sup, now)
 
 
 async def _settle(agg: AggregatorService) -> None:
@@ -271,6 +299,9 @@ async def _ended(
         return "skipped", "its prompt was removed before the agent read it", now.isoformat()
     if turn is None:
         return ("done", None, message.acked_at) if message.acked_at else None
+    if turn.error == STOPPED_BY_YOU and message.acked_at is not None:
+        # "done" with the part it had written, "failed" with nothing: stopped either way.
+        return "failed", STOPPED_BY_YOU, turn.ended_at or now.isoformat()
     if turn.outcome == "done":
         return "done", None, turn.ended_at or now.isoformat()
     # Unread after a failed turn means another attempt is coming.
@@ -284,7 +315,7 @@ async def _start_queued(
 ) -> int:
     cache = agg.cache
     store = cache.automation_agents
-    queued = await store.list_open_agent_runs("queued", limit=MAX_UNSTARTED * 10)
+    queued = await store.list_queued_agent_runs(per_automation=MAX_PER_HOUR)
     if not queued:
         return 0
     working = await store.list_open_agent_runs("working", limit=500)
@@ -307,6 +338,9 @@ async def _start_queued(
         if agent is None:
             await _end_unstarted(agg, run, "failed", AGENT_DELETED.format(name=run.agent_name))
             continue
+        if not await _may_read(cache, run):
+            await _end_unstarted(agg, run, "failed", _MAY_NOT_READ.format(name=agent.name))
+            continue
         about = run.item_id or run.record_id
         hold = None
         if not agent.enabled and not run.by_person:
@@ -323,7 +357,15 @@ async def _start_queued(
             if action.chat == "one":
                 busy.add(automation.id)  # in order: a later run never passes this one
             continue
-        if await _start(agg, wake, sup, automation, action, run, now):
+        try:
+            taken = await _start(agg, wake, sup, automation, action, run, now)
+        except Exception:
+            # Its block rolled back, so it is still queued: the others go on without it.
+            logger.exception("automation_agent_run_start_error", extra={"run_id": run.id})
+            await store.hold_agent_run(run.id, _TRIED_AGAIN)
+            busy.add(automation.id)
+            continue
+        if taken:
             started += 1
             hour[automation.id] += 1
             busy.add(automation.id)
@@ -409,8 +451,45 @@ async def approve_run(
     if not await agg.cache.automation_agents.approve_agent_run(run_id):
         raise ConflictError("that run no longer waits for you", details={"run": run_id})
     await announce(agg, run_id, run.automation_id, "queued")
-    if sup is not None:
+    await _advance_here(agg, wake, sup)
+
+
+async def _advance_here(agg: AggregatorService, wake: WakeRegistry, sup: Supervisor | None) -> None:
+    """Start now what may start, on the server that runs the agents; elsewhere that server's own
+    loop does within seconds."""
+    if sup is not None and sup.runs_agents:
         await advance(agg, wake, sup)
+
+
+async def run_again(
+    agg: AggregatorService, wake: WakeRegistry, sup: Supervisor | None, run_id: str
+) -> str:
+    """Run again: a new run with what the failed or stopped one told its agent, under the same
+    limits; answers its id."""
+    require_person("start an automation's run")
+    require_scope("admin")
+    cache = agg.cache
+    async with cache.transaction():
+        run = await require_run(cache, run_id)
+        if run.status != "failed":
+            raise ConflictError("only a run that failed or was stopped runs again",
+                                details={"run": run_id})  # fmt: skip
+        if not run.prompt:
+            raise ConflictError("what this run was about was deleted", details={"run": run_id})
+        automation = await cache.automations.get_automation(run.automation_id)
+        if automation is None or automation.agent is None:
+            raise ConflictError("this automation no longer asks an agent", details={"run": run_id})
+        again = NewAgentRun(
+            id=new_ulid(), automation_id=run.automation_id, agent_id=run.agent_id,
+            agent_name=run.agent_name, agent_prefix=run.agent_prefix, event=run.event,
+            item_id=run.item_id, record_id=run.record_id, title=run.title, prompt=run.prompt,
+            about=run.about, status="waiting",
+        )  # fmt: skip
+        await cache.automation_agents.add_agent_runs([again], at=agg.clock())
+        await cache.automation_agents.approve_agent_run(again.id)
+        await announce(agg, again.id, again.automation_id, "queued")
+    await _advance_here(agg, wake, sup)
+    return again.id
 
 
 async def skip_run(agg: AggregatorService, run_id: str) -> None:
@@ -434,7 +513,9 @@ __all__ = [
     "approve_run",
     "checked_action",
     "new_run",
+    "readable_by_agent",
     "require_run",
+    "run_again",
     "run_loop",
     "skip_run",
     "subject_of",

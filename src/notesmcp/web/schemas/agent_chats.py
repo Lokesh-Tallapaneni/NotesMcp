@@ -35,6 +35,15 @@ class AgentChatRecipientResponse(WireModel):
     reason: str | None
 
 
+class AgentChatAskingResponse(WireModel):
+    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
+    # do, and since when.
+    id: str
+    author: str
+    label: str
+    at: str
+
+
 class AutomationAgentRunResponse(WireModel):
     id: str
     automation_id: str
@@ -53,7 +62,7 @@ class AutomationAgentRunResponse(WireModel):
     chat_id: str | None
     changes: int
     # The step its agent waits for your Allow or Deny on; null when none.
-    asking: str | None
+    asking: AgentChatAskingResponse | None
     at: str
 
 
@@ -103,15 +112,6 @@ class AgentChatPostResponse(WireModel):
     hop_limit: bool = False
     # Set when this is the prompt of an automation's run.
     run: AutomationAgentRunPageResponse | None = None
-
-
-class AgentChatAskingResponse(WireModel):
-    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
-    # do, and since when.
-    id: str
-    author: str
-    label: str
-    at: str
 
 
 class AgentUnreadAnswerResponse(WireModel):

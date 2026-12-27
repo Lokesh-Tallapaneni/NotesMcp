@@ -98,6 +98,9 @@ class DefaultCatalogEditor(
         is CatalogAction.UnarchiveProject -> projects.unarchive(action.projectId).map {
             if (it.movedToRoot) CatalogDone.MOVED_TO_ROOT else CatalogDone.DONE
         }
+        is CatalogAction.StartRun -> api.agentRuns.start(action.runId).map {
+            if (it.run.status == "queued") CatalogDone.QUEUED else CatalogDone.DONE
+        }
         else -> sendPlain(action).map { CatalogDone.DONE }
     }
 
@@ -125,7 +128,7 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteForever -> api.archive.deleteForGood(action.ids)
         is CatalogAction.EmptyArchive -> api.archive.empty()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
-        is CatalogAction.StartRun -> api.agentRuns.start(action.runId)
+        is CatalogAction.StartRun -> error("a start is read by send")
         is CatalogAction.SkipRun -> api.agentRuns.skip(action.runId)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))

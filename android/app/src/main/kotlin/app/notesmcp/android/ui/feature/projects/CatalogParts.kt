@@ -88,7 +88,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         deleted != null -> pluralStringResource(R.plurals.notice_deleted_items, deleted, deleted)
         notice is CatalogNotice.Done && notice.stillConnected ->
             stringResource(R.string.notice_still_connected, (done as? CatalogAction.DisconnectSource)?.title.orEmpty())
-        notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
+        notice is CatalogNotice.Done -> notice.namedDone()?.let { (res, names) -> namedText(res, names) }
             ?: stringResource(notice.action.doneLabel())
         // A name clash names the clashing project, in the server's words.
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
@@ -108,6 +108,11 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         modifier = modifier
     )
 }
+
+/** The toast of a finished action; a run that waits for its turn says so instead of "Started". */
+internal fun CatalogNotice.Done.namedDone(): Pair<Int, List<String>>? =
+    (action as? CatalogAction.StartRun)?.takeIf { queued }?.let { R.string.notice_run_queued to listOf(it.title) }
+        ?: action.namedDone()
 
 /** How many items an emptied archive lost, for "Deleted 2 items" as on the web; null for anything else. */
 internal fun CatalogAction.deletedCount(): Int? = (this as? CatalogAction.EmptyArchive)?.count

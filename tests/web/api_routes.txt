@@ -184,6 +184,7 @@ POST /api/v1/agent-chats/{chat_id}/send-now
 POST /api/v1/agent-chats/{chat_id}/stop-answers
 POST /api/v1/agent-groups
 POST /api/v1/agent-groups/{group_id}/conversations
+POST /api/v1/agent-runs/{run_id}/again
 POST /api/v1/agent-runs/{run_id}/skip
 POST /api/v1/agent-runs/{run_id}/start
 POST /api/v1/agents

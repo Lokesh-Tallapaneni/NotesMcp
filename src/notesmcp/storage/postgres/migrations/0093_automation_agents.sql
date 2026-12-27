@@ -51,3 +51,16 @@ CREATE TABLE IF NOT EXISTS automation_chats (
     automation_id TEXT NOT NULL REFERENCES automations (id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_automation_chats_automation ON automation_chats (automation_id);
+
+-- Which messages were runs' prompts. It outlives a run whose item or automation is deleted while
+-- the agent works, so what the agent then changes still starts no other run and the hourly limit
+-- still counts it. No foreign keys for that reason; rows go with the runs' own 90 days.
+CREATE TABLE IF NOT EXISTS automation_run_prompts (
+    message_id    TEXT PRIMARY KEY,
+    automation_id TEXT NOT NULL,
+    sent_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_automation_run_prompts_automation
+    ON automation_run_prompts (automation_id, sent_at);
+-- What an agent wrote to others while it worked on a run.
+CREATE INDEX IF NOT EXISTS idx_agent_messages_sender ON agent_messages (from_prefix, created_at);

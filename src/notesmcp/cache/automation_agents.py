@@ -12,7 +12,8 @@ from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
-from notesmcp.cache._automation_agent_steps import UNSTARTED
+from notesmcp.cache._automation_agent_steps import ENDED as _ENDED
+from notesmcp.cache._automation_agent_steps import UNSTARTED, erase_ended
 from notesmcp.cache._automation_rows import NewAgentRun, RunWindow, StoredAgentRun
 from notesmcp.cache._automation_rows import agent_run_row as _run
 from notesmcp.cache._host import CacheRepository
@@ -25,13 +26,9 @@ if TYPE_CHECKING:
 # Ended runs are kept this long, up to this many per automation.
 _ENDED_KEPT: Final = timedelta(days=90)
 _ENDED_KEPT_MAX: Final[int] = 500
-_ENDED: Final[str] = "status IN ('done', 'skipped', 'failed')"
-# A run about a record deleted for good keeps none of its values once nothing needs them.
-_ERASE_ENDED: Final[str] = (
-    "UPDATE automation_agent_runs SET title = '(a deleted record)', prompt = '', about = '' "
-    f"WHERE record_id IS NOT NULL AND {_ENDED} "
-    "AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id = automation_agent_runs.record_id)"
-)
+# A run's agent may ask another agent, whose changes are the run's too: a turn that ended this
+# long before what is looked at is not followed further.
+_CHAIN: Final = timedelta(days=1)
 
 
 class AutomationAgentStore(CacheRepository):
@@ -64,6 +61,17 @@ class AutomationAgentStore(CacheRepository):
         async with self._db.query(
             "SELECT * FROM automation_agent_runs WHERE status = ? ORDER BY id LIMIT ?",
             (status, limit),
+        ) as cur:
+            return [_run(r) async for r in cur]
+
+    async def list_queued_agent_runs(self, *, per_automation: int) -> list[StoredAgentRun]:
+        """The queued runs, oldest first, at most ``per_automation`` of each automation, so one
+        that queued many never hides the others."""
+        async with self._db.query(
+            "SELECT * FROM (SELECT r.*, ROW_NUMBER() OVER (PARTITION BY automation_id ORDER BY id) "
+            "AS n FROM automation_agent_runs r WHERE status = 'queued') AS ranked "
+            "WHERE n <= ? ORDER BY id",
+            (per_automation,),
         ) as cur:
             return [_run(r) async for r in cur]
 
@@ -104,8 +112,7 @@ class AutomationAgentStore(CacheRepository):
 
     async def count_started_since(self, automation_id: str, since: datetime) -> int:
         row = await self._db.fetch_one(
-            "SELECT COUNT(*) FROM automation_agent_runs WHERE automation_id = ? "
-            "AND started_at >= ?",
+            "SELECT COUNT(*) FROM automation_run_prompts WHERE automation_id = ? AND sent_at >= ?",
             (automation_id, since.isoformat()),
         )
         return int(row[0]) if row else 0
@@ -128,7 +135,7 @@ class AutomationAgentStore(CacheRepository):
     async def list_agent_runs_since(
         self, automation_id: str, since: datetime
     ) -> list[StoredAgentRun]:
-        """One automation's runs started or skipped since ``since``, oldest first."""
+        """One automation's runs started, skipped or failed since ``since``, oldest first."""
         async with self._db.query(
             "SELECT * FROM automation_agent_runs WHERE automation_id = ? "
             "AND COALESCE(started_at, ended_at) >= ? ORDER BY id",
@@ -148,17 +155,32 @@ class AutomationAgentStore(CacheRepository):
             return {str(r["message_id"]): _run(r) async for r in cur}
 
     async def list_run_windows(self, since: str) -> list[RunWindow]:
-        """When each agent worked on a run, for runs not over by ``since``, with the names its
-        key is logged under."""
+        """When agents worked on runs, for turns not over by ``since``, with the names each key is
+        logged under: the turns that read a run's prompt, and those that read what an agent wrote
+        to another agent during such a turn."""
+        chain = (datetime.fromisoformat(since) - _CHAIN).isoformat()
         async with self._db.query(
-            "SELECT r.agent_prefix, k.label, r.started_at, r.ended_at "
-            "FROM automation_agent_runs r LEFT JOIN api_keys k ON k.prefix = r.agent_prefix "
-            "WHERE r.started_at IS NOT NULL AND (r.ended_at IS NULL OR r.ended_at >= ?)",
-            (since,),
+            "WITH RECURSIVE in_runs (id, agent_id, started_at, ended_at) AS ("
+            "SELECT t.id, t.agent_id, t.started_at, t.ended_at FROM automation_run_prompts p "
+            "JOIN agent_turn_messages l ON l.message_id = p.message_id "
+            "JOIN agent_turns t ON t.id = l.turn_id "
+            "WHERE t.ended_at IS NULL OR t.ended_at >= ? "
+            "UNION SELECT t.id, t.agent_id, t.started_at, t.ended_at FROM in_runs s "
+            "JOIN managed_agents a ON a.id = s.agent_id "
+            "JOIN agent_messages m ON m.from_prefix = a.key_prefix "
+            "AND m.created_at >= s.started_at "
+            "AND (s.ended_at IS NULL OR m.created_at <= s.ended_at) "
+            "JOIN agent_turn_messages l ON l.message_id = m.id "
+            "JOIN agent_turns t ON t.id = l.turn_id) "
+            "SELECT a.key_prefix, k.label, w.started_at, w.ended_at FROM in_runs w "
+            "JOIN managed_agents a ON a.id = w.agent_id "
+            "LEFT JOIN api_keys k ON k.prefix = a.key_prefix "
+            "WHERE w.ended_at IS NULL OR w.ended_at >= ?",
+            (chain, since),
         ) as cur:
             return [
                 RunWindow(
-                    prefix=str(r["agent_prefix"]),
+                    prefix=str(r["key_prefix"]),
                     label=r["label"],
                     started_at=str(r["started_at"]),
                     ended_at=r["ended_at"],
@@ -174,9 +196,14 @@ class AutomationAgentStore(CacheRepository):
         marks = ", ".join("?" for _ in run_ids)
         found: dict[str, dict[str, int]] = {}
         async with self._db.query(
-            "SELECT r.id AS run, c.op AS op, COUNT(*) AS n FROM automation_agent_runs r "
+            "SELECT r.id AS run, c.op AS op, COUNT(DISTINCT c.id) AS n "
+            "FROM automation_agent_runs r "
+            "LEFT JOIN agent_turn_messages l ON l.message_id = r.message_id "
+            "LEFT JOIN agent_turns t ON t.id = l.turn_id "
             "JOIN item_changes c ON c.actor_prefix = r.agent_prefix AND c.by_agent = 1 "
-            "AND c.at >= r.started_at AND (r.ended_at IS NULL OR c.at <= r.ended_at) "
+            "AND c.at >= COALESCE(t.started_at, r.started_at) "
+            "AND (COALESCE(t.ended_at, r.ended_at) IS NULL "
+            "OR c.at <= COALESCE(t.ended_at, r.ended_at)) "
             f"WHERE r.id IN ({marks}) AND c.op NOT LIKE 'refused:%' GROUP BY r.id, c.op",
             list(run_ids),
         ) as cur:
@@ -213,9 +240,15 @@ class AutomationAgentStore(CacheRepository):
 
     @writes
     async def set_agent_run_message(self, run_id: str, *, chat_id: str, message_id: str) -> None:
+        """Name the conversation and the message a started run's prompt went out in."""
         await self._db.execute(
             "UPDATE automation_agent_runs SET chat_id = ?, message_id = ? WHERE id = ?",
             (chat_id, message_id, run_id),
+        )
+        await self._db.execute(
+            "INSERT INTO automation_run_prompts (message_id, automation_id, sent_at) "
+            "SELECT message_id, automation_id, started_at FROM automation_agent_runs WHERE id = ?",
+            (run_id,),
         )
 
     @writes
@@ -230,7 +263,7 @@ class AutomationAgentStore(CacheRepository):
             (status, reason, at, run_id, *was),
         )
         if ended:
-            await self._db.execute(f"{_ERASE_ENDED} AND id = ?", (run_id,))
+            await erase_ended(self._db)
         return ended > 0
 
     @writes
@@ -242,7 +275,7 @@ class AutomationAgentStore(CacheRepository):
             (reason, at.isoformat(), before.isoformat()),
         )
         if expired:
-            await self._db.execute(_ERASE_ENDED)
+            await erase_ended(self._db)
         return expired
 
     @writes
@@ -254,6 +287,7 @@ class AutomationAgentStore(CacheRepository):
             "WHERE agent_id = ? AND status IN ('waiting', 'queued')",
             (reason, at, agent_id),
         )
+        await erase_ended(db)
         return await db.execute(
             "UPDATE automations SET enabled = 0, disabled_reason = ?, updated_at = ? "
             "WHERE id IN (SELECT automation_id FROM automation_agents WHERE agent_id = ?)",
@@ -306,6 +340,10 @@ class AutomationAgentStore(CacheRepository):
             "(PARTITION BY automation_id ORDER BY id DESC) AS n FROM automation_agent_runs "
             f"WHERE {_ENDED}) AS kept WHERE n > ?))",
             ((now - _ENDED_KEPT).isoformat(), _ENDED_KEPT_MAX),
+        )
+        await db.execute(
+            "DELETE FROM automation_run_prompts WHERE sent_at < ?",
+            ((now - _ENDED_KEPT).isoformat(),),
         )
         gone = (
             "SELECT c.chat_id FROM automation_chats c WHERE NOT EXISTS "

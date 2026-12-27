@@ -49,6 +49,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "automation_delete",
         "automation_runs",
         "agent_run_start",
+        "agent_run_again",
         "agent_run_skip",
         "automation_describe",
         "automation_channels_list",

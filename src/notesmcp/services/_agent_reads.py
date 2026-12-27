@@ -8,6 +8,7 @@ nothing was said in yet, a required agent or group, and what an idle agent waits
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
@@ -29,6 +30,17 @@ STATE_TEXT: Final[dict[str, str]] = {
     "failed": "Stopped after an error",
     "limited": "Usage limit",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ChatAsking:
+    """An agent in the chat waiting for the person's Allow or Deny on a tool call."""
+
+    # Answered at /agent-chats/{chat}/asks/{id}, so a phone can answer from its notification.
+    id: str
+    author: str
+    label: str
+    at: str
 
 
 async def is_agent(cache: UnifiedCache, prefix: str) -> bool:

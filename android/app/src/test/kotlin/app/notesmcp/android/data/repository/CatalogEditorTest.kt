@@ -501,4 +501,15 @@ class CatalogEditorTest {
         assertEquals(denied, editor.perform(start).errorOrNull())
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun `starting a run says when it only waits for its turn`() = runTest {
+        val page = Fixtures.load("agent_run_view")
+        val start = CatalogAction.StartRun("r1", "Login fails")
+        reply(200, page.replace("\"status\": \"waiting\"", "\"status\": \"queued\""))
+        assertEquals(AppResult.Success(CatalogDone.QUEUED), editor.perform(start))
+        assertEquals("/api/v1/agent-runs/r1/start", server.takeRequest().path)
+        reply(200, page.replace("\"status\": \"waiting\"", "\"status\": \"working\""))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(start))
+    }
 }

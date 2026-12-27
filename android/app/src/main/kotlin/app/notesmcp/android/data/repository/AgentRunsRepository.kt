@@ -2,15 +2,18 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.toOverview
+import app.notesmcp.android.data.mapper.toRun
 import app.notesmcp.android.data.mapper.toRunPage
 import app.notesmcp.android.data.mapper.toRunsView
 import app.notesmcp.android.data.remote.AgentRunsApi
 import app.notesmcp.android.data.remote.dto.AgentRunPageDto
 import app.notesmcp.android.data.remote.dto.AgentRunsViewDto
 import app.notesmcp.android.data.remote.dto.AutomationOverviewDto
+import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.AutomationOverview
 import app.notesmcp.android.domain.model.RunPage
 import app.notesmcp.android.domain.model.RunsView
@@ -83,6 +86,9 @@ class AgentRunsRepository(
         ),
         work
     )
+
+    /** Runs a failed or stopped run again, told the same: the new run. */
+    suspend fun runAgain(runId: String): AppResult<AgentRun> = api.again(runId).map { it.run.toRun() }
 
     /** What one automation did, dropped when the automation is deleted. */
     fun overview(automationId: String): Resource<AutomationOverview> = DispatchedResource(

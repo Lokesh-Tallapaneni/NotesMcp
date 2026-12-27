@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.changesUnder
+import app.notesmcp.android.domain.model.AgentRun
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.MessageStatus
@@ -39,7 +40,13 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Where a run's pages and its conversation lead: the item it is about, what its automation did, and Review. */
-class RunLinks(val onItem: (String) -> Unit, val onAutomation: (String) -> Unit, val onReview: () -> Unit)
+class RunLinks(
+    val onItem: (String) -> Unit,
+    val onAutomation: (String) -> Unit,
+    val onReview: () -> Unit,
+    /** A run that was started again: its conversation, or its page while it waits for its turn. */
+    val onRun: (AgentRun) -> Unit
+)
 
 private const val HOURS_A_DAY = 24L
 

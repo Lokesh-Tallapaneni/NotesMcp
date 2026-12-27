@@ -96,8 +96,11 @@ sealed interface CatalogAction {
         CatalogAction
 }
 
-/** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED }
+/**
+ * How a catalog action ended when it did not fail: done, (a source sync) still running on the server, or (a run)
+ * waiting for its turn.
+ */
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED, QUEUED }
 
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {

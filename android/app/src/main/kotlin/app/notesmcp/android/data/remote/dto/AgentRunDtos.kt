@@ -15,7 +15,7 @@ data class AgentRunDto(
     @SerialName("record_id") val recordId: String?,
     @SerialName("chat_id") val chatId: String?,
     val changes: Int,
-    val asking: String?,
+    val asking: AgentChatAskingDto?,
     val at: String
 )
 
@@ -24,7 +24,7 @@ data class AgentRunOngoingDto(
     @SerialName("chat_id") val chatId: String,
     val status: String,
     @SerialName("status_text") val statusText: String,
-    val asking: String?,
+    val asking: AgentChatAskingDto?,
     val at: String
 )
 
@@ -69,6 +69,7 @@ data class AutomationOverviewDto(
     val waiting: Int,
     val ran: Int,
     val skipped: Int,
+    @SerialName("not_started") val notStarted: Int,
     @SerialName("usual_seconds") val usualSeconds: Long?,
     val days: List<AutomationDayDto>,
     val did: List<AutomationDidDto>,

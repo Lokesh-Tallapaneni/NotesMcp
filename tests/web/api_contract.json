@@ -299,6 +299,7 @@
     "did",
     "enabled",
     "name",
+    "not_started",
     "open_run",
     "ran",
     "skipped",
@@ -2273,6 +2274,20 @@
    "response": [
     "chat",
     "fresh"
+   ]
+  },
+  "POST /api/v1/agent-runs/{run_id}/again": {
+   "params": [
+    "path:run_id*"
+   ],
+   "body": [],
+   "response": [
+    "about",
+    "automation_name",
+    "expires_at",
+    "prompt",
+    "queued_at",
+    "run"
    ]
   },
   "POST /api/v1/agent-runs/{run_id}/skip": {
