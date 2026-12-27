@@ -11,6 +11,7 @@ import secrets
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 from typing import Any, Final
 from urllib.parse import quote
 
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 APP_NAME: Final[str] = "NotesMCP"
 _WINDOW_SIZE: Final[tuple[int, int]] = (1200, 800)
 _WINDOW_MIN: Final[tuple[int, int]] = (480, 600)
+_LEFT_SHOWN: Final = 10
 
 
 def settings_with_a_free_port(settings: Settings) -> Settings:
@@ -121,13 +123,26 @@ class DesktopApp:
         try:
             self.server.stop()
             self._lock.release()  # the lock file is one of the files to delete
-            if delete_data:
-                uninstall.delete_data(self._settings)
+            if delete_data and (left := uninstall.delete_data(self._settings)):
+                self._tell_what_stayed(left)
             uninstall.start_system_uninstaller()
         except Exception:  # the server is gone either way: quit rather than hang without one
             logger.exception("desktop_uninstall_failed")
         finally:
             self.quit()
+
+    def _tell_what_stayed(self, left: list[Path]) -> None:
+        """Private files are still here, so the person hears it before the program goes."""
+        if self._window is None:
+            return  # each one is in the log
+        shown = [str(p) for p in left[:_LEFT_SHOWN]]
+        if len(left) > len(shown):
+            shown.append(f"and {len(left) - len(shown)} more")
+        self._window.show()
+        self._window.create_confirmation_dialog(
+            "Some of your data is still here",
+            "NotesMCP could not delete these, so delete them yourself:\n\n" + "\n".join(shown),
+        )
 
     def quit(self) -> None:
         self.quitting.set()

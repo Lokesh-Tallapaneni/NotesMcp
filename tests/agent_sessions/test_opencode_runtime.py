@@ -18,6 +18,7 @@ import pytest
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, ToolAnswer, ToolAsk, TurnError
 from notesmcp.agent_sessions.runtimes._permissions import MAX_ASK_CHARS
+from notesmcp.agent_sessions.runtimes.opencode import runtime as runtime_module
 from notesmcp.agent_sessions.runtimes.opencode.isolation import CONFIG, Home, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.runtime import OpenCodeRuntime
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
@@ -195,11 +196,13 @@ def test_commands_get_the_persons_environment_not_opencodes_own(
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "server-secret")
     monkeypatch.setenv("XDG_DATA_HOME", "/somewhere/data")
     monkeypatch.setenv("MY_TOOL", "yes")
+    monkeypatch.setenv("OPENCODE_API_KEY", "provider-secret")
     opened()
     [body] = _bodies(record, "/environment")
     variables = body["variables"]
     assert (variables["MY_TOOL"], variables["XDG_DATA_HOME"]) == ("yes", "/somewhere/data")
     assert not [k for k in variables if k.startswith("NOTESMCP_") or k == "OPENCODE_PASSWORD"]
+    assert "provider-secret" not in str(variables)
 
 
 # --- sign-in
@@ -401,9 +404,9 @@ def test_nothing_launches_after_a_stop(opened: Open, mine: Path, record: Path) -
         (_ask("notesmcp_send_message", ["*"]), "once", "once", "once"),
         (_ask("a_new_tool", ["*"]), "reject", "reject", "once"),
         (_ask("read", []), "reject", "reject", "once"),
-        (_ask("read", "a.txt"), "reject", "reject", "once"),
-        (_ask("read", [7]), "reject", "reject", "once"),
-        (_ask("", ["a.txt"]), "reject", "reject", "once"),
+        (_ask("read", "a.txt"), "reject", "reject", "reject"),
+        (_ask("read", [7]), "reject", "reject", "reject"),
+        (_ask("", ["a.txt"]), "reject", "reject", "reject"),
     ],
 )
 def test_the_mode_answers_each_request_and_never_always(
@@ -546,6 +549,35 @@ def test_a_slow_permission_call_does_not_put_the_cap_off(
     began = time.monotonic()
     assert _fails(rt, _ask("shell", ["make"]), idle_s=30, cap_s=2).kind == "cap"
     assert time.monotonic() - began < 8
+
+
+def test_changing_the_model_counts_against_the_turn(
+    opened: Open, record: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SLOW_MODEL", "10")
+    rt = opened()
+    rt.switch(permission_mode="read-only", model="fake/two")
+    began = time.monotonic()
+    assert _fails(rt, "hi", idle_s=30, cap_s=2).kind == "cap"
+    assert time.monotonic() - began < 8
+    assert not _bodies(record, "/prompt")
+
+
+def test_a_run_that_ends_as_the_turn_runs_out_is_known_to_have_ended(
+    opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = opened()
+    real = runtime_module._Turn.check_cap
+
+    def over_at_the_end(turn: Any) -> None:
+        if turn.begun and not rt._busy:
+            raise TurnError("cap", "over")
+        real(turn)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime_module._Turn, "check_cap", over_at_the_end)
+        assert _fails(rt, "hi").kind == "cap"
+    assert _turn(rt, "hi")
 
 
 def test_a_question_for_a_terminal_is_cancelled(opened: Open) -> None:

@@ -81,14 +81,25 @@ def _is_link(path: Path) -> bool:
 
 
 def _behind_a_link(path: Path, root: Path) -> bool:
-    """Whether a folder between ``root`` and ``path`` is a link, so ``path`` is really elsewhere:
-    NotesMCP makes no links there, and what one leads to is not its own to delete."""
-    return any(_is_link(p) for p in path.parents if p != root and p.is_relative_to(root))
+    """Whether ``root`` or a folder between it and ``path`` is a link, so ``path`` is really
+    elsewhere: NotesMCP makes no links there, and what one leads to is not its own to delete."""
+    return any(_is_link(p) for p in path.parents if p.is_relative_to(root))
 
 
-def _unfinished(settings: Settings) -> Path:
-    db = settings.sqlite_path
-    return db.with_name(db.name + _UNFINISHED)
+def _unfinished(settings: Settings) -> Path | None:
+    """The note's path; None with Postgres, which outlives the uninstall and answers again. A note
+    there would belong to an installation that keeps its SQLite file in the same folder."""
+    db = settings.database().path
+    return None if db is None else db.with_name(db.name + _UNFINISHED)
+
+
+def _noted(settings: Settings) -> frozenset[str] | None:
+    """The agents an earlier attempt set out to delete, or None when none is noted."""
+    note = _unfinished(settings)
+    try:
+        return frozenset(note.read_text(encoding="utf-8").split()) or None if note else None
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
@@ -110,12 +121,10 @@ def _agent_trees(settings: Settings) -> tuple[list[Path], list[Path]]:
     if not trees:
         return [], linked
     known = read_agent_ids(settings.database())
-    try:
-        noted = frozenset(_unfinished(settings).read_text(encoding="utf-8").split())
-    except (OSError, UnicodeDecodeError):
-        noted = frozenset()
-    mine = [t for t in trees if t.parent.parent.name in noted | (known or frozenset())]
-    unknown = [t for t in trees if t not in mine] if known is None and not noted else []
+    if known is None:
+        known = _noted(settings)
+    mine = [t for t in trees if t.parent.parent.name in (known or ())]
+    unknown = trees if known is None else []
     return mine, unknown + linked
 
 
@@ -135,7 +144,7 @@ def _folders_to_tidy(settings: Settings) -> list[Path]:
     agents = settings.agent_state_root
     made = [*agents.glob("*/*"), *agents.glob("*")]
     folders = [p for p in made if not _is_link(p) and not _behind_a_link(p, agents)]
-    folders += [agents, data / "logs"]
+    folders += [data / "logs"] if _is_link(agents) else [agents, data / "logs"]
     folders += [caddy / "data", caddy / "config", caddy]
     if settings.attachments_path is not None:
         folders.append(settings.attachments_path)
@@ -170,6 +179,14 @@ def _delete(paths: list[Path], left: list[Path]) -> None:
             left.append(path)
 
 
+def _names_the_database(config: Path) -> bool:
+    try:
+        text = config.read_text(encoding="utf-8")
+        return "sqlite_path" in text or "database_url" in text
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def delete_data(settings: Settings) -> list[Path]:
     """Delete NotesMCP's files, then its folders if nothing else is in them; what stayed.
 
@@ -183,7 +200,7 @@ def delete_data(settings: Settings) -> list[Path]:
         logger.warning("uninstall: left %s: not known to be this installation's", tree)
     note = _unfinished(settings)
     noted = True
-    if trees:
+    if trees and note is not None:
         try:
             note.write_text("\n".join({t.parent.parent.name for t in trees}), encoding="utf-8")
         except OSError as exc:
@@ -197,10 +214,18 @@ def delete_data(settings: Settings) -> list[Path]:
         kept = [p for p in owned if str(p) in {db, f"{db}-wal", f"{db}-shm"} and p.exists()]
         left += kept
         owned = [p for p in owned if p not in kept]
+    config = default_config_dir() / "config.toml"
+    if any(tree.exists() for tree in trees) and _names_the_database(config):
+        # A second attempt finds the folders beside the database this file names.
+        left.append(config)
+        owned.remove(config)
     _delete(owned, left)
-    if not any(tree.exists() for tree in trees):
-        with contextlib.suppress(OSError):
+    if note is not None and not any(tree.exists() for tree in trees):
+        try:
             note.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("uninstall: could not delete %s: %s", note, exc)
+            left.append(note)
     for folder in _folders_to_tidy(settings):
         with contextlib.suppress(OSError):  # not empty (other files live there), or gone
             folder.rmdir()

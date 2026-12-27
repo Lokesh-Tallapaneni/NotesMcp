@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from notesmcp.config import Settings
+from notesmcp.desktop import uninstall
 from notesmcp.desktop.uninstall import cleaned_folders, delete_data
 
 _ATTACHMENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0DX"
@@ -106,7 +107,7 @@ def test_without_a_readable_database_agent_folders_are_left_and_reported(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="making a link needs a privilege on Windows")
-@pytest.mark.parametrize("linked", ["agent", "chat"])
+@pytest.mark.parametrize("linked", ["agents", "agent", "chat"])
 def test_nothing_behind_a_linked_folder_is_deleted(
     folders: tuple[Path, Path], config_toml: None, tmp_path: Path, linked: str
 ) -> None:
@@ -120,14 +121,33 @@ def test_nothing_behind_a_linked_folder_is_deleted(
     link = data / "agents" / (_AGENT if linked == "chat" else _OTHER)
     if linked == "chat":
         link = link / "redirect"
+    elif linked == "agents":
+        # The whole folder moved away; the agent's name in it proves nothing about it.
+        shutil.rmtree(data / "agents")
+        (outside / _AGENT).mkdir()
+        (outside / "chat").rename(outside / _AGENT / "chat")
+        elsewhere, link = outside / _AGENT / "chat", data / "agents"
     else:
         _database(data / "notes.db", [_AGENT, _OTHER])
     link.symlink_to(outside, target_is_directory=True)
-    tree = link / "opencode" if linked == "chat" else link / "chat" / "opencode"
+    within = {"agents": Path(_AGENT, "chat"), "agent": Path("chat"), "chat": Path()}[linked]
+    tree = link / within / "opencode"
     assert delete_data(Settings()) == [tree]
     assert (tree / "mine.txt").read_text(encoding="utf-8") == "keep"
     assert (elsewhere / "claude-mcp.json").exists() and (outside / "empty").exists()
-    assert not _tree(data, _AGENT).exists()
+    assert link.is_symlink() and not _tree(data, _AGENT).exists()
+
+
+def test_another_installations_note_deletes_nothing(
+    folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, _ = folders
+    theirs, note = _tree(data, _AGENT), data / "notes.db.uninstall-agents"
+    note.write_text(_AGENT, encoding="utf-8")
+    monkeypatch.setenv("NOTESMCP_DATABASE_URL", "postgresql://u:p@localhost/notes")
+    monkeypatch.setattr(uninstall, "read_agent_ids", lambda url: frozenset({_OTHER}))
+    delete_data(Settings())
+    assert theirs.exists() and note.read_text(encoding="utf-8") == _AGENT
 
 
 def test_a_second_attempt_finishes_a_half_deleted_agent_folder(
@@ -155,6 +175,43 @@ def test_a_second_attempt_finishes_a_half_deleted_agent_folder(
     assert not mine.exists() and theirs.exists()
     # Nothing of the uninstall itself stays behind.
     assert [p.name for p in data.iterdir()] == ["agents"]
+
+
+def test_a_second_attempt_still_knows_a_data_folder_only_the_config_names(
+    folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, config = folders
+    monkeypatch.delenv("NOTESMCP_SQLITE_PATH")
+    toml = config / "config.toml"
+    toml.write_text(f"sqlite_path = '{data / 'notes.db'}'\n", encoding="utf-8")
+    mine, rmtree = _tree(data, _AGENT), shutil.rmtree
+
+    def stuck(path: Path, **kw: Any) -> None:
+        if path == mine:
+            raise PermissionError("open.log is in use")
+        rmtree(path, **kw)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(shutil, "rmtree", stuck)
+        assert delete_data(Settings()) == [mine, toml]
+    assert not (config / "master.key").exists()
+    assert delete_data(Settings()) == []
+    assert not data.exists() and not config.exists()
+
+
+def test_a_note_that_cannot_be_deleted_is_reported(
+    folders: tuple[Path, Path], config_toml: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    note = folders[0] / "notes.db.uninstall-agents"
+    unlink = Path.unlink
+
+    def stuck(path: Path, missing_ok: bool = False) -> None:
+        if path == note:
+            raise PermissionError("in use")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", stuck)
+    assert delete_data(Settings()) == [note]
 
 
 def test_without_a_note_the_database_stays_to_say_whose_the_rest_is(

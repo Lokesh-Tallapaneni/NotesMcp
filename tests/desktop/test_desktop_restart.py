@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 from notesmcp.config import Settings
 from notesmcp.config_file import update_config_toml
+from notesmcp.desktop import shell
 from notesmcp.desktop.instance import InstanceLock
 from notesmcp.desktop.ports import next_free_port
 from notesmcp.desktop.shell import DesktopApp
@@ -63,3 +65,30 @@ def test_a_choice_that_cannot_start_goes_back_to_the_last_one(
 
 def test_the_first_window_opens_setup_until_a_password_is_set(desktop: DesktopApp) -> None:
     assert desktop.first_path().startswith("/setup?token=")
+
+
+def test_an_uninstall_says_which_private_files_it_could_not_delete(
+    desktop: DesktopApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    happened: list[Any] = []
+
+    class Window:
+        def show(self) -> None: ...
+
+        def destroy(self) -> None:
+            happened.append("gone")
+
+        def create_confirmation_dialog(self, title: str, message: str) -> bool:
+            happened.append(message)
+            return True
+
+    left = [Path(f"agent-{n}") for n in range(12)]
+    monkeypatch.setattr(shell.uninstall, "delete_data", lambda settings: left)
+    monkeypatch.setattr(
+        shell.uninstall, "start_system_uninstaller", lambda: happened.append("program")
+    )
+    desktop._window = Window()
+    desktop.uninstall(delete_data=True)
+    message, *after = happened
+    assert "agent-0" in message and "and 2 more" in message
+    assert after == ["program", "gone"]

@@ -262,6 +262,7 @@ def session_route(method: str, sid: str, rest: list[str], body: dict[str, Any]) 
             stop.set()
         return {"interrupted": was}
     if rest == ["model"]:
+        time.sleep(float(os.environ.get("FAKE_SLOW_MODEL", "0")))
         save({**session, "model": body["model"]})
     elif rest == ["move"]:
         save({**session, "location": {"directory": body["directory"]}})

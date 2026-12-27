@@ -56,7 +56,9 @@ CONFIG: Final[dict[str, Any]] = {
 }
 # The person's own OPENCODE_ settings can name another config, database or server; these two only
 # say how to sign in and where Git Bash is.
-_KEPT_ENV: Final = frozenset({"OPENCODE_API_KEY", "OPENCODE_GIT_BASH_PATH"})
+# A provider key for the server alone: a command the agent runs has no use for it.
+KEY_ENV: Final = "OPENCODE_API_KEY"
+_KEPT_ENV: Final = frozenset({KEY_ENV, "OPENCODE_GIT_BASH_PATH"})
 
 
 class Home:
@@ -138,4 +140,4 @@ def foreign_settings(entries: object, config_dir: Path) -> str | None:
     return None if documents == 1 else "settings from more than one source"
 
 
-__all__ = ["CONFIG", "Home", "foreign_settings", "removed_environment"]
+__all__ = ["CONFIG", "KEY_ENV", "Home", "foreign_settings", "removed_environment"]

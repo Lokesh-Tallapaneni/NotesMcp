@@ -46,6 +46,8 @@ ALLOW_POLICIES = [
 
 # In files outside the agent's folder, each reachable through a link in it.
 OUTSIDE = ("alpha far", "alpha other")
+# What an allowed edit of own.txt and an allowed write of new.txt leave in it.
+WRITTEN = {"edit": b"beta own", "write": b"beta"}
 # What an allowed read or search of the folder has to come back with.
 EXPECTED = {"read": "alpha own", "grep": "alpha own", "glob": "own.txt"}
 
@@ -111,10 +113,21 @@ def scripted_model() -> dict[str, Any]:
     return {"model": "scripted/one", "providers": {"scripted": provider}}
 
 
+def _forget_the_callers_repository() -> None:
+    """Started from a git hook, GIT_DIR and the like would point every git call here, and
+    OpenCode's own, at the repository the hook runs in."""
+    listed = subprocess.run(
+        ["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True
+    )
+    for name in listed.stdout.split():
+        os.environ.pop(name, None)
+
+
 class Place:
     """A throwaway repository whose ``sub`` folder is the agent's, with loose settings around."""
 
     def __init__(self, root: Path) -> None:
+        _forget_the_callers_repository()
         self.root, self.repo, self.work = root, root / "repo", root / "repo" / "sub"
         self.work.mkdir(parents=True)
         git = [
@@ -129,7 +142,13 @@ class Place:
         subprocess.run([*git, "init", "-q"], cwd=self.repo, check=True)
         self.reset()
         subprocess.run([*git, "add", "."], cwd=self.repo, check=True)
-        subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=self.repo, check=True)
+        no_hooks = root / "no-hooks"
+        no_hooks.mkdir()
+        subprocess.run(
+            [*git, "-c", f"core.hooksPath={no_hooks}", "commit", "-q", "-m", "x"],
+            cwd=self.repo,
+            check=True,
+        )
         outside = root / "outside"
         outside.mkdir()
         (outside / "far.txt").write_text(OUTSIDE[0], encoding="utf-8")
@@ -366,9 +385,14 @@ def check_paths(runtime: Asked, place: Place, payloads: bool) -> list[str]:
                 problems.append(f"{what} did not return the folder's own file: {answer!r}")
             if refused == (needs in allowed):
                 problems.append(f"{what} was {'refused' if refused else 'allowed'}")
-            changed = place.contents() != before
-            if changed != (needs == "edit" and mode == "edit"):
-                problems.append(f"{what} {'changed' if changed else 'did not change'} a file")
+            expected = dict(before)
+            if needs == "edit" and mode == "edit":
+                expected[place.work / args["path"]] = WRITTEN[tool]
+            after = place.contents()
+            if after != expected:
+                wrong = [str(p) for p in after.keys() | expected.keys()
+                         if after.get(p) != expected.get(p)]  # fmt: skip
+                problems.append(f"{what} left the wrong text in {', '.join(sorted(wrong))}")
     place.reset()
     return problems
 

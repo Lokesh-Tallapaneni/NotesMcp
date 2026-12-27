@@ -35,7 +35,7 @@ from notesmcp.agent_sessions.runtime import (
     step_label,
 )
 from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
-from notesmcp.agent_sessions.runtimes.opencode.isolation import Home, foreign_settings
+from notesmcp.agent_sessions.runtimes.opencode.isolation import KEY_ENV, Home, foreign_settings
 from notesmcp.agent_sessions.runtimes.opencode.server import ApiError, OpenCodeServer
 from notesmcp.agent_sessions.runtimes.opencode.signin import saved_providers
 from notesmcp.agent_sessions.runtimes.opencode.spec import SPEC
@@ -54,6 +54,7 @@ _ENDS: Final = frozenset(
 )
 _STOPPED: Final = "stopped by you"
 _TURN_OVER: Final = "The turn this belonged to has ended."
+_UNREADABLE: Final = "NotesMCP could not read what this tool wants to do, so it was not allowed."
 _NO_MODEL: Final = (
     f"{SPEC.label} has no model to use. Save a provider's API key with opencode auth login; "
     "browser sign-ins are not shared with agents."
@@ -232,8 +233,9 @@ class OpenCodeRuntime:
         self._fork = False
         self._home.note_session(self._session_ref)
         self._model_in_use = _model_id(session.get("model"))
-        # OpenCode's own folders and settings are its server's; commands get the person's.
-        self._session_call("PUT", "/environment", {"variables": agent_environment()})
+        # OpenCode's own folders, settings and key are its server's; commands get the person's.
+        variables = agent_environment(without={KEY_ENV})
+        self._session_call("PUT", "/environment", {"variables": variables})
 
     def _saved_session(self) -> dict[str, Any] | None:
         """The configured session (its copy when forking), or None when it is gone."""
@@ -273,29 +275,29 @@ class OpenCodeRuntime:
             )
         self._reply(str(asked["id"]), allow=False, reason=_TURN_OVER)
 
-    def _load_models(self) -> None:
+    def _load_models(self, turn: _Turn | None = None) -> None:
         """The models on offer, once the list stops changing: OpenCode fills it as it starts."""
-        deadline = time.monotonic() + _MODELS_S
-        found = _models(self._server.call("GET", "/api/model"))
+        deadline = time.monotonic() + (_MODELS_S if turn is None else min(_MODELS_S, turn.left()))
+        found = _models(self._limited(turn, "GET", "/api/model"))
         while time.monotonic() < deadline:
             time.sleep(_POLL_S)
-            again = _models(self._server.call("GET", "/api/model"))
+            again = _models(self._limited(turn, "GET", "/api/model"))
             if again and again == found:
                 break
             found = again
         self._models = found
-        self._default_model = _model_id(self._server.call("GET", "/api/model/default"))
+        self._default_model = _model_id(self._limited(turn, "GET", "/api/model/default"))
 
     def _session_call(
         self, method: str, path: str, body: dict[str, Any] | None = None, **limits: float
     ) -> Any:
         return self._server.call(method, f"/api/session/{self._session_ref}{path}", body, **limits)
 
-    def _use_wanted_model(self) -> None:
+    def _use_wanted_model(self, turn: _Turn) -> None:
         """Change to the agent's model before the message, so an unknown one ends the turn in
         words before OpenCode starts answering it."""
         if not self._models:
-            self._load_models()
+            self._load_models(turn)
         if not self._models:
             raise TurnError("refused", _NO_MODEL)
         wanted = self._model_wanted
@@ -305,7 +307,8 @@ class OpenCodeRuntime:
         provider, _, model = target.partition("/")
         if target not in {m.id for m in self._models} or not model:
             raise TurnError("refused", f"{SPEC.label} cannot use the model {target}")
-        self._session_call("POST", "/model", {"model": {"providerID": provider, "id": model}})
+        chosen = {"model": {"providerID": provider, "id": model}}
+        self._turn_call(turn, "POST", "/model", chosen)
         self._model_in_use = target
 
     def run_turn(
@@ -317,8 +320,9 @@ class OpenCodeRuntime:
         try:
             self._follow_sign_in()
             turn = _Turn(idle_s, cap_s, on_progress)
-            self._end_stale_run()
-            self._use_wanted_model()
+            self._end_stale_run(turn)
+            self._use_wanted_model(turn)
+            turn.check()
             turn.message_id = self._send(turn, text)
             return self._read_turn(turn)
         except ApiError as e:
@@ -335,34 +339,40 @@ class OpenCodeRuntime:
     def _turn_call(
         self, turn: _Turn | None, method: str, path: str, body: dict[str, Any] | None = None
     ) -> Any:
+        return self._limited(turn, method, f"/api/session/{self._session_ref}{path}", body)
+
+    def _limited(
+        self, turn: _Turn | None, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> Any:
         """A call that may not outlast the turn it belongs to, when it belongs to one."""
         if turn is None:
-            return self._session_call(method, path, body)
+            return self._server.call(method, path, body)
         try:
-            return self._session_call(method, path, body, timeout=turn.left())
+            return self._server.call(method, path, body, timeout=turn.left())
         except TurnError as e:
             if e.kind == "idle":
                 turn.check()  # the limit that ran out names itself
             raise
 
-    def _end_stale_run(self) -> None:
+    def _end_stale_run(self, turn: _Turn) -> None:
         """Clear what came since the last turn. A command that outlived it can start a run of its
         own when it ends; nobody would see its answer, so it is stopped and its asks refused."""
         deadline = time.monotonic() + _SETTLE_S
         interrupted = False
         while True:
+            turn.check()
             event = self._server.next_event(timeout=_POLL_S if self._busy else 0)
             if event is not None:
                 data = self._own(event)
                 if event.get("type") == "permission.asked" and data is not None:
-                    self._reply(str(data.get("id")), allow=False, reason=_TURN_OVER)
+                    self._reply(str(data.get("id")), allow=False, reason=_TURN_OVER, turn=turn)
             elif not self._busy:
                 return
             elif time.monotonic() > deadline:
                 raise TurnError("crashed", f"{SPEC.label} did not stop its earlier work")
             if self._busy and not interrupted:
                 interrupted = True
-                self._session_call("POST", "/interrupt")
+                self._turn_call(turn, "POST", "/interrupt")
 
     def _own(self, event: dict[str, Any]) -> dict[str, Any] | None:
         """The event's data when it is about this session, else None."""
@@ -386,8 +396,8 @@ class OpenCodeRuntime:
             if event is None:
                 turn.check()
                 continue
+            data = self._own(event)  # first: an end must be noted even when the turn is over
             turn.check_cap()
-            data = self._own(event)
             if data is None:
                 continue
             turn.heard()
@@ -434,6 +444,10 @@ class OpenCodeRuntime:
         """Answer a permission request from the agent's mode, or the person's word in ask mode;
         the time spent waiting for the person is added to the turn's."""
         request_id = str(request["id"])
+        if not _is_readable(request):
+            # In every mode: nobody can say what allowing it would allow.
+            self._reply(request_id, allow=False, reason=_UNREADABLE, turn=turn)
+            return
         call = _tool_call(request)
         decision = decide(self._mode, call, self._config.workdir)
         if decision == "ask" and not self._pending(turn, request_id):
@@ -592,18 +606,25 @@ def _label(tool: _Tool) -> str:
     return step_label(_TOOL_NAMES.get(tool.name, tool.name) or "Tool", tool.args)
 
 
+def _is_readable(request: dict[str, Any]) -> bool:
+    """Whether a request says, in text, what it wants to do and to what (which may be nothing)."""
+    action, about = request.get("action"), request.get("resources")
+    return (
+        isinstance(action, str)
+        and bool(action)
+        and isinstance(about, list)
+        and all(isinstance(r, str) and r for r in about)
+    )
+
+
 def _resources(request: dict[str, Any]) -> tuple[str, ...]:
-    """What a request is about; empty when any of it is not text, so it is judged unknown."""
-    found = request.get("resources")
-    if not isinstance(found, list) or not all(isinstance(r, str) and r for r in found):
-        return ()
-    return tuple(found)
+    return tuple(request["resources"])
 
 
 def _tool_call(request: dict[str, Any]) -> ToolCall:
     """An OpenCode permission request as the permission policy sees it."""
-    action, resources = request.get("action"), _resources(request)
-    if not isinstance(action, str) or not resources:
+    action, resources = str(request["action"]), _resources(request)
+    if not resources:
         return ToolCall(kind="other")
     if action.startswith(_OURS):
         return ToolCall(kind="other", notesmcp=True)
