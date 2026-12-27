@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.wikilinks import plain_title
 from notesmcp.services._agent_reads import (
     member_names_of_chats,
     require_group,
@@ -147,7 +148,10 @@ async def search_posts(
 
 
 def _snippet(body: str, text: str) -> str:
-    line = " ".join(body.split())
+    line = plain_title(body)
+    # A match inside the marks themselves (a link's address) is shown as written.
+    if text.lower() not in line.lower():
+        line = " ".join(body.split())
     if len(line) <= SNIPPET_CHARS:
         return line
     at = max(line.lower().find(text.lower()), 0)

@@ -8,6 +8,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.repository.AgentChatStore
 import app.notesmcp.android.domain.format.AgentTags
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
@@ -601,8 +602,8 @@ internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): Live
     }
 }
 
-internal fun preview(body: String): String =
-    body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(PREVIEW_CHARS)
+/** The first line of a post as plain words, for toasts, quotes and rows (the server's previews read the same). */
+internal fun preview(body: String): String = Markdown.preview(body, PREVIEW_CHARS)
 
 /** Steps replace by id and new ones go last, so a step that finished keeps its place. */
 private fun mergeSteps(before: List<TurnStep>, changed: List<TurnStep>): List<TurnStep> {
