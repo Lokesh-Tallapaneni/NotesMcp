@@ -128,3 +128,33 @@
   border-radius: 22%;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
+
+/* REST API schema: Redoc gets the whole width below the page's short introduction. */
+.md-main__inner:has(#redoc-schema) {
+  max-width: none;
+}
+.md-content:has(#redoc-schema) {
+  max-width: none;
+}
+#redoc-schema {
+  margin-top: 1rem;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+/* The Redocly logo would load from their server; the page policy blocks it, so drop its frame. */
+#redoc-schema a[href*="redocly.com"] img {
+  display: none;
+}
+/* Redoc writes a few colours for a light page (section labels, the property tree). */
+[data-md-color-scheme="slate"] #redoc-schema h5,
+[data-md-color-scheme="slate"] #redoc-schema h5 span,
+[data-md-color-scheme="slate"] #redoc-schema td,
+[data-md-color-scheme="slate"] #redoc-schema th {
+  color: var(--md-default-fg-color--light);
+}
+[data-md-color-scheme="slate"] #redoc-schema td[kind="field"] {
+  border-left-color: var(--md-default-fg-color--lighter);
+}
+/* The selected sample tab is drawn white in both schemes; keep its label dark. */
+[data-md-color-scheme="slate"] #redoc-schema [role="tab"][aria-selected="true"] {
+  color: #141415;
+}

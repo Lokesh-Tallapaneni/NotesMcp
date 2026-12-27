@@ -23,6 +23,7 @@ from notesmcp.agent_sessions.managed import (
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES, ModelChoice
 from notesmcp.agents import messaging
 from notesmcp.cache import pair_chat_id
+from notesmcp.config import Settings
 from notesmcp.core.errors import (
     ConfigError,
     ConflictError,
@@ -31,6 +32,7 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.ulid import new_ulid
+from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.security import api_keys as ak
 from notesmcp.services._agent_reads import STATE_TEXT, require_managed_agent, waiting_texts
 from notesmcp.services.agent_chats import resume_chat
@@ -291,7 +293,18 @@ def _checked_name(name: str) -> str:
     return name
 
 
-def _checked_workdir(workdir: str) -> str:
+def _protected_dirs(settings: Settings) -> list[Path]:
+    """Directories an agent's workdir must not contain: the server's own secrets and data.
+
+    The master key (``<config dir>/master.key``) decrypts every stored credential, and the data
+    directory holds the database, attachments and each agent's state. An agent reads anything
+    under its workdir, so a workdir that sits at or above one of these would expose them.
+    """
+    dirs = [default_config_dir(), settings.sqlite_path.parent]
+    return [d.expanduser().resolve() for d in dirs]
+
+
+def _checked_workdir(workdir: str, settings: Settings) -> str:
     path = Path(workdir.strip()).expanduser()
     if not workdir.strip() or not path.is_absolute():
         raise ValidationError(field="workdir", reason="Give the full path of a folder.")
@@ -299,7 +312,19 @@ def _checked_workdir(workdir: str) -> str:
         raise ValidationError(
             field="workdir", reason=f"There is no folder {path} on this computer."
         )
-    return str(path.resolve())
+    resolved = path.resolve()
+    if resolved == resolved.parent or resolved == Path.home().resolve():
+        raise ValidationError(
+            field="workdir",
+            reason="Pick a project folder, not a drive root or your home folder.",
+        )
+    for protected in _protected_dirs(settings):
+        if protected == resolved or protected.is_relative_to(resolved):
+            raise ValidationError(
+                field="workdir",
+                reason="That folder holds the server's own keys or data; pick another.",
+            )
+    return str(resolved)
 
 
 def _checked_mode(mode: str, runtime: str) -> str:
@@ -361,7 +386,7 @@ async def create_agent(
         raise LocalOnlyError("give an agent full access")
     if not local and not _asks_before_commands(runtime):
         raise LocalOnlyError("add an agent that runs commands without asking")
-    folder = _checked_workdir(workdir)
+    folder = _checked_workdir(workdir, agg.settings)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
@@ -429,7 +454,7 @@ async def update_agent(
         fields["name"] = _checked_name(name)
         await _require_free_name(agg, fields["name"], other_than=agent_id)
     if workdir is not None:
-        fields["workdir"] = _checked_workdir(workdir)
+        fields["workdir"] = _checked_workdir(workdir, agg.settings)
     switch = runtime is not None and _checked_runtime(runtime) != row.runtime
     if switch:
         fields.update(runtime=runtime, session_ref=None)

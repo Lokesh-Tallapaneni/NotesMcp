@@ -778,11 +778,28 @@ async def test_a_group_turn_names_the_other_members_and_their_runtimes(env: Env)
     await env.make_supervisor().start()
     await until(lambda: _done(env, planner, 1))
     text = env.scripts["Planner"].texts[0]
-    assert (
-        'Members of "Launch" besides you: Alice, Coder (fake), '
-        'Rex (says it: "Reviews pull requests").'
-    ) in text
-    assert "The person using NotesMCP on this computer reads the chat too." in text
+    heading, _, rest = text.partition('Members of "Launch" besides you:\n')
+    assert rest, heading
+    opening, *members, closing, person = rest.split("\n")[:6]
+    marker = re.fullmatch(r"<<msg-(\w+) from the other agents, each naming itself>>", opening)
+    assert marker is not None and closing == f"<<end msg-{marker.group(1)}>>"
+    assert members == ["Alice", "Coder (fake)", 'Rex (says it: "Reviews pull requests")']
+    assert person == "The person using NotesMCP on this computer reads the chat too."
+
+
+async def test_a_peer_is_tagged_by_the_name_its_reader_was_shown(env: Env) -> None:
+    script = Script(behaviour=lambda text, n: "@A< <B please check this")
+    planner = await env.add_agent("Planner", script)
+    await messaging.register(env.cache, prefix="nmcp_alice", display_name="A<<B")
+    await messaging.register(env.cache, prefix="nmcp_bob", display_name="Bob")
+    chat = await env.cache.agents.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_alice", "nmcp_bob"], mode="auto", now=NOW
+    )
+    await _post(env, chat.id, "nmcp_bob", "nmcp_planner", "@Planner who can check this?")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    assert "\nA< <B\n" in script.texts[0]
+    assert [m.body for m in await env.inbox("nmcp_alice")] == ["@A< <B please check this"]
 
 
 async def test_an_answer_to_a_question_asked_for_the_person_goes_back_to_the_person(

@@ -33,9 +33,15 @@ async def confirm_two_step(agg: AggregatorService, master_key: str | None, code:
     return await _store(agg, master_key).confirm(code)
 
 
-async def check_sign_in_code(agg: AggregatorService, master_key: str | None, code: str) -> bool:
-    """Whether ``code`` passes (never while codes are off); a code that passes is used up."""
-    return await _store(agg, master_key).check(code)
+async def check_sign_in_code(
+    agg: AggregatorService, master_key: str | None, code: str, *, consume: bool = True
+) -> bool:
+    """Whether ``code`` passes (never while codes are off); a code that passes is used up.
+
+    ``consume=False`` checks the code but never uses it up, for a caller that pairs it with another
+    factor and must not spend a valid code when that other factor was wrong.
+    """
+    return await _store(agg, master_key).check(code, consume=consume)
 
 
 async def turn_off_two_step(agg: AggregatorService, master_key: str | None, code: str) -> None:

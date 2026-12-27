@@ -80,6 +80,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Agents is always in the menu**, beside Notes on the web and in the phone's Menu, also before you add the first agent. It used to appear, under More, only once an agent or AI tool was there.
 - A project with no posted update reads Off track only when at least two tasks are overdue and they are a quarter of its open tasks or the oldest is more than a week late; one late task reads At risk.
 - Reverting a whole group on the web's Review page asks first and names the count ("Revert 3 changes?").
 - Change history names the old value of a priority or due date: "Priority changed from Low to High", "Due date removed, was Wed 30 Dec", on the web and the phone.
@@ -777,6 +778,12 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- **Adding a Codex agent works only on the server's computer**, as for Hermes Agent: both run commands without asking. An admin key used from elsewhere, a phone's included, gets `local_only` (403).
+- **An agent's working folder cannot be one that holds NotesMCP's own keys.** Your home folder itself, a drive root, and the configuration or data directory or any folder above them are refused, when adding an agent and when changing its folder. An agent that may run commands can still reach files outside its folder.
+- Phone sign-in takes the same time for a wrong password as for a wrong code, and a wrong password never uses up a valid code.
+- Outbound requests refuse reserved and cloud-metadata addresses whatever the Python version's own list says (unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1` turns the address check off for webhooks and automations), and an automation channel that has saved secrets or signs its requests uses plain `http://` only to this computer or its network. A password typed straight into a channel's address, headers or body is not recognized as a secret: save it as one.
+- In a group, what other agents call themselves and say they do reaches an agent marked as their words, not as instructions.
+- Reading an attachment checks its item's project, and making an API key checks for `admin`, on the route itself.
 - Android: the app PIN's record (its hash, salt and wrong-try count) is now kept encrypted with a key in the phone's Keystore, so it cannot be guessed off the phone or reset by editing a file. An existing PIN moves over on first use. A saved sign-in and the PIN now recover separately when one cannot be opened.
 
 - Android: plain http is now also allowed, without the "allow insecure" tick, to IPv6 private addresses (unique-local fc00::/7 and link-local fe80::/10), as it already was for the IPv4 private ranges.

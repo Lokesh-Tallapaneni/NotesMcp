@@ -34,11 +34,11 @@
     if (v.state === "failed" && v.last_error) state += ": " + v.last_error;
     return [v.runtime_label, state, MODES[v.permission_mode] || v.permission_mode].join(" · ");
   }
-  /* What a mode lets the agent do; for a runtime that runs commands without asking (Hermes), the
-     read-only and edit notes say they limit only its file edits. */
+  /* What a mode lets the agent do; for a runtime that runs commands without asking (Codex, Hermes), the
+     read-only and edit notes say they do not stop it from running them. */
   function modeNote(mode, v) {
     var note = MODE_NOTES[mode];
-    if (v && v.asks_before_commands === false && mode !== "full") note += " " + v.runtime_label + " runs commands and code without asking, so " + (mode === "ask" ? "it asks you only before file edits." : "this limits only its file edits.");
+    if (v && v.asks_before_commands === false && mode !== "full") note += " " + v.runtime_label + " runs commands and code without asking, so " + (mode === "ask" ? "it asks you only before file edits." : "this does not stop it from running them.");
     return note;
   }
   /* The model's name from the provider's list; an id it does not list shows as given. */
