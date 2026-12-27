@@ -133,7 +133,7 @@ class OutboxTest {
     private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body)
 
     private fun itemJson(id: String, title: String = "x") =
-        """{"id":"$id","title":"$title","created_at":"2026-11-13T12:00:00+00:00",""" +
+        """{"id":"$id","title":"$title","source":"local","created_at":"2026-11-13T12:00:00+00:00",""" +
             """"updated_at":"2026-11-13T12:00:00+00:00"}"""
 
     private fun on(path: String, method: String = "POST", response: (RecordedRequest) -> MockResponse) {
@@ -628,9 +628,7 @@ class OutboxTest {
         }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
-        val after = row()
-        assertEquals("FOUND", after.serverId)
-        assertEquals("nothing is left to send", OutboxState.DONE.name, after.state)
+        assertTrue("nothing is left to send", rows().isEmpty())
     }
 
     @Test
@@ -662,7 +660,7 @@ class OutboxTest {
         repository.createTag("Work Stuff")
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
-        on("/api/v1/tags", "GET") { ok("""{"items":[{"name":"work-stuff","item_count":2}],"total":1}""") }
+        on("/api/v1/tags", "GET") { ok("""{"items":[{"id":"T7","name":"work-stuff","item_count":2}],"total":1}""") }
         val id = repository.actions.first().single().id
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
         assertTrue(rows().isEmpty())
@@ -995,12 +993,12 @@ class OutboxTest {
     fun a_server_answer_that_sending_again_cannot_change_does_not_hold_the_later_actions() = runBlocking {
         savedItem("t1")
         savedItem("t2")
-        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(405).setBody("{}") }
-        on("/api/v1/items/t2", method = "PATCH") { ok("{}") }
+        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(410).setBody("{}") }
+        on("/api/v1/items/t2", method = "PATCH") { ok(itemJson("t2")) }
         repository.queueChange("t1", ItemAction.Complete())
         repository.queueChange("t2", ItemAction.Complete())
         assertTrue(processor.processAll().finished)
-        assertEquals(Problem.Unexpected("HTTP 405"), repository.actions.first().single().problem)
+        assertEquals(Problem.Unexpected("HTTP 410"), repository.actions.first().single().problem)
     }
 
     @Test

@@ -68,6 +68,15 @@ class QuickAddViewModelTest {
     }
 
     @Test
+    fun `a draft from another account brings its notes and does not wipe any here`() = runTest {
+        val vm = viewModel()
+        vm.onEvent(QuickAddEvent.Shared("Buy milk !high", "two litres"))
+        assertEquals("Buy milk !high" to "two litres", vm.state.value.run { text to details })
+        vm.onEvent(QuickAddEvent.Shared("and bread"))
+        assertEquals("two litres", vm.state.value.details)
+    }
+
+    @Test
     fun `a second share is added after the typed draft, not over it`() = runTest {
         val vm = viewModel()
         vm.onEvent(QuickAddEvent.TextChanged("Call the bank "))

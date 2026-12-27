@@ -264,6 +264,9 @@ class ReadLogicTest {
         assertEquals("Graph", Markdown.messagePreview("![Graph](attachment:a1)\nMore", 140))
         assertEquals("More", Markdown.messagePreview("![](attachment:a1)\nMore", 140))
         assertEquals("---", Markdown.messagePreview("---", 140))
+        assertEquals("Read this", Markdown.messagePreview("![](attachment:a1) Read this\nNext", 140))
+        assertEquals("**literal**", Markdown.messagePreview("```\n**literal**\n```", 140))
+        assertEquals("after", Markdown.messagePreview("```\n```\n**after**", 140))
         assertEquals("", Markdown.preview("![Graph](attachment:a1)", 140))
     }
 

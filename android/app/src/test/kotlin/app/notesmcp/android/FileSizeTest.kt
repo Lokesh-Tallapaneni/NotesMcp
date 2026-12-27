@@ -36,7 +36,6 @@ class FileSizeTest {
             "data/remote/NotesApi.kt",
             "data/remote/dto/ReadDtos.kt",
             "data/repository/ReadRepository.kt",
-            "di/AppContainer.kt",
             "domain/format/Markdown.kt",
             "domain/model/ReadModels.kt",
             "ui/common/MarkdownView.kt",

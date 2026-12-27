@@ -53,7 +53,8 @@ fun QuickAddSheet(
     viewModel: QuickAddViewModel,
     visible: Boolean,
     onClose: (keepDraft: Boolean) -> Unit,
-    onSaved: (AddedItem) -> Unit = {}
+    onSaved: (AddedItem) -> Unit = {},
+    savesTo: SavesTo? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Each item is named once: a rebuilt screen starts from the count already announced.
@@ -70,8 +71,9 @@ fun QuickAddSheet(
     val recent = LocalRecentProjects.current
     // A tap outside or Back closes the sheet; what was typed waits for the next open instead of being lost.
     BottomSheet(visible = visible, onDismiss = { onClose(state.keepsDraft) }) {
-        QuickAddContent(state, viewModel::onEvent, focusNow = visible && picker == null) { picker = it }
+        QuickAddContent(state, viewModel::onEvent, focusNow = visible && picker == null, savesTo) { picker = it }
     }
+    savesTo?.let { AccountPicker(visible && picker == QuickAddPicker.ACCOUNT, it, state, close) }
     QuickAddPickers(if (visible) picker else null, state, viewModel::now, viewModel::onEvent, close)
     ProjectPicker(
         visible = visible && picker == QuickAddPicker.PROJECT,
@@ -93,6 +95,7 @@ fun ColumnScope.QuickAddContent(
     state: QuickAddUiState,
     onEvent: (QuickAddEvent) -> Unit,
     focusNow: Boolean = false,
+    savesTo: SavesTo? = null,
     onOpen: (QuickAddPicker) -> Unit = {}
 ) {
     val focus = remember { FocusRequester() }
@@ -134,6 +137,13 @@ fun ColumnScope.QuickAddContent(
         selectedKey = if (state.isTask) TASK else NOTE,
         onSelect = { onEvent(QuickAddEvent.TypeChanged(it == TASK)) }
     )
+    savesTo?.let { to ->
+        ValueRow(
+            stringResource(R.string.quick_add_account),
+            { onOpen(QuickAddPicker.ACCOUNT) },
+            value = to.accounts.firstOrNull { it.id == to.open }?.name
+        )
+    }
     // One row, not a chip per project: with many projects the picker searches them by full path.
     if (state.projects.isNotEmpty()) {
         ValueRow(

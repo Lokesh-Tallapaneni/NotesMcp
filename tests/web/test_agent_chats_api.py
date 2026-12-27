@@ -734,6 +734,14 @@ def test_a_snippet_keeps_literal_code_and_reads_only_around_the_match(server: Se
     assert only["snippet"].startswith("…[") and only["snippet"].endswith("[ needle at the end")
 
 
+def test_a_snippet_shows_the_match_after_letters_that_grow_in_lower_case(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    _answer(server, "nmcp_plan", "İ" * 1000 + " Needle at the end")
+    r = server.client.get(f"{UI}/search", params={"q": "needle"}, headers=H)
+    (only,) = r.json()["items"]
+    assert only["snippet"].startswith("…İ") and only["snippet"].endswith("İ Needle at the end")
+
+
 def _group(server: Server, name: str, members: list[str]) -> dict[str, Any]:
     r = server.client.post(GROUPS, json={"name": name, "members": members}, headers=H)
     assert r.status_code == 201, r.text

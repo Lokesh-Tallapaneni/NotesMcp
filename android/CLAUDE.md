@@ -232,6 +232,13 @@ These are tested properties, not guidelines.
 7. Temporary ids are replaced by real ids in every referencing row in one transaction.
 8. Signing out with pending actions requires confirmation.
 
+### 9.5 Accounts
+An account is one server plus this phone's key for it; the phone holds up to five. `AppContainer` owns what belongs to the phone (lock, theme, HTTP client, network watcher); one `AccountContainer` per account owns its session, database, API client, sync, outbox and files.
+- **Nothing mixes.** Everything that names a server, a key, a row, a file or a notification comes from that account's container. A worker or a receiver goes by the account id it carries, never by "the open account".
+- The open account is the UI's key, so switching builds new view models. Work started for one account ends in that account even after a switch.
+- The same server is the same account: `instance_id` decides, else the address. Connecting again updates its key.
+- Signing out touches one account only. Its files are deleted at the next start, when nothing holds its database open.
+
 ---
 
 ## 10. Offline and connectivity rules

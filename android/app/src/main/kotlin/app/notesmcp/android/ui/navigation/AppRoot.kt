@@ -11,11 +11,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -31,7 +34,9 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.di.AccountContainer
 import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.SharedDraft
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
@@ -48,51 +53,111 @@ import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+
+/** The open account, or Connect over it while another account is being added. */
+@Composable
+fun AppRoot(phone: AppContainer, modifier: Modifier = Modifier) {
+    val shown by phone.accounts.onScreen.collectAsStateWithLifecycle()
+    val stores: RootStores = viewModel(factory = viewModelFactory { initializer { RootStores() } })
+    // Each account comes back to the screen it was left on.
+    val lastScreens = rememberSaveableStateHolder()
+    val adding = shown.adding
+    if (adding != null) {
+        val stop = phone.accounts::stopAdding
+        BackHandler(onBack = stop)
+        key(adding.id) { Connect(adding, stores, current = null, onCancel = stop, modifier, adding = true) }
+    } else {
+        key(shown.open.id) { AccountRoot(shown.open, stores, lastScreens, modifier) }
+    }
+}
 
 /**
  * Chooses between a blank frame (key store still opening), Connect (signed out, or the key was rejected and the
  * user chose to sign in again) and the app shell with its screens.
  */
 @Composable
-fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
+private fun AccountRoot(
+    container: AccountContainer,
+    stores: RootStores,
+    lastScreens: SaveableStateHolder,
+    modifier: Modifier
+) {
+    val phone = container.phone
     val ready by container.ready.collectAsStateWithLifecycle()
-    if (!ready) {
-        Box(modifier.fillMaxSize().background(AppTheme.colors.bg))
-        return
-    }
-    val account by container.sessionRepository.account.collectAsStateWithLifecycle()
+    val account by produceAccount(container, ready)
+    val current = account
+    // Signed out of one of several: the next one opens in a moment, so Connect does not flash by.
+    val saved by phone.accounts.list.collectAsStateWithLifecycle()
+    if (!ready || (current == null && saved.accounts.size > 1)) return Blank(modifier)
     val keyRejected by container.sessionRepository.keyRejected.collectAsStateWithLifecycle()
     var signingInAgain by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(keyRejected) { if (!keyRejected) signingInAgain = false }
 
-    val current = account
-    val connectLink by container.connectLink.collectAsStateWithLifecycle()
-    val stores: RootStores = viewModel(factory = viewModelFactory { initializer { RootStores() } })
     if (current == null || signingInAgain) {
-        ProvideViewModels(stores.storeFor(RootView.Connect(signedIn = current != null)), "root:connect") {
-            val connect: ConnectViewModel = viewModel(
-                key = "connect:${current?.serverUrl}",
-                factory = container.connectFactory(current?.serverUrl.orEmpty())
-            )
-            LaunchedEffect(connectLink) {
-                connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
-                container.connectLink.value = null
-            }
-            val keyLeftWorking by container.signOut.keyLeftWorking.collectAsStateWithLifecycle()
-            ConnectRoute(connect, modifier, keyLeftWorking)
-        }
-    } else {
-        // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
-        LaunchedEffect(connectLink) { container.connectLink.value = null }
-        // A palette picked on the web shows each time the app comes to the front; offline, the phone keeps its copy.
-        WhileVisible(accountScope(current)) {
-            container.appearance.refresh()
-            container.phoneTabs.refresh()
-        }
-        ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
+        // Back to the saved copies, and from there to the other accounts, without signing in.
+        val cancel: (() -> Unit)? = if (current == null) null else ({ signingInAgain = false })
+        BackHandler(enabled = cancel != null) { cancel?.invoke() }
+        Connect(container, stores, current, cancel, modifier)
+        return
+    }
+    val connectLink by phone.connectLink.collectAsStateWithLifecycle()
+    // A connect link adds its server as another account; Connect fills it in and waits for the person's tap.
+    LaunchedEffect(connectLink) {
+        if (connectLink == null) return@LaunchedEffect
+        if (phone.accounts.list.value.canAdd) phone.accounts.startAdding() else phone.connectLink.value = null
+    }
+    val scope = accountScope(current)
+    // A palette picked on the web shows each time the app comes to the front; offline, the phone keeps its copy.
+    WhileVisible(scope) {
+        container.appearance.refresh()
+        container.phoneTabs.refresh()
+    }
+    ProvideViewModels(stores.storeFor(RootView.Shell(scope)), "root:session:${container.id}") {
+        lastScreens.SaveableStateProvider("${container.id}:$scope") {
             Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
         }
+    }
+}
+
+@Composable
+private fun Blank(modifier: Modifier) {
+    Box(modifier.fillMaxSize().background(AppTheme.colors.bg))
+}
+
+/** The signed-in account once the key store is open; reading it earlier would read the disk on this thread. */
+@Composable
+private fun produceAccount(container: AccountContainer, ready: Boolean): State<Account?> =
+    remember(container, ready) { if (ready) container.sessionRepository.account else MutableStateFlow(null) }
+        .collectAsStateWithLifecycle()
+
+/** Connect for [container]: a first sign-in, again for a rejected key ([current]), or another account. */
+@Composable
+private fun Connect(
+    container: AccountContainer,
+    stores: RootStores,
+    current: Account?,
+    onCancel: (() -> Unit)?,
+    modifier: Modifier,
+    adding: Boolean = false
+) {
+    val ready by container.ready.collectAsStateWithLifecycle()
+    if (!ready) return Blank(modifier)
+    val connectLink by container.phone.connectLink.collectAsStateWithLifecycle()
+    val view = RootView.Connect(signedIn = current != null || adding)
+    ProvideViewModels(stores.storeFor(view), "root:connect:${container.id}") {
+        val connect: ConnectViewModel = viewModel(
+            key = "connect:${container.id}:${current?.serverUrl}",
+            factory = container.connectFactory(current?.serverUrl.orEmpty())
+        )
+        LaunchedEffect(connectLink) {
+            connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
+            container.phone.connectLink.value = null
+        }
+        val keyLeftWorking by container.signOut.keyLeftWorking.collectAsStateWithLifecycle()
+        val title = if (adding) R.string.accounts_add else R.string.connect_title
+        ConnectRoute(connect, modifier, keyLeftWorking, title, onCancel)
     }
 }
 
@@ -101,7 +166,7 @@ internal fun accountScope(account: Account): String = "${account.serverUrl}:${ac
 
 @Composable
 private fun Shell(
-    container: AppContainer,
+    container: AccountContainer,
     account: Account,
     keyRejected: Boolean,
     onSignIn: () -> Unit,
@@ -131,35 +196,37 @@ private fun Shell(
     var added by remember { mutableStateOf<AddedItem?>(null) }
     val addScope = rememberCoroutineScope()
     var undoError by remember { mutableStateOf<AppError?>(null) }
-    val shared by container.sharedText.collectAsStateWithLifecycle()
+    val shared by container.phone.sharedText.collectAsStateWithLifecycle()
     LaunchedEffect(shared, account.canWrite) {
-        if (opensQuickAdd(shared, account.canWrite)) {
+        val draft = shared?.takeIf { it.isFor(container.id) }
+        if (opensQuickAdd(draft?.text, account.canWrite)) {
             quickAddOpen = true
-        } else if (shared != null) {
+        } else if (draft != null) {
             // A key that cannot write has nowhere to put the text, so it is dropped rather than left waiting.
-            container.sharedText.value = null
+            container.phone.sharedText.value = null
         }
     }
-    val screenToOpen by container.openScreen.collectAsStateWithLifecycle()
+    val screenToOpen by container.phone.openScreen.collectAsStateWithLifecycle()
     // A launcher shortcut or the widget opens a main screen directly.
     LaunchedEffect(screenToOpen) {
         val screen = screenToOpen ?: return@LaunchedEffect
         go(PageMove(emptyList(), destinationNamed(screen)))
-        container.openScreen.value = null
+        container.phone.openScreen.value = null
     }
-    val itemToOpen by container.openItem.collectAsStateWithLifecycle()
+    val itemToOpen by container.phone.openItem.collectAsStateWithLifecycle()
     // A link or a reminder opens its item over Today, so Back lands on Today.
     LaunchedEffect(itemToOpen) {
-        val id = itemToOpen ?: return@LaunchedEffect
-        go(PageMove(listOf(DetailRoute.Item(id)), Destination.TODAY, opened = ""))
-        container.openItem.value = null
+        // A notification of another account waits for that one's shell, which opens in a moment.
+        val item = itemToOpen?.takeIf { it.isFor(container.id) } ?: return@LaunchedEffect
+        go(PageMove(listOf(DetailRoute.Item(item.id)), Destination.TODAY, opened = ""))
+        container.phone.openItem.value = null
     }
-    val chatToOpen by container.openChat.collectAsStateWithLifecycle()
+    val chatToOpen by container.phone.openChat.collectAsStateWithLifecycle()
     // A chat's notification opens it over Agents, so Back lands on the chat list.
     LaunchedEffect(chatToOpen) {
-        val id = chatToOpen ?: return@LaunchedEffect
-        go(PageMove(listOf(DetailRoute.AgentChat(id)), Destination.AGENTS, opened = ""))
-        container.openChat.value = null
+        val chat = chatToOpen?.takeIf { it.isFor(container.id) } ?: return@LaunchedEffect
+        go(PageMove(listOf(DetailRoute.AgentChat(chat.id)), Destination.AGENTS, opened = ""))
+        container.phone.openChat.value = null
     }
     val stack = BackStack.decode(stackText)
     val pages: PageStores = viewModel(key = "pages", factory = viewModelFactory { initializer { PageStores() } })
@@ -241,7 +308,7 @@ private fun Shell(
             quickAddAsTask = asTask
             quickAddProject = projectId
             // Handed to the sheet the way text shared from another app is, so date and tag words still apply.
-            if (text != null) container.sharedText.value = text
+            if (text != null) container.phone.sharedText.value = SharedDraft(text)
             quickAddOpen = true
         }
     } else {
@@ -274,7 +341,8 @@ private fun Shell(
             modifier = modifier,
             onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
                 ?.let { add -> { addFrom(add, destination, stack.lastOrNull(), ::open) } },
-            addLabel = addLabel(stack.lastOrNull())
+            addLabel = addLabel(stack.lastOrNull()),
+            accounts = accountSwitch(container.phone)
         ) {
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
@@ -384,7 +452,7 @@ private fun Shell(
                     quickAddAsTask = null
                     quickAddProject = null
                     if (!keepDraft) pages.clear(QUICK_ADD_STORE)
-                    container.sharedText.value = null
+                    container.phone.sharedText.value = null
                 }
             }
             AddedToast(added, onUndo = { item ->
@@ -393,6 +461,7 @@ private fun Shell(
                 added = null
             }
             UndoFailedToast(undoError) { undoError = null }
+            KeyStillWorksToast(container.phone)
             RecordSavedToast(container.recordsModule.notice) { open(DetailRoute.Record(it)) }
             if (unsaved.waiting != null) DiscardDialog(onDiscard = { unsaved.discard(::make) }, onKeep = unsaved::stay)
         }

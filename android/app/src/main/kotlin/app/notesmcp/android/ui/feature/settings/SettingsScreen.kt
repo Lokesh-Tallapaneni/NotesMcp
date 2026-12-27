@@ -78,7 +78,9 @@ fun SettingsRoute(
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null,
     agentLimits: AgentLimitsChoice? = null,
-    connectedKeys: ConnectedKeysChoice? = null
+    connectedKeys: ConnectedKeysChoice? = null,
+    /** Set when the phone has several accounts: this one's name and notifications, and which one signing out ends. */
+    thisAccount: ThisAccount? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -112,7 +114,8 @@ fun SettingsRoute(
         palette,
         tabs,
         agentLimits,
-        connectedKeys
+        connectedKeys,
+        thisAccount
     )
 }
 
@@ -146,7 +149,9 @@ fun SettingsScreen(
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null,
     agentLimits: AgentLimitsChoice? = null,
-    connectedKeys: ConnectedKeysChoice? = null
+    connectedKeys: ConnectedKeysChoice? = null,
+    /** Set when the phone has several accounts: this one's name and notifications, and which one signing out ends. */
+    thisAccount: ThisAccount? = null
 ) {
     var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -165,6 +170,7 @@ fun SettingsScreen(
                 style = AppTheme.type.pageTitle
             )
             // What people change comes first, one topic per section; the server details people rarely touch are last.
+            thisAccount?.let { ThisAccountSection(it) }
             if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
             if (palette != null) AppearancePanel(palette, local, onLocal)
             tabs?.let { BottomBarPanel(it) }
@@ -194,9 +200,15 @@ fun SettingsScreen(
     }
     if (state.confirmingSignOut) {
         ConfirmDialog(
-            title = stringResource(R.string.settings_sign_out_title),
+            title = thisAccount?.let { stringResource(R.string.settings_sign_out_of, it.name) }
+                ?: stringResource(R.string.settings_sign_out_title),
             message = stringResource(
-                if (state.offline) R.string.settings_sign_out_body_offline else R.string.settings_sign_out_body
+                when {
+                    thisAccount == null && state.offline -> R.string.settings_sign_out_body_offline
+                    thisAccount == null -> R.string.settings_sign_out_body
+                    state.offline -> R.string.settings_sign_out_body_one_offline
+                    else -> R.string.settings_sign_out_body_one
+                }
             ).let { body ->
                 if (state.pendingCount > 0) {
                     val pending =
@@ -221,7 +233,7 @@ fun SettingsScreen(
 
 /** A titled box holding one topic, with an optional muted line under the title. */
 @Composable
-private fun SettingsSection(title: String, hint: String? = null, content: @Composable () -> Unit) {
+internal fun SettingsSection(title: String, hint: String? = null, content: @Composable () -> Unit) {
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             AppText(title, style = AppTheme.type.bodyStrong)

@@ -13,6 +13,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.notesmcp.android.NotesApp
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.di.AccountContainer
+import app.notesmcp.android.di.announce
 import app.notesmcp.android.domain.reminder.AgentChatNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -32,28 +34,34 @@ private const val SOON_SECONDS = 60L
  */
 class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val container = (applicationContext as NotesApp).container
+        val phone = (applicationContext as NotesApp).container
+        // Every account, whichever is open.
+        val soon = phone.accounts.all().map { check(it) }.any { it }
+        if (soon) phone.agentChatScheduler.soon()
+        return Result.success()
+    }
+
+    /** True when an agent of [container] is still answering, so another look soon is worth it. */
+    private suspend fun check(container: AccountContainer): Boolean {
         container.awaitReady()
         // Held from the account check to the last write, so a sign-out never lands in the middle.
-        val soon = container.accountWork.withLock {
-            if (container.sessionRepository.account.value?.canAdmin != true) return Result.success()
+        return container.accountWork.withLock {
+            if (container.sessionRepository.account.value?.canAdmin != true) return false
             val chats = container.agentSessions.chatList()
             // Capped like the reminder check's refresh: the sign-out lock is held.
             if (withTimeoutOrNull(BACKGROUND_REFRESH_MS) {
                     chats.refresh()
                 } !is AppResult.Success
             ) {
-                return Result.success()
+                return false
             }
-            val list = chats.observe().first()?.value ?: return Result.success()
+            val list = chats.observe().first()?.value ?: return false
             val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
-            if (notices.isNotEmpty() && container.agentChatNotifier.show(notices)) {
+            if (notices.isNotEmpty() && container.announce { container.phone.agentChatNotifier.show(it, notices) }) {
                 container.settings.markNotified(notices.map { it.key })
             }
             AgentChatNotices.checkSoon(list)
         }
-        if (soon) container.agentChatScheduler.soon()
-        return Result.success()
     }
 }
 

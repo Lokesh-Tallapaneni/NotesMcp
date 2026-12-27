@@ -187,7 +187,8 @@ internal fun NameChip(name: String, colour: Int?, modifier: Modifier = Modifier)
 @Composable
 private fun Quote(id: String, actions: PostActions) {
     val quoted = actions.quoteOf(id)
-    val text = quoted?.let { "${it.author}: ${preview(it.body)}" } ?: stringResource(R.string.agents_chat_reply_earlier)
+    val said = remember(quoted) { quoted?.let { "${it.author}: ${preview(it.body)}" } }
+    val text = said ?: stringResource(R.string.agents_chat_reply_earlier)
     AppText(
         text,
         Modifier.fillMaxWidth()
@@ -494,7 +495,8 @@ internal fun AnswerInProgress(
 /**
  * Permissions "Ask me": the tool call this agent waits on, with Deny and Allow. The agent does nothing until
  * you answer; while an answer is on its way, or once it arrived, both buttons are greyed until the next live event
- * takes the card away. An answer that failed to send leaves them on, so you can try again.
+ * takes the card away. An answer that failed to send leaves them on, so you can try again. The detail is shown
+ * whole, however long: the buttons come after it, so nothing you allow is left out of sight.
  */
 @Composable
 private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (ToolAsk, Boolean) -> Unit) {
@@ -520,7 +522,6 @@ private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (To
             AppText(
                 ask.detail,
                 Modifier.fillMaxWidth()
-                    .heightIn(max = Sizes.askDetailMax)
                     .background(AppTheme.colors.surface, Radii.small)
                     .padding(Spacing.xs),
                 style = AppTheme.type.mono

@@ -51,8 +51,10 @@ fun ColumnScope.MenuSheetContent(
     groups: List<MenuSection>,
     pinned: NavEntry,
     selectedKey: String,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    header: @Composable () -> Unit = {}
 ) {
+    header()
     val scroll = rememberScrollState()
     // A share of the window, so a phone on its side or a large font still shows the sheet's end.
     val window = LocalConfiguration.current.screenHeightDp.dp

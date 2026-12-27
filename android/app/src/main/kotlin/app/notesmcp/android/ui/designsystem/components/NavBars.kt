@@ -225,7 +225,8 @@ fun Sidebar(
     sections: List<NavSection>,
     selectedKey: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit = {}
 ) {
     val colors = AppTheme.colors
     Row(modifier.fillMaxHeight().background(colors.sidebar)) {
@@ -240,6 +241,7 @@ fun Sidebar(
                 style = AppTheme.type.sectionTitle,
                 modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.md)
             )
+            header()
             sections.forEach { section ->
                 section.title?.let { title ->
                     AppText(

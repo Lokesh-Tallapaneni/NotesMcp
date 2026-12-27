@@ -16,7 +16,7 @@ class AgentAskActionsTest {
     @Test
     fun anAskOffersDenyAndAllowBehindTheLock() {
         val ask = ChatAlert("chat:a:ask@1", "direct:a", "Planner", 0, "Planner", "Run npm test", askId = "k1")
-        val actions = askAnswers(context, ask)
+        val actions = askAnswers(context, NoticeFrom("main"), ask)
         assertEquals(listOf("Deny", "Allow"), actions.map { it.title.toString() })
         assertTrue(actions.all { it.isAuthenticationRequired })
     }
@@ -24,6 +24,6 @@ class AgentAskActionsTest {
     @Test
     fun anAnswerOffersNoButtons() {
         val answer = ChatAlert("chat:a:answer:m1", "direct:a", "Planner", 0, "Planner", "Done")
-        assertTrue(askAnswers(context, answer).isEmpty())
+        assertTrue(askAnswers(context, NoticeFrom("main"), answer).isEmpty())
     }
 }

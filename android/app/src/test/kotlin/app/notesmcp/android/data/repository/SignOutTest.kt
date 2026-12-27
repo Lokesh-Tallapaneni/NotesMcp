@@ -2,6 +2,7 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.secure.StoredSession
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyKind
 import app.notesmcp.android.domain.model.KeyScope
@@ -45,6 +46,8 @@ class SignOutTest {
         ): ConnectOutcome = error("not used")
 
         override suspend fun refreshIdentity() = Unit
+
+        override fun replaceKey(session: StoredSession) = error("not used")
 
         override fun forget() {
             order += "forget"

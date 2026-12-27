@@ -18,7 +18,7 @@ import app.notesmcp.android.data.repository.combineResources
 import app.notesmcp.android.data.repository.combineWith
 import app.notesmcp.android.data.repository.refreshIfOlderThan
 import app.notesmcp.android.data.repository.withQueuedChanges
-import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.AccountContainer
 import app.notesmcp.android.di.agentChatFactory
 import app.notesmcp.android.di.attachmentFactory
 import app.notesmcp.android.di.batchActionsFactory
@@ -103,7 +103,7 @@ import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
 import java.time.Duration
 
 @Composable
-private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
+private fun rememberProjects(container: AccountContainer): List<ProjectSummary> {
     val resource = remember(container) { container.readRepository.projects() }
     val saved by remember(resource) { resource.observe() }.collectAsStateWithLifecycle(initialValue = null)
     // Pickers and breadcrumbs read this list on most screens; a project write refreshes it at once, and otherwise one
@@ -117,13 +117,13 @@ private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
  * started them and never show again, or block swipes, on another list.
  */
 @Composable
-private fun batchModel(container: AppContainer, scope: String, list: String): BatchActionsViewModel =
+private fun batchModel(container: AccountContainer, scope: String, list: String): BatchActionsViewModel =
     viewModel(sessionViewModels(), key = "batch:$scope:$list", factory = container.batchActionsFactory())
 
 /** What a read-only task list needs to select rows: the list's batch runner, the server clock, projects for Move. */
 @Composable
 private fun rememberTaskSelecting(
-    container: AppContainer,
+    container: AccountContainer,
     scope: String,
     list: String,
     projects: List<ProjectSummary> = rememberProjects(container)
@@ -137,7 +137,7 @@ private val PROJECTS_MAX_AGE: Duration = Duration.ofMinutes(5)
 
 @Composable
 internal fun DetailScreen(
-    container: AppContainer,
+    container: AccountContainer,
     scope: String,
     route: DetailRoute,
     onBack: () -> Unit,
@@ -333,7 +333,7 @@ internal fun DetailScreen(
 
 @Composable
 internal fun TopLevelScreen(
-    container: AppContainer,
+    container: AccountContainer,
     account: Account,
     scope: String,
     destination: Destination,
@@ -423,7 +423,8 @@ internal fun TopLevelScreen(
                     unavailable = R.string.error_needs_connection.takeUnless { online },
                     signOutBrowsers = container.connectedKeys::signOutBrowsers,
                     signOutHere = { container.signOut() }
-                ).takeIf { account.canAdmin }
+                ).takeIf { account.canAdmin },
+                thisAccount = thisAccount(container.phone)
             )
         }
         Destination.SEARCH -> {
@@ -548,7 +549,7 @@ internal fun TopLevelScreen(
 private fun <D> resourceModel(
     name: String,
     scope: String,
-    container: AppContainer,
+    container: AccountContainer,
     resource: Resource<D>,
     intervalMs: Long? = null,
     followsItems: Boolean = true
@@ -573,7 +574,7 @@ private enum class CatalogScreens { PROJECTS, TAGS, VIEWS, AGENTS, SOURCES, ARCH
 
 /** The catalog actions (projects, tags, views, admin) behind [screens]. */
 @Composable
-private fun catalogModel(container: AppContainer, scope: String, screens: CatalogScreens): CatalogActionsViewModel =
+private fun catalogModel(container: AccountContainer, scope: String, screens: CatalogScreens): CatalogActionsViewModel =
     viewModel(
         sessionViewModels(),
         key = "catalog-${screens.name.lowercase()}:$scope",
@@ -582,7 +583,7 @@ private fun catalogModel(container: AppContainer, scope: String, screens: Catalo
 
 /** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
 @Composable
-private fun starredProjects(container: AppContainer): Set<String> {
+private fun starredProjects(container: AccountContainer): Set<String> {
     val counts by remember(container) {
         container.sync.counts.observe()
     }.collectAsStateWithLifecycle(initialValue = null)

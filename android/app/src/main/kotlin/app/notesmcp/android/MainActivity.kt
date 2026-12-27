@@ -16,6 +16,10 @@ import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.core.lock.PinCheck
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.core.settings.appLocked
+import app.notesmcp.android.data.reminder.EXTRA_ACCOUNT
+import app.notesmcp.android.di.SharedDraft
+import app.notesmcp.android.di.ToOpen
+import app.notesmcp.android.di.isReadyAdmin
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.lock.LockGate
@@ -25,6 +29,7 @@ import app.notesmcp.android.ui.navigation.AppRoot
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,15 +64,13 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         container.appLock.onForeground()
-        container.live.start()
         if (container.appLock.locked.value) askToUnlock()
     }
 
     override fun onStop() {
         container.appLock.onBackground()
-        container.live.stop()
         // The live stream ends here; an agent still answering is checked again in a minute, not in 15.
-        if (container.sessionRepository.account.value?.canAdmin == true) {
+        if (container.accounts.all().any { it.isReadyAdmin }) {
             lifecycleScope.launch { container.agentChatScheduler.soon() }
         }
         super.onStop()
@@ -82,10 +85,18 @@ class MainActivity : FragmentActivity() {
     private fun hideFromRecentsWhileLocked() {
         lifecycleScope.launch {
             // The Agents badge counts messages waiting for approval; chat changes read it again.
+            // Only the open account keeps a live stream; the others are checked in the background.
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                container.live.chatChanges().conflate().collect {
-                    container.sync.counts.refresh()
-                    delay(BADGE_SETTLE_MS)
+                container.accounts.open.collectLatest { open ->
+                    open.live.start()
+                    try {
+                        open.live.chatChanges().conflate().collect {
+                            open.sync.counts.refresh()
+                            delay(BADGE_SETTLE_MS)
+                        }
+                    } finally {
+                        open.live.stop()
+                    }
                 }
             }
         }
@@ -142,16 +153,23 @@ class MainActivity : FragmentActivity() {
      */
     private fun handle(intent: Intent?) {
         when (intent?.action) {
-            Intent.ACTION_SEND -> sharedTextOf(intent)?.let { container.sharedText.value = it }
-            ACTION_NEW_ITEM -> container.sharedText.value = ""
+            Intent.ACTION_SEND -> sharedTextOf(intent)?.let { container.sharedText.value = SharedDraft(it) }
+            ACTION_NEW_ITEM -> container.sharedText.value = SharedDraft("")
             Intent.ACTION_VIEW -> when (val link = DeepLink.parse(intent.dataString)) {
-                is DeepLink.Item -> container.openItem.value = link.id
-                is DeepLink.Chat -> container.openChat.value = link.id
+                is DeepLink.Item -> container.openItem.value = ToOpen(link.id, accountOf(intent))
+                is DeepLink.Chat -> container.openChat.value = ToOpen(link.id, accountOf(intent))
                 is DeepLink.Go -> container.openScreen.value = link.screen
                 is DeepLink.Connect -> container.connectLink.value = link
                 null -> AppLog.warn("refused a link that is not an item or connect link")
             }
         }
+    }
+
+    /** The account a notification is about, opened first; null for a plain link or one that was signed out. */
+    private fun accountOf(intent: Intent): String? {
+        val id = intent.getStringExtra(EXTRA_ACCOUNT)?.takeIf { container.accounts.saved(it) != null } ?: return null
+        container.accounts.switchTo(id)
+        return id
     }
 
     private fun sharedTextOf(intent: Intent): String? {

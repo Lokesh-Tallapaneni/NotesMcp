@@ -2,6 +2,7 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.domain.model.Account
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,8 @@ class SignOut(
     private val session: SessionRepository,
     private val accountWork: Mutex,
     private val endKey: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
+    /** Runs once signed out, told who that was and whether the key still works on the server. */
+    private val signedOut: (was: Account?, keyLeftWorking: Boolean) -> Unit = { _, _ -> },
     private val wiper: LocalDataWiper
 ) {
     private val leftWorking = MutableStateFlow(false)
@@ -55,12 +58,14 @@ class SignOut(
     val keyLeftWorking: StateFlow<Boolean> = leftWorking.asStateFlow()
 
     suspend operator fun invoke() {
+        val was = session.account.value
         accountWork.withLock {
             val ended = endKey()
             wiper.wipe()
             session.forget()
             leftWorking.value = ended is AppResult.Failure && !ended.error.meansKeyGone()
         }
+        signedOut(was, leftWorking.value)
     }
 }
 

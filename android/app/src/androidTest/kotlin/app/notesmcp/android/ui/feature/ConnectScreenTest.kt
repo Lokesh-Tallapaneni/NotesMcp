@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.data.repository.ConnectFailure
@@ -61,7 +62,7 @@ class ConnectScreenTest {
         rule.onNodeWithText("Connect to your server").assertIsDisplayed()
         rule.onNodeWithText("Server address").assertIsDisplayed()
         rule.onNodeWithText("API key").assertIsDisplayed()
-        rule.onNodeWithText("Create a person key", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Or paste a person key", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -152,7 +153,7 @@ class ConnectScreenTest {
 
     private fun assertFailureText(failure: ConnectFailure, text: String) {
         show(ConnectUiState(failure = failure, steps = steps(StepStatus.DONE, StepStatus.FAILED)))
-        rule.onNodeWithText(text, substring = true).assertIsDisplayed()
+        rule.onNodeWithText(text, substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -170,7 +171,7 @@ class ConnectScreenTest {
     @Test
     fun agentKeyIsRefusedWithAWayForward() = assertFailureText(
         ConnectFailure.AgentKey,
-        "Create a person key in the web app"
+        "or paste a person key from Settings"
     )
 
     @Test

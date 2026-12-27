@@ -15,22 +15,25 @@ import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.reminder.ChatAlert
 
 internal const val AGENT_CHANNEL_ID = "agent_chats"
+internal const val CHATS = "chats"
 
 /** Says when an agent answered you or its messages wait for your approval; one notification per chat. */
 class AgentChatNotifier(private val context: Context) {
     /** Returns false when the app's notifications or this channel are switched off, so the notices are kept. */
-    fun show(notices: List<ChatAlert>): Boolean {
+    fun show(from: NoticeFrom, notices: List<ChatAlert>): Boolean {
         if (!openChannel(context, AGENT_CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
         val manager = NotificationManagerCompat.from(context)
         notices.forEach { notice ->
             val link = Uri.parse(DeepLink.chatUri(notice.chatId))
             val intent = Intent(Intent.ACTION_VIEW, link, context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .from(from)
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            val open = PendingIntent.getActivity(context, notice.chatId.hashCode(), intent, flags)
+            val open = PendingIntent.getActivity(context, from.tag(notice.chatId).hashCode(), intent, flags)
             // Keyed by chat: a newer answer in the same chat replaces the older notification.
-            val answers = if (canAnswerFromShade(context)) askAnswers(context, notice) else emptyList()
-            manager.notify(AGENT_CHANNEL_ID, notice.chatId.hashCode(), chatNotification(context, notice, open, answers))
+            val answers = if (canAnswerFromShade(context)) askAnswers(context, from, notice) else emptyList()
+            val shown = chatNotification(context, from, notice, open, answers)
+            manager.notify(from.tag(CHATS), notice.chatId.hashCode(), shown)
         }
         return true
     }
@@ -39,6 +42,7 @@ class AgentChatNotifier(private val context: Context) {
 /** On a secure lock screen what an agent wrote is hidden: the public version names only the kind of notice. */
 internal fun chatNotification(
     context: Context,
+    from: NoticeFrom,
     notice: ChatAlert,
     open: PendingIntent,
     answers: List<NotificationCompat.Action> = emptyList()
@@ -52,6 +56,7 @@ internal fun chatNotification(
         .setSmallIcon(R.drawable.ic_agents)
         .setContentTitle(notice.title)
         .setContentText(text)
+        .setSubText(from.name)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         .setContentIntent(open)
         .setAutoCancel(true)
@@ -70,15 +75,16 @@ private fun canAnswerFromShade(context: Context): Boolean = Build.VERSION.SDK_IN
     context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
 /** Deny and Allow for a waiting tool call; none for any other notice. */
-internal fun askAnswers(context: Context, notice: ChatAlert): List<NotificationCompat.Action> {
+internal fun askAnswers(context: Context, from: NoticeFrom, notice: ChatAlert): List<NotificationCompat.Action> {
     val askId = notice.askId ?: return emptyList()
     return listOf(false to R.string.agents_chat_deny, true to R.string.agents_chat_allow).map { (allow, label) ->
         val intent = Intent(context, AgentAskReceiver::class.java)
+            .from(from)
             .putExtra(EXTRA_CHAT_ID, notice.chatId)
             .putExtra(EXTRA_ASK_ID, askId)
             .putExtra(EXTRA_ALLOW, allow)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val request = (notice.chatId + askId + allow).hashCode()
+        val request = (from.tag(notice.chatId) + askId + allow).hashCode()
         NotificationCompat.Action.Builder(
             0,
             context.getString(label),

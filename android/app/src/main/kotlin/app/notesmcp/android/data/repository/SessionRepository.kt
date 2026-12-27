@@ -68,6 +68,9 @@ interface SessionRepository {
      */
     suspend fun refreshIdentity()
 
+    /** Signs in with [session], a key for the server this one is on already: its saved copies and queue stay. */
+    fun replaceKey(session: StoredSession)
+
     /** Forgets the key and the address. The caller wipes local data. */
     fun forget()
 }
@@ -184,6 +187,12 @@ class DefaultSessionRepository(
             is ConnectionTestResult.Stopped ->
                 if (result.failure == ConnectFailure.KeyRejected) markKeyRejected()
         }
+    }
+
+    override fun replaceKey(session: StoredSession) {
+        store.save(session)
+        mutableAccount.value = session.toAccount()
+        mutableKeyRejected.value = false
     }
 
     override fun forget() {

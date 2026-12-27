@@ -1,6 +1,5 @@
 package app.notesmcp.android.di
 
-import android.content.Context
 import androidx.room.withTransaction
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
@@ -23,7 +22,7 @@ import kotlinx.coroutines.flow.map
 
 /** Changes made offline: the queue, the worker that sends it, and the nudge that starts that worker. */
 class OutboxModule(
-    context: Context,
+    val kick: WorkManagerOutboxKick,
     api: NotesApi,
     database: AppDatabase,
     clock: AppClock,
@@ -31,8 +30,6 @@ class OutboxModule(
     session: SessionRepository,
     afterSend: suspend () -> Unit
 ) {
-    val kick = WorkManagerOutboxKick(context)
-
     val processor = OutboxProcessor(
         api = api,
         outbox = database.outboxDao(),

@@ -28,7 +28,19 @@ Making the code makes a key for the phone, shown only in that code. The key is a
     If a phone is already connected, Settings shows **Key in use** with two choices: **Connect another phone** makes a second key, and **Replace the key** makes a new one for the same phone. The old key keeps working until the new code is scanned, then stops.
 
 !!! tip
-    **Copy link** under the code copies the same connection as a `notesmcp://connect` link. Opening that link on the phone fills in the address and key on the app's Connect screen; tap **Connect** to finish. A phone that is already connected ignores the link: to move it to another server, sign out in the app first. Treat it like a password: anyone with the link can use the key.
+    **Copy link** under the code copies the same connection as a `notesmcp://connect` link. Opening that link on the phone fills in the address and key on the app's Connect screen; tap **Connect** to finish. On a phone that is already connected it adds the server as another account. Treat it like a password: anyone with the link can use the key.
+
+## More than one account
+
+The app can be connected to up to five NotesMCP servers at once, for example one at home and one at work. Each is an account with its own lists, unsent changes and attachments; nothing moves between them.
+
+- **Add one:** open **Menu**, tap the account's name at the top, and choose **Add account**. Connecting to a server the phone already has renews that account's key instead of adding it twice.
+- **Switch:** tap the account's name in **Menu** and choose another. A dot marks an account where something waits for you: changes to review, or an agent asking.
+- **Notifications** come from every account and name it. To silence one, open it and turn off **Settings › This account › Notifications from this account**. Its **Name** is there too.
+- **Quick add** shows the account it saves to; tap it to choose another.
+- **Sign out** ends the open account only and removes its data from the phone. The others stay signed in.
+
+Changes made offline are sent to their own server even while another account is open. If any account may run agents, the whole app locks.
 
 ## Connect with your password
 

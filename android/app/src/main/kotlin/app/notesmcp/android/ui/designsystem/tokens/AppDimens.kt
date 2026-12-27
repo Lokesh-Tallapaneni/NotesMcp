@@ -78,6 +78,9 @@ object Sizes {
     /** The one-line offline / server status at the top of the content. */
     val statusChip = 28.dp
 
+    /** The dot of a status line, and of an account with something waiting. */
+    val dot = 8.dp
+
     /** Space a list leaves below its last row so the + button (56 dp plus its 16 dp margins) never covers it. */
     val fabClearance = 88.dp
     val statusIcon = 18.dp
@@ -111,9 +114,6 @@ object Sizes {
 
     /** How far a message is pulled sideways to reply to it. */
     val replyPull = 72.dp
-
-    /** A tool question's detail before it scrolls. */
-    val askDetailMax = 160.dp
 
     /** The chat composer's round Send button. */
     val sendButton = 40.dp
