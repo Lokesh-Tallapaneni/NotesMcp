@@ -137,6 +137,19 @@ def test_a_field_without_a_value_meets_only_is_empty(field: str, op: str, value:
     assert holds(_one(f"record.fields.{field}", "is_empty"), facts, SCOPE)
 
 
+def test_a_plain_value_kept_in_a_list_field_is_no_value() -> None:
+    facts = _record({"labels": "invalid"})
+    assert holds(_one("record.fields.labels", "is_empty"), facts, SCOPE)
+    assert not holds(_one("record.fields.labels", "not_empty"), facts, SCOPE)
+
+
+@pytest.mark.parametrize("raw", [{"match": "some"}, {"match": "some", "groups": []}])
+def test_a_wrong_match_is_refused_without_any_group(raw: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError) as caught:
+        checked_conditions(raw, events=(), types={}, choices=CHOICES, expression=False)
+    assert caught.value.field == "conditions.match"
+
+
 @pytest.mark.parametrize(
     "facts",
     [

@@ -144,6 +144,7 @@ async def queue_events(
     """Queue the events after ``webhook``'s cursors that it asked for and that meet its
     conditions; returns how many."""
     from_records = webhook.record_cursor if wants_records(webhook.events) else None
+    erase_mark = await cache.records.get_erase_mark()
     changes, records = await read_logs(cache, webhook.cursor, from_records, limit=CHANGES_PER_READ)
     if not changes and not records:
         return 0
@@ -177,6 +178,7 @@ async def queue_events(
         at=now,
         revision=webhook.updated_at,
         about=about,
+        erase_mark=erase_mark,
     )
     return len(queued) if moved else 0
 

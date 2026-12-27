@@ -370,7 +370,8 @@
   });
   document.addEventListener("change", function (e) {
     if (e.target.matches("#automation-form [name=events]")) rules.setEvents(NM.ruleBuilder.pickedEvents(e.target.form));
-    if (e.target.closest("#automation-form")) fieldList();
+    // The path, not closest(): the rule builder may have redrawn the control that changed.
+    if (e.composedPath().some(function (n) { return n.id === "automation-form"; })) fieldList();
     if (e.target.matches("#channel-form [name=preset]")) channelFields(null, e.target.value);
   });
   document.addEventListener("click", function (e) {

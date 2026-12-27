@@ -421,18 +421,19 @@ async def test_an_items_payload_is_the_item_the_filter_saw(
 ) -> None:
     first, second = [(await svc.create_project(n)).id for n in ("A", "B")]
     await _hook(svc, ["item.created"], project_id=str(second))
-    item = await svc.add_item(title="Moves", is_task=True, project_id=first)
+    item = await svc.add_item(title="Moves", is_task=True, project_id=second)
     real, moved = svc.cache.get_item_rows_by_ids, []
 
     async def then_moved(ids: Any) -> Any:
         rows = await real(ids)
         if not moved:
             moved.append(1)
-            await svc.update_item(item.id, project_id=second)
+            await svc.update_item(item.id, project_id=first)
         return rows
 
     monkeypatch.setattr(svc.cache, "get_item_rows_by_ids", then_moved)
-    assert all(b["item"]["project_id"] == str(second) for b in await _bodies(svc))
+    (body,) = await _bodies(svc)
+    assert body["project_id"] == body["item"]["project_id"] == str(second)
 
 
 @pytest.mark.parametrize("record_first", [False, True])
@@ -678,6 +679,62 @@ async def test_deleting_a_fields_values_empties_the_finished_calls_and_a_waiting
     for n in range(1, 6):
         left = await calls(now + timedelta(hours=n))
     assert set(left) == {"sent", "failed"} and "Lost" not in str(left)
+
+
+@pytest.mark.parametrize("reader", ["webhook", "automation"])
+async def test_values_erased_while_a_call_is_written_are_neither_sent_nor_kept(
+    svc: AggregatorService,
+    receiver: Receiver,
+    sales: Sales,
+    monkeypatch: pytest.MonkeyPatch,
+    reader: str,
+) -> None:
+    if reader == "webhook":
+        await _hook(svc, ["record.created"])
+    else:
+        await _automation(svc, events=["record.created"], message="{{ record }}")
+    await sales.write(name="Acme", stage="Lost")
+    store, queue = (
+        (type(svc.cache), "add_webhook_attempts")
+        if reader == "webhook"
+        else (type(svc.cache.automations), "add_automation_runs")
+    )
+    real, erased = getattr(store, queue), []
+
+    async def erased_first(self: Any, *args: Any, **kw: Any) -> Any:
+        """The call is written, with the values; they are erased before it is queued."""
+        if not erased:
+            erased.append(1)
+            await record_types.edit_type(svc, sales.deal, _without_stage(), author="t",
+                                         confirm_breaking=True,
+                                         removed_values="delete")  # fmt: skip
+        return await real(self, *args, **kw)
+
+    monkeypatch.setattr(store, queue, erased_first)
+    # The pass that read the values queues nothing; the next one, which may be in the same run,
+    # writes the call again without them.
+    sent: list[Any] = []
+    for _ in range(2):
+        sent += await _bodies(svc) if reader == "webhook" else await _texts(svc, receiver)
+    assert erased and len(sent) == 1 and "Acme" in str(sent) and "Lost" not in str(sent)
+    column, table = (
+        ("payload", "webhook_attempts") if reader == "webhook" else ("request", "automation_runs")
+    )
+    async with svc.cache._db.query(f"SELECT {column} FROM {table}") as cur:
+        kept = [str(r[0]) async for r in cur]
+    assert len(kept) == 1 and "Lost" not in kept[0]
+
+
+async def test_a_bulk_archive_of_an_archived_record_is_no_event(
+    svc: AggregatorService, sales: Sales
+) -> None:
+    rid = await sales.write(name="Acme", stage="Won")
+    stale = await svc.cache.records.get_record(rid)
+    for _ in range(2):  # both read it before either archived it
+        async with svc.cache.transaction():
+            await records.set_archived(svc, dict(stale), True)
+    rows = await svc.cache.records.list_record_events_after(0, limit=9)
+    assert [r["op"] for r in rows].count("archive") == 1
 
 
 async def test_a_type_edit_reads_the_log_before_its_write_block_and_revives_nothing_erased(

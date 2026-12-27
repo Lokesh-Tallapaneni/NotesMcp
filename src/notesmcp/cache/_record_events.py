@@ -1,8 +1,8 @@
 """The record event log automations and webhooks read, beside each record's own History.
 
 A row outlives its record and is never dropped by a busy record's cap. Reads give the record's
-values as they are now, or for a deleted record the ones it was deleted with, which are erased
-once every reader has passed them.
+values as they are now, or for a deleted record the ones it was deleted with, which the hourly
+pruning erases once every reader has passed them.
 """
 
 from __future__ import annotations
@@ -14,9 +14,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import fence_sql, utc_iso
+from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.storage.contract import Database
 else:
     CacheHost = object
 
@@ -39,6 +41,25 @@ _READ: Final[str] = (
 )
 
 
+# The app_settings row that changes whenever a type edit erases a field's values.
+_ERASED: Final[str] = "record_values_erased"
+
+
+async def read_erase_mark(db: Database) -> str:
+    """What it was when a pass read its events: another value since means a call that pass wrote
+    may hold erased values."""
+    row = await db.fetch_one("SELECT value FROM app_settings WHERE key = ?", (_ERASED,))
+    return str(row[0]) if row else ""
+
+
+async def move_erase_mark(db: Database) -> None:
+    await db.execute(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        (_ERASED, new_ulid(), datetime.now(UTC).isoformat()),
+    )
+
+
 def _event_row(row: Any) -> dict[str, Any]:
     data = dict(row)
     for name in ("diff", "data"):
@@ -59,6 +80,10 @@ _RECENT: Final[str] = (
 
 class RecordEventsMixin(CacheHost):
     """SQL for ``record_events``."""
+
+    async def get_erase_mark(self) -> str:
+        """Read before a pass reads the log, and handed back when it queues what it wrote."""
+        return await read_erase_mark(self._db)
 
     async def list_record_events_after(self, after_id: int, *, limit: int) -> list[dict[str, Any]]:
         """Rows after ``after_id``, oldest first, as a webhook or an automation reads them."""

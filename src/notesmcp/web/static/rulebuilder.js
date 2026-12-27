@@ -381,7 +381,8 @@
       /* The server's refusal shown on the rule it names; false when it names none. */
       fail: function (message) {
         var at = /^conditions\.groups\[(\d+)\]\.rules\[(\d+)\]\S*: ([\s\S]*)$/.exec(message || "");
-        if (!at) return false;
+        // The rule may have been removed while the server answered.
+        if (!at || !state.groups[at[1]] || !state.groups[at[1]].rules[at[2]]) return false;
         point(+at[1], +at[2], at[3].charAt(0).toUpperCase() + at[3].slice(1) + ".");
         return true;
       }

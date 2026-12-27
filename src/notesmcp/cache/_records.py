@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_events import move_erase_mark
 from notesmcp.cache._record_sql import record_order, sort_value, where_sql
 from notesmcp.cache._types import chunks, fence_sql, in_fence
 from notesmcp.core.errors import AdapterError, ConflictError
@@ -320,11 +321,12 @@ class RecordsMixin(CacheHost):
         )
 
     @writes
-    async def set_record_archived(self, record_id: str, archived: bool) -> None:
-        await self._db.execute(
-            "UPDATE records SET archived = ?, updated_at = ? WHERE id = ?",
-            (int(archived), _now(), record_id),
-        )
+    async def set_record_archived(self, record_id: str, archived: bool) -> bool:
+        """True when this changed it."""
+        return await self._db.execute(
+            "UPDATE records SET archived = ?, updated_at = ? WHERE id = ? AND archived <> ?",
+            (int(archived), _now(), record_id, int(archived)),
+        ) > 0  # fmt: skip
 
     @writes
     async def delete_record(self, record_id: str) -> None:
@@ -337,7 +339,8 @@ class RecordsMixin(CacheHost):
     async def erase_type_deliveries(self, type_id: str) -> None:
         """The same for every record of a type, once an edit deleted a field's values. What is
         still waiting goes out as it happened and is erased when done, as for a deleted record:
-        its link stops naming one."""
+        its link stops naming one. A call written but not queued yet is refused by the mark."""
+        await move_erase_mark(self._db)
         of_type = "SELECT id FROM records WHERE type_id = ?"
         await self._erase_finished_deliveries(of_type, type_id)
         for table in ("automation_run_records", "webhook_attempt_records"):

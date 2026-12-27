@@ -163,7 +163,7 @@ def _holds(rule: Mapping[str, Any], facts: Facts, scope: Scope) -> bool:
     if kind == "list":
         return _list_holds(op, raw, want, definition, scope)
     if kind == "object":
-        return bool(raw) == (op == "not_empty")
+        return (isinstance(raw, Mapping) and bool(raw)) == (op == "not_empty")
     read = readers(scope.day)[kind]
     have = read(raw)
     if op in {"is_empty", "not_empty"}:
@@ -190,7 +190,7 @@ def _several(value: Any) -> list[Any]:
 
 def _list_holds(op: str, raw: Any, want: Any, definition: FieldDef | None, scope: Scope) -> bool:
     if op in {"is_empty", "not_empty"}:
-        return bool(raw) == (op == "not_empty")
+        return (isinstance(raw, list | tuple) and bool(raw)) == (op == "not_empty")
     if not isinstance(raw, list | tuple):
         return False  # no value at all, which "none of" does not match either
     kind = kind_of(member_of(definition)) if definition is not None else "text"
@@ -342,8 +342,9 @@ def checked_conditions(
     out: Conditions = {}
     if not isinstance(given.get("groups", []), list):
         raise _fail("conditions.groups", f"a list of 1 to {MAX_GROUPS} groups")
+    match = _match(given, "conditions")
     if given.get("groups"):
-        out["match"] = _match(given, "conditions")
+        out["match"] = match
         out["groups"] = []
         for g, group_raw in enumerate(_items(given, "groups", MAX_GROUPS, "conditions")):
             path = f"conditions.groups[{g}]"

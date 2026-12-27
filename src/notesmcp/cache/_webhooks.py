@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_events import read_erase_mark
 from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
@@ -212,6 +213,7 @@ class WebhooksMixin(CacheHost):
         records: tuple[int, int] | None = None,
         revision: str = "",
         about: Mapping[str, str] | None = None,
+        erase_mark: str = "",
     ) -> bool:
         """Queue ``(delivery_id, event, payload)`` rows and move the cursors, as one step;
         ``about`` names the record of each delivery that is about one.
@@ -220,7 +222,9 @@ class WebhooksMixin(CacheHost):
         when both cursors are still where the pass read from; False when another run moved one
         first, so two runs never queue the same change twice. With ``revision`` (the
         ``updated_at`` the events were chosen under) also only while it is that and on: an edit
-        meanwhile reads those changes again under its own events, project and conditions.
+        meanwhile reads those changes again under its own events, project and conditions. And
+        with ``records`` only while ``erase_mark`` stands: a field's values erased since the pass
+        read them must not be sent or kept.
         """
         db = self._db
         now = await self.get_webhook(webhook_id)
@@ -229,7 +233,7 @@ class WebhooksMixin(CacheHost):
         if revision and (now.updated_at != revision or not now.enabled):
             return False
         if records is not None:
-            if now.record_cursor != records[0]:
+            if now.record_cursor != records[0] or await read_erase_mark(db) != erase_mark:
                 return False
             await db.execute(
                 "UPDATE webhook_rules SET record_cursor = ? WHERE webhook_id = ?",

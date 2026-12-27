@@ -23,6 +23,7 @@ from notesmcp.cache._automation_rows import channel_row as _channel
 from notesmcp.cache._automation_rows import run_row as _run
 from notesmcp.cache._host import CacheRepository
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._record_events import read_erase_mark
 from notesmcp.core.change_log import wants_records
 
 if TYPE_CHECKING:
@@ -230,12 +231,14 @@ class AutomationStore(CacheRepository):
         grow: tuple[int, str] | None = None,
         revision: str = "",
         records: tuple[int, int] | None = None,
+        erase_mark: str = "",
     ) -> bool:
         """Queue ``runs`` (and give the open fold run ``grow[0]`` the request ``grow[1]``) and move
         the cursors as one step, only while both are still where this pass read from (two passes
         never queue a change twice) and the automation is still the ``revision`` (its
         ``updated_at``) that matched them: an edit meanwhile reads those changes again as itself.
-        ``records`` is where the pass read the record log from and to (None: it did not)."""
+        ``records`` is where the pass read the record log from and to (None: it did not); with it,
+        ``erase_mark`` must still stand, as in ``add_webhook_attempts``."""
         db = self._db
         now = await self.get_automation(automation_id)
         if now is None or not now.enabled or now.cursor != read_from:
@@ -243,6 +246,8 @@ class AutomationStore(CacheRepository):
         if (revision and now.updated_at != revision) or (
             records is not None and now.record_cursor != records[0]
         ):
+            return False
+        if records is not None and await read_erase_mark(db) != erase_mark:
             return False
         await db.execute("UPDATE automations SET cursor = ? WHERE id = ?", (read_to, automation_id))
         if records is not None:

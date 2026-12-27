@@ -230,6 +230,10 @@ def _editing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
         page.locator("[data-auto-more]").click()
         page.get_by_role("menuitem", name="Edit").click()
         dialog.get_by_role("button", name="Preview").click()
+        page.evaluate(
+            "window.oldPreview = [...document.querySelectorAll('#automation-form button')]"
+            ".find(b => b.textContent.trim() === 'Preview')"
+        )
         page.wait_for_timeout(200)
         dialog.get_by_role("button", name="Cancel").click()
         page.wait_for_timeout(400)
@@ -241,7 +245,12 @@ def _editing(server: Server, base: str) -> dict[str, Any]:  # noqa: F811
             content_type="application/json",
             body=json.dumps({"code": "validation", "message": reason, "details": {}}),
         )
-        page.wait_for_timeout(400)
+        # Its handler turns the old button back on, then decides whether its editor is still open.
+        for _ in range(100):
+            if not page.evaluate("window.oldPreview.disabled"):
+                break
+            page.wait_for_timeout(50)
+        assert not page.evaluate("window.oldPreview.disabled")
         out["marked"] = dialog.locator("[data-wrong]").count()
         page.context.browser.close()
     return out

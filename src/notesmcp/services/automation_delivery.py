@@ -98,6 +98,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     """Queue the runs ``automation`` matched after its cursors; returns how many."""
     store = agg.cache.automations
     from_records = automation.record_cursor if wants_records(automation.events) else None
+    erase_mark = await agg.cache.records.get_erase_mark()
     changes, records = await read_logs(
         agg.cache, automation.cursor, from_records, limit=CHANGES_PER_READ
     )
@@ -113,7 +114,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
         await store.add_automation_runs(automation.id, channel.id, read_from=automation.cursor,
                                         read_to=read_to, runs=[], at=now,
                                         revision=automation.updated_at,
-                                        records=records_read)  # fmt: skip
+                                        records=records_read, erase_mark=erase_mark)  # fmt: skip
         return 0
     draft = Draft(automation.events, automation.conditions, automation.message, channel)
     try:
@@ -141,7 +142,7 @@ async def queue_runs(agg: AggregatorService, automation: StoredAutomation, now: 
     moved = await store.add_automation_runs(
         automation.id, channel.id,
         read_from=automation.cursor, read_to=read_to, runs=runs, at=now, grow=grow,
-        revision=automation.updated_at, records=records_read,
+        revision=automation.updated_at, records=records_read, erase_mark=erase_mark,
     )  # fmt: skip
     return len(runs) if moved else 0
 
