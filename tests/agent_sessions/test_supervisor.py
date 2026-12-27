@@ -34,6 +34,7 @@ from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import agent_chat_views, agent_chats
 from notesmcp.sources.local.source import LocalSource
+from notesmcp.storage.agent_ids import read_claim
 from tests.agent_sessions.conftest import fake_program
 from tests.agent_sessions.fake_runtime import (
     Behaviour,
@@ -165,6 +166,14 @@ async def test_message_becomes_turn_and_reply(env: Env) -> None:
     assert await env.inbox("nmcp_planner") == []
     turns = await until(lambda: _done(env, agent, 1))
     assert (turns[0].outcome, turns[0].reply_message_id) == ("done", replies[0].id)
+
+
+async def test_an_agents_folder_says_which_database_runs_it(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.make_supervisor(database="mark-of-this-one").start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert read_claim(env.tmp / "agents" / agent) == "mark-of-this-one"
 
 
 async def test_an_agent_starting_up_does_not_put_its_empty_chat_above_newer_ones(env: Env) -> None:

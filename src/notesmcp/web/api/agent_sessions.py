@@ -73,7 +73,7 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
 
 @router.get("/runtimes", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_sessions_runtimes() -> AgentRuntimesResponse:
-    """Claude Code, Codex and Hermes Agent, and whether each is installed here."""
+    """Claude Code, Codex, Hermes Agent and OpenCode, and whether each is installed here."""
     found = [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
     return AgentRuntimesResponse.whole(found)
 

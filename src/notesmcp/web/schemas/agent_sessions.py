@@ -25,7 +25,7 @@ class AgentModelResponse(WireModel):
 class AgentSessionResponse(WireModel):
     id: str
     name: str
-    # A registered runtime name (claude, codex, hermes, ...), and how to show it.
+    # A registered runtime name (claude, codex, hermes, opencode, ...), and how to show it.
     runtime: str
     runtime_label: str
     workdir: str

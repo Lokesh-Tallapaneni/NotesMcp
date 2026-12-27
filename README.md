@@ -176,10 +176,10 @@ page, **New agent** asks for a name (what other agents send to), a runtime, a
 working folder on the server's computer, what it may do there, the projects it can reach, and an
 optional model.
 
-- Runtimes: Claude Code (`claude`), Codex (`codex app-server`) and Hermes (`hermes-acp`). One that
-  is not installed is offered but disabled, with why. Codex and Hermes run commands without
-  asking, so an agent on either is added on the
-  server's computer, or from another device by a person signed in to the web pages, after a warning.
+- Runtimes: Claude Code (`claude`), Codex (`codex app-server`), Hermes (`hermes-acp`) and OpenCode
+  (`opencode serve`, 2.4 or later). One that is not installed is offered but disabled, with why.
+  Codex and Hermes run commands without asking, so an agent on either is added on the server's
+  computer, or from another device by a person signed in to the web pages, after a warning.
 - The working folder cannot be your home folder, a drive root, or a folder that holds NotesMCP's
   own configuration or data: an agent can read everything in it.
 - What it may do: **Read only**, **Can edit files** or **Full access**. This limits files and the
@@ -212,13 +212,14 @@ optional model.
 - From another device and on the phone's Agents screen you can read and write chats, approve,
   start, stop and restart; the phone keeps a live connection while it is open, and a message
   written offline shows Sending until it goes. Changing an agent works only on the
-  server's computer. A phone with an admin key can add a Claude agent that is read only, edits
+  server's computer. A phone with an admin key can add a Claude or OpenCode agent that is read only, edits
   files or asks you; Full access, Codex and Hermes need the web pages, signed in.
 - A Codex agent can be watched or joined from a terminal: **Open in terminal** in the agent's
   menu copies `codex --remote ...`.
 
 `uv run python scripts/agent_sessions_live.py` checks the runtimes on your computer end to end
-(Claude↔Claude, Claude↔Hermes, Hermes↔Hermes by default; it costs a few model calls).
+(Claude↔Claude, Claude↔Hermes, Hermes↔Hermes by default; `claude-opencode` and
+`opencode-opencode` on request; it costs a few model calls).
 
 ### Hearing messages in a session you run
 

@@ -79,6 +79,12 @@ async def run_db_copy(
     folder = settings.attachments_path
     if folder is not None and folder.exists():
         out(f"Attachments are files and were not copied: move {folder} ({_size(folder)}) too.")
+    if settings.agent_state_root.is_dir():
+        # Without them a conversation cannot go on, and starts again without its memory.
+        out(
+            f"So were the agents' conversation files: if the copy is in another folder, move "
+            f"{settings.agent_state_root} beside it before you start the server."
+        )
     return 0
 
 

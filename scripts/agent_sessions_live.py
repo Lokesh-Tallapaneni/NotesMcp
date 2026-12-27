@@ -10,8 +10,9 @@ Finally it stops the server with Ctrl+Break / SIGINT and checks again.
 
     uv run python scripts/agent_sessions_live.py                 # claude-claude, claude-hermes, hermes-hermes
     uv run python scripts/agent_sessions_live.py claude-hermes   # one pair
+    uv run python scripts/agent_sessions_live.py opencode-opencode claude-opencode
 
-Uses your signed-in runtimes (Claude Code, Hermes); each pair costs a few model calls.
+Uses your signed-in runtimes (Claude Code, Hermes, OpenCode); each pair costs a few model calls.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from cryptography.fernet import Fernet
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1/agents"
@@ -39,7 +41,11 @@ PAIRS = {
     "claude-claude": ("claude", "claude"),
     "claude-hermes": ("claude", "hermes"),
     "hermes-hermes": ("hermes", "hermes"),
+    "claude-opencode": ("claude", "opencode"),
+    "opencode-opencode": ("opencode", "opencode"),
 }
+# Run when no pair is named; the OpenCode pairs need a provider key of their own.
+DEFAULT_PAIRS = ("claude-claude", "claude-hermes", "hermes-hermes")
 QUIET_S = 20  # a thread has ended when both agents stay idle this long
 PAIR_TIMEOUT_S = 600
 IS_WINDOWS = sys.platform == "win32"
@@ -128,8 +134,10 @@ class Server:
     def __init__(self, root: Path) -> None:
         self.port = free_port()
         self.base = f"http://127.0.0.1:{self.port}"
+        passphrase = Fernet.generate_key().decode()
         env = {
             **os.environ,
+            "NOTESMCP_MASTER_KEY": passphrase,
             "NOTESMCP_CONFIG_DIR": str(root / "config"),
             "NOTESMCP_SQLITE_PATH": str(root / "notesmcp.db"),
             "NOTESMCP_WEB_PORT": str(self.port),
@@ -152,6 +160,9 @@ class Server:
         )
         self.http = httpx.Client(base_url=self.base, headers=H, timeout=30)
         wait_for(self._up, 60, "the server to answer")
+        # Adding an agent needs a sign-in, on this computer too.
+        self.http.post("/settings/login", data={"passphrase": passphrase, "next": "/"})
+        self.cookies = dict(self.http.cookies)
         # A venv's python.exe starts the real interpreter as a child; neither is an agent's process.
         self.own = set(descendants(self.proc.pid))
 
@@ -186,15 +197,16 @@ class Server:
 class Progress:
     """Collects ``agent_progress`` events from the live stream, in a thread."""
 
-    def __init__(self, base: str) -> None:
+    def __init__(self, base: str, cookies: dict[str, str]) -> None:
         self.events: list[dict[str, Any]] = []
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._read, args=(base,), daemon=True)
+        self._thread = threading.Thread(target=self._read, args=(base, cookies), daemon=True)
         self._thread.start()
 
-    def _read(self, base: str) -> None:
+    def _read(self, base: str, cookies: dict[str, str]) -> None:
         timeout = httpx.Timeout(10, read=None)
-        with httpx.stream("GET", f"{base}/api/v1/events", headers=H, timeout=timeout) as r:
+        events = f"{base}/api/v1/events"
+        with httpx.stream("GET", events, headers=H, cookies=cookies, timeout=timeout) as r:
             kind = ""
             for line in r.iter_lines():
                 if self._stop.is_set():
@@ -330,7 +342,7 @@ def run_pair(
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    chosen = argv or list(PAIRS)
+    chosen = argv or list(DEFAULT_PAIRS)
     unknown = [c for c in chosen if c not in PAIRS]
     if unknown:
         raise SystemExit(f"unknown pair {unknown[0]}; choose from {', '.join(PAIRS)}")
@@ -340,9 +352,9 @@ def main(argv: list[str]) -> int:
     print(f"server {server.base} in {root}")
     problems: list[str] = []
     before: dict[int, str] = {}
-    progress = Progress(server.base)
+    progress = Progress(server.base, server.cookies)
     try:
-        runtimes = {r["runtime"]: r for r in server.call("GET", f"{P}/runtimes")}
+        runtimes = {r["runtime"]: r for r in server.call("GET", f"{P}/runtimes")["items"]}
         for label in chosen:
             missing = [r for r in PAIRS[label] if not runtimes[r]["available"]]
             if missing:

@@ -589,6 +589,7 @@ __all__ = [
     "ReviewNotAllowedError",
     "RotationRefused",
     "SignInRequiredError",
+    "SignedInOnlyError",
     "StaleWriteError",
     "TooManySubscribersError",
     "UnknownSourceError",

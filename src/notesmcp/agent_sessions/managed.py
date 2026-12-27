@@ -48,6 +48,7 @@ from notesmcp.agent_sessions.runtime import (
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import DuplicateAskError, NotesMCPError
 from notesmcp.security import api_keys
+from notesmcp.storage.agent_ids import claim_folder
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -191,6 +192,8 @@ class AgentHost:
     runtimes: Mapping[str, RuntimeFactory]
     mcp_url: str
     state_root: Path
+    # Which database this server runs on (``database_mark``), kept in each agent's folder.
+    database: str
     pair_limit: int
     local_day: LocalDay
     # Called first in each write block that records a turn's outcome: it renews this server's
@@ -726,6 +729,9 @@ class ManagedAgent:
             )
             runtime = factory(config)
             try:
+                await asyncio.to_thread(
+                    claim_folder, self._host.state_root / self.agent_id, self._host.database
+                )
                 await self._start(runtime)
             except Exception as e:
                 # Whatever ended the start, the child and its MCP servers go with it: the runtime
