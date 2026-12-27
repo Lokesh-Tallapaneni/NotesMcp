@@ -160,12 +160,13 @@ def test_a_key_from_another_device_cannot_give_full_access(server: Server) -> No
     assert server.local.get(P, headers=H).json()["items"] == []
 
 
-def _full(server: Server, **changes: str) -> dict[str, str]:
+def _full(server: Server, **changes: Any) -> dict[str, Any]:
     body = {
         "name": "Elsewhere",
         "runtime": "claude",
         "workdir": str(server.folder),
         "permission_mode": "full",
+        "runs_unasked_ok": True,
     }
     return {**body, **changes}
 
@@ -180,6 +181,23 @@ def test_a_signed_in_person_elsewhere_may_add_an_agent_that_runs_any_command(
     assert server.remote.get(P, headers=H).json()["full_here"] is True
     r = server.remote.post(P, json=_full(server, **changes), headers=H)
     assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"runs_unasked_ok": False},
+        {"runs_unasked_ok": "yes"},
+        {"runs_unasked_ok": None, "runtime": "codex", "permission_mode": "read-only"},
+    ],
+)
+def test_elsewhere_the_server_itself_asks_for_the_confirmation(
+    server: Server, changes: dict[str, Any]
+) -> None:
+    sign_in(server.remote, MASTER)
+    r = server.remote.post(P, json=_full(server, **changes), headers=H)
+    assert r.status_code == 422 and "runs_unasked_ok" in r.text
+    assert server.local.get(P, headers=H).json()["items"] == []
 
 
 def test_a_key_sent_beside_a_session_cookie_still_acts_as_the_key(server: Server) -> None:

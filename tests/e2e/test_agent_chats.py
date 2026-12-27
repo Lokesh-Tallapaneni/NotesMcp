@@ -732,7 +732,13 @@ async def test_the_working_folder_is_picked_from_the_servers_folders(live: Live,
 
 async def test_a_signed_in_person_elsewhere_is_warned_before_full_access(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
+        sent: list[dict[str, Any]] = []
+
         def as_remote(route: Any) -> None:
+            if route.request.method == "POST":  # only what is sent matters: no agent is made
+                sent.append(route.request.post_data_json)
+                route.abort()
+                return
             answer = route.fetch()
             body = answer.json()
             body["can_manage"] = False
@@ -748,10 +754,15 @@ async def test_a_signed_in_person_elsewhere_is_warned_before_full_access(live: L
         before = create.is_disabled()
         note = dialog.locator("[data-as-mode-note]").inner_text()
         dialog.get_by_label("I trust it to run any command on the server's computer").check()
-        return {"before": before, "note": note, "after": create.is_disabled()}
+        after = create.is_disabled()
+        dialog.locator("[name=name]").fill("Elsewhere")
+        dialog.locator("[name=workdir]").fill("/srv/work")
+        create.click()
+        page.wait_for_function("document.getElementById('as-form-err').textContent")
+        return {"before": before, "note": note, "after": after, "sent": sent}
 
     out = await _browse(live, WIDE, run)
-    assert out["errors"] == []
+    assert [b["runs_unasked_ok"] for b in out["sent"]] == [True]
     assert out["note"].startswith("Warning: it may run any command on the server's computer")
     assert (out["before"], out["after"]) == (True, False)
 

@@ -79,7 +79,7 @@ Selecting **Stop this answer** also refuses it. Time spent waiting for your answ
     | **Can edit files** | `workspace-write` |
     | **Full access** | `danger-full-access` |
 
-    Codex runs commands in every mode; the sandbox limits what they may do, and what each sandbox allows is decided by Codex. Because it runs commands without asking, a Codex agent can be added only from the server's computer. **Ask me** is not available. Changing the mode restarts the agent, resuming its session.
+    Codex runs commands in every mode; the sandbox limits what they may do, and what each sandbox allows is decided by Codex. Because it runs commands without asking, a Codex agent can be added only from the server's computer, or by a person signed in to the web dashboard after a warning. **Ask me** is not available. Changing the mode restarts the agent, resuming its session.
 
 === "Hermes Agent"
 
@@ -89,7 +89,7 @@ Selecting **Stop this answer** also refuses it. Time spent waiting for your answ
     - **Ask me** asks you only before file edits.
     - It can run commands in every mode.
 
-    The web dashboard says this under **Read only** and **Can edit files** for a Hermes Agent agent ("Hermes Agent runs commands and code without asking, so this does not stop it from running them."). Because it can always run commands, a Hermes Agent agent can be added only from the server's computer.
+    The web dashboard says this under **Read only** and **Can edit files** for a Hermes Agent agent ("Hermes Agent runs commands and code without asking, so this does not stop it from running them."). Because it can always run commands, a Hermes Agent agent can be added only from the server's computer, or by a person signed in to the web dashboard after a warning.
 
 ## Change an agent's permissions
 
@@ -104,7 +104,7 @@ The toast reads "Permissions changed for *name*: *mode*". With Claude Code and H
 
 | | From the server's computer | From another device or the phone |
 |---|---|---|
-| Add an agent with Read only, Can edit files or Ask me | Yes | Yes (Codex or Hermes Agent only when signed in to the web dashboard) |
+| Add an agent with Read only, Can edit files or Ask me | Yes | Yes (Codex or Hermes Agent only when signed in to the web dashboard, after the same warning and tick as Full access) |
 | Add an agent with Full access | Yes, after ticking **I trust it to run any command on this computer** | Signed in to the web dashboard: yes, after a warning and ticking **I trust it to run any command on the server's computer**. With an API key, the phone app included: no |
 | Change an agent's mode | Yes | No |
 | Stop an answer, stop or delete an agent | Yes | Yes |

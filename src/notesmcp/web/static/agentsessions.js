@@ -201,7 +201,7 @@
       var err = document.getElementById("as-form-err"), save = form.querySelector("[type=submit]");
       var mode = form.querySelector("[data-as-mode][aria-pressed=true]").getAttribute("data-as-mode");
       var project = form.elements.project.value, model = form.elements.model.value.trim(), role = form.elements.role.value.trim();
-      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null, role: role || null };
+      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null, role: role || null, runs_unasked_ok: runsUnasked(form) && form.elements.full_ok.checked };
       save.disabled = true; err.textContent = "";
       NM.server.agentSessions.create(body).then(function (v) {
         dialog.close();

@@ -2211,6 +2211,7 @@
     "permission_mode",
     "projects",
     "role",
+    "runs_unasked_ok",
     "runtime*",
     "workdir*"
    ],

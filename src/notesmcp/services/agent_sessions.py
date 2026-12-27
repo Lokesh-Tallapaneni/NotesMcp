@@ -380,13 +380,15 @@ async def create_agent(
     known_actions: frozenset[str],
     local: bool,
     signed_in: bool = False,
+    runs_unasked_ok: bool = False,
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents); ``local``
     is whether the caller is this computer, the only one shown how to attach to its session.
 
     Only this computer, or a person signed in to the web pages from any device (``signed_in``),
     may add an agent that runs any command: one with full access, or one whose runtime runs
-    commands without asking whatever its mode. An API key from another device may not.
+    commands without asking whatever its mode. From another device that person must say so
+    (``runs_unasked_ok``, the form's tick), and an API key from there may not at all.
     """
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
@@ -396,6 +398,13 @@ async def create_agent(
         raise SignedInOnlyError("give an agent full access")
     if not trusted and not _asks_before_commands(runtime):
         raise SignedInOnlyError("add an agent that runs commands without asking")
+    unasked = mode == "full" or not _asks_before_commands(runtime)
+    if unasked and not local and not runs_unasked_ok:
+        raise ValidationError(
+            field="runs_unasked_ok",
+            reason="this agent runs commands on the server's computer without asking; "
+            "send true to confirm you trust it to",
+        )
     folder = checked_workdir(workdir, agg.settings)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)

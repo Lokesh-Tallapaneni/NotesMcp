@@ -78,7 +78,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
-- **Full access can be given from another device** when you are signed in to the web dashboard, after a warning you must tick. The same goes for adding a Codex or Hermes Agent agent. An API key from another device, the phone app included, still cannot.
+- **Full access can be given from another device** when you are signed in to the web dashboard, after a warning you must tick. The same goes for adding a Codex or Hermes Agent agent. The server asks for that confirmation too (`runs_unasked_ok` on `POST /api/v1/agents`). An API key from another device, the phone app included, still cannot.
 - **Agents is always in the menu**, beside Notes on the web and in the phone's Menu, also before you add the first agent. It used to appear, under More, only once an agent or AI tool was there.
 - A project with no posted update reads Off track only when at least two tasks are overdue and they are a quarter of its open tasks or the oldest is more than a week late; one late task reads At risk.
 - Reverting a whole group on the web's Review page asks first and names the count ("Revert 3 changes?").

@@ -22,6 +22,7 @@ from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import (
     Agg,
+    Flag,
     is_local_caller,
     is_signed_in_page,
     needs_local,
@@ -109,12 +110,13 @@ async def agent_sessions_create(
     projects: Annotated[list[str] | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
     role: Annotated[str | None, Body(None, embed=True)] = None,
+    runs_unasked_ok: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
     """Add an agent with its own key, and start it.
 
     An admin key on another device may add one too, but one that runs any command on this computer
     (full access, or a runtime that never asks before a command) is added only from this computer
-    or by a person signed in to the web pages.
+    or by a person signed in to the web pages, who confirms it with `runs_unasked_ok`.
     """
     require_text(name, "name")
     require_text(runtime, "runtime")
@@ -135,6 +137,7 @@ async def agent_sessions_create(
             known_actions=all_action_names(request.app),
             local=is_local_caller(request),
             signed_in=await is_signed_in_page(request),
+            runs_unasked_ok=runs_unasked_ok is True,
         )
     finally:
         # The agent row may be stored even when its start then fails.
