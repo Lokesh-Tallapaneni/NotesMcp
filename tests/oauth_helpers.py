@@ -41,6 +41,7 @@ async def connect_app(
         id=connection_id,
         key_prefix=key.prefix,
         client_id=client_id,
+        redirect_uri="https://claude.ai/cb",
         resource=resource,
         at=now,
     )

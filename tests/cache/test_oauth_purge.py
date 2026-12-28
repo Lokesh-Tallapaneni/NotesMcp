@@ -34,7 +34,7 @@ async def _connection(cache: UnifiedCache, name: str, at: datetime) -> str:
     await _client(cache, name, at)
     key = await ak.mint(cache, label=name)
     await cache.oauth.add_connection(
-        id=name, key_prefix=key.prefix, client_id=name, resource="r", at=at
+        id=name, key_prefix=key.prefix, client_id=name, redirect_uri="u", resource="r", at=at
     )
     return key.prefix
 

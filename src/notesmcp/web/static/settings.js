@@ -348,16 +348,17 @@
     return apps.address ? '<p class="app-address"><span>An app that can sign in by itself needs only this address:</span><span class="mono" data-app-address>' + NM.esc(apps.address) + '</span><button type="button" class="btn quiet" data-copy-address>Copy address</button></p>'
       : '<p class="meta">' + NM.esc(apps.off_reason) + ' <a class="link" href="/settings?tab=network">Network</a></p>';
   }
+  function reachOf(a) { return a.projects_gone ? "No projects" : a.reach || "Every project"; }
   /* What sets one app apart from another of the same name. */
   function appSummary(a) {
-    return [SCOPE_WORDS[a.scope] || a.scope, a.reach || "Every project", "connected " + NM.ago(a.created_at)].join(" · ");
+    return [SCOPE_WORDS[a.scope] || a.scope, reachOf(a), "connected " + NM.ago(a.created_at)].join(" · ");
   }
   function appsTable(apps) {
     if (!apps.items.length) return "";
     return '<div class="set-top connected-apps"><div><h2 class="h2 set-title">Connected apps</h2><p class="meta">Apps you allowed to sign in. Keep or revert their changes in Review.</p></div></div>' +
       '<div class="panel u-scroll-x"><table class="grid stack-grid key-grid"><thead><tr><th>App</th><th>May do</th><th>Last used</th><th>Connected</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody data-app-rows>' + apps.items.map(function (a) {
-        var state = a.works ? "Signs in through " + a.return_to : "Stopped when the public address changed. Connect it again from the app.";
-        return '<tr data-app="' + NM.esc(a.id) + '"><td><b>' + NM.esc(a.name) + '</b><div class="meta">' + NM.esc(state) + "</div>" + '<div class="meta" data-key-reach>' + NM.esc(a.reach || "Every project") + "</div></td><td>" + NM.esc(SCOPE_WORDS[a.scope] || a.scope) + "</td><td>" + NM.cellLabel("Last used") + (a.last_used_at ? NM.esc(NM.ago(a.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Connected") + NM.esc(NM.ago(a.created_at)) +
+        var state = a.works ? "Signs in through " + a.return_to : a.projects_gone ? "Stopped: the projects it was limited to are gone. Edit its limits to let it back in." : "Stopped when the public address changed. Connect it again from the app.";
+        return '<tr data-app="' + NM.esc(a.id) + '"><td><b>' + NM.esc(a.name) + '</b><div class="meta">' + NM.esc(state) + "</div>" + '<div class="meta" data-key-reach>' + NM.esc(reachOf(a)) + "</div></td><td>" + NM.esc(SCOPE_WORDS[a.scope] || a.scope) + "</td><td>" + NM.cellLabel("Last used") + (a.last_used_at ? NM.esc(NM.ago(a.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Connected") + NM.esc(NM.ago(a.created_at)) +
           '</td><td><button type="button" class="btn quiet row-more" data-key-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(a.name) + '">' + NM.MORE_ICON + '</button><span hidden><button type="button" data-edit-limits="' + NM.esc(a.key_prefix) + '"></button><button type="button" data-disconnect="' + NM.esc(a.id) + '" data-label="' + NM.esc(a.name) + '"></button></span></td></tr>';
       }).join("") + "</tbody></table></div>";
   }

@@ -19,7 +19,7 @@ from notesmcp.security.request_context import session_digest
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connected_apps as service
 from notesmcp.web import state as app_state
-from notesmcp.web.deps import Agg, needs_person, needs_scope
+from notesmcp.web.deps import Agg, RequiredFlag, needs_person, needs_scope
 from notesmcp.web.schemas import (
     AppAnswerResponse,
     AppLimitsResponse,
@@ -40,7 +40,7 @@ def _waiting(request: Request, form: str) -> PendingApproval:
         form, session=session_digest(request), now=time.monotonic()
     )
     if found is None:
-        raise NotFoundError("This request is over. Start connecting again from the app.")
+        raise NotFoundError(service.REQUEST_OVER)
     return found
 
 
@@ -49,7 +49,8 @@ async def connected_apps_list(request: Request, svc: Agg) -> ConnectedAppsRespon
     """The apps connected through OAuth, and the address another one is given to connect."""
     address = app_state.oauth_address(request.app)
     store = app_state.settings_store(request)
-    allowlist = (await store.snapshot()).allowed_ips if store is not None else ()
+    rules = await store.snapshot() if store is not None else None
+    allowlist = rules is not None and (rules.allowed_ips or rules.allowed_origins)
     return ConnectedAppsResponse.whole(
         [_app(a) for a in await service.list_apps(svc, address)],
         address=address.resource if address else None,
@@ -77,6 +78,7 @@ def _app(app: service.ConnectedApp) -> ConnectedAppResponse:
         created_at=app.created_at,
         last_used_at=app.key.last_used_at,
         works=app.works,
+        projects_gone=app.key.projects_gone,
     )
 
 
@@ -94,7 +96,7 @@ def _limits(
 async def connected_apps_request(request: Request, svc: Agg, form: str) -> AppRequestResponse:
     """What the owner may choose for the app asking to connect."""
     waiting = _waiting(request, form)
-    key = await service.get_connected_key(svc, waiting.client_id)
+    key = await service.get_last_key(svc, waiting.client_id)
     previous = None
     if key is not None:
         projects, groups = _limits((await key_service.describe_limits(svc, [key]))[key.prefix])
@@ -103,6 +105,8 @@ async def connected_apps_request(request: Request, svc: Agg, form: str) -> AppRe
             scope=key.scope,
             projects=projects,
             action_groups=groups,
+            connected=key.revoked_at is None,
+            projects_gone=key.projects_gone,
         )
     return AppRequestResponse(
         may_write=waiting.may_write,
@@ -111,12 +115,12 @@ async def connected_apps_request(request: Request, svc: Agg, form: str) -> AppRe
     )
 
 
-@router.post("/approve", dependencies=[needs_person("connect an app")])
+@router.post("/approve", dependencies=[needs_scope("admin"), needs_person("connect an app")])
 async def connected_apps_approve(
     request: Request,
     svc: Agg,
     form: Annotated[str, Body(embed=True)],
-    allow: Annotated[bool, Body(embed=True)],
+    allow: Annotated[RequiredFlag, Body(embed=True)],
     label: Annotated[str, Body(embed=True)] = "",
     scope: Annotated[Literal["read", "write"], Body(embed=True)] = "read",
     projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
@@ -137,6 +141,7 @@ async def connected_apps_approve(
                 connection_id = await service.connect(
                     svc,
                     client_id=waiting.client_id,
+                    redirect_uri=waiting.redirect_uri,
                     resource=address.resource,
                     label=label,
                     scope=scope if waiting.may_write else "read",

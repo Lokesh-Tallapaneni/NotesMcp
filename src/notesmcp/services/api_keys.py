@@ -156,9 +156,11 @@ async def _replace_key(
 
 
 async def live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
-    """The keys with this label that still work, newest first."""
+    """The keys with this label that still work, newest first; a connected app's is not a tool's."""
     keys = await ak.list_keys(agg.cache)
-    return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
+    found = [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
+    apps = await agg.cache.oauth.list_connection_prefixes() if found else set()
+    return [k for k in found if k.prefix not in apps]
 
 
 async def set_limits(

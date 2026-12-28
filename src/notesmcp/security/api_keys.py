@@ -79,6 +79,8 @@ class APIKey:
     actions: tuple[str, ...] | None = None
     # What the phone using this key calls itself; None for other keys and until it says.
     device_name: str | None = None
+    # Every project it was fenced to is gone, so it is refused until it is limited again.
+    projects_gone: bool = False
 
     @property
     def is_expired(self) -> bool:
@@ -432,6 +434,7 @@ def _key_from_row(row: dict[str, Any], projects: Sequence[tuple[str, str]]) -> A
         projects=tuple(projects),
         actions=None if actions is None else tuple(json.loads(str(actions))),
         device_name=str(row["device_name"]) if row.get("device_name") else None,
+        projects_gone=bool(row.get("fenced")) and not projects,
     )
 
 

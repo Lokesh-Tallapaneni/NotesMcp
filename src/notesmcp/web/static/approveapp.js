@@ -15,12 +15,12 @@
   }
   function paint() {
     var had = data.previous, scope = !data.may_write ? "read" : had ? had.scope : "write";
-    var limited = had && (had.projects.length || had.action_groups);
+    var gone = had && had.projects_gone, limited = had && (had.projects.length || had.action_groups || gone);
     form.querySelector("[data-approve-fields]").innerHTML =
       '<fieldset class="set-fieldset"><legend class="u-weight-500">What may it do?</legend><div class="choices">' + SCOPES.map(function (c) { return scopeChoice(c, scope, c[0] === "write" && !data.may_write); }).join("") + '</div><p class="meta approve-reach">It reaches every project unless you limit it.</p></fieldset>' +
-      '<details class="mint-limits"' + (limited ? " open" : "") + "><summary>Limit to some projects or actions</summary>" + NM.keyLimits.fields(data, had, false) + "</details>" +
+      '<details class="mint-limits"' + (limited ? " open" : "") + "><summary>Limit to some projects or actions</summary>" + (gone ? '<p>The projects it was limited to are gone. Add a project, or let it reach all of them.</p><label class="auth-check"><input type="checkbox" data-approve-all> Let it reach every project</label>' : "") + NM.keyLimits.fields(data, had, false) + "</details>" +
       '<label class="set-field"><span class="u-weight-500">Name in NotesMCP</span><input class="field" name="label" maxlength="80" autocomplete="off" required value="' + NM.esc(had ? had.label : form.getAttribute("data-app-name")) + '"></label>' +
-      (had ? '<p class="meta">This app is already connected. Allowing it again replaces that connection.</p>' : "");
+      (had && had.connected ? '<p class="meta">This app is already connected. Allowing it again replaces that connection.</p>' : "");
     form.removeAttribute("aria-busy");
     allow.disabled = false;
     showAccess();
@@ -51,6 +51,8 @@
     if (!data) return;
     var f = form.elements, chosen = limits();
     if (!readOnly() && chosen.action_groups && !chosen.action_groups.length) { error.textContent = "Tick at least one more action, or choose Read only."; return; }
+    var all = form.querySelector("[data-approve-all]");
+    if (all && !all.checked && !chosen.projects.length) { error.textContent = "Add a project, or tick Let it reach every project."; return; }
     answer(Object.assign({ allow: true, label: f.label.value, scope: f.scope.value }, chosen));
   });
   form.addEventListener("change", function (e) { if (e.target.name === "scope") showAccess(); });

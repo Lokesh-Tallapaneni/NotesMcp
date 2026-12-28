@@ -20,6 +20,7 @@ from notesmcp.config import Settings
 from notesmcp.mcp_surface import http_mcp_options
 from notesmcp.security.oauth_approvals import PendingApprovals
 from notesmcp.services import two_step
+from notesmcp.services.api_keys import live_keys
 from notesmcp.web.app import create_app
 from tests.oauth_helpers import PUBLIC_URL, RESOURCE
 from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf, _build_aggregator
@@ -279,7 +280,9 @@ def test_an_approval_is_used_once_and_only_for_its_request(owner: Site) -> None:
 
 def test_an_approval_belongs_to_one_browser() -> None:
     pending = PendingApprovals()
-    form = pending.open(session="a", query="q", client_id="c", scopes=("read",), now=0)
+    form = pending.open(
+        session="a", query="q", client_id="c", redirect_uri="u", scopes=("read",), now=0
+    )
     assert pending.get(form, session="b", now=1) is None
     assert pending.get(form, session="a", now=1) is not None
 
@@ -287,7 +290,9 @@ def test_an_approval_belongs_to_one_browser() -> None:
 @pytest.mark.parametrize(("after", "works"), [(59, True), (61, False)])
 def test_an_approval_lasts_a_minute(after: float, works: bool) -> None:
     pending = PendingApprovals()
-    form = pending.open(session="a", query="q", client_id="c", scopes=("read",), now=0)
+    form = pending.open(
+        session="a", query="q", client_id="c", redirect_uri="u", scopes=("read",), now=0
+    )
     request = pending.get(form, session="a", now=1)
     assert request is not None
     pending.decide(request, connection_id="x", now=10)
@@ -391,6 +396,10 @@ def test_the_page_says_where_it_sends_you(owner: Site, callback: str, shown: str
         {"redirect_uris": ["data:text/html,x"]},
         {"redirect_uris": ["https://evil.example\\@claude.ai/cb"]},
         {"redirect_uris": ["https://claude.ai@example.com/cb"]},
+        {"redirect_uris": ["https:///evil.example/cb"]},
+        {"redirect_uris": ["https:evil.example/cb"]},
+        {"redirect_uris": ["https://cl\u0430ude.ai/cb"]},
+        {"redirect_uris": [CALLBACK], "scope": 5},
         {"redirect_uris": [CALLBACK], "client_name": {"a": 1}},
         {"redirect_uris": [CALLBACK], "client_name": "x" * 20_000},
     ],
@@ -416,3 +425,94 @@ def test_secrets_never_reach_the_log(owner: Site, caplog: pytest.LogCaptureFixtu
     logged = " ".join(repr(r.__dict__) for r in caplog.records)
     for secret in (made["client_secret"], code, got["access_token"], got["refresh_token"]):
         assert secret not in unquote(logged)
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_repeated_parameter_is_refused_without_a_redirect(site: Site, signed_in: bool) -> None:
+    c, svc = site
+    if signed_in:
+        _sign_in(c, "/settings")
+    evil = "https://evil.example/cb"
+    ask = _ask(
+        _register(c, redirect_uris=[evil], client_name="Evil")["client_id"], redirect_uri=evil
+    )
+    real = {"client_id": _register(c)["client_id"], "redirect_uri": CALLBACK}
+    for more in (real, {"resource": "https://other.example/mcp", **real}, {"state": "x"}):
+        r = _get(c, f"{ask}&{urlencode(more)}")
+        assert (r.status_code, r.headers.get("location")) == (400, None)
+    assert _keys(svc) == []
+
+
+def test_a_null_name_registers(owner: Site) -> None:
+    c, _ = owner
+    assert "An app" in _get(c, _ask(_register(c, client_name=None)["client_id"])).text
+
+
+def test_the_token_address_takes_only_a_plain_form(owner: Site) -> None:
+    c, _ = owner
+    r = c.post("/token", files={"client_id": ("a", b"x")}, data={"grant_type": "refresh_token"})
+    assert (r.status_code, r.json()["error"]) == (400, "invalid_request")
+
+
+def test_limits_come_back_after_their_projects_are_gone(owner: Site) -> None:
+    c, svc = owner
+    acme = asyncio.run(svc.create_project("Acme"))
+    client_id = _register(c)["client_id"]
+    picked = [{"project_id": acme.id, "access": "read"}]
+    _code(c, client_id, scope="read", projects=picked)
+    asyncio.run(svc.cache._db.execute("DELETE FROM api_key_projects"))
+    (app,) = c.get(APPS).json()["items"]
+    assert (app["works"], app["projects_gone"]) == (False, True)
+    held = c.get(f"{APPS}/requests/{_form(c, _ask(client_id))}").json()["previous"]
+    assert (held["scope"], held["projects_gone"], held["connected"]) == ("read", True, True)
+
+
+def test_a_disconnected_app_starts_from_the_limits_it_had(owner: Site) -> None:
+    c, svc = owner
+    acme = asyncio.run(svc.create_project("Acme"))
+    client_id = _register(c)["client_id"]
+    _code(c, client_id, scope="read", projects=[{"project_id": acme.id, "access": "read"}])
+    (app,) = c.get(APPS).json()["items"]
+    assert (
+        c.delete(f"{APPS}/{app['id']}", headers={"X-Requested-With": "NotesMCP"}).status_code == 204
+    )
+    held = c.get(f"{APPS}/requests/{_form(c, _ask(client_id))}").json()["previous"]
+    assert [p["project_id"] for p in held["projects"]] == [acme.id]
+    assert (held["scope"], held["connected"]) == ("read", False)
+
+
+def test_settings_names_the_address_that_was_approved(owner: Site) -> None:
+    c, _ = owner
+    uris = [CALLBACK, "https://second.example/cb"]
+    client_id = _register(c, redirect_uris=uris)["client_id"]
+    _decide(c, _form(c, _ask(client_id, redirect_uri=uris[1])))
+    (app,) = c.get(APPS).json()["items"]
+    assert app["return_to"] == "second.example"
+
+
+def test_allow_after_the_registration_was_dropped_says_so(owner: Site) -> None:
+    c, svc = owner
+    form = _form(c, _ask(_register(c)["client_id"]))
+    asyncio.run(svc.cache._db.execute("DELETE FROM oauth_clients"))
+    r = _decide(c, form)
+    assert r.status_code == 404 and "again from the app" in r.text
+    assert _keys(svc) == []
+
+
+def test_an_apps_key_is_not_a_tools_key(owner: Site) -> None:
+    c, svc = owner
+    _code(c, _register(c)["client_id"], label="Codex")
+    assert asyncio.run(live_keys(svc, "Codex")) == []
+
+
+@pytest.mark.parametrize("body", [b"{", b"[1]", b'{"redirect_uris": ["app://\\ud800/cb"]}'])
+def test_unreadable_registrations_are_refused(owner: Site, body: bytes) -> None:
+    c, _ = owner
+    r = c.post("/register", content=body, headers={"content-type": "application/json"})
+    assert (r.status_code, r.json()["error"]) == (400, "invalid_client_metadata")
+
+
+def test_registering_is_limited_to_20_a_minute(owner: Site) -> None:
+    c, _ = owner
+    body = {"redirect_uris": [CALLBACK]}
+    assert [c.post("/register", json=body).status_code for _ in range(21)][19:] == [201, 429]

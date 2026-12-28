@@ -125,9 +125,6 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # invalidate other tabs.
     "/settings/logout": FixedWindow(limit=30, window=60),
     "/setup": FixedWindow(limit=10, window=60),
-    # Open to anyone, and each call writes a row.
-    "/register": FixedWindow(limit=20, window=60),
-    "/token": FixedWindow(limit=60, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
     f"{API_PREFIX}/api-keys": FixedWindow(limit=30, window=60),
@@ -149,6 +146,11 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     f"{API_PREFIX}/messages": SlidingWindow(limit=120, window=60),
     f"{API_PREFIX}/messages/peers/me": FixedWindow(limit=20, window=60),
     f"{API_PREFIX}/messages/receive": SlidingWindow(limit=300, window=60),
+}
+# There only while OAuth sign-in is on, and open to anyone who reaches the server.
+_OAUTH_RATE_LIMITS: dict[str, Any] = {
+    "/register": FixedWindow(limit=20, window=60),
+    "/token": FixedWindow(limit=60, window=60),
 }
 
 
@@ -371,7 +373,7 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     app.add_middleware(
         _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
-        overrides=_RATE_LIMIT_OVERRIDES,
+        overrides=_RATE_LIMIT_OVERRIDES | _OAUTH_RATE_LIMITS,
         strict_overrides=False,
         key_func=rate_limit_key,
         name="ratelimit",

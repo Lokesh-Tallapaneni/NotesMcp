@@ -17,12 +17,13 @@ from notesmcp.security import api_keys as ak
 from notesmcp.security.oauth import DatabaseAuthorizationStore, OAuthAddress, return_place
 from notesmcp.services import api_keys as key_service
 
+REQUEST_OVER = "This request is over. Start connecting again from the app."
 OFF_REASON = (
     "Apps can sign in without a key once NotesMCP has a public https address with no path after it."
 )
 ALLOWLIST_NOTE = (
-    "Only your allowed addresses can reach NotesMCP, so an app on the web, such as claude.ai, "
-    "cannot connect until its addresses are allowed too."
+    "Only your allowed addresses and sites can reach NotesMCP, so an app on the web, such as "
+    "claude.ai, cannot connect until its own are allowed too."
 )
 
 
@@ -33,7 +34,8 @@ class ConnectedApp:
     limits: key_service.KeyLimitsView
     return_to: str
     created_at: str
-    # False after the public address changed: the app's tokens name the old one.
+    # False after the public address changed (the app's tokens name the old one) or when every
+    # project it was limited to is gone.
     works: bool
 
 
@@ -46,6 +48,7 @@ async def connect(
     agg: AggregatorService,
     *,
     client_id: str,
+    redirect_uri: str,
     resource: str,
     label: str,
     scope: Literal["read", "write"],
@@ -56,6 +59,8 @@ async def connect(
     """Connect an app with these limits, replacing the connection it had; the connection's id."""
     connection_id = new_ulid()
     async with agg.cache.transaction():
+        if await agg.cache.oauth.get_client(client_id) is None:
+            raise NotFoundError(REQUEST_OVER)
         before = [c for c in await agg.cache.oauth.list_connections() if c.client_id == client_id]
         made = await key_service.mint(
             agg,
@@ -70,6 +75,7 @@ async def connect(
             id=connection_id,
             key_prefix=made.prefix,
             client_id=client_id,
+            redirect_uri=redirect_uri,
             resource=resource,
             at=agg.clock(),
         )
@@ -78,12 +84,13 @@ async def connect(
     return connection_id
 
 
-async def get_connected_key(agg: AggregatorService, client_id: str) -> ak.APIKey | None:
-    """The key an app is connected with now, so approving it again starts from its limits."""
-    for connection in await agg.cache.oauth.list_connections():
-        if connection.client_id == client_id:
-            return await ak.load_active(agg.cache, connection.key_prefix)
-    return None
+async def get_last_key(agg: AggregatorService, client_id: str) -> ak.APIKey | None:
+    """The key an app last had, ended or not: approving it again starts from its limits."""
+    connection = await agg.cache.oauth.get_last_connection(client_id)
+    if connection is None:
+        return None
+    keys = await ak.list_keys(agg.cache)
+    return next((k for k in keys if k.prefix == connection.key_prefix), None)
 
 
 async def list_apps(agg: AggregatorService, address: OAuthAddress | None) -> list[ConnectedApp]:
@@ -96,9 +103,11 @@ async def list_apps(agg: AggregatorService, address: OAuthAddress | None) -> lis
             id=c.id,
             key=keys[c.key_prefix],
             limits=limits[c.key_prefix],
-            return_to=return_place(c.redirect_uris[0]),
+            return_to=return_place(c.redirect_uri),
             created_at=c.created_at,
-            works=address is not None and c.resource == address.resource,
+            works=address is not None
+            and c.resource == address.resource
+            and not keys[c.key_prefix].projects_gone,
         )
         for c in connections
     ]
@@ -114,10 +123,11 @@ async def disconnect(agg: AggregatorService, connection_id: str) -> None:
 __all__ = [
     "ALLOWLIST_NOTE",
     "OFF_REASON",
+    "REQUEST_OVER",
     "ConnectedApp",
     "authorization_store",
     "connect",
     "disconnect",
-    "get_connected_key",
+    "get_last_key",
     "list_apps",
 ]

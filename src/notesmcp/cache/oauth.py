@@ -23,9 +23,10 @@ _UNFINISHED_KEPT: Final = timedelta(minutes=10)
 # Settings lists a revoked key this long and needs to know until then that it was an app's.
 _ENDED_KEPT: Final = timedelta(days=30)
 
+_IN_USE = "k.revoked_at IS NULL"
 _LIVE = (
     "JOIN oauth_connections c ON c.id = t.connection_id "
-    "JOIN api_keys k ON k.prefix = c.key_prefix AND k.revoked_at IS NULL"
+    "JOIN api_keys k ON k.prefix = c.key_prefix AND " + _IN_USE
 )
 
 
@@ -46,7 +47,8 @@ class StoredConnection:
     client_id: str
     resource: str
     created_at: str
-    redirect_uris: tuple[str, ...]
+    # The return address the owner approved.
+    redirect_uri: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,28 +143,41 @@ class OAuthStore(CacheRepository):
 
     @writes
     async def add_connection(
-        self, *, id: str, key_prefix: str, client_id: str, resource: str, at: datetime
+        self,
+        *,
+        id: str,
+        key_prefix: str,
+        client_id: str,
+        redirect_uri: str,
+        resource: str,
+        at: datetime,
     ) -> None:
         await self._db.execute(
-            "INSERT INTO oauth_connections (id, key_prefix, client_id, resource, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (id, key_prefix, client_id, resource, _iso(at)),
+            "INSERT INTO oauth_connections (id, key_prefix, client_id, redirect_uri, "
+            "resource, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (id, key_prefix, client_id, redirect_uri, resource, _iso(at)),
         )
 
     async def get_connection(self, connection_id: str) -> StoredConnection | None:
         """The connection while its key is unrevoked."""
-        found = await self._list_connections("AND c.id = ?", (connection_id,))
+        found = await self._list_connections(f"WHERE {_IN_USE} AND c.id = ?", (connection_id,))
         return found[0] if found else None
 
     async def list_connections(self) -> list[StoredConnection]:
         """Connections whose key is unrevoked, newest first."""
-        return await self._list_connections("", ())
+        return await self._list_connections(f"WHERE {_IN_USE}", ())
 
-    async def _list_connections(self, more: str, params: tuple[str, ...]) -> list[StoredConnection]:
+    async def get_last_connection(self, client_id: str) -> StoredConnection | None:
+        """The client's newest connection, an ended one included."""
+        found = await self._list_connections("WHERE c.client_id = ?", (client_id,))
+        return found[0] if found else None
+
+    async def _list_connections(
+        self, where: str, params: tuple[str, ...]
+    ) -> list[StoredConnection]:
         rows = await self._db.fetch_all(
-            "SELECT c.*, o.redirect_uris FROM oauth_connections c "
-            "JOIN oauth_clients o ON o.client_id = c.client_id "
-            f"JOIN api_keys k ON k.prefix = c.key_prefix AND k.revoked_at IS NULL {more} "
+            "SELECT c.* FROM oauth_connections c "
+            f"JOIN api_keys k ON k.prefix = c.key_prefix {where} "
             "ORDER BY c.created_at DESC, c.id DESC",
             params,
         )
@@ -173,7 +188,7 @@ class OAuthStore(CacheRepository):
                 client_id=str(r["client_id"]),
                 resource=str(r["resource"]),
                 created_at=str(r["created_at"]),
-                redirect_uris=tuple(json.loads(r["redirect_uris"])),
+                redirect_uri=str(r["redirect_uri"]),
             )
             for r in rows
         ]
@@ -264,12 +279,12 @@ class OAuthStore(CacheRepository):
         )
 
     @writes
-    async def take_refresh(self, digest: str, *, at: datetime) -> StoredToken | None:
+    async def take_refresh(self, digest: str, *, resource: str, at: datetime) -> StoredToken | None:
         """Spend a refresh token once, ending the access token issued with it."""
         row = await self._db.fetch_one(
             f"SELECT t.* FROM oauth_tokens t {_LIVE} WHERE t.digest = ? AND t.kind = 'refresh' "
-            "AND t.spent_at IS NULL AND t.expires_at > ?",
-            (digest, _iso(at)),
+            "AND t.spent_at IS NULL AND t.resource = ? AND t.expires_at > ?",
+            (digest, resource, _iso(at)),
         )
         if row is None:
             return None
@@ -292,8 +307,15 @@ class OAuthStore(CacheRepository):
         return str(row["family_id"]) if row is not None else None
 
     @writes
-    async def delete_family(self, family_id: str) -> int:
-        return await self._db.execute("DELETE FROM oauth_tokens WHERE family_id = ?", (family_id,))
+    async def delete_family(self, family_id: str) -> tuple[int, list[str]]:
+        """Delete a family's tokens: how many, and the prefixes of the keys they acted as."""
+        rows = await self._db.fetch_all(
+            "SELECT DISTINCT c.key_prefix FROM oauth_connections c "
+            "JOIN oauth_tokens t ON t.connection_id = c.id WHERE t.family_id = ?",
+            (family_id,),
+        )
+        gone = await self._db.execute("DELETE FROM oauth_tokens WHERE family_id = ?", (family_id,))
+        return gone, [str(r["key_prefix"]) for r in rows]
 
     # --- clean-up ---
 

@@ -16,6 +16,10 @@ class AppLimitsResponse(WireModel):
     scope: str
     projects: list[KeyProjectResponse]
     action_groups: list[KeyActionGroupResponse] | None
+    # False once it was disconnected; its limits still fill the page.
+    connected: bool
+    # Every project it was limited to is gone, so the owner has to choose again.
+    projects_gone: bool
 
 
 class AppRequestResponse(WireModel):
@@ -39,6 +43,7 @@ class ConnectedAppResponse(WireModel):
     created_at: str
     last_used_at: str | None
     works: bool
+    projects_gone: bool
 
 
 class ConnectedAppsResponse(PageFields):

@@ -70,6 +70,7 @@ async def _connect(
         id=f"c-{client_id}",
         key_prefix=key.prefix,
         client_id=client_id,
+        redirect_uri="https://claude.ai/cb",
         resource=RESOURCE,
         at=START,
     )
@@ -143,7 +144,23 @@ async def test_revoking_a_family_ends_every_token_in_it(
     await store.revoke_family("f1")
     assert await store.get_token(_digest("access")) is None
     assert await store.take_refresh(_digest("refresh")) is None
-    assert await store.get_token(_digest("other")) is not None
+    # The connection ends with it, so a pair issued while the reuse was found is dead too.
+    await store.save_token(_digest("late"), _token(refresh="late-refresh"))
+    for token in ("other", "late"):
+        assert await store.get_token(_digest(token)) is None
+        assert await store.take_refresh(_digest(f"{token}-refresh")) is None
+
+
+async def test_a_refresh_token_for_another_address_is_refused(
+    cache: UnifiedCache, store: DatabaseAuthorizationStore
+) -> None:
+    await _connect(cache, store)
+    await store.save_token(_digest("access"), _token())
+    moved = DatabaseAuthorizationStore(
+        cache, resource="https://new.example/mcp", clock=lambda: START
+    )
+    assert await moved.take_refresh(_digest("refresh")) is None
+    assert await moved.family_of_spent_refresh(_digest("refresh")) is None
 
 
 async def test_deleting_an_expired_access_token_keeps_its_refresh(

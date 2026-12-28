@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS oauth_connections (
     id         TEXT PRIMARY KEY,
     key_prefix TEXT NOT NULL UNIQUE REFERENCES api_keys(prefix) ON DELETE CASCADE,
     client_id  TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    redirect_uri TEXT NOT NULL,
     resource   TEXT NOT NULL,
     created_at TEXT NOT NULL
 );

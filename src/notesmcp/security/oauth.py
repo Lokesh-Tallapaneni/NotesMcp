@@ -22,7 +22,7 @@ from notesmcp.cache.oauth import (
     StoredCode,
     StoredToken,
 )
-from notesmcp.security.api_keys import APIKey, load_active
+from notesmcp.security.api_keys import APIKey, load_active, revoke
 from notesmcp.security.scope import note_key_checked
 from notesmcp.security.trust import is_loopback_host
 
@@ -36,10 +36,11 @@ AUTHORIZE_PATH: Final = "/authorize"
 REGISTER_PATH: Final = "/register"
 RESOURCE_METADATA_PATH: Final = "/.well-known/oauth-protected-resource"
 # Reached before anyone is signed in: each answers a client or asks for the sign-in itself.
+TOKEN_PATH: Final = "/token"
 PUBLIC_PATHS: Final[frozenset[str]] = frozenset(
     {
         AUTHORIZE_PATH,
-        "/token",
+        TOKEN_PATH,
         REGISTER_PATH,
         RESOURCE_METADATA_PATH,
         f"{RESOURCE_METADATA_PATH}/mcp",
@@ -142,6 +143,7 @@ class DatabaseAuthorizationStore:
     def __init__(
         self, cache: UnifiedCache, *, resource: str, clock: Callable[[], datetime]
     ) -> None:
+        self._cache = cache
         self._oauth = cache.oauth
         self._resource = resource
         self._clock = clock
@@ -225,14 +227,21 @@ class DatabaseAuthorizationStore:
         await self._oauth.delete_access_token(token_digest)
 
     async def take_refresh(self, refresh_digest: str) -> tuple[str, AccessToken] | None:
-        found = await self._oauth.take_refresh(refresh_digest, at=self._clock())
+        found = await self._oauth.take_refresh(
+            refresh_digest, resource=self._resource, at=self._clock()
+        )
         return (found.access_digest, _record(found)) if found is not None else None
 
     async def family_of_spent_refresh(self, refresh_digest: str) -> str | None:
         return await self._oauth.get_spent_family(refresh_digest)
 
     async def revoke_family(self, family_id: str) -> int:
-        return await self._oauth.delete_family(family_id)
+        """End the connection too: a refresh under way may still save a pair of its own."""
+        async with self._cache.transaction():
+            gone, prefixes = await self._oauth.delete_family(family_id)
+            for prefix in prefixes:
+                await revoke(self._cache, prefix=prefix)
+        return gone
 
 
 __all__ = [
@@ -241,6 +250,7 @@ __all__ = [
     "REGISTER_PATH",
     "RESOURCE_METADATA_PATH",
     "SCOPES",
+    "TOKEN_PATH",
     "DatabaseAuthorizationStore",
     "OAuthAddress",
     "oauth_address",

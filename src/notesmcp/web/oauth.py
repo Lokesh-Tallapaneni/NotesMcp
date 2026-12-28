@@ -10,13 +10,14 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Final
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from veloce import JSONResponse, RedirectResponse, Request, Response
 from veloce.contrib.mcp.authorization import (
     MCPAuthorizationServer,
     register_authorization_server,
 )
+from veloce.exceptions import BadRequest
 from veloce.principal import Principal
 
 from notesmcp.security.oauth import (
@@ -24,6 +25,7 @@ from notesmcp.security.oauth import (
     REGISTER_PATH,
     RESOURCE_METADATA_PATH,
     SCOPES,
+    TOKEN_PATH,
     oauth_address,
     return_place,
 )
@@ -63,7 +65,7 @@ def install_oauth(app: Veloce, service: AggregatorService) -> None:
 
     for path in (RESOURCE_METADATA_PATH, f"{RESOURCE_METADATA_PATH}/mcp"):
         app.add_route(path, resource_metadata, methods=["GET"], include_in_schema=False)
-    app.add_http_middleware(_check_registration)
+    app.add_http_middleware(_check_public_posts)
     store = connected_apps.authorization_store(service, resource=address.resource)
 
     async def authenticate(request: Request) -> Principal | Response | None:
@@ -87,9 +89,12 @@ async def _answer(
 
     Veloce has already checked the client, its return address, PKCE and the scopes.
     """
-    asked = parse_qsl(_query_of(request), keep_blank_values=True)
-    query = urlencode([(k, v) for k, v in asked if k != "approval"])
+    asked = list(request.query_params.items())
     params = dict(asked)
+    if len(params) != len(asked):
+        # Veloce reads the first of two client_ids, so a second one could be shown in its place.
+        return _refused("invalid_request", "a parameter is given more than once")
+    query = urlencode([(k, v) for k, v in asked if k != "approval"])
     if (params.get("resource") or resource).rstrip("/") != resource:
         return _send_back(params, "invalid_target", "this server issues tokens for itself only")
     if not await has_valid_session(request):
@@ -105,7 +110,12 @@ async def _answer(
     client = await store.get_client(params["client_id"])
     scopes = tuple((params.get("scope") or "").split()) or SCOPES
     form = approvals.open(
-        session=session, query=query, client_id=params["client_id"], scopes=scopes, now=now
+        session=session,
+        query=query,
+        client_id=params["client_id"],
+        redirect_uri=params["redirect_uri"],
+        scopes=scopes,
+        now=now,
     )
     page: Response = app_state.templates(request).TemplateResponse(
         "settings/approve_app.html",
@@ -120,11 +130,6 @@ async def _answer(
     return page
 
 
-def _query_of(request: Request) -> str:
-    raw = request.query_string
-    return raw.decode("latin-1") if isinstance(raw, bytes) else str(raw)
-
-
 def _send_back(params: dict[str, str], error: str, description: str) -> Response:
     fields = {"error": error, "error_description": description}
     if "state" in params:
@@ -135,21 +140,27 @@ def _send_back(params: dict[str, str], error: str, description: str) -> Response
     )
 
 
-async def _check_registration(
+async def _check_public_posts(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Refuse a registration Veloce would take but no owner could judge: anyone may send one."""
-    if request.url.path != REGISTER_PATH or request.method != "POST":
+    """Refuse what Veloce would fail on, or would take but no owner could judge: anyone may post."""
+    if request.method != "POST" or request.url.path not in {REGISTER_PATH, TOKEN_PATH}:
+        return await call_next(request)
+    if request.url.path == TOKEN_PATH:
+        kind = request.headers.get("content-type") or ""
+        if kind.split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
+            return _refused("invalid_request", "send application/x-www-form-urlencoded")
         return await call_next(request)
     if len(await request.body()) > _REGISTRATION_MAX_BYTES:
         return _refused("invalid_client_metadata", "the registration is too large", 413)
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, BadRequest):
         body = None
     if isinstance(body, dict):
-        if not isinstance(body.get("client_name", ""), str):
-            return _refused("invalid_client_metadata", "client_name must be text")
+        for name in ("client_name", "scope"):
+            if not isinstance(body.get(name), str | None):
+                return _refused("invalid_client_metadata", f"{name} must be text")
         uris = body.get("redirect_uris")
         for uri in uris if isinstance(uris, list) else []:
             if isinstance(uri, str) and not _is_plain_address(uri):
@@ -158,13 +169,16 @@ async def _check_registration(
 
 
 def _is_plain_address(uri: str) -> bool:
-    if _UNSAFE_IN_ADDRESS.search(uri):
+    if not uri.isascii() or _UNSAFE_IN_ADDRESS.search(uri):
         return False
     try:
         parts = urlsplit(uri)
     except ValueError:
         return False
-    return parts.scheme.lower() not in _SCRIPT_SCHEMES and "@" not in parts.netloc
+    if parts.scheme in {"http", "https"} and not parts.hostname:
+        # A browser finds a host in "https:///x" that is not where this page would look for it.
+        return False
+    return parts.scheme not in _SCRIPT_SCHEMES and "@" not in parts.netloc
 
 
 def _refused(error: str, description: str, status: int = 400) -> Response:

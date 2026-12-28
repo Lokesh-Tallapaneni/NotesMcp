@@ -15,10 +15,11 @@ from veloce import LiveServer, Veloce  # noqa: E402
 
 from notesmcp.config import Settings  # noqa: E402
 from notesmcp.security import api_keys as ak  # noqa: E402
+from notesmcp.services import connected_apps  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.e2e.test_connect_wizard import PASSPHRASE  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
-from tests.oauth_helpers import PUBLIC_URL  # noqa: E402
+from tests.oauth_helpers import PUBLIC_URL, RESOURCE  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 from tests.web.test_oauth_flow import _ask  # noqa: E402
 
@@ -138,3 +139,54 @@ async def test_an_app_without_a_page_leaves_an_ending(oauth_server: LiveServer) 
     assert out["buttons"] == 0
     (key,) = await ak.list_keys(oauth_server.app.state.service.cache)
     assert key.scope == "write"
+
+
+def _limits_that_are_gone(base: str, asked: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.set_default_timeout(8000)
+        page.goto(base + asked)
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_label("Name in NotesMCP").wait_for()
+        rows = page.locator("[data-limit-project]")
+        out["picked"] = [
+            rows.nth(i).locator("option:checked").inner_text() for i in range(rows.count())
+        ]
+        page.get_by_role("button", name="Allow").click()
+        page.wait_for_function("document.querySelector('[data-form-err]').textContent")
+        out["error"] = page.locator("[data-form-err]").inner_text()
+        browser.close()
+    return out
+
+
+@pytest.mark.parametrize("gone", ["archived", "deleted"])
+async def test_lost_projects_never_become_others(oauth_server: LiveServer, gone: str) -> None:
+    svc = oauth_server.app.state.service
+    base, back = f"http://{oauth_server.authority}", "cursor://anysphere/cb"
+    async with httpx.AsyncClient() as http:
+        made = await http.post(f"{base}/register", json={"redirect_uris": [back]})
+    client_id = made.json()["client_id"]
+    old = await svc.create_project("Old")
+    await connected_apps.connect(
+        svc,
+        client_id=client_id,
+        redirect_uri=back,
+        resource=RESOURCE,
+        label="Cursor",
+        scope="read",
+        projects=[(old.id, "read")],
+        action_groups=None,
+        known_actions=frozenset(),
+    )
+    if gone == "archived":
+        await svc.archive_project(old.id)
+    else:
+        await svc.cache._db.execute("DELETE FROM api_key_projects")
+    asked = _ask(client_id, redirect_uri=back)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _limits_that_are_gone(base, asked))
+    assert out["picked"] == (["Old (archived)"] if gone == "archived" else [])
+    assert out["error"]
+    assert len([k for k in await ak.list_keys(svc.cache) if not k.revoked_at]) == 1

@@ -23,6 +23,7 @@ class PendingApproval:
     session: str
     query: str
     client_id: str
+    redirect_uri: str
     scopes: tuple[str, ...]
     expires: float
     answered: bool = False
@@ -41,14 +42,21 @@ class PendingApprovals:
         self._waiting: dict[str, PendingApproval] = {}
 
     def open(
-        self, *, session: str, query: str, client_id: str, scopes: tuple[str, ...], now: float
+        self,
+        *,
+        session: str,
+        query: str,
+        client_id: str,
+        redirect_uri: str,
+        scopes: tuple[str, ...],
+        now: float,
     ) -> str:
         """Remember a request a page is about to show; the id the page answers with."""
         live = [(t, w) for t, w in self._waiting.items() if w.expires > now]
         self._waiting = dict(live[-(_WAITING_MAX - 1) :])
         token = secrets.token_urlsafe(24)
         self._waiting[token] = PendingApproval(
-            session, query, client_id, scopes, now + PAGE_SECONDS
+            session, query, client_id, redirect_uri, scopes, now + PAGE_SECONDS
         )
         return token
 
