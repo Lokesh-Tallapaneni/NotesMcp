@@ -45,6 +45,7 @@ from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.cache.agents import AgentStore
 from notesmcp.cache.automation_agents import AutomationAgentStore
 from notesmcp.cache.automations import AutomationStore
+from notesmcp.cache.oauth import OAuthStore
 from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
@@ -138,6 +139,7 @@ class UnifiedCache(
         self.agents = AgentStore(database=database)
         self.automations = AutomationStore(database=database)
         self.automation_agents = AutomationAgentStore(database=database)
+        self.oauth = OAuthStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
 
     @property

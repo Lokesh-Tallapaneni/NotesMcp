@@ -79,6 +79,8 @@ class APIKey:
     actions: tuple[str, ...] | None = None
     # What the phone using this key calls itself; None for other keys and until it says.
     device_name: str | None = None
+    # Every project it was fenced to is gone, so it is refused until it is limited again.
+    projects_gone: bool = False
 
     @property
     def is_expired(self) -> bool:
@@ -281,8 +283,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         return None
     if not hmac.compare_digest(bytes(row["secret_sha256"]), secret_hash):
         return None
-    expires_at = row["expires_at"]
-    if expires_at is not None and str(expires_at) <= _now_iso():
+    if _is_over(row):
         return None
     # Stamp last_used_at. Best-effort; a failure here shouldn't deny access.
     now = _now_iso()
@@ -293,17 +294,37 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         logger.warning("api_key_last_used_update_failed", extra={"prefix": prefix}, exc_info=True)
     if row["replaces"]:
         await _finish_handover(cache, prefix, now)
-    fences = await cache.list_api_key_projects([prefix])
-    if row["fenced"] and not fences.get(prefix):
-        # Every project it was fenced to is gone: refuse rather than fall back to no fence.
+    key = await _with_fence(cache, {**row, "last_used_at": now})
+    if key is None:
         return None
-    key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
     if not fresh_only:
         verify_cache.store(
             secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation, epoch=epoch
         )
     note_key_checked(epoch)
     return key
+
+
+async def load_active(cache: UnifiedCache, prefix: str) -> APIKey | None:
+    """The key with ``prefix`` as ``verify`` would return it, for a caller proven another way
+    (an OAuth token); None when it is revoked, expired, or its projects are gone."""
+    row = await cache.get_active_api_key(prefix)
+    if row is None or _is_over(row):
+        return None
+    return await _with_fence(cache, row)
+
+
+def _is_over(row: dict[str, Any]) -> bool:
+    return row["expires_at"] is not None and str(row["expires_at"]) <= _now_iso()
+
+
+async def _with_fence(cache: UnifiedCache, row: dict[str, Any]) -> APIKey | None:
+    prefix = str(row["prefix"])
+    fences = await cache.list_api_key_projects([prefix])
+    if row["fenced"] and not fences.get(prefix):
+        # Every project it was fenced to is gone: refuse rather than fall back to no fence.
+        return None
+    return _key_from_row(row, fences.get(prefix, ()))
 
 
 async def _finish_handover(cache: UnifiedCache, prefix: str, now: str) -> None:
@@ -413,6 +434,7 @@ def _key_from_row(row: dict[str, Any], projects: Sequence[tuple[str, str]]) -> A
         projects=tuple(projects),
         actions=None if actions is None else tuple(json.loads(str(actions))),
         device_name=str(row["device_name"]) if row.get("device_name") else None,
+        projects_gone=bool(row.get("fenced")) and not projects,
     )
 
 
@@ -476,6 +498,7 @@ __all__ = [
     "key_actor",
     "key_fence",
     "list_keys",
+    "load_active",
     "mint",
     "parse_token",
     "revoke",

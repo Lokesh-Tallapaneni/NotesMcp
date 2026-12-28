@@ -27,7 +27,8 @@ Posture matrix:
 
 Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 (matches OpenAI / GitHub) and ``X-NotesMCP-API-Key`` for clients that strip
-``Authorization``.
+``Authorization``. On ``/mcp`` a Bearer value that is not a key is an app's OAuth token
+(``security.oauth``), which acts as the agent key made when the owner approved that app.
 """
 
 from __future__ import annotations
@@ -39,9 +40,10 @@ from typing import TYPE_CHECKING, Final
 
 from veloce import Request, Response
 
-from notesmcp.security.api_keys import has_any_active_key, key_actor, verify
+from notesmcp.security.api_keys import APIKey, has_any_active_key, key_actor, parse_token, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.errors import error_response
+from notesmcp.security.oauth import OAuthAddress, verify_access_token
 from notesmcp.security.request_context import agents_present, client_address, has_valid_session
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import request_policy
@@ -177,6 +179,35 @@ async def _call_as(
         return await call_next(request)
 
 
+def _oauth_for(request: Request) -> OAuthAddress | None:
+    """Where an app signs in, on the MCP transport only and only while OAuth is on."""
+    path = request.url.path
+    if path != _MCP_EXACT and not path.startswith(_MCP_PREFIX):
+        return None
+    app_state = getattr(getattr(request, "app", None), "state", None)
+    address = getattr(app_state, "oauth_address", None)
+    return address if isinstance(address, OAuthAddress) else None
+
+
+async def _key_for(cache: UnifiedCache, request: Request, token: str) -> APIKey | None:
+    """The key a presented token acts as: an API key itself, or on /mcp the key of an OAuth app."""
+    address = _oauth_for(request)
+    if address is None or parse_token(token) is not None:
+        return await verify(cache, token=token)
+    scheme, _, value = token.strip().partition(" ")
+    bearer = value.strip() if scheme.lower() == "bearer" else ""
+    return await verify_access_token(cache, token=bearer, address=address) if bearer else None
+
+
+def _unauthorized(request: Request, code: str, message: str) -> Response:
+    """A 401 that, on /mcp with OAuth on, tells the client where its owner can sign in."""
+    response = error_response(code, message, 401)
+    address = _oauth_for(request)
+    if address is not None:
+        response.headers["WWW-Authenticate"] = f'Bearer resource_metadata="{address.metadata_url}"'
+    return response
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
     warned_peers: set[str] = set()
@@ -228,9 +259,9 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                 else keyless_mcp_actor(request.headers.get("mcp-session-id"))
             )
             if token is not None:
-                key = await verify(cache, token=token)
+                key = await _key_for(cache, request, token)
                 if key is None:
-                    return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
+                    return _unauthorized(request, "invalid_api_key", "Token is invalid or revoked.")
                 request.state.api_key_prefix = key.prefix
                 actor = await key_actor(cache, key)
             return await _call_as(actor, request, call_next)
@@ -249,25 +280,25 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     else keyless_mcp_actor(request.headers.get("mcp-session-id"))
                 )
                 return await _call_as(actor, request, call_next)
-            return error_response(
+            return _unauthorized(
+                request,
                 "no_api_keys",
                 "No API keys minted. Visit /settings/security/api-keys to create one, or set "
                 "NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 for dev.",
-                401,
             )
 
         token = _extract_token(request)
         if token is None:
-            return error_response(
+            return _unauthorized(
+                request,
                 "missing_api_key",
                 "Provide Authorization: Bearer nmcp_<prefix>.<secret> "
                 "or X-NotesMCP-API-Key header.",
-                401,
             )
 
-        key = await verify(cache, token=token)
+        key = await _key_for(cache, request, token)
         if key is None:
-            return error_response("invalid_api_key", "Token is invalid or revoked.", 401)
+            return _unauthorized(request, "invalid_api_key", "Token is invalid or revoked.")
 
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.

@@ -32,10 +32,11 @@ By default the server listens on `127.0.0.1`, which only this computer can reach
 **What the server does when you open it**
 - It refuses to start on a non-loopback address until at least one API key exists, unless `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` is set. Leave that unset. With it, a caller without a key acts as a reviewed write agent (its changes wait in Review; sync, sources and keys still need an admin key), and each new caller address is logged as a warning.
 - The API (`/api/v1/*`) and MCP (`/mcp`) need an API key from any other computer: `Authorization: Bearer nmcp_...` or `X-NotesMCP-API-Key`. Keys have a scope (read, write, admin) and a kind (agent keys' changes wait for your review; person keys apply directly).
+- With a public `https` address, apps can sign in with OAuth instead of a key. Anyone who reaches the server may ask to connect, but only you, signed in, can allow it: check the address the page says it returns to, because an app chooses its own name. An app gets read or write, never admin, on `/mcp` only, and Settings, API keys disconnects it at once. Changing the public address stops every app until it connects again.
 - While managed agents exist (Agents page, New agent), this computer needs a sign-in too: an agent can run commands here, so a call from this computer no longer counts as you. The dashboard asks you to sign in (the page says why), scripts need a key, and adding the first agent asks for the sign-in first. Deleting the last agent restores the old behaviour.
 - A person on another computer needs a sign-in to see pages: the sign-in password you set under Settings, Sign-in, or the master key while no password is set. Settings always asks for a sign-in, even on this computer.
 - Sign-in attempts back off after failures and are rate limited per client. State-changing requests carry a same-origin marker, and cross-site and wrong-host browser requests are refused.
-- Optional allow-lists (`allowed_ips`, `allowed_origins`) narrow who may connect further.
+- Optional allow-lists (`allowed_ips`, `allowed_origins`) narrow who may connect further. An `allowed_ips` list also stops claude.ai, which calls from its own servers, until their addresses are on it.
 
 **What it does not do**
 - **No encryption in transit.** The server speaks plain HTTP. On a network you do not control, anyone on the path can read passwords, keys and notes. Use a private network or VPN such as Tailscale, or put a reverse proxy with HTTPS in front of it.

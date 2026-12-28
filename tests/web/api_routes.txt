@@ -12,6 +12,7 @@ DELETE /api/v1/record-history/failures/{failure_id}
 DELETE /api/v1/records/{record_id}
 DELETE /api/v1/records/{record_id}/comments/{comment_id}
 DELETE /api/v1/saved-views/{view_id}
+DELETE /api/v1/settings/connected-apps/{connection_id}
 DELETE /api/v1/settings/sessions
 DELETE /api/v1/settings/sign-in-codes
 DELETE /api/v1/sources/{name}/credentials
@@ -99,6 +100,8 @@ GET /api/v1/records/{record_id}/comments
 GET /api/v1/records/{record_id}/history
 GET /api/v1/saved-views
 GET /api/v1/settings/appearance
+GET /api/v1/settings/connected-apps
+GET /api/v1/settings/connected-apps/requests/{form}
 GET /api/v1/settings/database
 GET /api/v1/settings/master-key
 GET /api/v1/settings/mcp
@@ -230,6 +233,7 @@ POST /api/v1/records/bulk
 POST /api/v1/records/find
 POST /api/v1/records/{record_id}/comments/{comment_id}/restore
 POST /api/v1/saved-views
+POST /api/v1/settings/connected-apps/approve
 POST /api/v1/settings/master-key
 POST /api/v1/settings/restart
 POST /api/v1/settings/sign-in-codes

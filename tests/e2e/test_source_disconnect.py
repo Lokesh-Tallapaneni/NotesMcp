@@ -140,6 +140,8 @@ def _late_answer(server: Server, ok: bool) -> dict[str, Any]:
         page.locator("[data-disconnect-go]").click()
         page.wait_for_function("() => document.querySelector('[data-disconnect-go]').disabled")
         assert len(held) == 1
+        page.wait_for_timeout(300)
+        still_waiting = page.locator("[data-disconnect-go]").is_disabled()
         page.locator("[data-disconnect-cancel]").click()
         page.evaluate("() => { window.second = NM.disconnectSource({ name: 'local', items: 0 }); }")
         expect(page.locator("#disconnect-h")).to_contain_text("Local")
@@ -151,6 +153,7 @@ def _late_answer(server: Server, ok: bool) -> dict[str, Any]:
             )
         page.wait_for_timeout(300)
         out = {
+            "still_waiting": still_waiting,
             "open": page.locator("#disconnect-dialog").evaluate("d => d.open"),
             "error": page.locator("[data-disconnect-err]").inner_text(),
             "toasts": page.locator(".toast").all_inner_texts(),
@@ -164,6 +167,7 @@ async def test_a_cancelled_disconnect_that_answers_late_leaves_the_next_dialog_a
     todoist: tuple[Server, AggregatorService], ok: bool
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _late_answer(todoist[0], ok))
+    assert out["still_waiting"] is True, "only the source's own request answers this button"
     assert out["open"] is True and out["error"] == "", out
     said = " ".join(out["toasts"])
     assert ("Disconnected: Todoist" in said) is ok and ("Todoist" in said), out

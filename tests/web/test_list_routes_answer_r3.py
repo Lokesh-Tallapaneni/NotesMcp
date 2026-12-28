@@ -32,6 +32,7 @@ CAPPED = {
     "/api/v1/record-types",
     "/api/v1/sources",
     "/api/v1/settings/sources",
+    "/api/v1/settings/connected-apps",
 }
 # A ranked handful of matches for the command palette, not a list to page through.
 NOT_A_LIST = {"/api/ui/palette"}

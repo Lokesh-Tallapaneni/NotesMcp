@@ -63,6 +63,7 @@ from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX, UI_PREFIX
 from notesmcp.web.background import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
+from notesmcp.web.oauth import install_oauth
 from notesmcp.web.pages import settings as routes_settings
 from notesmcp.whats_new import latest
 
@@ -145,6 +146,11 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     f"{API_PREFIX}/messages": SlidingWindow(limit=120, window=60),
     f"{API_PREFIX}/messages/peers/me": FixedWindow(limit=20, window=60),
     f"{API_PREFIX}/messages/receive": SlidingWindow(limit=300, window=60),
+}
+# There only while OAuth sign-in is on, and open to anyone who reaches the server.
+_OAUTH_RATE_LIMITS: dict[str, Any] = {
+    "/register": FixedWindow(limit=20, window=60),
+    "/token": FixedWindow(limit=60, window=60),
 }
 
 
@@ -367,7 +373,7 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     app.add_middleware(
         _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
-        overrides=_RATE_LIMIT_OVERRIDES,
+        overrides=_RATE_LIMIT_OVERRIDES | _OAUTH_RATE_LIMITS,
         strict_overrides=False,
         key_func=rate_limit_key,
         name="ratelimit",
@@ -660,6 +666,7 @@ def _mount_routers(app: Veloce, service: AggregatorService) -> None:
     install_argument_check(app, api_prefixes=(API_PREFIX, UI_PREFIX))
     app.include_router(routes_main.router)
     app.include_router(routes_settings.router)
+    install_oauth(app, service)
 
 
 def create_app(

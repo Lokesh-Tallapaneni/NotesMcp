@@ -20,6 +20,7 @@ from notesmcp.security.scope import (
     require_project,
 )
 from notesmcp.web.app import create_app
+from tests._sign_in_kinds import KINDS, SignInKind, key_of, sign_in_token
 from tests.mcp_server._helpers import make_service
 
 _FENCE = Fence(roots=(("a", "read"),), read=frozenset({"a", "a1"}), write=frozenset())
@@ -29,12 +30,12 @@ def _agent(**kw: object) -> Actor:
     return Actor(prefix="k", label="k", scope="write", **kw)  # type: ignore[arg-type]
 
 
-async def test_fence_includes_subprojects_created_later() -> None:
+@pytest.mark.parametrize("kind", KINDS)
+async def test_fence_includes_subprojects_created_later(kind: SignInKind) -> None:
     svc = await make_service()
     acme = await svc.create_project("Acme")
-    minted = await ak.mint(svc.cache, label="bot", projects=[(acme.id, "write")])
-    key = await ak.verify(svc.cache, token=minted.token)
-    assert key is not None
+    token = await sign_in_token(svc.cache, kind, projects=[(acme.id, "write")])
+    key = await key_of(svc.cache, token)
     web = await svc.create_project("Web", acme.id)
     actor = await ak.key_actor(svc.cache, key)
     assert actor.fence is not None

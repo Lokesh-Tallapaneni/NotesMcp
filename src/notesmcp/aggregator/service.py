@@ -237,6 +237,12 @@ class AggregatorService:
         async def prune_agent_messages(at: datetime) -> int:
             return await messaging.prune_messages(cache, now=at)
 
+        async def purge_oauth(at: datetime) -> int:
+            ended = await cache.oauth.purge(at)
+            for prefix in ended:
+                logger.info("oauth_connection_expired", extra={"prefix": prefix})
+            return len(ended)
+
         async def deliver_webhooks(at: datetime) -> int:
             delivered = await deliver_due(
                 cache,
@@ -273,6 +279,7 @@ class AggregatorService:
                 prune_automation_runs=cache.automations.prune_automation_runs,
                 prune_agent_runs=cache.automation_agents.prune_agent_runs,
                 prune_agent_messages=prune_agent_messages,
+                purge_oauth=purge_oauth,
                 refresh_planner_stats=cache.optimize_planner_stats,
             ),
             deliver_webhooks=deliver_webhooks,
