@@ -13,7 +13,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.fence import Fence
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.services import record_changes, record_types, records
+from notesmcp.services import record_changes, record_history, record_types, records
 from tests.web.conftest import _build_aggregator
 
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
@@ -184,3 +184,19 @@ async def test_editing_one_type_leaves_another_types_history(agg: AggregatorServ
                                  confirm_breaking=True, removed_values="delete")  # fmt: skip
     page = await record_changes.list_record_changes(agg, rid)
     assert page.items[0]["diff"] == {"salary": [120, 130]}
+
+
+async def test_deleting_values_for_good_drops_the_types_rejected_writes(
+    agg: AggregatorService,
+) -> None:
+    _, type_id = await _paid(agg)
+    row = await agg.cache.records.get_record_type(type_id)
+    assert row is not None
+    bad = {"name": "Bo", "status": "New", "salary": "a secret"}
+    await record_history.log_failure(agg, row["project_id"], row["name"], bad, record_id=None,
+                                     upsert=False, errors=[], author="t")  # fmt: skip
+    await record_types.edit_type(agg, type_id, _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    async with agg.cache._db.query("SELECT COUNT(*) FROM record_failures") as cur:
+        left = await cur.fetchone()
+    assert left is not None and int(left[0]) == 0
