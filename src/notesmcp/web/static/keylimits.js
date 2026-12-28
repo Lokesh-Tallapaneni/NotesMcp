@@ -2,9 +2,14 @@
    Shared by Settings › API keys (New key, Limits) and Connect an AI tool. ``d`` is { projects, group_choices }. */
 (function () {
   "use strict";
+  /* A picked project missing from the list stays picked: the first of the others must not take its place. */
+  function kept(projects, pick) {
+    if (!pick || projects.some(function (p) { return p.id === pick.project_id; })) return "";
+    return '<option value="' + NM.esc(pick.project_id) + '" selected>' + NM.esc(pick.path) + " (archived)</option>";
+  }
   function row(projects, pick) {
     var write = !pick || pick.access === "write";
-    return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
+    return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + kept(projects, pick) + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
       '<div class="seg" role="group" aria-label="Access"><button type="button" data-access="read" aria-pressed="' + !write + '">Read</button><button type="button" data-access="write" aria-pressed="' + write + '">Read and change</button></div>' +
       '<button type="button" class="btn quiet" data-limit-remove aria-label="Remove this project">Remove</button></div>';
   }
@@ -12,7 +17,7 @@
   function fields(d, key, legend) {
     var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
     return '<fieldset class="key-limits" data-limits><legend class="' + (legend ? "s-22f4c29" : "sr-only") + '">Limit what it reaches (optional)</legend>' +
-      '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
+      '<p class="meta">With no projects listed, it reaches every project. Anything outside the projects you list looks missing to it.</p>' +
       '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return row(d.projects, p); }).join("") : "") + "</div>" +
       (d.projects.length ? '<button type="button" class="btn" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
       '<label class="hstack"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +

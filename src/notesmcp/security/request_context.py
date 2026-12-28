@@ -7,6 +7,7 @@ each other.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import TYPE_CHECKING
 
@@ -45,6 +46,11 @@ async def session_epoch(request: Request) -> int:
     """The current session epoch (0 when the app keeps no settings store)."""
     store = settings_store(request)
     return (await store.snapshot()).session_epoch if store is not None else 0
+
+
+def session_digest(request: Request) -> str:
+    """Names the browser session a request came with, without keeping its cookie."""
+    return hashlib.sha256((request.cookies.get(COOKIE_NAME) or "").encode()).hexdigest()
 
 
 async def has_valid_session(request: Request) -> bool:

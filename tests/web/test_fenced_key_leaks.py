@@ -19,6 +19,7 @@ from veloce.contrib.mcp.server import MCPServer
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import acting_as
+from tests._sign_in_kinds import KINDS, SignInKind, key_of, sign_in_token
 from tests.mcp_server._helpers import McpToolError, mcp_call
 from tests.web._fence_seed import FenceSeed, H, build_seed, fill
 
@@ -202,9 +203,10 @@ async def _tools(seed: FenceSeed) -> tuple[MCPServer, list[dict[str, Any]]]:
     return server, list(listed["result"]["tools"])  # type: ignore[index]
 
 
-async def test_mcp_tools_leak_nothing(seed: FenceSeed) -> None:
-    key = await ak.verify(seed.svc.cache, token=seed.token)
-    assert key is not None
+@pytest.mark.parametrize("kind", KINDS)
+async def test_mcp_tools_leak_nothing(seed: FenceSeed, kind: SignInKind) -> None:
+    fence = [(seed.a.ids["project_id"], "write")]
+    key = await key_of(seed.svc.cache, await sign_in_token(seed.svc.cache, kind, projects=fence))
     leaks = []
     with acting_as(await ak.key_actor(seed.svc.cache, key)):
         server, tools = await _tools(seed)

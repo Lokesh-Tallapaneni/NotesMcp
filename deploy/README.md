@@ -81,6 +81,11 @@ Postgres, so an upload is lost on the next deploy or restart; such a deployment 
 Use the HTTP MCP endpoint, not stdio, so every device shares one database.
 
 - **Claude Code:** `claude mcp add --transport http notesmcp https://notes.example.com/mcp --header "Authorization: Bearer nmcp_<prefix>.<secret>"`
+- **Claude Code or claude.ai, without a key:** give it only `https://notes.example.com/mcp`, sign in to
+  NotesMCP in the browser and press Allow (`claude mcp add --transport http notesmcp
+  https://notes.example.com/mcp`, then `/mcp` and Authenticate). It needs `NOTESMCP_PUBLIC_URL` set to
+  the `https` address. claude.ai connects from its own servers, so it cannot reach an address that
+  only your network or tailnet can open; Claude Code on a device inside it can.
 - **Claude Desktop and other clients:** point the remote-server setting at the same URL and send the
   same `Authorization: Bearer ...` header. Clients that only speak stdio can bridge with `mcp-remote`.
 - Check your client's current documentation for the exact command; flags change between releases.

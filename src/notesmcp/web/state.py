@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
     from notesmcp.security.agent_rate_limit import BroadcastLimiter
+    from notesmcp.security.oauth import OAuthAddress
+    from notesmcp.security.oauth_approvals import PendingApprovals
     from notesmcp.security.two_step import PendingSignIns
     from notesmcp.services.agents import SendRefusals
 
@@ -108,6 +110,18 @@ def agent_supervisor(app: Any) -> Supervisor | None:
 def pending_sign_ins(app: Any) -> PendingSignIns:
     """Sign-ins waiting for their two-step code (always set by ``create_app``)."""
     value: PendingSignIns = app.state.pending_sign_ins
+    return value
+
+
+def pending_approvals(app: Any) -> PendingApprovals:
+    """Apps waiting for the owner's Allow (always set by ``create_app``)."""
+    value: PendingApprovals = app.state.oauth_approvals
+    return value
+
+
+def oauth_address(app: Any) -> OAuthAddress | None:
+    """Where apps sign in; None while this server has no public https address."""
+    value: OAuthAddress | None = app.state.oauth_address
     return value
 
 

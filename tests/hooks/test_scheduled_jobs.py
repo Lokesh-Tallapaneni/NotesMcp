@@ -55,6 +55,7 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             prune_automation_runs=_none,
             prune_agent_runs=_none,
             prune_agent_messages=_nothing,
+            purge_oauth=_nothing,
             refresh_planner_stats=_none_now,
         ),
         deliver_webhooks=_nothing,
@@ -82,6 +83,7 @@ def test_the_built_in_maintenance_jobs_are_found() -> None:
         "prune_record_failures",
         "deliver_webhooks",
         "prune_agent_messages",
+        "purge_oauth",
         "refresh_planner_stats",
     }
     assert all(spec.default_enabled for spec in jobs.values())

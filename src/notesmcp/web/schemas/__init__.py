@@ -133,6 +133,13 @@ from notesmcp.web.schemas.common import (
     OkResponse,
     PageFields,
 )
+from notesmcp.web.schemas.connected_apps import (
+    AppAnswerResponse,
+    AppLimitsResponse,
+    AppRequestResponse,
+    ConnectedAppResponse,
+    ConnectedAppsResponse,
+)
 from notesmcp.web.schemas.dates import DateParseResponse
 from notesmcp.web.schemas.graph import (
     GraphNodeResponse,
@@ -391,6 +398,9 @@ __all__ = [
     "AgentsViewResponse",
     "ApiKeyRowResponse",
     "ApiKeysResponse",
+    "AppAnswerResponse",
+    "AppLimitsResponse",
+    "AppRequestResponse",
     "AppearanceResponse",
     "AttachmentResponse",
     "AttachmentsListResponse",
@@ -438,6 +448,8 @@ __all__ = [
     "ConnectClientResponse",
     "ConnectClientsResponse",
     "ConnectPhoneResponse",
+    "ConnectedAppResponse",
+    "ConnectedAppsResponse",
     "ConnectedKeyResponse",
     "ConnectedKeysResponse",
     "CreatedByResponse",

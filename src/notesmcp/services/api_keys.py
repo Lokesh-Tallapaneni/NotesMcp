@@ -195,9 +195,11 @@ async def _replace_key(
 
 
 async def live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
-    """The keys with this label that still work, newest first."""
+    """The keys with this label that still work, newest first; a connected app's is not a tool's."""
     keys = await ak.list_keys(agg.cache)
-    return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
+    found = [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
+    apps = await agg.cache.oauth.list_connection_prefixes() if found else set()
+    return [k for k in found if k.prefix not in apps]
 
 
 async def set_limits(
@@ -346,9 +348,11 @@ class KeysPage:
 async def page_keys(
     agg: AggregatorService, *, include_revoked: bool, limit: int, cursor: str | None
 ) -> KeysPage:
-    """Keys minted on this server a page at a time (see :func:`list_keys`)."""
+    """Keys minted on this server a page at a time (see :func:`list_keys`), without the ones
+    behind connected apps, which have a list of their own."""
     size = clip_limit(limit)
     keys = await list_keys(agg, include_revoked=include_revoked)
+    apps = await agg.cache.oauth.list_connection_prefixes()
     query = query_fingerprint("api_keys", include_revoked)
-    page = paged_window(keys, cursor, size, query)
+    page = paged_window([k for k in keys if k.prefix not in apps], cursor, size, query)
     return KeysPage(page, fence_notice(keys, require_auth=agg.settings.require_auth))

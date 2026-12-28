@@ -16,6 +16,7 @@ from notesmcp.security import api_keys as ak
 from notesmcp.security.actions import all_action_names, expand_groups
 from notesmcp.security.scope import acting_as
 from notesmcp.web.app import create_app
+from tests._sign_in_kinds import KINDS, SignInKind, key_of, sign_in_token
 from tests.mcp_server._helpers import McpToolError, list_tool_names, make_service, mcp_call
 from tests.mcp_server.test_stdio_identity import _initialized
 
@@ -37,8 +38,7 @@ async def _mint(
 
 
 async def _listed(svc: AggregatorService, app: Veloce, token: str) -> set[str]:
-    key = await ak.verify(svc.cache, token=token)
-    assert key is not None
+    key = await key_of(svc.cache, token)
     server = MCPServer(app, tool_filter=mcp_mount_options(Settings())["tool_filter"])
     with acting_as(await ak.key_actor(svc.cache, key)):
         return await list_tool_names(await _initialized(server))
@@ -51,20 +51,21 @@ def _client(app: Veloce, token: str) -> TestClient:
     return client
 
 
-async def test_hidden_tool_absent_from_list() -> None:
+@pytest.mark.parametrize("kind", KINDS)
+async def test_hidden_tool_absent_from_list(kind: SignInKind) -> None:
     svc = await make_service()
-    app, token = await _mint(svc, groups=[])
-    names = await _listed(svc, app, token)
+    token = await sign_in_token(svc.cache, kind, actions=expand_groups([]))
+    names = await _listed(svc, create_app(service=svc), token)
     assert "find_items" in names
     assert "create_item" not in names
     assert "send_message" not in names
 
 
-async def test_hidden_tool_refused_on_call() -> None:
+@pytest.mark.parametrize("kind", KINDS)
+async def test_hidden_tool_refused_on_call(kind: SignInKind) -> None:
     svc = await make_service()
-    app, token = await _mint(svc, groups=[])
-    key = await ak.verify(svc.cache, token=token)
-    assert key is not None
+    app = create_app(service=svc)
+    key = await key_of(svc.cache, await sign_in_token(svc.cache, kind, actions=expand_groups([])))
     server = await _initialized(
         MCPServer(app, tool_filter=mcp_mount_options(Settings())["tool_filter"])
     )
@@ -109,10 +110,12 @@ def test_server_wide_route_looks_missing_to_fenced_key() -> None:
     assert (r.status_code, r.json()["code"]) == (404, "not_found")
 
 
-async def test_server_wide_tool_hidden_from_fenced_key() -> None:
+@pytest.mark.parametrize("kind", KINDS)
+async def test_server_wide_tool_hidden_from_fenced_key(kind: SignInKind) -> None:
     svc = await make_service()
     acme = await svc.create_project("Acme")
-    names = await _listed(svc, *await _mint(svc, groups=None, fenced_to=str(acme.id)))
+    token = await sign_in_token(svc.cache, kind, projects=[(str(acme.id), "write")])
+    names = await _listed(svc, create_app(service=svc), token)
     assert "list_sources" not in names
     assert "find_items" in names
 

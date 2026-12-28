@@ -296,6 +296,16 @@ signed-out browser to the sign-in page). An agent key's changes wait for your re
 admin agent key cannot mint a person key, make a phone key, disconnect a source or sign out the
 browsers (`403 person_key_required`); it may mint agent keys.
 
+**Signing in instead of a key (OAuth).** An app that supports OAuth, such as claude.ai or Claude
+Code, needs only the address `https://notes.example.com/mcp`. It opens NotesMCP in your browser, you
+sign in and choose what it may do (read, or read and change; some projects or actions only), and
+press Allow. This is on when the public address (Settings › Network, or `NOTESMCP_PUBLIC_URL`) is
+`https` with no path after it; otherwise nothing about OAuth is offered. The app then acts as an
+agent key with those limits: its changes apply at once and Review lets you keep or revert them (a deleted
+file or record cannot be brought back), it can never be `admin`, and its token works on `/mcp` only. Settings › API keys lists connected apps, where you change their limits or disconnect
+them. Tokens last an hour and renew themselves; an app unused for 90 days has to connect again, and
+so does every app after the public address changes. API keys work as before.
+
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
 Settings, or `kind` in `POST /api/v1/api-keys`; default `agent`):
 

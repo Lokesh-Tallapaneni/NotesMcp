@@ -21,6 +21,7 @@ from veloce import RedirectResponse, Request, Response, WebSocket
 from notesmcp.core.paths import DESKTOP_PREFIX
 from notesmcp.security.api_key_middleware import is_gated_path
 from notesmcp.security.errors import Forbidden, SessionExpired, error_response
+from notesmcp.security.oauth import PUBLIC_PATHS as OAUTH_PUBLIC_PATHS
 from notesmcp.security.request_context import (
     has_valid_session,
     peer_host,
@@ -151,7 +152,7 @@ def _session_check_applies(path: str) -> bool:
     (API, MCP, metrics, the API description) carries its own key auth; IP/origin checks still
     apply to it, but a cookie check would turn every keyed client into a login redirect.
     """
-    return not is_gated_path(path)
+    return not is_gated_path(path) and path not in OAUTH_PUBLIC_PATHS
 
 
 # Pages a remote browser may reach without a session when "anyone on this computer" is set:
