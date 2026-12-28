@@ -111,6 +111,13 @@ class ApiKeysMixin(CacheHost):
             )
         return True
 
+    async def is_api_key_fenced(self, prefix: str) -> bool:
+        """Whether the key is kept to some projects, also when those are all gone."""
+        row = await self._db.fetch_one(
+            "SELECT 1 FROM api_key_limits WHERE key_prefix = ? AND fenced = 1", (prefix,)
+        )
+        return row is not None
+
     async def has_api_key_limits(self, prefix: str) -> bool:
         """Whether the key is limited to some projects or actions."""
         row = await self._db.fetch_one(

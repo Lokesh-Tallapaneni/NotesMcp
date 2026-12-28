@@ -161,3 +161,50 @@ def test_a_limited_key_is_not_replaced_by_one_that_acts_as_the_person(
     answer = _replace(authed_client, old, kind="person")
     assert answer.status_code == 422
     assert _live(authed_client, "Claude Code") == [old]
+
+
+@pytest.mark.parametrize("existing", ["keep", "another"])
+def test_pressing_again_keeps_the_limits_of_a_key_that_was_never_used(
+    authed_client: TestClient, existing: str
+) -> None:
+    authed_client.post(AI, json={"client": "cursor", "action_groups": ["read"]})
+    again = authed_client.post(AI, json={"client": "cursor", "existing": existing}).json()
+    assert _limits(authed_client, again["key_prefix"]) == ([], ["read"])
+    assert "keeps the old key's limits" in again["note"]
+
+
+def test_limiting_a_key_also_limits_its_waiting_replacement(authed_client: TestClient) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    waiting = _replace(authed_client, first["key_prefix"]).json()
+    changed = authed_client.patch(
+        f"/api/v1/api-keys/{first['key_prefix']}/fence",
+        json={"projects": [], "action_groups": ["read"]},
+    )
+    assert changed.status_code == 200
+    assert _limits(authed_client, waiting["key_prefix"]) == ([], ["read"])
+
+
+def test_limiting_a_key_ends_a_waiting_replacement_that_cannot_be_limited(
+    authed_client: TestClient,
+) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    waiting = _replace(authed_client, first["key_prefix"], kind="person").json()
+    authed_client.patch(
+        f"/api/v1/api-keys/{first['key_prefix']}/fence",
+        json={"projects": [], "action_groups": ["read"]},
+    )
+    assert _live(authed_client, "Claude Code") == [first["key_prefix"]]
+    assert _use(authed_client, _ai_token(waiting)) == 401
+
+
+@pytest.mark.parametrize("made", [{"scope": "read"}, {"scope": "write", "expires_days": 1}])
+def test_a_key_with_less_reach_made_by_hand_is_not_replaced_by_a_wider_one(
+    authed_client: TestClient, made: dict[str, Any]
+) -> None:
+    label = "Claude Code (connected from Settings)"
+    old = authed_client.post("/api/v1/api-keys", json={"label": label, **made}).json()
+    answer = _replace(authed_client, old["prefix"])
+    assert answer.status_code == 409
+    assert _live(authed_client, "Claude Code") == [old["prefix"]]

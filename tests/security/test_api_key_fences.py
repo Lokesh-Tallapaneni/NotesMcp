@@ -143,3 +143,20 @@ async def test_list_keys_carries_fences(cache: UnifiedCache) -> None:
     by_prefix = {k.prefix: k for k in await ak.list_keys(cache)}
     assert by_prefix[fenced.prefix].projects == (("p1", "read"), ("p2", "write"))
     assert sum(1 for k in by_prefix.values() if not k.is_fenced) == 1
+
+
+async def test_a_key_whose_projects_are_gone_has_an_empty_fence_not_none(
+    cache: UnifiedCache,
+) -> None:
+    # None means "reads everything" to what hands an agent its automation runs and mentions.
+    key = await ak.mint(cache, label="bot", projects=[("p1", "read")])
+    async with cache.transaction() as conn:
+        await conn.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (key.prefix,))
+    fence = await ak.key_fence(cache, key.prefix)
+    assert fence is not None
+    assert not fence.can_read("p1") and not fence.can_read("p2")
+
+
+async def test_an_unfenced_key_has_no_fence(cache: UnifiedCache) -> None:
+    key = await ak.mint(cache, label="bot")
+    assert await ak.key_fence(cache, key.prefix) is None
