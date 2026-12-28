@@ -1,5 +1,6 @@
 """Agent messages are pruned on a schedule: old read or declined ones, and old unread ones whose
-recipient can never read them. Sending never prunes."""
+recipient can never read them. The person's own chats are never pruned, and
+sending prunes nothing."""
 
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ async def _last_seen(cache: UnifiedCache, prefix: str, ago: timedelta) -> None:
     )
 
 
-async def _key(cache: UnifiedCache, prefix: str) -> None:
+async def _key(cache: UnifiedCache, prefix: str, kind: str = "agent") -> None:
     await cache.insert_api_key(
         prefix=prefix,
         secret_sha256=prefix.encode().ljust(32, b"x"),
@@ -67,7 +68,7 @@ async def _key(cache: UnifiedCache, prefix: str) -> None:
         created_at="2026-01-01T00:00:00+00:00",
         scope="write",
         expires_at=None,
-        kind="agent",
+        kind=kind,
     )
 
 
@@ -101,11 +102,12 @@ async def test_prune_drops_old_read_messages_and_keeps_recent_and_unread(
 async def test_prune_drops_old_unread_messages_to_a_revoked_or_expired_key(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
+    await register(cache, prefix="a", display_name="A")
     for prefix in ("nmcp_gone", "nmcp_lapsed", "nmcp_live"):
         await _key(cache, prefix)
         await register(cache, prefix=prefix, display_name=prefix)
     sent = {
-        to: await send(cache, wake, from_prefix=LOOPBACK_PREFIX, to_prefix=to, body="hi")
+        to: await send(cache, wake, from_prefix="a", to_prefix=to, body="hi")
         for to in ("nmcp_gone", "nmcp_lapsed", "nmcp_live")
     }
     recent_to_gone = await send(
@@ -125,12 +127,11 @@ async def test_prune_drops_old_unread_messages_to_a_revoked_or_expired_key(
 async def test_prune_drops_old_unread_messages_to_a_keyless_session_gone_quiet(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
+    await register(cache, prefix="a", display_name="A")
     await register(cache, prefix="mcp-quiet", display_name="Quiet")
     await register(cache, prefix="mcp-active", display_name="Active")
-    to_quiet = await send(cache, wake, from_prefix=LOOPBACK_PREFIX, to_prefix="mcp-quiet", body="1")
-    to_active = await send(
-        cache, wake, from_prefix=LOOPBACK_PREFIX, to_prefix="mcp-active", body="2"
-    )
+    to_quiet = await send(cache, wake, from_prefix="a", to_prefix="mcp-quiet", body="1")
+    to_active = await send(cache, wake, from_prefix="a", to_prefix="mcp-active", body="2")
     to_person = await send(
         cache, wake, from_prefix="mcp-quiet", to_prefix=LOOPBACK_PREFIX, body="3"
     )
@@ -140,6 +141,46 @@ async def test_prune_drops_old_unread_messages_to_a_keyless_session_gone_quiet(
 
     assert await messaging.prune_messages(cache, now=NOW) == 1
     assert await _ids(cache) == {to_active.id, to_person.id}
+
+
+@pytest.mark.parametrize("owner", [LOOPBACK_PREFIX, "nmcp_phone"])
+async def test_a_chat_with_an_agent_is_kept_for_good_on_both_sides(
+    cache: UnifiedCache, wake: WakeRegistry, owner: str
+) -> None:
+    await _key(cache, "nmcp_agent")
+    await _key(cache, "nmcp_phone", kind="person")
+    await register(cache, prefix="nmcp_agent", display_name="Agent")
+    asked = await send(cache, wake, from_prefix=owner, to_prefix="nmcp_agent", body="status?")
+    answer = await send(cache, wake, from_prefix="nmcp_agent", to_prefix=owner, body="done")
+    unread = await send(cache, wake, from_prefix=owner, to_prefix="nmcp_agent", body="thanks")
+    await ack(cache, prefix="nmcp_agent", message_id=asked.id)
+    await ack(cache, prefix=owner, message_id=answer.id)
+    for message in (asked, answer, unread):
+        await _age(cache, message.id, OLD_READ)
+    # Neither a removed agent nor a phone that was replaced takes the chat with it.
+    await cache.mark_api_key_revoked("nmcp_agent", NOW.isoformat())
+    await cache.mark_api_key_revoked("nmcp_phone", NOW.isoformat())
+
+    assert await messaging.prune_messages(cache, now=NOW + timedelta(seconds=1)) == 0
+    assert await _ids(cache) == {asked.id, answer.id, unread.id}
+
+
+async def test_agents_answers_to_each_other_in_the_persons_group_are_kept(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    for prefix in ("a", "b"):
+        await register(cache, prefix=prefix, display_name=prefix.upper())
+    group = await cache.agents.create_group_chat(
+        "Team", ["a", "b"], mode="auto", now=NOW.isoformat()
+    )
+    sent = await messaging.send_post(
+        cache, wake, from_prefix="a", to_prefixes=["b"], body="mine is done", chat_id=group.id
+    )
+    kept = sent.messages[0].id
+    await ack(cache, prefix="b", message_id=kept)
+    await _age(cache, kept, OLD_READ)
+    assert await messaging.prune_messages(cache, now=NOW) == 0
+    assert await _ids(cache) == {kept}
 
 
 def test_history_is_kept_long_enough_to_recover_context() -> None:

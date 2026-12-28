@@ -10,7 +10,7 @@ import pytest
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import NotFoundError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services import agent_chat_views, agent_chats
 from tests.aggregators import agg_for
 from tests.databases import make_cache
@@ -124,3 +124,30 @@ async def test_a_read_chat_has_no_unread_answer(cache: UnifiedCache, wake: WakeR
     chat_id = await _ask_and_answer(cache, wake)
     await agent_chats.mark_read(agg_for(cache), chat_id)
     assert (await _planner(cache)).unread_answer is None
+
+
+async def test_messages_the_person_has_read_free_their_place_under_the_pair_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
+    chat_id = await _ask_and_answer(cache, wake)
+    say = {"from_prefix": "plan", "to_prefixes": [LOCAL]}
+    await messaging.send_post(cache, wake, body="more", **say)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await messaging.send_post(cache, wake, body="too many", **say)  # type: ignore[arg-type]
+    await agent_chats.mark_read(agg_for(cache), chat_id)
+    await messaging.send_post(cache, wake, body="after reading", **say)  # type: ignore[arg-type]
+
+
+async def test_the_person_reading_a_pair_chat_does_not_free_the_agents_backlog(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only the agent it was sent to can clear it.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 1)
+    pair = await cache.agents.ensure_pair_chat(
+        "code", "plan", mode="auto", now="2026-12-14T10:00:00+00:00"
+    )
+    await messaging.send_post(cache, wake, from_prefix="code", to_prefixes=["plan"], body="ok?")
+    await agent_chats.mark_read(agg_for(cache), pair.id)
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await messaging.send_post(cache, wake, from_prefix="code", to_prefixes=["plan"], body="?")

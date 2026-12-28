@@ -59,7 +59,8 @@ MAX_WAIT_SECS: Final[int] = 60
 # default — bounds log growth when one consumer is stuck without breaking
 # normal traffic.
 MAX_UNACKED_PER_PAIR: Final[int] = limits.MAX_UNACKED_PER_PAIR
-# Read messages stay this long so an agent can recover context; unread ones are never dropped.
+# Messages between agents stay this long once read, so an agent can recover context; the person's
+# own chats are kept for good.
 ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
 # Unread messages to a recipient that can never read them (key revoked or expired, keyless
 # session gone quiet) are kept this long, so a reconnecting agent still finds recent ones.
@@ -872,7 +873,8 @@ async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
 
 
 async def prune_messages(cache: UnifiedCache, *, now: datetime) -> int:
-    """Drop old read or declined messages and old unread ones nobody can read; how many went."""
+    """Drop agents' old read or declined messages to each other and old unread ones nobody can
+    read; how many went. The person's own chats are kept for good."""
     return await cache.agents.prune_agent_messages(
         now=now.isoformat(),
         read_before=(now - ACKED_MESSAGE_RETENTION).isoformat(),
