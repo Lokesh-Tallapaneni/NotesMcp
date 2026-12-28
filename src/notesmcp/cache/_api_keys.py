@@ -80,6 +80,44 @@ class ApiKeysMixin(CacheHost):
             [(prefix, project_id, access) for project_id, access in projects],
         )
 
+    @writes
+    async def add_missing_api_key_limits(self, prefix: str, of_prefix: str) -> bool:
+        """Give key ``prefix`` each limit of ``of_prefix`` it has none of its own for: the project
+        fence (one whose projects are all gone too, which reaches nothing) and the action list.
+        Returns whether there was any."""
+        db = self._db
+        own = await db.fetch_one(
+            "SELECT actions, fenced FROM api_key_limits WHERE key_prefix = ?", (prefix,)
+        )
+        kept = await db.fetch_one(
+            "SELECT actions, fenced FROM api_key_limits WHERE key_prefix = ?", (of_prefix,)
+        )
+        actions, fenced = (None, 0) if own is None else (own[0], own[1])
+        if kept is None or not (
+            (kept[0] is not None and actions is None) or (kept[1] and not fenced)
+        ):
+            return False
+        await db.execute(
+            "INSERT INTO api_key_limits (key_prefix, actions, fenced) VALUES (?, ?, ?) "
+            "ON CONFLICT (key_prefix) DO UPDATE SET actions = excluded.actions, "
+            "fenced = excluded.fenced",
+            (prefix, kept[0] if actions is None else actions, int(fenced or kept[1])),
+        )
+        if not fenced:
+            await db.execute(
+                "INSERT INTO api_key_projects (key_prefix, project_id, access) "
+                "SELECT ?, project_id, access FROM api_key_projects WHERE key_prefix = ?",
+                (prefix, of_prefix),
+            )
+        return True
+
+    async def has_api_key_limits(self, prefix: str) -> bool:
+        """Whether the key is limited to some projects or actions."""
+        row = await self._db.fetch_one(
+            "SELECT 1 FROM api_key_limits WHERE key_prefix = ?", (prefix,)
+        )
+        return row is not None
+
     async def list_api_key_projects(
         self, prefixes: Sequence[str]
     ) -> dict[str, list[tuple[str, str]]]:

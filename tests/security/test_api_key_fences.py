@@ -109,6 +109,17 @@ async def test_key_whose_fence_rows_are_gone_is_refused(cache: UnifiedCache) -> 
     assert await ak.verify(cache, token=minted.token) is None
 
 
+async def test_a_key_replacing_one_whose_projects_are_gone_reaches_nothing(
+    cache: UnifiedCache,
+) -> None:
+    old = await ak.mint(cache, label="bot", projects=[("p1", "read")])
+    async with cache.transaction() as conn:
+        await conn.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (old.prefix,))
+    new = await ak.mint(cache, label="bot")
+    assert await cache.add_missing_api_key_limits(new.prefix, old.prefix)
+    assert await ak.verify(cache, token=new.token) is None
+
+
 async def test_set_fence_takes_effect_on_next_verify(cache: UnifiedCache) -> None:
     minted = await ak.mint(cache, label="bot", projects=[("p1", "read")])
     assert await ak.verify(cache, token=minted.token) is not None  # now cached
