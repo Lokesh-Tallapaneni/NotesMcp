@@ -359,14 +359,14 @@
       '<div class="panel u-scroll-x"><table class="grid stack-grid key-grid"><thead><tr><th>App</th><th>May do</th><th>Last used</th><th>Connected</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody data-app-rows>' + apps.items.map(function (a) {
         var state = a.works ? "Signs in through " + a.return_to : a.projects_gone ? "Stopped: the projects it was limited to are gone. Edit its limits to let it back in." : "Stopped when the public address changed. Connect it again from the app.";
         return '<tr data-app="' + NM.esc(a.id) + '"><td><b>' + NM.esc(a.name) + '</b><div class="meta">' + NM.esc(state) + "</div>" + '<div class="meta" data-key-reach>' + NM.esc(reachOf(a)) + "</div></td><td>" + NM.esc(SCOPE_WORDS[a.scope] || a.scope) + "</td><td>" + NM.cellLabel("Last used") + (a.last_used_at ? NM.esc(NM.ago(a.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Connected") + NM.esc(NM.ago(a.created_at)) +
-          '</td><td><button type="button" class="btn quiet row-more" data-key-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(a.name) + '">' + NM.MORE_ICON + '</button><span hidden><button type="button" data-edit-limits="' + NM.esc(a.key_prefix) + '"></button><button type="button" data-disconnect="' + NM.esc(a.id) + '" data-label="' + NM.esc(a.name) + '"></button></span></td></tr>';
+          '</td><td><button type="button" class="btn quiet row-more" data-key-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(a.name) + '">' + NM.MORE_ICON + '</button><span hidden><button type="button" data-edit-limits="' + NM.esc(a.key_prefix) + '"></button><button type="button" data-app-disconnect="' + NM.esc(a.id) + '" data-label="' + NM.esc(a.name) + '"></button></span></td></tr>';
       }).join("") + "</tbody></table></div>";
   }
   function confirmDisconnect(name, id) {
     var app = keyData.apps.items.find(function (a) { return a.id === id; });
     var dlg = $("revoke-dialog");
     dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="revoke-dialog-h">Disconnect ' + NM.esc(name) + '?</h2><p>' + NM.esc(appSummary(app)) + '</p><p class="meta u-my-8-12">It loses access at once. To use it again, connect it from the app and allow it here.</p>' +
-      '<div class="dialog-actions"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-disconnect-go="' + NM.esc(id) + '" data-label="' + NM.esc(name) + '">Disconnect</button></div>';
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-app-disconnect-go="' + NM.esc(id) + '" data-label="' + NM.esc(name) + '">Disconnect</button></div>';
     dlg.showModal();
   }
   function paintKeys(d) {
@@ -631,7 +631,7 @@
     if (t) { show(t.getAttribute("data-tab"), !tab); return; }
     if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var more = e.target.closest("[data-key-more]");
-    if (more) { NM.rowMenu(more, "Key actions", (more.nextElementSibling.querySelector("[data-edit-limits]") ? [["edit-limits", "Edit limits"]] : []).concat([more.nextElementSibling.querySelector("[data-disconnect]") ? ["disconnect", "Disconnect…"] : ["revoke", "Revoke…"]])); return; }
+    if (more) { NM.rowMenu(more, "Key actions", (more.nextElementSibling.querySelector("[data-edit-limits]") ? [["edit-limits", "Edit limits"]] : []).concat([more.nextElementSibling.querySelector("[data-app-disconnect]") ? ["app-disconnect", "Disconnect…"] : ["revoke", "Revoke…"]])); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
     if (keyData && NM.keyLimits.click(e, keyData.projects)) return;
@@ -643,8 +643,8 @@
     if (e.target.closest("[data-limits-cancel]") || e.target === ldlg) { ldlg.close(); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }
-    var dis = e.target.closest("[data-disconnect]");
-    if (dis) { confirmDisconnect(dis.getAttribute("data-label"), dis.getAttribute("data-disconnect")); return; }
+    var dis = e.target.closest("[data-app-disconnect]");
+    if (dis) { confirmDisconnect(dis.getAttribute("data-label"), dis.getAttribute("data-app-disconnect")); return; }
     var dlg = $("revoke-dialog");
     if (e.target.closest("[data-revoke-cancel]") || e.target === dlg) { dlg.close(); return; }
     if (e.target.closest("[data-revoke-go]")) {
@@ -653,10 +653,10 @@
       NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Revoked: " + go.getAttribute("data-label")); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
       return;
     }
-    var end = e.target.closest("[data-disconnect-go]");
+    var end = e.target.closest("[data-app-disconnect-go]");
     if (end) {
       end.disabled = true;
-      NM.server.settings.disconnectApp(end.getAttribute("data-disconnect-go")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Disconnected: " + end.getAttribute("data-label")); }).catch(function (err) { end.disabled = false; dlg.close(); fail(err); });
+      NM.server.settings.disconnectApp(end.getAttribute("data-app-disconnect-go")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Disconnected: " + end.getAttribute("data-label")); }).catch(function (err) { end.disabled = false; dlg.close(); fail(err); });
       return;
     }
     if (e.target.closest("[data-sign-out-all]")) { confirmSignOutAll(); return; }
