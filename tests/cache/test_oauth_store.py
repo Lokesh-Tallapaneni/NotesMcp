@@ -71,7 +71,7 @@ async def _connect(
         key_prefix=key.prefix,
         client_id=client_id,
         resource=RESOURCE,
-        at=START.isoformat(),
+        at=START,
     )
     return key.prefix
 

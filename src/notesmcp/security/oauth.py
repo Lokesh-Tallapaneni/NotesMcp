@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,7 @@ from notesmcp.cache.oauth import (
 )
 from notesmcp.security.api_keys import APIKey, load_active
 from notesmcp.security.scope import note_key_checked
+from notesmcp.security.trust import is_loopback_host
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -31,19 +33,21 @@ logger = logging.getLogger(__name__)
 
 SCOPES: Final = ("read", "write")
 AUTHORIZE_PATH: Final = "/authorize"
+REGISTER_PATH: Final = "/register"
 RESOURCE_METADATA_PATH: Final = "/.well-known/oauth-protected-resource"
 # Reached before anyone is signed in: each answers a client or asks for the sign-in itself.
 PUBLIC_PATHS: Final[frozenset[str]] = frozenset(
     {
         AUTHORIZE_PATH,
         "/token",
-        "/register",
+        REGISTER_PATH,
         RESOURCE_METADATA_PATH,
         f"{RESOURCE_METADATA_PATH}/mcp",
         "/.well-known/oauth-authorization-server",
     }
 )
 _STAMP_EVERY: Final = timedelta(minutes=1)
+_NAME_MAX: Final = 80
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +72,21 @@ def oauth_address(public_url: str | None) -> OAuthAddress | None:
         resource=f"{issuer}/mcp",
         metadata_url=f"{issuer}{RESOURCE_METADATA_PATH}/mcp",
     )
+
+
+def return_place(redirect_uri: str) -> str:
+    """Where the browser goes after the answer, in words the owner can check."""
+    parts = urlsplit(redirect_uri)
+    if parts.scheme not in {"http", "https"}:
+        return f"the app that opens {parts.scheme}: links"
+    host = parts.hostname or ""
+    if is_loopback_host(host):
+        return "an app on the computer you are using"
+    try:
+        # Look-alike letters show as their xn-- form.
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host.encode("ascii", "backslashreplace").decode("ascii")
 
 
 async def verify_access_token(
@@ -105,6 +124,12 @@ def _record(token: StoredToken) -> AccessToken:
     )
 
 
+def _shown_name(name: str | None) -> str | None:
+    """A registered name fit to show: one short line, without invisible or direction characters."""
+    kept = "".join(c for c in name or "" if not unicodedata.category(c).startswith("C"))
+    return kept.strip()[:_NAME_MAX] or None
+
+
 def _connection_of(subject: str | None) -> str:
     if subject is None:
         raise ValueError("an OAuth code or token must name its connection")
@@ -125,7 +150,7 @@ class DatabaseAuthorizationStore:
         await self._oauth.add_client(
             StoredClient(
                 client_id=client.client_id,
-                client_name=client.client_name,
+                client_name=_shown_name(client.client_name),
                 redirect_uris=client.redirect_uris,
                 secret_digest=client.client_secret_digest,
                 scopes=tuple(sorted(client.scopes)),
@@ -156,8 +181,8 @@ class DatabaseAuthorizationStore:
                 redirect_uri=code.redirect_uri,
                 code_challenge=code.code_challenge,
                 scopes=tuple(sorted(code.scopes)),
-                # A client may leave ``resource`` out; there is only this one server to mean.
-                resource=code.resource or self._resource,
+                # Another server's ``resource`` was refused before; a missing one means this one.
+                resource=self._resource,
                 expires_at=datetime.fromtimestamp(code.expires_at, UTC),
             ),
         )
@@ -213,10 +238,12 @@ class DatabaseAuthorizationStore:
 __all__ = [
     "AUTHORIZE_PATH",
     "PUBLIC_PATHS",
+    "REGISTER_PATH",
     "RESOURCE_METADATA_PATH",
     "SCOPES",
     "DatabaseAuthorizationStore",
     "OAuthAddress",
     "oauth_address",
+    "return_place",
     "verify_access_token",
 ]

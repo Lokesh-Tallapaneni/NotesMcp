@@ -1,0 +1,16 @@
+{% extends "authbase.html" %}
+{% block title %}Connect an app · NotesMCP{% endblock %}
+{% block card_class %} auth-card-wide{% endblock %}
+{% block content %}
+<h1 class="h2 auth-title">Connect “{{ app_name }}” to NotesMCP?</h1>
+<p class="auth-lede">It will send you back to <b>{{ return_to }}</b>. <span class="meta">The app chose its own name. Only continue if you started this.</span></p>
+<form id="approve-form" class="set-form" data-approval="{{ form_id }}" data-app-name="{{ app_name }}" aria-busy="true">
+  <div data-approve-fields><div class="skeleton s-dc39b8f"></div></div>
+  <p class="due-over auth-error" role="alert" data-form-err></p>
+  <div class="dialog-actions">
+    <button type="button" class="btn quiet" data-approve-cancel>Cancel</button>
+    <button type="submit" class="btn primary" disabled>Allow</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<div class="toast-stack" role="status" aria-live="polite"></div><script src="/static/ds.js?v={{ asset_v }}"></script><script src="/static/api.js?v={{ asset_v }}"></script><script src="/static/keylimits.js?v={{ asset_v }}"></script><script src="/static/approveapp.js?v={{ asset_v }}"></script>{% endblock %}

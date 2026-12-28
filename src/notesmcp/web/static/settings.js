@@ -314,17 +314,19 @@
     ["admin", "Everything", "Also manages keys, sources and settings. It cannot be limited to projects."]
   ];
   function fetchKeys() {
-    return Promise.all([NM.server.settings.apiKeys(), NM.server.projects.all()]).then(function (r) {
-      return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
+    return Promise.all([NM.server.settings.apiKeys(), NM.server.projects.all(), NM.server.settings.connectedApps()]).then(function (r) {
+      return Object.assign({}, r[0], { apps: r[2], projects: r[1].items.filter(function (p) { return !p.archived; }) });
     });
   }
   var keyData = null, showDead = false;
   function editLimits(prefix) {
     var key = keyData.items.filter(function (k) { return k.prefix === prefix; })[0];
+    var app = keyData.apps.items.filter(function (a) { return a.key_prefix === prefix; })[0];
+    if (app) key = Object.assign({ label: app.name }, app);
     if (!key) return;
     var dlg = $("limits-dialog");
     dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-dialog-title" id="limits-dialog-h">What ' + NM.esc(key.label) + " can reach</h2>" + NM.keyLimits.fields(keyData, key, false) +
-      '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="dialog-actions"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
+      '<p class="meta">' + (app ? "Its next call uses these limits." : "The key keeps its token; its next call uses these limits.") + '</p><div class="dialog-actions"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
   var SCOPE_WORDS = SCOPE_CHOICES.reduce(function (m, c) { m[c[0]] = c[1]; return m; }, {});
@@ -341,11 +343,32 @@
     dlg.showModal();
     dlg.querySelector("input[name=label]").focus();
   }
+  /* How an app that signs in by itself connects: the address to give it, or why there is none yet. */
+  function appsLead(apps) {
+    return apps.address ? ' An app that can sign in by itself needs only this address: <span class="mono" data-app-address>' + NM.esc(apps.address) + "</span>"
+      : " " + NM.esc(apps.off_reason) + ' <a class="link" href="/settings?tab=network">Network</a>';
+  }
+  function appsTable(apps) {
+    if (!apps.items.length) return "";
+    return '<div class="set-top connected-apps"><div><h2 class="h2 set-title">Connected apps</h2><p class="meta">Apps you allowed to sign in. Their changes wait in Review.</p></div></div>' +
+      '<div class="panel u-scroll-x"><table class="grid stack-grid key-grid"><thead><tr><th>App</th><th>May do</th><th>Last used</th><th>Connected</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody data-app-rows>' + apps.items.map(function (a) {
+        var state = a.works ? "Signs in through " + a.return_to : "Stopped when the public address changed. Connect it again from the app.";
+        return '<tr data-app="' + NM.esc(a.id) + '"><td><b>' + NM.esc(a.name) + '</b><div class="meta">' + NM.esc(state) + "</div>" + (a.reach ? '<div class="meta" data-key-reach>' + NM.esc(a.reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[a.scope] || a.scope) + "</td><td>" + NM.cellLabel("Last used") + (a.last_used_at ? NM.esc(NM.ago(a.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Connected") + NM.esc(NM.ago(a.created_at)) +
+          '</td><td><button type="button" class="btn quiet row-more" data-key-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(a.name) + '">' + NM.MORE_ICON + '</button><span hidden><button type="button" data-edit-limits="' + NM.esc(a.key_prefix) + '"></button><button type="button" data-disconnect="' + NM.esc(a.id) + '" data-label="' + NM.esc(a.name) + '"></button></span></td></tr>';
+      }).join("") + "</tbody></table></div>";
+  }
+  function confirmDisconnect(name, id) {
+    var dlg = $("revoke-dialog");
+    dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="revoke-dialog-h">Disconnect ' + NM.esc(name) + '?</h2><p class="meta u-my-8-12">Its next call fails straight away. To use it again, connect it from the app and allow it here.</p>' +
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-disconnect-go="' + NM.esc(id) + '" data-label="' + NM.esc(name) + '">Disconnect</button></div>';
+    dlg.showModal();
+  }
   function paintKeys(d) {
     keyData = d;
     // A phone in use is listed under Phone; a revoked one stays with the other revoked keys.
     var items = d.items.filter(function (k) { return !k.phone || k.revoked_at || k.expired; });
-    var html = head("API keys", 'One for each AI tool or app that connects from another computer. Your phones are under <a class="link" href="/settings?tab=phone">Phone</a>.', '<button type="button" class="btn primary" data-mint-open>New key</button>');
+    var html = head("API keys", 'One for each AI tool or app that connects from another computer. Your phones are under <a class="link" href="/settings?tab=phone">Phone</a>.' + appsLead(d.apps), '<button type="button" class="btn primary" data-mint-open>New key</button>');
+    if (d.apps.allowlist_note) html += '<p class="meta">' + NM.esc(d.apps.allowlist_note) + "</p>";
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
     // Revoked and expired keys wait behind one button, so the keys that work are what the table shows.
@@ -364,9 +387,10 @@
     var rest = shown.length ? "" : dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>';
     // A refresh keeps the rows that did not change: the pane is matched with the old rows in place, then the rows are.
     var old = pane.querySelector("tbody[data-key-rows]");
-    if (!old || !shown.length) { pane.innerHTML = html + (shown.length ? table(rows) : rest); return; }
+    var apps = appsTable(d.apps);
+    if (!old || !shown.length) { pane.innerHTML = html + (shown.length ? table(rows) : rest) + apps; return; }
     var kept = Array.prototype.filter.call(old.children, function (r) { return !r.classList.contains("row-out"); }).map(function (r) { return r.outerHTML; }).join("");
-    NM.reconcile(pane, html + table(kept));
+    NM.reconcile(pane, html + table(kept) + apps);
     NM.reconcile(pane.querySelector("tbody[data-key-rows]"), rows);
   }
 
@@ -600,7 +624,7 @@
     if (t) { show(t.getAttribute("data-tab"), !tab); return; }
     if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var more = e.target.closest("[data-key-more]");
-    if (more) { NM.rowMenu(more, "Key actions", (more.nextElementSibling.querySelector("[data-edit-limits]") ? [["edit-limits", "Edit limits"]] : []).concat([["revoke", "Revoke…"]])); return; }
+    if (more) { NM.rowMenu(more, "Key actions", (more.nextElementSibling.querySelector("[data-edit-limits]") ? [["edit-limits", "Edit limits"]] : []).concat([more.nextElementSibling.querySelector("[data-disconnect]") ? ["disconnect", "Disconnect…"] : ["revoke", "Revoke…"]])); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
     if (keyData && NM.keyLimits.click(e, keyData.projects)) return;
@@ -611,12 +635,20 @@
     if (e.target.closest("[data-limits-cancel]") || e.target === ldlg) { ldlg.close(); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }
+    var dis = e.target.closest("[data-disconnect]");
+    if (dis) { confirmDisconnect(dis.getAttribute("data-label"), dis.getAttribute("data-disconnect")); return; }
     var dlg = $("revoke-dialog");
     if (e.target.closest("[data-revoke-cancel]") || e.target === dlg) { dlg.close(); return; }
     if (e.target.closest("[data-revoke-go]")) {
       var go = e.target.closest("[data-revoke-go]");
       go.disabled = true;
       NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Revoked: " + go.getAttribute("data-label")); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
+      return;
+    }
+    var end = e.target.closest("[data-disconnect-go]");
+    if (end) {
+      end.disabled = true;
+      NM.server.settings.disconnectApp(end.getAttribute("data-disconnect-go")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Disconnected: " + end.getAttribute("data-label")); }).catch(function (err) { end.disabled = false; dlg.close(); fail(err); });
       return;
     }
     if (e.target.closest("[data-sign-out-all]")) { confirmSignOutAll(); return; }

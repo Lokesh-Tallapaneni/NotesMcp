@@ -88,7 +88,7 @@
     // In the first-run steps Continue saves, so the form has no Save button of its own.
     return "<form data-reach-form" + (first ? "" : " data-save") + '><div class="' + (first ? "" : "set-pad") + '"><fieldset class="set-fieldset"><legend class="sr-only">Where can NotesMCP be reached from?</legend><div class="choices">' +
       MODES.map(function (m) { return card("mode", m[0], m[1], m[2], d.mode === m[0]); }).join("") +
-      internetBlock(d) + "</div></fieldset></div>" + (first ? "" : NM.saveFoot) + "</form>";
+      internetBlock(d) + "</div></fieldset></div>" + (first ? "" : '<p class="set-pad" role="status" data-apps-note hidden></p>' + NM.saveFoot) + "</form>";
   }
 
   function aiBlock(clients, first) {
@@ -208,6 +208,7 @@
         (first ? '<div data-setup-step="2">' + reach + signIn + '<div class="setup-step-actions"><button type="button" class="btn primary" data-reach-next>Continue</button></div></div>' +
           '<div data-setup-step="3" hidden>' + aiBlock(clients, true) + '<div class="setup-step-actions"><button type="button" class="btn quiet" data-reach-back>Back</button><button type="button" class="btn primary" data-reach-done>Finish</button></div></div>' : reach + signIn);
       if (first) { wireAiLimits(el, groups); show(step, false); }
+      else if (!d.locked_by) NM.server.settings.connectedApps().then(function (r) { apps = r; warnApps(); }).catch(function (err) { NM.toast(err.message); });
       el.dispatchEvent(new CustomEvent("nm:painted", { bubbles: true }));
     }
 
@@ -223,6 +224,17 @@
       });
       if (focus) el.querySelector('[data-setup-step="' + n + '"] .h2').focus();
     }
+
+    // Connected apps hold tokens for one address, so another one signs them all out.
+    var apps = null;
+    function warnApps() {
+      var form = el.querySelector("[data-reach-form]"), note = form && form.querySelector("[data-apps-note]");
+      if (!note) return;
+      var n = apps ? apps.items.filter(function (a) { return a.works; }).length : 0, to = unsaved(form) ? chosen(form) : null;
+      note.hidden = !n || !to || (to.public_url || "").replace(/\/+$/, "") + "/mcp" === apps.address;
+      if (!note.hidden) note.textContent = "Saving this disconnects " + n + " connected app" + (n === 1 ? "" : "s") + ". Each has to connect again.";
+    }
+    el.addEventListener("input", warnApps);
 
     function load() {
       return Promise.all([NM.server.settings.reach(), first ? NM.server.settings.connectAiClients() : null]).then(function (r) {

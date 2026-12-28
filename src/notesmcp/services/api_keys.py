@@ -301,9 +301,11 @@ class KeysPage:
 async def page_keys(
     agg: AggregatorService, *, include_revoked: bool, limit: int, cursor: str | None
 ) -> KeysPage:
-    """Keys minted on this server a page at a time (see :func:`list_keys`)."""
+    """Keys minted on this server a page at a time (see :func:`list_keys`), without the ones
+    behind connected apps, which have a list of their own."""
     size = clip_limit(limit)
     keys = await list_keys(agg, include_revoked=include_revoked)
+    apps = await agg.cache.oauth.list_connection_prefixes()
     query = query_fingerprint("api_keys", include_revoked)
-    page = paged_window(keys, cursor, size, query)
+    page = paged_window([k for k in keys if k.prefix not in apps], cursor, size, query)
     return KeysPage(page, fence_notice(keys, require_auth=agg.settings.require_auth))

@@ -17,6 +17,11 @@ from notesmcp.cache._protocols import writes
 # Anyone may register a client, so the ones no owner approved are bounded and short-lived.
 UNUSED_CLIENTS_MAX: Final[int] = 200
 UNUSED_CONNECTION_KEPT: Final = timedelta(days=90)
+_UNUSED_CLIENT_KEPT: Final = timedelta(hours=24)
+# An approved app collects its tokens within seconds; one that has none by now never will.
+_UNFINISHED_KEPT: Final = timedelta(minutes=10)
+# Settings lists a revoked key this long and needs to know until then that it was an app's.
+_ENDED_KEPT: Final = timedelta(days=30)
 
 _LIVE = (
     "JOIN oauth_connections c ON c.id = t.connection_id "
@@ -136,12 +141,12 @@ class OAuthStore(CacheRepository):
 
     @writes
     async def add_connection(
-        self, *, id: str, key_prefix: str, client_id: str, resource: str, at: str
+        self, *, id: str, key_prefix: str, client_id: str, resource: str, at: datetime
     ) -> None:
         await self._db.execute(
             "INSERT INTO oauth_connections (id, key_prefix, client_id, resource, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (id, key_prefix, client_id, resource, at),
+            (id, key_prefix, client_id, resource, _iso(at)),
         )
 
     async def get_connection(self, connection_id: str) -> StoredConnection | None:
@@ -289,6 +294,42 @@ class OAuthStore(CacheRepository):
     @writes
     async def delete_family(self, family_id: str) -> int:
         return await self._db.execute("DELETE FROM oauth_tokens WHERE family_id = ?", (family_id,))
+
+    # --- clean-up ---
+
+    @writes
+    async def purge(self, now: datetime) -> list[str]:
+        """Drop what can no longer be used; the prefixes of keys whose connection ended with it."""
+        await self._db.execute("DELETE FROM oauth_codes WHERE expires_at <= ?", (_iso(now),))
+        await self._db.execute(
+            "DELETE FROM oauth_tokens WHERE expires_at <= ? OR connection_id IN "
+            "(SELECT c.id FROM oauth_connections c JOIN api_keys k ON k.prefix = c.key_prefix "
+            "WHERE k.revoked_at IS NOT NULL)",
+            (_iso(now),),
+        )
+        ended = await self._db.fetch_all(
+            "SELECT c.key_prefix FROM oauth_connections c "
+            "JOIN api_keys k ON k.prefix = c.key_prefix AND k.revoked_at IS NULL "
+            "WHERE c.created_at <= ? "
+            "AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.connection_id = c.id)",
+            (_iso(now - _UNFINISHED_KEPT),),
+        )
+        prefixes = [str(r["key_prefix"]) for r in ended]
+        for prefix in prefixes:
+            await self._db.execute(
+                "UPDATE api_keys SET revoked_at = ? WHERE prefix = ?", (now.isoformat(), prefix)
+            )
+        await self._db.execute(
+            "DELETE FROM oauth_connections WHERE key_prefix IN "
+            "(SELECT prefix FROM api_keys WHERE revoked_at IS NOT NULL AND revoked_at <= ?)",
+            ((now - _ENDED_KEPT).astimezone(UTC).isoformat(),),
+        )
+        await self._db.execute(
+            "DELETE FROM oauth_clients WHERE created_at <= ? AND NOT EXISTS "
+            "(SELECT 1 FROM oauth_connections c WHERE c.client_id = oauth_clients.client_id)",
+            (_iso(now - _UNUSED_CLIENT_KEPT),),
+        )
+        return prefixes
 
 
 __all__ = [

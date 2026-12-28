@@ -42,7 +42,7 @@ async def connect_app(
         key_prefix=key.prefix,
         client_id=client_id,
         resource=resource,
-        at=now.isoformat(),
+        at=now,
     )
     await store.save_token(
         hashlib.sha256(token.encode()).hexdigest(),

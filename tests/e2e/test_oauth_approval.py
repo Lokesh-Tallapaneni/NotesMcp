@@ -1,0 +1,91 @@
+"""The approval page in a browser: the owner sets limits, presses Allow, and is back in the app."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+from veloce import LiveServer, Veloce  # noqa: E402
+
+from notesmcp.config import Settings  # noqa: E402
+from notesmcp.security import api_keys as ak  # noqa: E402
+from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e.test_connect_wizard import PASSPHRASE  # noqa: E402
+from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
+from tests.oauth_helpers import PUBLIC_URL  # noqa: E402
+from tests.web.conftest import _build_aggregator  # noqa: E402
+from tests.web.test_oauth_flow import _ask  # noqa: E402
+
+pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture
+async def oauth_server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[LiveServer]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", PASSPHRASE)
+    svc = await _build_aggregator()
+    await svc.create_project("Acme")
+    async with LiveServer(create_app(service=svc, settings=Settings(public_url=PUBLIC_URL))) as s:
+        yield s
+
+
+@pytest.fixture
+async def callback() -> AsyncIterator[str]:
+    """The app's own site, on another origin."""
+    app = Veloce()
+
+    @app.get("/cb")
+    async def back() -> dict[str, bool]:
+        return {"ok": True}
+
+    async with LiveServer(app) as site:
+        yield f"http://{site.authority}/cb"
+
+
+def _flow(base: str, asked: str, callback: str) -> dict[str, object]:
+    problems: list[str] = []
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        page.goto(base + asked)
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Allow").wait_for()
+        page.get_by_label("Name in NotesMCP").fill("Claude on my phone")
+        page.locator("input[name=scope][value=read]").check()
+        page.get_by_text("Limit to some projects or actions").click()
+        page.get_by_role("button", name="Add a project").click()
+        page.locator("[data-limit-project]").select_option(label="Acme")
+        wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+        page.get_by_role("button", name="Allow").click()
+        try:
+            page.wait_for_url(lambda url: url.startswith(callback), timeout=5000)
+        except sync_api.TimeoutError as err:
+            shown = page.locator("[data-form-err]").all_inner_texts()
+            raise AssertionError((page.url, shown, problems)) from err
+        where = page.url
+        browser.close()
+    return {"where": where, "problems": problems, "wide": wide}
+
+
+async def test_allow_reaches_the_other_site(oauth_server: LiveServer, callback: str) -> None:
+    base = f"http://{oauth_server.authority}"
+    async with httpx.AsyncClient() as http:
+        made = await http.post(
+            f"{base}/register", json={"redirect_uris": [callback], "client_name": "Claude"}
+        )
+    asked = _ask(made.json()["client_id"], redirect_uri=callback)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(base, asked, callback))
+    assert parse_qs(urlsplit(str(out["where"])).query)["code"]
+    assert [p for p in out["problems"] if "favicon" not in p] == []
+    assert out["wide"] == 0
+    (key,) = await ak.list_keys(oauth_server.app.state.service.cache)
+    assert (key.label, key.scope) == ("Claude on my phone", "read")
+    assert [access for _, access in key.projects] == ["read"]
