@@ -40,6 +40,7 @@ def _flow(base: str) -> dict[str, object]:
         dialog.get_by_role("button", name="Add a project").click()
         dialog.get_by_role("button", name="Save limits").click()
         page.locator(".toast", has_text="Limits saved: Claude").wait_for()
+        row.locator("[data-key-reach]", has_text="Acme").wait_for()
         out["reach"] = row.locator("[data-key-reach]").inner_text()
         page.goto(f"{base}/settings?tab=network")
         note = page.locator("[data-apps-note]")
