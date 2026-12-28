@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Literal, NoReturn, NotRequired, TypedDict
+from typing import Any, Literal, NoReturn, NotRequired, Protocol, TypedDict
 
 from pydantic import BaseModel
 
@@ -474,24 +474,30 @@ async def edit_type(
             reviewed_removal=reviewed_removal,
             expected_version=expected_version,
         )
-        logged, erases = None, False
+        events = history = None
+        erases = False
         if renames or removed_values == "delete":
             # An edit in between changes the stamp too, so the definition read here is the plan's.
             row = await _require_row(agg, type_id)
             old = _renamed(RecordTypeDef.from_json(row["schema"]), renames or {})
             # The choice alone erases nothing: an edit that removes no field leaves what waits.
             erases = removed_values == "delete" and _removes_a_field(old.fields, type_def.fields)
-            logged = _LoggedValues(agg, type_id, old, type_def, renames or {}, delete=erases)
-            await logged.read()
+            store, args = agg.cache.records, (type_id, old, type_def, renames or {})
+            events = _LoggedValues(store.list_event_values_of_type, *args, delete=erases)
+            history = _LoggedValues(store.list_history_values_of_type, *args, delete=erases)
+            await events.read()
+            await history.read()
         async with agg.cache.transaction():
             if await agg.cache.records.get_type_edit_stamp(type_id) != plan.stamp:
                 continue
             # The stamp covers this type's records only; a target may have been deleted since.
             await _refuse_lost_references(agg, plan.project_id, plan.returned)
             updated = await _apply_edit(agg, type_id, type_def, plan, author)
-            if logged is not None:
-                await logged.read()  # what was logged since
-                await agg.cache.records.update_event_values(logged.changed)
+            if events is not None and history is not None:
+                await events.read()  # what was logged since
+                await history.read()
+                await agg.cache.records.update_event_values(events.changed)
+                await agg.cache.records.update_history_values(history.changed)
             if erases:
                 await agg.cache.records.erase_type_deliveries(type_id)
         agg.announce_record_change(plan.project_id)
@@ -512,10 +518,17 @@ def _removes_a_field(old: tuple[FieldDef, ...], new: tuple[FieldDef, ...]) -> bo
     )
 
 
+class _ReadLog(Protocol):
+    async def __call__(
+        self, type_id: str, *, after_id: int, limit: int
+    ) -> list[dict[str, Any]]: ...
+
+
 class _LoggedValues:
-    """The same edit made to the values in the record event log, which an automation or a webhook
-    may still have to read: they move to their field's new name, so that deleting the field later
-    finds them, and with ``delete`` those of the removed fields go. ``old`` is under the new names.
+    """The same edit made to the values in a log ``read_page`` reads: the records' History, or the
+    event log an automation or a webhook may still have to read. They move to their field's new
+    name, so that deleting the field later finds them, and with ``delete`` those of the removed
+    fields go. ``old`` is under the new names.
 
     ``read`` works out the rows added since the last call. The log can be long, so the first call
     is made before the write block, which then has only the newest rows left to read. A value an
@@ -525,7 +538,7 @@ class _LoggedValues:
 
     def __init__(
         self,
-        agg: AggregatorService,
+        read_page: _ReadLog,
         type_id: str,
         old: RecordTypeDef,
         type_def: RecordTypeDef,
@@ -533,17 +546,14 @@ class _LoggedValues:
         *,
         delete: bool,
     ) -> None:
-        self._agg, self._type_id = agg, type_id
+        self._read_page, self._type_id = read_page, type_id
         self._old, self._new = old, type_def
         self._renames, self._delete = renames, delete
         self._after = 0
         self.changed: list[dict[str, Any]] = []
 
     async def read(self) -> None:
-        store = self._agg.cache.records
-        while page := await store.list_event_values_of_type(
-            self._type_id, after_id=self._after, limit=_PAGE
-        ):
+        while page := await self._read_page(self._type_id, after_id=self._after, limit=_PAGE):
             self._after = int(page[-1]["id"])
             for row in page:
                 diff = row["diff"]
