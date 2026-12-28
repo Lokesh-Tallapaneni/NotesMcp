@@ -183,6 +183,24 @@ async def test_agents_answers_to_each_other_in_the_persons_group_are_kept(
     assert await _ids(cache) == {kept}
 
 
+async def test_a_notice_between_agents_goes_with_their_messages(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    for prefix in ("a", "b"):
+        await register(cache, prefix=prefix, display_name=prefix.upper())
+    pair = await cache.agents.ensure_pair_chat("a", "b", mode="auto", now=NOW.isoformat())
+    said = await send(cache, wake, from_prefix="a", to_prefix="b", body="ok?")
+    notice = await messaging.post_notice(
+        cache, None, chat_id=pair.id, to_prefix="a", body="declined", reply_to=said.id
+    )
+    await ack(cache, prefix="b", message_id=said.id)
+    await ack(cache, prefix="a", message_id=notice)
+    for message_id in (said.id, notice):
+        await _age(cache, message_id, OLD_READ)
+    assert await messaging.prune_messages(cache, now=NOW) == 2
+    assert await _ids(cache) == set()
+
+
 def test_history_is_kept_long_enough_to_recover_context() -> None:
     assert timedelta(days=30) <= ACKED_MESSAGE_RETENTION
     assert timedelta(days=7) <= UNREAD_TO_GONE_RETENTION <= ACKED_MESSAGE_RETENTION

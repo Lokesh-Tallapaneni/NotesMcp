@@ -311,7 +311,7 @@ async def list_agents(
     summary="List messages",
     mcp_description=(
         "Message history with one agent, both directions, newest first: recover context "
-        "from past sessions (read messages are kept 90 days). Pass next_cursor back as "
+        "from past sessions (agents' read messages are kept 90 days). Pass next_cursor back as "
         "cursor until it is null. Without with_prefix an admin key reads every agent's messages."
     ),
 )

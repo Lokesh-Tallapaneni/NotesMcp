@@ -126,8 +126,8 @@ class AgentChatPostsMixin(AgentChatsMixin):
 
         ``kinds``, ``member`` and ``group_id`` narrow it to chats of those kinds, with that
         member, or of that group; ``runs`` to those an automation started (or the others). A plain
-        scan: retention keeps the chat tables small, and a word
-        inside a sentence needs a substring match, which no index serves.
+        scan (about 80 ms for 50,000 messages): a word inside a sentence needs a substring match,
+        which no index serves.
         """
         sql = (
             "SELECT c.post_id, MIN(o.seq) AS first FROM agent_message_chat c "

@@ -50,11 +50,15 @@ _SEEN_BY_PERSON = (
     "JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
     "WHERE c.message_id = agent_messages.id AND o.seq <= s.seen_seq)"
 )
-# The person's own chats (theirs with an agent, and their groups), kept for good.
+_CHAT_ROWS = (
+    "SELECT c.message_id FROM agent_message_chat c JOIN agent_chats a ON a.id = c.chat_id WHERE "
+)
+# The person's own chats (theirs with an agent, and their groups), kept for good. A line this
+# server wrote between two agents carries the person's prefix but goes with their messages.
 _KEPT_CHAT = (
-    f"from_prefix IN ({_PERSON}) OR to_prefix IN ({_PERSON}) OR id IN ("
-    "SELECT c.message_id FROM agent_message_chat c JOIN agent_chats a ON a.id = c.chat_id "
-    "WHERE a.kind <> 'pair')"
+    f"(from_prefix IN ({_PERSON}) OR to_prefix IN ({_PERSON}) "
+    f"OR id IN ({_CHAT_ROWS} a.kind <> 'pair')) "
+    f"AND id NOT IN ({_CHAT_ROWS} a.kind = 'pair' AND c.notice = 1)"
 )
 # Unread rows of one pair that still count against its cap (waiting for approval counts).
 _PAIR_PENDING = (
