@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.services import tasks as tasks_service
+from tests.aggregators import agg_for
 from tests.databases import SQLITE_QUERY_PLAN, make_cache
 
 pytestmark = SQLITE_QUERY_PLAN
@@ -191,3 +193,10 @@ async def test_each_actors_latest_change_reads_an_index(cache: UnifiedCache) -> 
 async def test_one_tags_count_searches_the_tag_index(cache: UnifiedCache) -> None:
     plans = await _plans_of(cache, lambda: cache.count_items_per_tag(tag_ids=["t1"]))
     assert "SEARCH it USING COVERING INDEX idx_item_tags_tag" in plans[0], plans
+
+
+async def test_the_tab_counts_read_synced_assignees_once(cache: UnifiedCache) -> None:
+    agg = agg_for(cache)
+    plans = await _plans_of(cache, lambda: tasks_service.tasks_view(agg, q="ada"))
+    reads = [plan.split(" | ").count("SCAN s") for plan in plans]
+    assert sorted(set(reads)) == [0, 1], plans

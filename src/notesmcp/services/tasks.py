@@ -264,6 +264,8 @@ async def _counts(
     groups[_TOTAL] = filters
     # What "Show done" adds: the list's own filters (search, assignee, source), done only.
     groups[_DONE_TOTAL] = {**within, "done": True}
+    # ``within`` already applies the text to every group, and matching it reads whole tables.
+    groups = {name: {**group, "text_match": None} for name, group in groups.items()}
     return await agg.cache.count_item_rows_each(groups, within=within)
 
 
