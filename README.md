@@ -301,8 +301,8 @@ Code, needs only the address `https://notes.example.com/mcp`. It opens NotesMCP 
 sign in and choose what it may do (read, or read and change; some projects or actions only), and
 press Allow. This is on when the public address (Settings › Network, or `NOTESMCP_PUBLIC_URL`) is
 `https` with no path after it; otherwise nothing about OAuth is offered. The app then acts as an
-agent key with those limits: its changes wait in Review, it can never be `admin`, and its token works
-on `/mcp` only. Settings › API keys lists connected apps, where you change their limits or disconnect
+agent key with those limits: its changes apply at once and Review lets you keep or revert them (a deleted
+file or record cannot be brought back), it can never be `admin`, and its token works on `/mcp` only. Settings › API keys lists connected apps, where you change their limits or disconnect
 them. Tokens last an hour and renew themselves; an app unused for 90 days has to connect again, and
 so does every app after the public address changes. API keys work as before.
 

@@ -372,7 +372,7 @@ def test_approving_needs_the_owners_browser(owner: Site) -> None:
         (CALLBACK, "claude.ai"),
         ("http://127.0.0.1:5555/cb", "an app on the computer you are using"),
         ("http://localhost:5555/cb", "an app on the computer you are using"),
-        ("cursor://anysphere/cb", "the app that opens cursor: links"),
+        ("cursor://anysphere/cb", "an app on this device (cursor:)"),
     ],
 )
 def test_the_page_says_where_it_sends_you(owner: Site, callback: str, shown: str) -> None:

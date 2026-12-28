@@ -5659,6 +5659,13 @@ form[data-save][data-reach-form] .choices {
 .connected-apps {
   margin-top: 32px;
 }
+.app-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 16px;
+}
 table.key-grid td {
   padding-block: 12px;
 }
@@ -8463,8 +8470,22 @@ body[data-page="notes"] .note-tools {
 #approve-form[data-read-only] [data-limit-row] .seg {
   display: none;
 }
+[data-approve-fields] {
+  display: grid;
+  gap: 16px;
+}
+[data-approve-fields] > * {
+  min-width: 0;
+  margin: 0;
+}
+.approve-reach {
+  margin: 8px 0 0;
+}
 .auth-lede {
   margin: 0 0 16px;
+}
+.auth-lede + .auth-lede {
+  margin-top: -8px;
 }
 .auth-note {
   margin: 0 0 12px;

@@ -12,7 +12,7 @@
   function fields(d, key, legend) {
     var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
     return '<fieldset class="key-limits" data-limits><legend class="' + (legend ? "s-22f4c29" : "sr-only") + '">Limit what it reaches (optional)</legend>' +
-      '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
+      '<p class="meta">With no projects listed, it reaches every project. Anything outside the projects you list looks missing to it.</p>' +
       '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return row(d.projects, p); }).join("") : "") + "</div>" +
       (d.projects.length ? '<button type="button" class="btn" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
       '<label class="hstack"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +

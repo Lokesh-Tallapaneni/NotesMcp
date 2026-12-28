@@ -89,3 +89,52 @@ async def test_allow_reaches_the_other_site(oauth_server: LiveServer, callback: 
     (key,) = await ak.list_keys(oauth_server.app.state.service.cache)
     assert (key.label, key.scope) == ("Claude on my phone", "read")
     assert [access for _, access in key.projects] == ["read"]
+
+
+def _app_that_opens_itself(base: str, asked: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.set_default_timeout(8000)
+        page.goto(base + asked)
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        allow = page.get_by_role("button", name="Allow")
+        page.get_by_label("Name in NotesMCP").wait_for()
+        out["said"] = page.locator("main, body").first.inner_text()
+        above = page.locator(".choices").bounding_box()
+        below = page.locator(".mint-limits").bounding_box()
+        assert above and below
+        out["gap"] = below["y"] - above["y"] - above["height"]
+        page.get_by_text("Limit to some projects or actions").click()
+        page.get_by_label("Only some actions").check()
+        allow.click()
+        out["refused"] = page.locator("[data-form-err]").inner_text()
+        page.get_by_label("Comments").check()
+        allow.click()
+        page.locator("[data-approve-done]").wait_for()
+        out["done"] = page.locator("[data-approve-done]").inner_text()
+        out["buttons"] = page.get_by_role("button").count()
+        browser.close()
+    return out
+
+
+async def test_an_app_without_a_page_leaves_an_ending(oauth_server: LiveServer) -> None:
+    base, back = f"http://{oauth_server.authority}", "cursor://anysphere/cb"
+    async with httpx.AsyncClient() as http:
+        made = await http.post(
+            f"{base}/register", json={"redirect_uris": [back], "client_name": "Cursor"}
+        )
+    asked = _ask(made.json()["client_id"], redirect_uri=back)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _app_that_opens_itself(base, asked))
+    said = str(out["said"])
+    assert "Only allow this if you just started it" in said
+    assert "archives and deletes" in said and "apply at once" in said
+    assert "every project" in said
+    assert float(str(out["gap"])) >= 8
+    assert out["refused"] == "Tick at least one more action, or choose Read only."
+    assert "Allowed" in str(out["done"]) and "close this page" in str(out["done"])
+    assert out["buttons"] == 0
+    (key,) = await ak.list_keys(oauth_server.app.state.service.cache)
+    assert key.scope == "write"

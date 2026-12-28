@@ -78,7 +78,7 @@ def return_place(redirect_uri: str) -> str:
     """Where the browser goes after the answer, in words the owner can check."""
     parts = urlsplit(redirect_uri)
     if parts.scheme not in {"http", "https"}:
-        return f"the app that opens {parts.scheme}: links"
+        return f"an app on this device ({parts.scheme}:)"
     host = parts.hostname or ""
     if is_loopback_host(host):
         return "an app on the computer you are using"

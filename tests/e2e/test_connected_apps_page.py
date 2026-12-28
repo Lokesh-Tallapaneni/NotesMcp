@@ -31,6 +31,9 @@ def _flow(base: str) -> dict[str, object]:
         row.wait_for()
         out["row"] = row.inner_text()
         out["address"] = page.locator("[data-app-address]").inner_text()
+        page.get_by_role("button", name="Copy address").click()
+        out["copied"] = page.locator(".toast").last.inner_text()
+        out["whole"] = row.locator("[data-key-reach]").inner_text()
         row.get_by_role("button", name="Actions for Claude").click()
         page.get_by_role("menuitem", name="Edit limits").click()
         dialog = page.locator("#limits-dialog")
@@ -61,7 +64,10 @@ async def test_connected_apps_page(oauth_server: LiveServer) -> None:  # noqa: F
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(base))
     assert "Claude" in str(out["row"]) and "claude.ai" in str(out["row"])
     assert out["address"] == RESOURCE
+    assert out["copied"]
+    assert out["whole"] == "Every project"
     assert out["reach"] == "Acme (write)"
     assert "disconnects 1 connected app" in str(out["warning"])
     assert "Disconnect Claude?" in str(out["asks"])
+    assert "Read and change · Acme (write) · connected " in str(out["asks"])
     assert out["left"] == 0
