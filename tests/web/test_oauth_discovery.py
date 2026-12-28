@@ -64,3 +64,11 @@ def test_no_usable_address_means_no_oauth(off: TestClient, path: str) -> None:
     assert (
         off.post("/register", json={"redirect_uris": ["https://a.example/cb"]}).status_code == 404
     )
+
+
+def test_starting_with_oauth_on_logs_no_warning(caplog: pytest.LogCaptureFixture) -> None:
+    svc = asyncio.run(_build_aggregator())
+    caplog.clear()
+    create_app(service=svc, settings=Settings(public_url=PUBLIC_URL))
+    assert [r.getMessage() for r in caplog.records if "route name" in r.getMessage()] == []
+    asyncio.run(svc.cache.close())

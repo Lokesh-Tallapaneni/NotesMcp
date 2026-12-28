@@ -63,8 +63,11 @@ def install_oauth(app: Veloce, service: AggregatorService) -> None:
     async def resource_metadata(request: Request) -> Response:
         return JSONResponse(document, headers={"Cache-Control": "no-store"})
 
-    for path in (RESOURCE_METADATA_PATH, f"{RESOURCE_METADATA_PATH}/mcp"):
-        app.add_route(path, resource_metadata, methods=["GET"], include_in_schema=False)
+    for path, name in (
+        (RESOURCE_METADATA_PATH, "resource_metadata"),
+        (f"{RESOURCE_METADATA_PATH}/mcp", "mcp_resource_metadata"),
+    ):
+        app.add_route(path, resource_metadata, methods=["GET"], include_in_schema=False, name=name)
     app.add_http_middleware(_check_public_posts)
     store = connected_apps.authorization_store(service, resource=address.resource)
 
