@@ -5,9 +5,13 @@ A connection is backed by an agent API key, so what an app may do is decided exa
 
 from __future__ import annotations
 
+import hashlib
+import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Final
+from urllib.parse import urlsplit
 
 from veloce.contrib.mcp.authorization import AccessToken, AuthorizationCode, OAuthClient
 
@@ -17,9 +21,76 @@ from notesmcp.cache.oauth import (
     StoredCode,
     StoredToken,
 )
+from notesmcp.security.api_keys import APIKey, load_active
+from notesmcp.security.scope import note_key_checked
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
+
+SCOPES: Final = ("read", "write")
+AUTHORIZE_PATH: Final = "/authorize"
+RESOURCE_METADATA_PATH: Final = "/.well-known/oauth-protected-resource"
+# Reached before anyone is signed in: each answers a client or asks for the sign-in itself.
+PUBLIC_PATHS: Final[frozenset[str]] = frozenset(
+    {
+        AUTHORIZE_PATH,
+        "/token",
+        "/register",
+        RESOURCE_METADATA_PATH,
+        f"{RESOURCE_METADATA_PATH}/mcp",
+        "/.well-known/oauth-authorization-server",
+    }
+)
+_STAMP_EVERY: Final = timedelta(minutes=1)
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthAddress:
+    """Where apps sign in and what their tokens are for, both from the saved public address."""
+
+    issuer: str
+    resource: str
+    metadata_url: str
+
+
+def oauth_address(public_url: str | None) -> OAuthAddress | None:
+    """The addresses for ``public_url``; None unless it is https with no path of its own."""
+    parts = urlsplit((public_url or "").strip())
+    if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
+        return None
+    if parts.path.strip("/") or parts.query or parts.fragment:
+        return None
+    issuer = f"https://{parts.netloc}"
+    return OAuthAddress(
+        issuer=issuer,
+        resource=f"{issuer}/mcp",
+        metadata_url=f"{issuer}{RESOURCE_METADATA_PATH}/mcp",
+    )
+
+
+async def verify_access_token(
+    cache: UnifiedCache, *, token: str, address: OAuthAddress
+) -> APIKey | None:
+    """The key an app's access token acts as; None when the token or that key no longer works."""
+    epoch = cache.get_ownership_epoch()
+    now = datetime.now(UTC)
+    found = await cache.oauth.get_access_token(hashlib.sha256(token.encode()).hexdigest())
+    if found is None or found.expires_at <= now or found.resource != address.resource:
+        return None
+    connection = await cache.oauth.get_connection(found.connection_id)
+    key = await load_active(cache, connection.key_prefix) if connection is not None else None
+    if key is None:
+        return None
+    if key.last_used_at is None or datetime.fromisoformat(key.last_used_at) < now - _STAMP_EVERY:
+        try:
+            await cache.stamp_api_key_used(key.prefix, now.isoformat())
+        except Exception:
+            # Best-effort, as for a Bearer key: a failed stamp must not refuse the call.
+            logger.warning("oauth_last_used_failed", extra={"prefix": key.prefix}, exc_info=True)
+    note_key_checked(epoch)
+    return key
 
 
 def _record(token: StoredToken) -> AccessToken:
@@ -139,4 +210,13 @@ class DatabaseAuthorizationStore:
         return await self._oauth.delete_family(family_id)
 
 
-__all__ = ["DatabaseAuthorizationStore"]
+__all__ = [
+    "AUTHORIZE_PATH",
+    "PUBLIC_PATHS",
+    "RESOURCE_METADATA_PATH",
+    "SCOPES",
+    "DatabaseAuthorizationStore",
+    "OAuthAddress",
+    "oauth_address",
+    "verify_access_token",
+]

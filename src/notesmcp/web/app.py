@@ -63,6 +63,7 @@ from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX, UI_PREFIX
 from notesmcp.web.background import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
+from notesmcp.web.oauth import install_oauth
 from notesmcp.web.pages import settings as routes_settings
 from notesmcp.whats_new import latest
 
@@ -124,6 +125,9 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # invalidate other tabs.
     "/settings/logout": FixedWindow(limit=30, window=60),
     "/setup": FixedWindow(limit=10, window=60),
+    # Open to anyone, and each call writes a row.
+    "/register": FixedWindow(limit=20, window=60),
+    "/token": FixedWindow(limit=60, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
     f"{API_PREFIX}/api-keys": FixedWindow(limit=30, window=60),
@@ -660,6 +664,7 @@ def _mount_routers(app: Veloce, service: AggregatorService) -> None:
     install_argument_check(app, api_prefixes=(API_PREFIX, UI_PREFIX))
     app.include_router(routes_main.router)
     app.include_router(routes_settings.router)
+    install_oauth(app, service)
 
 
 def create_app(
