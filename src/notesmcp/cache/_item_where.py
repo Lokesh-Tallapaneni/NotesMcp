@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from notesmcp.cache._types import (
+    SYNCED_ASSIGNEE_NAMES_SQL,
     contains_pattern,
     fold_function,
     instant,
@@ -130,7 +131,7 @@ def item_where(
         ref_matches=ref_matches,
     )
     if text_match:
-        # The Tasks search: part of the title, a tag, the project name or a local assignee.
+        # The Tasks search: part of the title, a tag, the project name or an assignee.
         like = contains_pattern(text_match)
         # ASCII text keeps the indexed lower(); other scripts need the Unicode-aware ulower().
         fold = fold_function(text_match)
@@ -141,9 +142,13 @@ def item_where(
             "OR id IN (SELECT it.item_id FROM item_tags it WHERE it.tag_id IN "
             f"(SELECT id FROM tags WHERE {fold}(name) LIKE ? ESCAPE '!')) "
             "OR id IN (SELECT item_id FROM item_assignees "
-            f"WHERE {fold}(assignee) LIKE ? ESCAPE '!'))"
+            f"WHERE {fold}(assignee) LIKE ? ESCAPE '!') "
+            # Apart from the outer row, so its titles are still read from the index alone.
+            "OR id IN (SELECT s.id FROM items s WHERE s.source <> 'local' "
+            f"AND json_valid(s.raw_payload) AND {fold}({SYNCED_ASSIGNEE_NAMES_SQL.format(p='s.')}) "
+            "LIKE ? ESCAPE '!'))"
         )
-        params.extend([like] * 4)
+        params.extend([like] * 5)
     named_clauses, named_params = search_filters_sql(named)
     wheres.extend(named_clauses)
     params.extend(named_params)

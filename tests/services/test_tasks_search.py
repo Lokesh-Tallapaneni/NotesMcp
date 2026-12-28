@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import AsyncIterator
 
@@ -136,3 +137,14 @@ async def test_search_by_a_non_ascii_project_tag_and_assignee(agg: AggregatorSer
     assert await _titles(agg, "ünal") == ["in the project"]
     assert await _titles(agg, "écrire") == ["tagged"]
     assert await _titles(agg, "özge") == ["owned"]
+
+
+async def test_the_search_finds_a_synced_assignee(agg: AggregatorService) -> None:
+    payload = {"assignee": {"displayName": "Özge Yilmaz", "uniqueName": "ozge@example.com"}}
+    for title, raw in (("theirs", json.dumps(payload)), ("nobody's", "{}"), ("not json", "x")):
+        item = await agg.add_item(title=title, is_task=True)
+        await agg.cache._db.execute(
+            "UPDATE items SET source = 'github', raw_payload = ? WHERE id = ?", (raw, item.id)
+        )
+    assert await _titles(agg, "özge") == ["theirs"]
+    assert await _titles(agg, "ozge@example") == ["theirs"]

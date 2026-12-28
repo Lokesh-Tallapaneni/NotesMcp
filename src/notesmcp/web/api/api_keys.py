@@ -207,7 +207,7 @@ async def settings_connect_ai(
 
     A tool that already uses a key keeps it and no key is made (``kept``), unless ``existing`` is
     ``another``, or ``replace`` with the key it replaces as ``replaces``: that key keeps working
-    until the new one is first used.
+    until the new one is first used, and passes on each limit not given here.
     """
     chosen = connect.client_for(client)
     if chosen is None:
@@ -220,6 +220,7 @@ async def settings_connect_ai(
         svc,
         label=label,
         existing=existing,
+        kind=kind,
         replaces=replaces,
         make=lambda: key_service.mint(
             svc,
@@ -263,8 +264,14 @@ async def settings_connect_ai(
             if kind == "person"
             else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Revert."
         )
+        + (await _kept_limits_note(svc, got.minted.prefix) if got.kept_limits else "")
         + handover,
     )
+
+
+async def _kept_limits_note(svc: Agg, prefix: str) -> str:
+    reach = await key_service.describe_reach(svc, prefix)
+    return f" It keeps the old key's limits{f': {reach}' if reach else ''}."
 
 
 def _kept(got: LabelledKey) -> KeptKeyResponse | None:

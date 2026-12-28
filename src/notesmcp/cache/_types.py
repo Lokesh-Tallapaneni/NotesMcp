@@ -35,6 +35,13 @@ SYNCED_ASSIGNEE_ID_SQL = (
 )
 
 
+# Both names a source gave that assignee, as one text to look for part of a name in.
+SYNCED_ASSIGNEE_NAMES_SQL = (
+    "COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
+    "COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')"
+)
+
+
 def chunks(ids: Sequence[str], size: int = ID_CHUNK) -> Iterator[list[str]]:
     """``ids`` in consecutive lists of at most ``size``, so each fits in one statement."""
     for start in range(0, len(ids), size):
@@ -190,9 +197,7 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         clauses.append(
             "(EXISTS (SELECT 1 FROM item_assignees a "
             f"WHERE a.item_id = {outer_id} AND {fold}(a.assignee) LIKE ? ESCAPE '!') OR "
-            f"(json_valid({p}raw_payload) AND {fold}("
-            f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
-            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) "
+            f"(json_valid({p}raw_payload) AND {fold}({SYNCED_ASSIGNEE_NAMES_SQL.format(p=p)}) "
             "LIKE ? ESCAPE '!'))"
         )
         params.extend([contains_pattern(filters.assignee)] * 2)

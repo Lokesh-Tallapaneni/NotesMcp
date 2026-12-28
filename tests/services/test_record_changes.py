@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -12,7 +13,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.fence import Fence
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.services import record_changes, record_types, records
+from notesmcp.services import record_changes, record_history, record_types, records
 from tests.web.conftest import _build_aggregator
 
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
@@ -114,3 +115,88 @@ async def test_a_fenced_caller_cannot_read_history_outside_its_projects(
     fenced = Actor(prefix="nmk_f", label="f", scope="read", fence=fence)
     with acting_as(fenced), pytest.raises(NotFoundError):
         await record_changes.list_record_changes(agg, rec["id"])
+
+
+def _without_salary() -> RecordTypeDef:
+    fields = tuple(f for f in _person_type().fields if f.name != "salary")
+    return replace(_person_type(), fields=fields)
+
+
+async def _paid(agg: AggregatorService) -> tuple[str, str]:
+    """A record whose salary was set and changed, and its type."""
+    project, rec = await _setup(agg)
+    for salary in (120, 130):
+        await records.write_record(
+            agg, project, "Employee", {"salary": salary}, record_id=rec["id"], author="web"
+        )
+    row = await agg.cache.records.get_record(rec["id"])
+    assert row is not None
+    return str(rec["id"]), str(row["type_id"])
+
+
+async def test_deleting_a_fields_values_for_good_takes_them_out_of_history(
+    agg: AggregatorService,
+) -> None:
+    rid, type_id = await _paid(agg)
+    await record_types.edit_type(agg, type_id, _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    page = await record_changes.list_record_changes(agg, rid)
+    assert "salary" not in str(page.items) and "120" not in str([c["diff"] for c in page.items])
+    assert [c["op"] for c in page.items] == ["update", "update", "create"]
+    assert page.items[-1]["diff"] == {"name": [None, "Ada"], "status": [None, "Hired"]}
+
+
+async def test_hiding_a_fields_values_keeps_its_history(agg: AggregatorService) -> None:
+    rid, type_id = await _paid(agg)
+    await record_types.edit_type(agg, type_id, _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="keep")  # fmt: skip
+    page = await record_changes.list_record_changes(agg, rid)
+    assert page.items[0]["diff"] == {"salary": [120, 130]}
+
+
+async def test_history_follows_a_renamed_field_so_deleting_it_later_finds_the_old_values(
+    agg: AggregatorService,
+) -> None:
+    rid, type_id = await _paid(agg)
+    old = _person_type()
+    renamed = replace(old, fields=tuple(
+        replace(f, name="pay") if f.name == "salary" else f for f in old.fields))  # fmt: skip
+    await record_types.edit_type(agg, type_id, renamed, author="t", confirm_breaking=True,
+                                 renames={"salary": "pay"})  # fmt: skip
+    page = await record_changes.list_record_changes(agg, rid)
+    assert page.items[0]["diff"] == {"pay": [120, 130]}
+    await record_types.edit_type(agg, type_id, _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    left = await record_changes.list_record_changes(agg, rid)
+    assert "pay" not in str([c["diff"] for c in left.items])
+
+
+async def test_editing_one_type_leaves_another_types_history(agg: AggregatorService) -> None:
+    rid, _ = await _paid(agg)
+    project = str((await agg.create_project("Other")).id)
+    await record_types.define_type(agg, project, _person_type(), author="t")
+    made = await records.write_record(
+        agg, project, "Employee", {"name": "Bo", "status": "New", "salary": 7}, author="t"
+    )
+    row = await agg.cache.records.get_record(made.record["id"])
+    assert row is not None
+    await record_types.edit_type(agg, str(row["type_id"]), _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    page = await record_changes.list_record_changes(agg, rid)
+    assert page.items[0]["diff"] == {"salary": [120, 130]}
+
+
+async def test_deleting_values_for_good_drops_the_types_rejected_writes(
+    agg: AggregatorService,
+) -> None:
+    _, type_id = await _paid(agg)
+    row = await agg.cache.records.get_record_type(type_id)
+    assert row is not None
+    bad = {"name": "Bo", "status": "New", "salary": "a secret"}
+    await record_history.log_failure(agg, row["project_id"], row["name"], bad, record_id=None,
+                                     upsert=False, errors=[], author="t")  # fmt: skip
+    await record_types.edit_type(agg, type_id, _without_salary(), author="t",
+                                 confirm_breaking=True, removed_values="delete")  # fmt: skip
+    async with agg.cache._db.query("SELECT COUNT(*) FROM record_failures") as cur:
+        left = await cur.fetchone()
+    assert left is not None and int(left[0]) == 0

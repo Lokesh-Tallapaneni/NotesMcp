@@ -355,6 +355,12 @@ class RecordsMixin(CacheHost):
         deleted = f"{DELETED_OF_TYPE}{type_id}"
         await erasure.blank_finished(self._db, of_type, type_id)
         await erasure.fail_waiting(self._db, of_type, type_id, deleted=deleted, at=_now())
+        # Rejected writes hold the values they were sent with.
+        await self._db.execute(
+            "DELETE FROM record_failures WHERE EXISTS (SELECT 1 FROM record_types t WHERE t.id = ? "
+            "AND t.project_id = record_failures.project_id AND t.name = record_failures.type_name)",
+            (type_id,),
+        )
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""

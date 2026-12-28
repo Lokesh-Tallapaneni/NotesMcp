@@ -137,6 +137,27 @@ class RecordEventsMixin(CacheHost):
         async with self._db.query(sql, (type_id, after_id, *params, limit)) as cur:
             return [_event_row(r) async for r in cur]
 
+    async def list_history_values_of_type(
+        self, type_id: str, *, after_id: int, limit: int
+    ) -> list[dict[str, Any]]:
+        """The same for the History of the type's records, which holds no ``data``."""
+        fence, params = fence_sql(self._fence, "r.project_id")
+        where = " AND ".join(["r.type_id = ?", "c.id > ?", "c.diff_json IS NOT NULL", *fence])
+        sql = (
+            "SELECT c.id, c.diff_json, NULL AS data_json, NULL AS archived FROM record_changes c "
+            f"JOIN records r ON r.id = c.record_id WHERE {where} ORDER BY c.id LIMIT ?"
+        )
+        async with self._db.query(sql, (type_id, after_id, *params, limit)) as cur:
+            return [_event_row(r) async for r in cur]
+
+    @writes
+    async def update_history_values(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Store History rows' ``diff`` after a type edit."""
+        await self._db.executemany(
+            "UPDATE record_changes SET diff_json = ? WHERE id = ?",
+            [(json.dumps(r["diff"]), r["id"]) for r in rows],
+        )
+
     @writes
     async def update_event_values(self, rows: Sequence[Mapping[str, Any]]) -> None:
         """Store rows' ``diff`` and ``data`` after a type edit; values erased meanwhile (their

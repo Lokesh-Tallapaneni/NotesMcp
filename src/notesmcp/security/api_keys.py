@@ -355,7 +355,11 @@ async def set_fence(
     actions: Sequence[str] | None,
     known_actions: frozenset[str] | None = None,
 ) -> APIKey:
-    """Replace an active key's project fence and action list; takes effect on its next call."""
+    """Replace an active key's project fence and action list; takes effect on its next call.
+
+    A key waiting to replace this one gets the same limits, or is revoked when it is a person's,
+    which cannot be limited: either would otherwise bring back what was just taken away.
+    """
     key = next((k for k in await list_keys(cache) if k.prefix == prefix and not k.revoked_at), None)
     if key is None:
         raise NotFoundError(f"no active API key {prefix}")
@@ -363,7 +367,16 @@ async def set_fence(
     actions_json = _checked_actions(
         kind=key.kind, scope=key.scope, actions=actions, known=known_actions
     )
-    await cache.set_api_key_limits(prefix, fence, actions_json)
+    async with cache.transaction():
+        await cache.set_api_key_limits(prefix, fence, actions_json)
+        for waiting in await cache.list_api_key_handovers_to(prefix):
+            successor = await cache.get_active_api_key(waiting)
+            if successor is None:
+                continue
+            if successor["kind"] == key.kind:
+                await cache.set_api_key_limits(waiting, fence, actions_json)
+            elif fence or actions_json is not None:
+                await cache.mark_api_key_revoked(waiting, _now_iso())
     clear_verify_cache(cache)
     logger.info("api_key_fence_set", extra={"prefix": prefix, "fenced_projects": len(fence)})
     return next(k for k in await list_keys(cache) if k.prefix == prefix)
@@ -403,9 +416,12 @@ async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) ->
 
 
 async def key_fence(cache: UnifiedCache, prefix: str) -> Fence | None:
-    """The fence key ``prefix`` reads within today, or None when it is not fenced."""
+    """The fence key ``prefix`` reads within today, or None when it is not fenced. One
+    whose projects are all gone gives an empty fence: it reads nothing."""
+    if not await cache.is_api_key_fenced(prefix):
+        return None
     roots = (await cache.list_api_key_projects([prefix])).get(prefix, ())
-    return await expand_fence(cache, roots) if roots else None
+    return await expand_fence(cache, roots)
 
 
 async def key_actor(cache: UnifiedCache, key: APIKey) -> Actor:

@@ -108,3 +108,103 @@ def test_an_unknown_choice_is_refused(authed_client: TestClient, existing: objec
     answer = authed_client.post(AI, json={"client": "cursor", "existing": existing})
     assert answer.status_code == 422
     assert authed_client.get("/api/v1/api-keys").json()["items"] == []
+
+
+def _limited(client: TestClient, **limits: Any) -> tuple[str, str]:
+    """A Claude Code key in use with these limits, and the project it is fenced to."""
+    project = client.post("/api/v1/projects", json={"name": "Acme"}).json()["id"]
+    body = {"projects": [{"project_id": project, "access": "read"}], "action_groups": ["read"]}
+    made = client.post(AI, json={"client": "claude-code", **body, **limits}).json()
+    assert _use(client, _ai_token(made)) == 200
+    return made["key_prefix"], project
+
+
+def _limits(client: TestClient, prefix: str) -> tuple[list[tuple[str, str]], list[str] | None]:
+    keys = client.get("/api/v1/api-keys").json()["items"]
+    key = next(k for k in keys if k["prefix"] == prefix)
+    groups = key["action_groups"]
+    held = None if groups is None else [g["key"] for g in groups if g["state"] == "all"]
+    return [(p["project_id"], p["access"]) for p in key["projects"]], held
+
+
+def test_a_replacement_keeps_the_limits_of_the_key_it_replaces(authed_client: TestClient) -> None:
+    old, project = _limited(authed_client)
+    new = _replace(authed_client, old).json()
+    assert _limits(authed_client, new["key_prefix"]) == ([(project, "read")], ["read"])
+    assert _limits(authed_client, old) == ([(project, "read")], ["read"])
+    assert "keeps the old key's limits: Acme (read)" in new["note"]
+
+
+def test_a_replacement_keeps_each_limit_that_was_not_chosen_again(
+    authed_client: TestClient,
+) -> None:
+    old, project = _limited(authed_client)
+    new = _replace(authed_client, old, action_groups=["read", "messaging"]).json()
+    projects, groups = _limits(authed_client, new["key_prefix"])
+    assert projects == [(project, "read")]
+    assert groups is not None and set(groups) == {"read", "messaging"}
+
+
+def test_a_replacement_for_an_unlimited_key_has_no_limits(authed_client: TestClient) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    new = _replace(authed_client, first["key_prefix"]).json()
+    assert _limits(authed_client, new["key_prefix"]) == ([], None)
+    assert "limits" not in new["note"]
+
+
+def test_a_limited_key_is_not_replaced_by_one_that_acts_as_the_person(
+    authed_client: TestClient,
+) -> None:
+    # A person key cannot be limited, so the switch would silently drop the limits.
+    old, _ = _limited(authed_client)
+    answer = _replace(authed_client, old, kind="person")
+    assert answer.status_code == 422
+    assert _live(authed_client, "Claude Code") == [old]
+
+
+@pytest.mark.parametrize("existing", ["keep", "another"])
+def test_pressing_again_keeps_the_limits_of_a_key_that_was_never_used(
+    authed_client: TestClient, existing: str
+) -> None:
+    authed_client.post(AI, json={"client": "cursor", "action_groups": ["read"]})
+    again = authed_client.post(AI, json={"client": "cursor", "existing": existing}).json()
+    assert _limits(authed_client, again["key_prefix"]) == ([], ["read"])
+    assert "keeps the old key's limits" in again["note"]
+
+
+def test_limiting_a_key_also_limits_its_waiting_replacement(authed_client: TestClient) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    waiting = _replace(authed_client, first["key_prefix"]).json()
+    changed = authed_client.patch(
+        f"/api/v1/api-keys/{first['key_prefix']}/fence",
+        json={"projects": [], "action_groups": ["read"]},
+    )
+    assert changed.status_code == 200
+    assert _limits(authed_client, waiting["key_prefix"]) == ([], ["read"])
+
+
+def test_limiting_a_key_ends_a_waiting_replacement_that_cannot_be_limited(
+    authed_client: TestClient,
+) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    waiting = _replace(authed_client, first["key_prefix"], kind="person").json()
+    authed_client.patch(
+        f"/api/v1/api-keys/{first['key_prefix']}/fence",
+        json={"projects": [], "action_groups": ["read"]},
+    )
+    assert _live(authed_client, "Claude Code") == [first["key_prefix"]]
+    assert _use(authed_client, _ai_token(waiting)) == 401
+
+
+@pytest.mark.parametrize("made", [{"scope": "read"}, {"scope": "write", "expires_days": 1}])
+def test_a_key_with_less_reach_made_by_hand_is_not_replaced_by_a_wider_one(
+    authed_client: TestClient, made: dict[str, Any]
+) -> None:
+    label = "Claude Code (connected from Settings)"
+    old = authed_client.post("/api/v1/api-keys", json={"label": label, **made}).json()
+    answer = _replace(authed_client, old["prefix"])
+    assert answer.status_code == 409
+    assert _live(authed_client, "Claude Code") == [old["prefix"]]

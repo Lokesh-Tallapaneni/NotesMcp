@@ -86,6 +86,8 @@ class LabelledKey:
 
     minted: ak.MintedKey | None
     kept: ak.APIKey | None
+    # The new key kept a limit of the key it replaces.
+    kept_limits: bool = False
 
 
 async def key_for_label(
@@ -94,18 +96,21 @@ async def key_for_label(
     label: str,
     existing: ExistingKey,
     make: Callable[[], Awaitable[ak.MintedKey]],
+    kind: str = "agent",
     replaces: str | None = None,
 ) -> LabelledKey:
-    """One key per tool: pressing its button again does not pile up keys."""
+    """One key per tool: pressing its button again does not pile up keys. ``kind`` is what
+    ``make`` mints."""
     if existing == "replace":
         if replaces is None:
             raise ValidationError(field="replaces", reason="name the key to replace")
-        return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
+        return await _replace_key(agg, label, replaces, make, kind)
     if existing == "keep":
         in_use = [k for k in await live_keys(agg, label) if k.last_used_at]
         if in_use:
             return LabelledKey(minted=None, kept=in_use[0])
-    return LabelledKey(minted=await new_key_for_label(agg, label=label, make=make), kept=None)
+    made, kept_limits = await _fresh_key(agg, label, make, kind)
+    return LabelledKey(minted=made, kept=None, kept_limits=kept_limits)
 
 
 async def new_key_for_label(
@@ -114,16 +119,32 @@ async def new_key_for_label(
     label: str,
     make: Callable[[], Awaitable[ak.MintedKey]],
 ) -> ak.MintedKey:
-    """Make a key for ``label``, then revoke its never-used keys.
-
-    The new key comes first, so a failure leaves the old keys working.
-    """
-    old = await live_keys(agg, label)
-    made = await make()
-    for key in old:
-        if key.last_used_at is None:
-            await _revoke_unused(agg, key)
+    """Make a person's key for ``label``, then revoke its never-used keys."""
+    made, _ = await _fresh_key(agg, label, make, "person")
     return made
+
+
+async def _fresh_key(
+    agg: AggregatorService,
+    label: str,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+    kind: str,
+) -> tuple[ak.MintedKey, bool]:
+    """A key made for ``label``, whose never-used keys are then revoked, and whether it kept a
+    limit of theirs.
+
+    The new key comes first, so a failure leaves the old keys working. An agent key keeps each
+    limit of the newest one it stands in for that was not chosen again.
+    """
+    unused = [k for k in await live_keys(agg, label) if k.last_used_at is None]
+    kept_limits = False
+    async with agg.cache.transaction():
+        made = await make()
+        if unused and kind == "agent":
+            kept_limits = await agg.cache.add_missing_api_key_limits(made.prefix, unused[0].prefix)
+    for key in unused:
+        await _revoke_unused(agg, key)
+    return made, kept_limits
 
 
 async def _revoke_unused(agg: AggregatorService, key: ak.APIKey) -> None:
@@ -138,21 +159,39 @@ async def _replace_key(
     label: str,
     replaces: str,
     make: Callable[[], Awaitable[ak.MintedKey]],
-) -> ak.MintedKey:
+    kind: str,
+) -> LabelledKey:
     """A new key for ``label`` that takes over key ``replaces`` (the one the person confirmed)
-    when it is first used; until then the old key keeps its client working."""
-    if not any(k.prefix == replaces for k in await live_keys(agg, label)):
+    when it is first used; until then the old key keeps its client working. It keeps each limit
+    of the old key that was not chosen again: only Edit limits lets a tool reach more."""
+    old = next((k for k in await live_keys(agg, label) if k.prefix == replaces), None)
+    if old is None:
         raise ConflictError(
             "that key is no longer in use here; reload to see the current key",
             details={"replaces": replaces},
         )
+    if old.kind == "person":
+        require_person("replace a person's key")
+    if old.scope == "read" or old.expires_at:
+        raise ConflictError(
+            "that key was made by hand to only read or to end on a date, which this button cannot "
+            "keep; make the new one with New key",
+            details={"replaces": replaces},
+        )
+    if kind == "person" and await agg.cache.has_api_key_limits(replaces):
+        raise ValidationError(
+            field="kind",
+            reason="the key in use is limited, and a key that acts as you cannot be; "
+            "revoke it first or replace it with an AI tool's key",
+        )
     earlier = await agg.cache.list_api_key_handovers_to(replaces)
     async with agg.cache.transaction():
         made = await make()
+        kept_limits = await agg.cache.add_missing_api_key_limits(made.prefix, replaces)
         await agg.cache.add_api_key_handover(made.prefix, replaces)
     for prefix in earlier:  # an earlier Replace whose new key was never used
         await ak.revoke_if_unused(agg.cache, prefix=prefix)
-    return made
+    return LabelledKey(minted=made, kept=None, kept_limits=kept_limits)
 
 
 async def live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
@@ -188,6 +227,12 @@ async def describe_limits(
     """Each key's projects by path and its action groups, keyed by prefix."""
     rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
     return {k.prefix: _limits_view(k.projects, k.actions, rows) for k in keys}
+
+
+async def describe_reach(agg: AggregatorService, prefix: str) -> str:
+    """What key ``prefix`` reaches, in one line; empty for a key with no limits."""
+    keys = [k for k in await ak.list_keys(agg.cache) if k.prefix == prefix]
+    return "".join(v["reach"] for v in (await describe_limits(agg, keys)).values())
 
 
 async def caller_limits(agg: AggregatorService) -> KeyLimitsView | None:

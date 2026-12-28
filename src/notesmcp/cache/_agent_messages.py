@@ -40,10 +40,30 @@ _BEFORE = (
 )
 # Declined by the person: never delivered or acked, so out of the cap and pruned like read ones.
 _DECLINED = "SELECT message_id FROM agent_message_chat WHERE held = 'declined'"
+# The person: this computer (``agents.chat_routing.LOOPBACK_PREFIX``) or any person key, a revoked
+# one (a phone since replaced) too.
+_PERSON = "SELECT prefix FROM api_keys WHERE kind = 'person' UNION ALL SELECT '__local__'"
+# Rows in a chat the person has read that far; they read the page, which acks nothing.
+_SEEN_BY_PERSON = (
+    f"agent_messages.to_prefix IN ({_PERSON}) AND EXISTS (SELECT 1 FROM agent_message_chat c "
+    "JOIN agent_message_order o ON o.message_id = c.message_id "
+    "JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
+    "WHERE c.message_id = agent_messages.id AND o.seq <= s.seen_seq)"
+)
+_CHAT_ROWS = (
+    "SELECT c.message_id FROM agent_message_chat c JOIN agent_chats a ON a.id = c.chat_id WHERE "
+)
+# The person's own chats (theirs with an agent, and their groups), kept for good. A line this
+# server wrote between two agents carries the person's prefix but goes with their messages.
+_KEPT_CHAT = (
+    f"(from_prefix IN ({_PERSON}) OR to_prefix IN ({_PERSON}) "
+    f"OR id IN ({_CHAT_ROWS} a.kind <> 'pair')) "
+    f"AND id NOT IN ({_CHAT_ROWS} a.kind = 'pair' AND c.notice = 1)"
+)
 # Unread rows of one pair that still count against its cap (waiting for approval counts).
 _PAIR_PENDING = (
     "SELECT COUNT(*) FROM agent_messages WHERE to_prefix = ? AND from_prefix = ? "
-    f"AND acked_at IS NULL AND id NOT IN ({_DECLINED})"
+    f"AND acked_at IS NULL AND id NOT IN ({_DECLINED}) AND NOT ({_SEEN_BY_PERSON})"
 )
 
 
@@ -197,17 +217,18 @@ class AgentMessagesMixin(CacheHost):
     ) -> int:
         """Delete read or declined messages older than ``read_before``, and unread ones older than
         ``unread_gone_before`` whose recipient can never read them: its key is revoked or expired
-        at ``now``, or it is a keyless MCP session not seen since then. Returns how many went."""
+        at ``now``, or it is a keyless MCP session not seen since then. The person's own chats
+        are kept for good. Returns how many went."""
         db = self._db
         read = await db.execute(
             "DELETE FROM agent_messages WHERE created_at < ? "
-            f"AND (acked_at IS NOT NULL OR id IN ({_DECLINED}))",
+            f"AND (acked_at IS NOT NULL OR id IN ({_DECLINED})) AND NOT ({_KEPT_CHAT})",
             (read_before,),
         )
         unread = await db.execute(
             "DELETE FROM agent_messages WHERE acked_at IS NULL AND created_at < ? AND ("
             f"to_prefix IN ({_DEAD_KEYS_SQL}) OR (to_prefix LIKE 'mcp-%' AND to_prefix NOT IN "
-            "(SELECT prefix FROM agents WHERE last_seen_at >= ?)))",
+            f"(SELECT prefix FROM agents WHERE last_seen_at >= ?))) AND NOT ({_KEPT_CHAT})",
             (unread_gone_before, now, unread_gone_before),
         )
         return read + unread
