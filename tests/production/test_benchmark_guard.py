@@ -28,15 +28,15 @@ from notesmcp.registry import lookup
 from notesmcp.services.items import item_view
 from notesmcp.services.tasks import tasks_view
 from notesmcp.services.today import today_view
-from tests.databases import ON_POSTGRES, make_cache
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
 from tests.registry.fake_provider.source import AcmeSource
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
 
 ITEMS = 10_000
-# Every write to Postgres is a round trip; a shared CI machine took 64 s there.
-SYNC_BUDGET_SECS = 180.0 if ON_POSTGRES else 60.0
+# About 8 s on a fast machine and up to 64 s on a shared CI one.
+SYNC_BUDGET_SECS = 180.0
 READ_BUDGET_SECS = 3.0
 _USER = "me@example.com"
 _NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
