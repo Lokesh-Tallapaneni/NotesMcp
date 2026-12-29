@@ -4,6 +4,8 @@ This section is for people who change NotesMCP itself: fix a bug, add a source o
 
 If you only want to run NotesMCP, start with [Install](../getting-started/install.md) instead.
 
+To send a change, read [CONTRIBUTING.md](https://github.com/Lokesh-Tallapaneni/NotesMcp/blob/main/CONTRIBUTING.md) first.
+
 ## What you need
 
 | Tool | Why |

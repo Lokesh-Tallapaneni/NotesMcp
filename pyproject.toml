@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Personal task/notes MCP server with local web view"
 requires-python = ">=3.11"
 readme = "README.md"
+license = "Apache-2.0"
 dependencies = [
     "veloceframework[metrics]==0.25.0",
     "uvicorn[standard]>=0.27",
@@ -30,6 +31,11 @@ dependencies = [
     "websockets>=13",
     "psutil>=6",
 ]
+
+[project.urls]
+Repository = "https://github.com/Lokesh-Tallapaneni/NotesMcp"
+Issues = "https://github.com/Lokesh-Tallapaneni/NotesMcp/issues"
+Changelog = "https://github.com/Lokesh-Tallapaneni/NotesMcp/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # The legacy Postgres store, used only by `notesmcp --doctor`'s schema check (until WP9).
@@ -73,7 +79,7 @@ notesmcp = "notesmcp.entrypoint:main"
 hook-dirs = "notesmcp._pyinstaller:get_hook_dirs"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]  # license as an SPDX name
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

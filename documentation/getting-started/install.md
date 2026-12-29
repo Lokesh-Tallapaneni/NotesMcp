@@ -10,10 +10,10 @@ This page installs NotesMCP on your computer. Most people install from source wi
 
 ## Install from source
 
-1. Get the code. The repository is private: use the address of the NotesMCP repository you were given access to:
+1. Get the code:
 
     ```bash
-    git clone <repository-url> NotesMCP
+    git clone https://github.com/Lokesh-Tallapaneni/NotesMcp.git NotesMCP
     cd NotesMCP
     ```
 
