@@ -6,7 +6,7 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 
 **You need:** Python 3.11 or newer, [uv](https://docs.astral.sh/uv/), and git.
 
-1. **Install.** `git clone <this repository>`, then in the folder: `uv tool install .`
+1. **Install.** `git clone https://github.com/Lokesh-Tallapaneni/NotesMcp.git`, then in the folder: `uv tool install .`
 2. **Run.** `notesmcp --web`. It prints where to open the app and a one-time setup address.
 3. **Choose a sign-in password.** Open that setup address on the same computer. (Or skip it: the master key signs in until you set one.)
 4. **Connect Claude.** In the app: Settings -> AI tools -> *Connect an AI tool*. It makes a key and shows the exact command or snippet to paste (details below under Claude Code wiring and Claude Desktop wiring).
@@ -674,8 +674,6 @@ keep `exec_mode: "fork"` (the default in `ecosystem.config.cjs`), not
 `RateLimitBackend`, out-of-process SSE fanout, and a shared wake registry —
 none of which are implemented today.
 
-`htmx` is vendored at `src/notesmcp/web/static/htmx.min.js` (verified against
-the upstream SRI hash at vendoring time) so the dashboard works fully offline.
 ## Development
 
 ```bash
@@ -687,6 +685,8 @@ uv run mypy
 ```
 
 Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-secrets.
+
+To report a bug or send a change, read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately: [SECURITY.md](SECURITY.md).
 
 ## Settings that are no longer read
 
@@ -703,6 +703,4 @@ These stop startup with a message naming what replaced them (in the environment,
 
 ## License
 
-Private. No license declared.
-
-
+[MIT](LICENSE). Fonts and scripts from other projects keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
