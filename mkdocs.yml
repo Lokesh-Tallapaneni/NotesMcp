@@ -1,5 +1,8 @@
 site_name: NotesMCP
 site_description: One place for your tasks and notes from every source, for you and your AI agents.
+site_url: https://lokesh-tallapaneni.github.io/NotesMcp/
+repo_url: https://github.com/Lokesh-Tallapaneni/NotesMcp
+repo_name: Lokesh-Tallapaneni/NotesMcp
 docs_dir: documentation
 site_dir: build/site
 strict: true
@@ -8,12 +11,11 @@ validation:
   absolute_links: warn
   unrecognized_links: warn
   anchors: warn
-# No repo_url or edit_uri while the repository is private: readers would get a dead link, and
-# Material would call the GitHub API on every page. Add them back if the repository goes public.
 
 theme:
   name: material
-  # One template: a page may set its own Content-Security-Policy (the REST API schema page does).
+  # A page may set its own Content-Security-Policy (the REST API schema page does), and the
+  # repository link does not call the GitHub API.
   custom_dir: documentation/_overrides
   language: en
   # The app's own mark (src/notesmcp/web/static/favicon.svg).
@@ -21,9 +23,11 @@ theme:
   favicon: assets/logo.svg
   # No Google Fonts: the app's own Inter and JetBrains Mono are self-hosted in assets/brand.css.
   font: false
+  icon:
+    repo: fontawesome/brands/github
   features:
-    # navigation.instant needs site_url (the hosted address); add both together when the site
-    # is published. Without site_url it does nothing, so it is left out.
+    # No navigation.instant: it swaps pages without a load, so the REST API schema page would
+    # miss its own Content-Security-Policy and scripts.
     - navigation.tracking
     - navigation.sections
     - navigation.top

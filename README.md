@@ -2,6 +2,8 @@
 
 Personal task/notes system. Use it primarily through Claude (Code or Desktop) via an MCP server, with a small local web view on the side.
 
+**Documentation:** https://lokesh-tallapaneni.github.io/NotesMcp/
+
 ## Quick start
 
 **You need:** Python 3.11 or newer, [uv](https://docs.astral.sh/uv/), and git.
