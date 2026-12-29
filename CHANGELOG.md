@@ -4,6 +4,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Added
 
 - Releases carry the Android app (`NotesMCP-android.apk`) beside the Windows installer and the Linux AppImage.
