@@ -63,7 +63,7 @@ The full list is in [Command line](../reference/cli.md).
 
 The desktop app runs the same server with a window and a tray icon, so you need no Python and no terminal. It exists for Windows (`NotesMCP.exe`, installed by a setup program) and Linux (an AppImage).
 
-Each release on the [Releases page](https://github.com/Lokesh-Tallapaneni/NotesMcp/releases) has the Windows installer, the Linux AppImage (one file for every distribution, built on Ubuntu 22.04) and the Android app. There is no desktop app for macOS. If no release is listed yet, or you use a Mac, install from source as above.
+Each release on the [Releases page](https://github.com/Lokesh-Tallapaneni/NotesMcp/releases) has the Windows installer, the Linux AppImage and the Android app. The AppImage is one file for every 64-bit Intel or AMD distribution from about 2022 on: it starts on Ubuntu 22.04 and 24.04, Debian 12, Fedora, Arch, openSUSE Tumbleweed and Rocky Linux 9, and Debian 11 is too old for it. There is no desktop app for macOS. If no release is listed yet, or you use a Mac, install from source as above.
 
 === "Windows"
 
