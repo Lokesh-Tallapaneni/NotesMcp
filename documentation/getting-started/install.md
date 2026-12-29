@@ -4,7 +4,7 @@ This page installs NotesMCP on your computer. Most people install from source wi
 
 ## Requirements
 
-- **Python 3.11 or newer.** The automated tests run on Python 3.11 and 3.12, on Linux and Windows.
+- **Python 3.11 or newer.** The automated tests run on Python 3.11 and 3.12, on Linux and Windows. Its SQLite must be 3.39 or newer. If your system's is older (Ubuntu 22.04, for example), NotesMCP says so when it starts; run `uv tool install --managed-python .` in step 2 to use a Python that brings its own.
 - **[uv](https://docs.astral.sh/uv/)**, the Python package manager the project uses (its lockfile is committed).
 - **git**, to get the code.
 

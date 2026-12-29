@@ -40,8 +40,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
       - uses: actions/setup-python@v5
+        if: matrix.channel == 'win'
         with:
           python-version: "3.12"
+      # The Python that uv manages carries a current SQLite; Ubuntu 22.04's own is too old for us.
+      - name: Python with its own SQLite
+        if: matrix.channel == 'linux'
+        run: echo "UV_PYTHON_PREFERENCE=only-managed" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "9.0.x"
