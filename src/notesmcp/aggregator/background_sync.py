@@ -93,7 +93,8 @@ class BackgroundSync:
                 recent = self._full_tick_at > started - interval
                 due_in = (self._full_tick_at if recent else started) + interval - time.monotonic()
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._woken.wait(), timeout=max(0.0, due_in))
+                    async with asyncio.timeout(max(0.0, due_in)):
+                        await self._woken.wait()
                 self._woken.clear()
         except asyncio.CancelledError:
             raise

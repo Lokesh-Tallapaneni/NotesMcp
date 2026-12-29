@@ -85,7 +85,8 @@ class ReaderPool(Generic[C]):
     @asynccontextmanager
     async def lend(self) -> AsyncIterator[C]:
         try:
-            conn = await asyncio.wait_for(self._idle.get(), self._wait_s)
+            async with asyncio.timeout(self._wait_s):
+                conn = await self._idle.get()
         except TimeoutError:
             raise AdapterError(
                 backend=self._label,

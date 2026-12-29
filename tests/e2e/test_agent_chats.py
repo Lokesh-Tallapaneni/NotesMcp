@@ -1060,7 +1060,8 @@ async def test_code_blocks_have_a_copy_button_in_answers_and_notes(live: Live) -
         block.hover()
         block.get_by_role("button", name="Copy code").click()
         expect(page.locator(".toast.show", has_text="Copied: npm run build")).to_be_visible()
-        copied = page.evaluate("navigator.clipboard.readText()")
+        # Windows keeps clipboard text with its own line endings.
+        copied = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")
         note = page.request.post(
             f"{live.base_url}/api/v1/items",
             data={"title": "Build steps", "body": "```\nmake all\n```"},

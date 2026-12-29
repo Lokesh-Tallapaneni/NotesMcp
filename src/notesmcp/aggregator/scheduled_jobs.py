@@ -91,7 +91,8 @@ class ScheduledJobs:
 
     async def _run_one(self, spec: JobSpec, now: datetime) -> None:
         try:
-            await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)
+            async with asyncio.timeout(spec.timeout_secs):
+                await spec.run(self._context(spec, now))
         except Exception:
             self.failures[spec.name] += 1
             logger.exception("scheduled_job_failed", extra={"job": spec.name})

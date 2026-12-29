@@ -126,6 +126,23 @@ async def test_create_keeps_the_key_encrypted_and_starts_it(env: Env) -> None:
     assert env.script.configs[0].mcp_token == token
 
 
+@pytest.mark.parametrize("steps", range(6))
+async def test_a_stop_in_the_same_moment_as_a_message_ends_the_agent(env: Env, steps: int) -> None:
+    """On Python 3.11 the stop was lost and the agent ran on."""
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    await asyncio.sleep(0.05)
+    task = env.sup._workers[view.id][1]
+    env.wake.wake(view.key_prefix)
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=5)
+    if not done:
+        task.cancel()
+    assert done
+
+
 async def test_a_ready_agent_says_it_is_running(env: Env) -> None:
     view = await env.create()
     await until(lambda: env.sup.state_of(view.id) == "idle")

@@ -66,7 +66,8 @@ class HookRunner:
 
     async def _run_one(self, spec: HookSpec, event: HookEvent) -> None:
         try:
-            await asyncio.wait_for(spec.run(event, self._context(spec)), spec.timeout_secs)
+            async with asyncio.timeout(spec.timeout_secs):
+                await spec.run(event, self._context(spec))
         except Exception:
             # TimeoutError included: one slow or broken hook never stops the next.
             logger.exception(

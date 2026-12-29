@@ -40,8 +40,10 @@ def test_read_line_returns_lines_then_none_when_idle(tmp_path) -> None:
 def test_a_child_that_closed_its_output_but_still_runs_has_exited_for_the_reader(tmp_path) -> None:
     """A child shutting its MCP children down keeps running after closing stdout; waiting 5 s
     for it raised TimeoutExpired, which no runtime expects, and failed the whole agent (S8-03)."""
+    # On Windows a virtual environment's python.exe is a launcher that holds the output open too.
+    python = getattr(sys, "_base_executable", sys.executable)
     child = ChildProcess()
-    child.start([sys.executable, "-c", "import os, time; os.close(1); time.sleep(30)"],
+    child.start([python, "-c", "import os, time; os.close(1); time.sleep(30)"],
                 cwd=tmp_path)  # fmt: skip
     try:
         with pytest.raises(ChildExitedError) as caught:

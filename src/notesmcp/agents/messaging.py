@@ -821,9 +821,8 @@ async def recv_page(
                 return InboxPage([], more=False)
             # A wake may come from a sender the filter skips, so every wake loops to look again.
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    wakeup.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS)
-                )
+                async with asyncio.timeout(min(remaining, _REVOCATION_CHECK_SECS)):
+                    await wakeup.wait()
     return InboxPage([], more=False)
 
 

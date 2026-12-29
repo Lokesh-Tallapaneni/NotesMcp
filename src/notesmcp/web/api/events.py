@@ -75,7 +75,8 @@ async def api_events(request: Request, agg: Agg) -> Response:
                 if await request.is_disconnected():
                     return
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=SSE_DISCONNECT_POLL_SECS)
+                    async with asyncio.timeout(SSE_DISCONNECT_POLL_SECS):
+                        event = await queue.get()
                 except TimeoutError:
                     if loop.time() - last_write >= SSE_HEARTBEAT_SECS:
                         last_write = loop.time()

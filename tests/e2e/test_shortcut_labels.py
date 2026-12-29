@@ -32,6 +32,7 @@ def _labels(seeded: Seeded, mac: bool) -> dict[str, Any]:
         out["tasks_footer"] = page.locator("[data-mod='K']").last.inner_text()
         out["all_same"] = len({e for e in page.locator("[data-mod='K']").all_inner_texts()}) == 1
         page.goto(f"{seeded.base_url}/welcome")
+        expect(page.get_by_role("button", name="Try it now")).to_be_visible()
         out["step4"] = page.locator("main").inner_text()
         page.get_by_role("button", name="Try it now").click()
         expect(page.locator("#palette")).to_be_visible()

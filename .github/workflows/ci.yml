@@ -5,6 +5,11 @@ on:
     branches: [master, main]
   pull_request:
 
+# A new push to a pull request replaces the run of the push before it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -12,6 +17,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12"]
+        # The suite in three parts that run beside each other; the last takes whatever is left.
+        part:
+          - {name: e2e, paths: tests/e2e}
+          - {name: web, paths: tests/web tests/mcp_server}
+          - {name: rest, paths: --ignore=tests/e2e --ignore=tests/web --ignore=tests/mcp_server}
+    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.part.name }})
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +40,7 @@ jobs:
         env:
           NOTESMCP_SKIP_POSTGRES: ${{ matrix.os == 'windows-latest' && '1' || '' }}
           TESTCONTAINERS_RYUK_DISABLED: 'true'
-        run: uv run pytest -n auto
+        run: uv run pytest -n auto ${{ matrix.part.paths }}
 
   docker-smoke:
     # Builds the deployment image and exercises it: public-bind refusal, key scopes, probes,

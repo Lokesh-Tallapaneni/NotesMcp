@@ -199,7 +199,11 @@ def test_a_condition_that_fails_is_a_validation_error_in_its_budget(expression: 
     assert time.monotonic() - started < 1
 
 
-@pytest.mark.parametrize("text", ["[" * 60_000, "*" * 60_000, "*a" * 30_000, "[x](" * 15_000])
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 60_000, "*" * 60_000, "*a" * 30_000, "[x](" * 15_000],
+    ids=["brackets", "stars", "star-letters", "open-links"],
+)
 def test_markdown_to_text_stays_fast_on_hostile_text(text: str) -> None:
     started = time.monotonic()
     ENGINE.render_now("{{ body | markdown_to_text | length }}", {"body": text}, field="m")
