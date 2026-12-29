@@ -330,8 +330,8 @@ A test (Konsist or equivalent, run in unit tests) fails the build when: `ui` imp
 
 ## 16. Source control and process
 
-- **Local only.** The repository has no remote. **Never push.** Commits only.
-- Branch per task (`feat/…`, `fix/…`, `chore/…`); merge to `main` locally after the gate passes.
+- **Changes reach `main` through a pull request.** Never push to `main` directly; see `CONTRIBUTING.md` in the repository root.
+- Branch per task (`feat/…`, `fix/…`, `chore/…`); open the pull request after the gate passes.
 - **Small commits**, each building and passing tests. Message: short imperative subject, then why. Trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Banned subjects: "fix", "update", "changes".
 - A commit that changes behaviour updates the docs (`README.md`, `docs/`) in the same commit.
 - Check `git status` before starting and before committing; review `git diff` before staging; never `git add -A` blindly (build outputs are ignored, but check).
