@@ -1,6 +1,6 @@
 # Third-party notices
 
-NotesMCP is under the [MIT License](LICENSE). This repository also includes the work of others, which stays under its own licence.
+NotesMCP is under the [Apache License 2.0](LICENSE). This repository also includes the work of others, which stays under its own licence.
 
 ## Fonts
 

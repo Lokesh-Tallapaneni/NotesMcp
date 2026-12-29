@@ -54,4 +54,4 @@ Discuss the work, not the person. Harassment and insults are not accepted. The m
 
 ## Licence
 
-NotesMCP is under the [MIT License](LICENSE). By contributing, you agree that your contribution is under the same licence and that you have the right to submit it. If you add someone else's code, font or image, say so in the pull request and list it in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+NotesMCP is under the [Apache License 2.0](LICENSE). By contributing, you agree that your contribution is under the same licence and that you have the right to submit it. If you add someone else's code, font or image, say so in the pull request and list it in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -703,4 +703,4 @@ These stop startup with a message naming what replaced them (in the environment,
 
 ## License
 
-[MIT](LICENSE). Fonts and scripts from other projects keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[Apache License 2.0](LICENSE). Fonts and scripts from other projects keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Personal task/notes MCP server with local web view"
 requires-python = ">=3.11"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 dependencies = [
     "veloceframework[metrics]==0.25.0",
     "uvicorn[standard]>=0.27",
