@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS item_numbers (
     number  INTEGER NOT NULL UNIQUE
 );
 -- The counter row is made with the first number, so an empty database stays empty (db copy
--- needs an empty target); without it the next number is MAX + 1.
+-- needs an empty target); without it the next number is MAX + 1. No HAVING without GROUP BY:
+-- SQLite only takes it from 3.39, and Ubuntu 22.04 (the Linux app is built there) has 3.37.
 INSERT INTO item_numbers (item_id, number)
 SELECT id, COALESCE(
            (SELECT next FROM item_number_next WHERE id = 1),
@@ -19,5 +20,5 @@ SELECT id, COALESCE(
        ) + ROW_NUMBER() OVER (ORDER BY created_at, id) - 1
 FROM items WHERE id NOT IN (SELECT item_id FROM item_numbers);
 INSERT INTO item_number_next (id, next)
-SELECT 1, MAX(number) + 1 FROM item_numbers WHERE 1 = 1 HAVING COUNT(*) > 0
+SELECT 1, n.next FROM (SELECT MAX(number) + 1 AS next FROM item_numbers) AS n WHERE n.next IS NOT NULL
 ON CONFLICT (id) DO UPDATE SET next = excluded.next WHERE item_number_next.next < excluded.next;

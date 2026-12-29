@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.storage.migrations import migration_version, pending_migrations
+
+SQLITE_MIGRATIONS = (
+    Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "storage" / "sqlite" / "migrations"
+)
 
 
 def _make(tmp_path: Path, *names: str) -> Path:
@@ -53,3 +58,12 @@ def test_a_database_a_newer_version_upgraded_is_refused(tmp_path: Path) -> None:
     directory = _make(tmp_path, "0001_a.sql", "0002_b.sql")
     with pytest.raises(ConfigError, match="schema version 3, newer than this NotesMCP knows"):
         pending_migrations(directory, {1, 2, 3})
+
+
+@pytest.mark.parametrize("path", sorted(SQLITE_MIGRATIONS.glob("*.sql")), ids=lambda p: p.stem)
+def test_no_sqlite_migration_has_having_without_group_by(path: Path) -> None:
+    """SQLite takes that only from 3.39. Ubuntu 22.04, where the Linux app is built, has 3.37,
+    and there a new database could not be created."""
+    sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8")).upper()
+    for statement in sql.split(";"):
+        assert "HAVING" not in statement or "GROUP BY" in statement, statement.strip()

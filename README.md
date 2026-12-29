@@ -41,9 +41,13 @@ The desktop app (`NotesMCP.exe` on Windows, an AppImage on Linux) runs the same 
 - **Uninstall.** Windows *Apps & features* removes the program and keeps your data. Settings › Data › **Uninstall NotesMCP** does the same, or, with **Also delete my notes and settings**, deletes the files NotesMCP made (the database and its copies, attachments, logs, `config.toml`, `master.key`; never other files in those folders) after you type the number of local items it would delete. On Linux it removes the AppImage.
 - **Build it yourself:** `uv run --extra build python scripts/release.py build` writes `dist/NotesMCP/` (it bakes in the public release key, so make one first with `release.py keygen`).
 
-### Releasing the desktop app
+### Releasing
 
-A tag `vX.Y.Z` matching `pyproject.toml` runs `.github/workflows/release.yml`: it builds on Windows and on Ubuntu 22.04, packs with [Velopack](https://velopack.io) `vpk` 1.2.161 (installer, full package and a delta from the last release), signs each platform's manifest with the `RELEASE_SIGNING_KEY` secret and uploads everything to the GitHub Release. By hand, on each platform:
+A tag `vX.Y.Z` matching `pyproject.toml` runs `.github/workflows/release.yml`: it builds on Windows and on Ubuntu 22.04, packs with [Velopack](https://velopack.io) `vpk` 1.2.161 (installer, full package and a delta from the last release), signs each platform's manifest with the `RELEASE_SIGNING_KEY` secret, builds and signs the Android APK, and uploads everything to the GitHub Release. A pull request that touches the release files builds it all with throwaway keys and publishes nothing.
+
+Before a tag, set the same version in `pyproject.toml` and as `versionName` in `android/app/build.gradle.kts`, and raise `versionCode` there by one: Android refuses an update whose code is lower. The APK needs two secrets: `ANDROID_KEYSTORE_BASE64` (a PKCS12 keystore with one key, in base64) and `ANDROID_KEYSTORE_PASSWORD`.
+
+The desktop app by hand, on each platform:
 
 ```bash
 uv run --extra build python scripts/release.py keygen        # once; keeps the key in ~/.config/notesmcp/release-signing.key
@@ -53,7 +57,7 @@ uv run --extra build python scripts/release.py pack          # vpk pack + Caddy 
 gh release upload vX.Y.Z Releases/<win|linux>/*
 ```
 
-`pack` also adds the pinned Caddy archive (`caddy-win.zip` or `caddy-linux.tar.gz`, checked against Caddy's published SHA-512 list) so the own-domain option can fetch it from the release. On Linux, `vpk` needs `squashfs-tools` and `zstd`. Never lose or replace the release key: installed copies only accept updates signed by the key they were built with. `--update-source` also takes an http feed or a folder, which is how an update can be tried locally.
+`pack` also adds the pinned Caddy archive (`caddy-win.zip` or `caddy-linux.tar.gz`, checked against Caddy's published SHA-512 list) so the own-domain option can fetch it from the release. On Linux, `vpk` needs `squashfs-tools` and `zstd`. Never lose or replace the release key or the Android keystore: installed copies only accept updates signed by the key they were built with. `--update-source` also takes an http feed or a folder, which is how an update can be tried locally.
 
 ## Configuration
 

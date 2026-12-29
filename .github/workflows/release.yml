@@ -27,7 +27,7 @@ env:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false  # each platform reports its own result; publish needs them all
       matrix:
         include:
           - os: windows-latest
