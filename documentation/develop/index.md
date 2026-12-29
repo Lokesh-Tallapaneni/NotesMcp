@@ -115,6 +115,8 @@ The site's pages live in `documentation/` and its configuration in `mkdocs.yml`.
 uv run --extra docs mkdocs serve
 ```
 
+Every push to `main` publishes the site to GitHub Pages (`.github/workflows/docs.yml`).
+
 ## Conventions in short
 
 - Type hints on every public function; `uv run mypy` runs in strict mode.

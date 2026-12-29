@@ -178,6 +178,22 @@ def test_the_site_builds_strict_with_the_generated_pages(
         assert (tmp_path / "site" / src.removeprefix("../../")).is_file(), src
 
 
+def test_a_published_page_loads_nothing_from_other_sites(tmp_path: Path) -> None:
+    """The repository link must not bring back the theme's GitHub API call on every page."""
+    pytest.importorskip("mkdocs")
+    from mkdocs.commands.build import build
+    from mkdocs.config import load_config
+
+    root = HOOK.parents[2]
+    config = load_config(config_file=str(root / "mkdocs.yml"), site_dir=str(tmp_path / "site"))
+    build(config)
+    home = (tmp_path / "site/index.html").read_text("utf-8")
+    assert f'href="{config.repo_url}"' in home
+    assert 'data-md-component="source"' not in home
+    assert not re.findall(r'<script[^>]+src="(?:https?:)?//[^"]+"', home)
+    assert not re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="(?:https?:)?//[^"]+"', home)
+
+
 def test_generating_a_page_leaves_the_callers_provider_registry_in_place(
     hook: ModuleType,
 ) -> None:
