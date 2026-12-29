@@ -199,6 +199,8 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
         }
         page.goto(f"{seeded.base_url}/tree")
         page.wait_for_selector("[data-toggle]")
+        # The children of an open row come in a second request.
+        sync_api.expect(page.locator("#view tbody tr")).to_have_count(3)
         out["headers"] = page.locator("#view th").all_inner_texts()
         out["expanded_rows"] = page.locator("#view tbody tr").count()
         out["progress"] = page.locator("#view tbody tr").first.locator("span.nums").inner_text()
