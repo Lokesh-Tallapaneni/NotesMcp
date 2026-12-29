@@ -54,6 +54,13 @@ jobs:
   unit-postgres:
     # The whole suite again with every cache on Postgres 16 (one database per test, in Docker);
     # tests of SQLite itself (query plans, the file, its upgrades) are marked sqlite_only.
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {name: web, paths: tests/web tests/mcp_server}
+          - {name: rest, paths: --ignore=tests/web --ignore=tests/mcp_server}
+    name: unit-postgres (${{ matrix.part.name }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +73,7 @@ jobs:
         env:
           NOTESMCP_TEST_DATABASE: postgres
           TESTCONTAINERS_RYUK_DISABLED: 'true'
-        run: uv run pytest -n auto --ignore=tests/e2e
+        run: uv run pytest -n auto --ignore=tests/e2e ${{ matrix.part.paths }}
 
   smoke-postgres:
     # The deployment image on NOTESMCP_DATABASE_URL: the image checks against a Postgres container.
