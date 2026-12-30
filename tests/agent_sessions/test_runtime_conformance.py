@@ -114,6 +114,10 @@ def test_a_crash_is_crashed(runtime: Runtime) -> None:
     with pytest.raises(TurnError) as e:
         runtime.run_turn("CRASH", idle_s=10, cap_s=30)
     assert e.value.kind == "crashed"
+    # A socket closes a moment before its process has ended.
+    deadline = time.monotonic() + 10
+    while runtime.alive and time.monotonic() < deadline:
+        time.sleep(0.02)
     assert runtime.alive is False
 
 

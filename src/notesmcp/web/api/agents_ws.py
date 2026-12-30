@@ -156,9 +156,8 @@ async def agents_ws(ws: WebSocket) -> None:
         async with svc.subscribe_events() as queue:
             while True:
                 try:
-                    event: dict[str, Any] = await asyncio.wait_for(
-                        queue.get(), timeout=_KEY_RECHECK_SECS
-                    )
+                    async with asyncio.timeout(_KEY_RECHECK_SECS):
+                        event: dict[str, Any] = await queue.get()
                 except TimeoutError:
                     event = {}
                 # A key revoked after connecting stops the socket: checked while idle and per send.

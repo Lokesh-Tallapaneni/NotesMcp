@@ -13,7 +13,7 @@ from typing import ClassVar, Self
 
 import aiosqlite
 
-from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.storage.base import DriverBase
 from notesmcp.storage.contract import Backend, Cursor, Params, Row
 from notesmcp.storage.file_lock import FileLock
@@ -22,6 +22,9 @@ from notesmcp.storage.sqlite.functions import register_functions
 from notesmcp.storage.sqlite.search import SqliteSearch
 
 logger = logging.getLogger(__name__)
+
+# The first with IS DISTINCT FROM, which the SQL shared with Postgres uses.
+_MIN_SQLITE = (3, 39, 0)
 
 # Rows sampled per index by ANALYZE; SQLite suggests 100 to 1000.
 _ANALYSIS_LIMIT = 400
@@ -134,6 +137,12 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         return f"INDEXED BY {index}"
 
     async def open(self) -> None:
+        if sqlite3.sqlite_version_info < _MIN_SQLITE:
+            raise ConfigError(
+                f"This Python uses SQLite {sqlite3.sqlite_version}; NotesMCP needs SQLite 3.39 or "
+                "newer. Install NotesMCP with a Python that uv manages "
+                "(`uv tool install --managed-python .`), which brings its own"
+            )
         if not self.in_memory:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         await super().open()

@@ -17,6 +17,9 @@ from notesmcp.desktop import uninstall
 from notesmcp.desktop.uninstall import cleaned_folders, delete_data
 from notesmcp.storage.agent_ids import claim_folder, database_mark, read_claim
 from notesmcp.storage.url import parse_database_url
+from tests.databases import SQLITE_FILE
+
+pytestmark = SQLITE_FILE
 
 _ATTACHMENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0DX"
 _AGENT = "01KCZ5Q3W8N2V6R4T9Y7B1M0AG"

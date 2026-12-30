@@ -341,7 +341,8 @@ class ManagedAgent:
         notify = {"kind": "ask", "author": self._row.name, "text": ask.label, "post": ask_id}
         await self._announce_asking(progress.chat_id, notify)
         try:
-            answer = await asyncio.wait_for(decided, ASK_WAIT_S)
+            async with asyncio.timeout(ASK_WAIT_S):
+                answer = await decided
         except TimeoutError:
             return ToolAnswer(allow=False, reason=NO_ANSWER)
         finally:
@@ -468,7 +469,8 @@ class ManagedAgent:
                     started = await self._dispatch()
                     if not started:
                         try:
-                            await asyncio.wait_for(wakeup.wait(), self._next_wait())
+                            async with asyncio.timeout(self._next_wait()):
+                                await wakeup.wait()
                         except TimeoutError:
                             pass
                         else:

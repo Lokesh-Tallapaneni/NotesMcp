@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.core.waiting import gather_to_end
 from notesmcp.hooks.contract import JobContext, JobSpec
 
 if TYPE_CHECKING:
@@ -80,7 +81,7 @@ class ScheduledJobs:
             self._wanted_later.update(wanted & {spec.name for spec in candidates})
             raise
         self._running.difference_update(spec.name for spec in candidates if spec not in due)
-        await asyncio.gather(*(self._run_one(spec, now) for spec in due))
+        await gather_to_end(self._run_one(spec, now) for spec in due)
         return [spec.name for spec in due]
 
     def take_held(self) -> frozenset[str]:
@@ -91,7 +92,8 @@ class ScheduledJobs:
 
     async def _run_one(self, spec: JobSpec, now: datetime) -> None:
         try:
-            await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)
+            async with asyncio.timeout(spec.timeout_secs):
+                await spec.run(self._context(spec, now))
         except Exception:
             self.failures[spec.name] += 1
             logger.exception("scheduled_job_failed", extra={"job": spec.name})

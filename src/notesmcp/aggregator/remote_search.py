@@ -39,7 +39,8 @@ async def _search_one(
     name: str, source: RemoteSearchableSource, text: str, limit: int, timeout_secs: float
 ) -> tuple[str, str, list[RemoteHit]]:
     try:
-        hits = await asyncio.wait_for(source.search_remote(text, limit), timeout=timeout_secs)
+        async with asyncio.timeout(timeout_secs):
+            hits = await source.search_remote(text, limit)
     except TimeoutError:
         return name, "timeout", []
     except Exception:

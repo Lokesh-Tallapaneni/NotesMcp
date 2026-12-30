@@ -73,6 +73,10 @@ For a phone without that permission, the lock is optional: turn it on in the app
 
 ## Build and install the app
 
+If the [Releases page](https://github.com/Lokesh-Tallapaneni/NotesMcp/releases) lists a release, download `NotesMCP-android.apk` from it on the phone and open it; Android asks you to allow installs from your browser. A copy you built yourself is signed with another key, so uninstall it first, after its changes have synced.
+
+To build it yourself instead:
+
 The app is a standard Android Gradle project in the repository's `android/` folder (one module, `:app`; package `app.notesmcp.android`). To build a debug copy you need JDK 17 and the Android SDK (compile SDK 35).
 
 1. Point the build at your JDK and SDK, for example:

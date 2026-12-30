@@ -30,6 +30,7 @@ from notesmcp.aggregator.event_context import (
 from notesmcp.core.change_log import actor_kind, wants_records, webhook_events
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
+from notesmcp.core.waiting import gather_to_end
 from notesmcp.security.public_url import (
     check_url,
     is_on_local_network,
@@ -417,7 +418,7 @@ async def _send_due(
     queues: dict[str, list[StoredAttempt]] = {}
     for attempt in due:
         queues.setdefault(attempt.webhook_id, []).append(attempt)
-    return sum(await asyncio.gather(*(in_order(q) for q in queues.values())))
+    return sum(await gather_to_end(in_order(q) for q in queues.values()))
 
 
 async def send_ping(

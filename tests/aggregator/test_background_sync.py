@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -323,10 +324,10 @@ async def test_a_slow_sync_holds_up_neither_another_source_nor_the_next_tick(  #
     bg = BackgroundSync(service=svc)
     try:
         bg.start()
-        for _ in range(200):
-            await asyncio.sleep(0.01)
-            if quick.sync_calls >= 2:
-                break
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(20):
+                while quick.sync_calls < 2:
+                    await asyncio.sleep(0.01)
         # The loop went on ticking while github's first sync still ran, and never started another.
         assert quick.sync_calls >= 2 and slow.sync_calls == 1
     finally:

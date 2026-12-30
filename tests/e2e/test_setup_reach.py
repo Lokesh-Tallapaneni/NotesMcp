@@ -91,6 +91,7 @@ def _access(base: str, width: int) -> dict[str, Any]:
         page.goto(f"{base}/settings/login")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.click("button[type=submit]")
+        page.wait_for_url(lambda url: "/settings/login" not in url)
         page.goto(f"{base}/settings?tab=network")
         alert = page.wait_for_selector("[data-https-problem]")
         out = {

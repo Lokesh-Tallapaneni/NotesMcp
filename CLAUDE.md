@@ -8,7 +8,7 @@ These rules apply to all work in this project. They override default behavior wh
 
 ## Commands
 
-Use `uv` (lockfile committed). CI (`.github/workflows/ci.yml`) runs these gates on ubuntu + windows, Python 3.11/3.12, with pytest as `-n auto` (Postgres skipped on Windows only):
+Use `uv` (lockfile committed). CI (`.github/workflows/ci.yml`) runs these gates on ubuntu + windows, Python 3.11/3.12, with pytest as `-n auto` in three parts (e2e, web, rest) (Postgres skipped on Windows only):
 
 ```bash
 uv sync --extra dev

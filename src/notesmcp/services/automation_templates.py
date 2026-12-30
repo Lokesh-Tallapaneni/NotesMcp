@@ -539,7 +539,8 @@ class TemplateEngine:
             self.render_now, text, context, secrets=tuple(secrets), mark=mark, field=field
         )
         try:
-            return await asyncio.wait_for(asyncio.to_thread(render), RENDER_SECONDS + 1)
+            async with asyncio.timeout(RENDER_SECONDS + 1):
+                return await asyncio.to_thread(render)
         except TimeoutError as exc:
             raise ValidationError(
                 field=field, reason=f"took over {RENDER_SECONDS:.0f} seconds to render"

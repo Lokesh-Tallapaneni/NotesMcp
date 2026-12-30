@@ -427,7 +427,8 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         self._stepping_down = True
         try:
             try:
-                await asyncio.wait_for(self._drained.wait(), _DRAIN_S)
+                async with asyncio.timeout(_DRAIN_S):
+                    await self._drained.wait()
             except TimeoutError:
                 # Letting go now would leave a provider changed without its record: keep the
                 # database; the replacement gives up when its own wait ends.

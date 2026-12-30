@@ -191,6 +191,35 @@ async def test_a_slow_job_holds_up_neither_the_others_nor_the_next_tick(
     assert await first == ["a_download", "b_deliver"]
 
 
+async def test_a_cancelled_run_waits_until_every_job_has_ended(cache: UnifiedCache) -> None:
+    """At shutdown the run ended with its first job; the others were still inside a statement when
+    the database closed, and on Postgres every later one was then refused."""
+    started: list[str] = []
+    ended: list[str] = []
+
+    def job(name: str, cleanup_secs: float) -> JobSpec:
+        async def run(ctx: JobContext) -> None:
+            started.append(name)
+            try:
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(cleanup_secs)
+                ended.append(name)
+
+        return JobSpec(name=name, every=timedelta(minutes=1), run=run)
+
+    jobs = ScheduledJobs(
+        (job("a_quick", 0), job("b_slow_to_end", 0.2)), cache=cache, context=_context
+    )
+    running = asyncio.create_task(jobs.run_due(NOW))
+    while len(started) < 2:
+        await asyncio.sleep(0.01)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert ended == ["a_quick", "b_slow_to_end"]
+
+
 async def test_two_ticks_at_once_run_a_due_job_once(
     cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
 ) -> None:

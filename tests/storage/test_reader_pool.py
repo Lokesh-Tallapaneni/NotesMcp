@@ -114,3 +114,22 @@ async def test_closing_the_pool_ends_a_waiting_read() -> None:
 async def _borrow(pool: ReaderPool) -> Any:
     async with pool.connection() as conn:
         return conn
+
+
+@pytest.mark.parametrize("steps", range(6))
+async def test_a_read_stopped_as_it_gets_its_connection_ends(steps: int) -> None:
+    """On Python 3.11 the stop was lost: an agent stopped while it started ran on for ever."""
+    pool = SqliteReaderPool([object()], label="sqlite")
+
+    async def read() -> None:
+        async with pool.lend():
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(read())
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=2)
+    if not done:
+        task.cancel()
+    assert done

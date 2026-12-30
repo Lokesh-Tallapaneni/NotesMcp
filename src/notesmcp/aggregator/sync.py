@@ -209,7 +209,8 @@ class SyncCollaborator:
             if unfinished:
                 logger.warning("shutdown_cancelled_syncs", extra={"count": len(unfinished)})
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._hooks.drain(), max(0.0, deadline - loop.time()))
+            async with asyncio.timeout_at(deadline):
+                await self._hooks.drain()
         await self._hooks.aclose()
         for name, source in list(self._sources.items()):
             async with self._holding_source(name):

@@ -55,6 +55,8 @@ def _flow(server: Server) -> dict[str, object]:
         dialog.get_by_label("Only some actions").uncheck()
         dialog.get_by_role("button", name="Save limits").click()
         page.locator(".toast", has_text="Limits saved: fenced-bot").wait_for()
+        # The list is read again after the toast.
+        sync_api.expect(row.locator("[data-key-reach]")).not_to_contain_text("action groups")
         out["reach_after"] = row.locator("[data-key-reach]").inner_text()
         browser.close()
     return out

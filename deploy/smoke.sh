@@ -115,14 +115,14 @@ expect_code "healthz needs no key" 200 "$BASE/healthz"
 expect_code "readyz needs no key" 200 "$BASE/readyz"
 expect_code "api without a key is rejected" 401 "$BASE/api/v1/sources"
 expect_code "api with a write key" 200 -H "$AUTH" "$BASE/api/v1/sources"
-expect_code "write key can create" 200 -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+expect_code "write key can create" 201 -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"title":"docker smoke"}' "$BASE/api/v1/items"
 expect_code "write key cannot sync (admin only)" 403 -X POST -H "$AUTH" \
   -H 'Content-Type: application/json' -d '{"source":"local"}' "$BASE/api/v1/sources/sync"
 expect_code "metrics without a key" 401 "$BASE/metrics"
 if [ "${WITH_POSTGRES:-0}" = "1" ]; then
   STORED="$(docker exec "nm-pg-$$" psql -U postgres -tAc \
-    "SELECT COUNT(*) FROM items WHERE title = 'docker smoke'" 2>&1 || true)"
+    "SELECT COUNT(*) FROM notesmcp.items WHERE title = 'docker smoke'" 2>&1 || true)"
   if [ "$STORED" = "1" ]; then pass "the new item is stored in Postgres"
   else fail "item in Postgres: $STORED"; fi
 fi

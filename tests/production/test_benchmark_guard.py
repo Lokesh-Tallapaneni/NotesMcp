@@ -35,7 +35,8 @@ from tests.registry.fake_provider.source import AcmeSource
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
 
 ITEMS = 10_000
-SYNC_BUDGET_SECS = 60.0
+# About 8 s on a fast machine and up to 64 s on a shared CI one.
+SYNC_BUDGET_SECS = 180.0
 READ_BUDGET_SECS = 3.0
 _USER = "me@example.com"
 _NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)

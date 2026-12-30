@@ -4,8 +4,11 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Added
 
+- Releases carry the Android app (`NotesMCP-android.apk`) beside the Windows installer and the Linux AppImage.
 - **Several accounts in the phone app.** Connect the app to up to five NotesMCP servers and switch between them from the Menu. Each account keeps its own lists, unsent changes and files; notifications come from all of them, name the account and can be turned off for one.
 - **Automations and webhooks react to records.** Both can ask for Record created, changed, archived, restored and deleted. Every change is read once, however busy the record or whether it was deleted first (migration 0091 adds the `record_events` log, a second cursor for each automation and webhook, and starts the log with the history records already have). Messages get `record.title`, `record.fields.<name>`, `record.url` and more; a webhook's record event carries `record_id` and `record`, and item payloads are unchanged. Preview and Last 7 days work for records. Deleting a removed field's values, or changing a webhook to send less, drops the calls that still wait and says so in the log. On SQLite, close stdio MCP sessions before this upgrade: an old one still running does not write the new log.
 - **Joined conditions for automations and webhooks alike.** Only if is now groups of rules, "all of" or "any of", joined by and / or, over the change, an item, a record and a record type's own fields, each compared as its kind (money in its currency, days in the server's zone), with "changed", "changed to" and "changed from". A field that is not there never matches, "is not" included. `conditions` is now `{match, groups: [{match, rules: [{field, op, value}]}], expression}` in `write_automation` and `try_automation`, and new on the webhook routes; `automation_catalog` lists the fields, operators and record types. Saved automations keep their meaning and open as rules; the old flat keys (`projects`, `tags_any`, …) are no longer accepted.
@@ -404,6 +407,11 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- On the Agents page, text typed into the search box while a conversation was still opening went into the message box instead. The cursor now stays where you are typing.
+- A search on the Agents page came back empty after a refresh that failed; it is now run again.
+- Stopping the server waits for every scheduled job and delivery to end. On Postgres one could still be inside a statement, and the shutdown then logged errors.
+- **Stopping an agent or the server no longer hangs on Python 3.11** when a message arrives in the same moment.
+- A SQLite older than 3.39 (Ubuntu 22.04's own, for example) is refused at startup with what to do, instead of failing halfway through creating the database. The Linux app brings its own SQLite.
 - **Signing out of the phone app now also clears what its database had logged.** Deleted rows stayed readable in the app's private files after a sign-out.
 - New agent on a phone: the What it may do buttons take two rows instead of running past the form, which cut off Full access.
 - The Agents list, its conversations, search results and message notifications show a message's words, not its Markdown marks (`**`, `#`, tables, links), on the web and the phone.
