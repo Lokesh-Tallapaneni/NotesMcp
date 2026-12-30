@@ -136,6 +136,8 @@
       var body = listHost.querySelector("[data-ac-body]");
       if (!searching() && dirHost.parentNode !== body) { body.innerHTML = ""; body.appendChild(dirHost); }
       directory.paint();
+      // A failed refresh took the list away, results and all: the search still typed is run again.
+      if (searching() && !body.firstChild) runSearch();
       // The chat a link names wins over the newest one; the list stays on the cards beside it.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
       if (!openId && !runPane.shown() && first && NM.atLeast("panes").matches) open(first, { replace: true });
@@ -352,7 +354,9 @@
         links: { head: "Send a note or task", create: false },
       });
       repaint(null, true);
-      box.focus({ preventScroll: true });
+      // Someone already typing elsewhere (the search box) keeps the cursor: the chat drew after they began.
+      var at = document.activeElement;
+      if (!at || !at.matches("input, textarea, select")) box.focus({ preventScroll: true });
     }
     function mentionPeople() {
       var list = members().map(function (m) { return { name: m.name, id: m.prefix, detail: m.state_text || "Runs outside this server" }; });

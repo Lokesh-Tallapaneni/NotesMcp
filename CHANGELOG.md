@@ -407,6 +407,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- On the Agents page, text typed into the search box while a conversation was still opening went into the message box instead. The cursor now stays where you are typing.
+- A search on the Agents page came back empty after a refresh that failed; it is now run again.
+- Stopping the server waits for every scheduled job and delivery to end. On Postgres one could still be inside a statement, and the shutdown then logged errors.
 - **Stopping an agent or the server no longer hangs on Python 3.11** when a message arrives in the same moment.
 - A SQLite older than 3.39 (Ubuntu 22.04's own, for example) is refused at startup with what to do, instead of failing halfway through creating the database. The Linux app brings its own SQLite.
 - **Signing out of the phone app now also clears what its database had logged.** Deleted rows stayed readable in the app's private files after a sign-out.

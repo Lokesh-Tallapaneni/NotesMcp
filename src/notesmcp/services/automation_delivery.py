@@ -44,6 +44,7 @@ from notesmcp.core.automation_events import trigger_label
 from notesmcp.core.change_log import wants_records
 from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.ulid import new_ulid
+from notesmcp.core.waiting import gather_to_end
 from notesmcp.services import automation_agent_runs as agent_runs
 from notesmcp.services import automation_channels as channels
 from notesmcp.services.automations import Draft, matching, render_for
@@ -316,7 +317,7 @@ async def _send_due(agg: AggregatorService, due: list[StoredRun], deadline: floa
     queues: dict[str, list[StoredRun]] = {}
     for run in due:
         queues.setdefault(run.automation_id, []).append(run)
-    return sum(await asyncio.gather(*(in_order(q) for q in queues.values())))
+    return sum(await gather_to_end(in_order(q) for q in queues.values()))
 
 
 async def _queue_all(agg: AggregatorService, now: datetime) -> dict[str, tuple[int, int]]:

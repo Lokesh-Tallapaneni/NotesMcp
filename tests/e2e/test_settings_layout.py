@@ -143,6 +143,8 @@ def _data_pane(server: Server) -> dict[str, object]:
         page.goto(f"{server.base_url}/settings/login?next=/settings")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
+        # The tabs are in the page before the script that answers a click on them.
+        page.locator("#tabs [aria-selected=true]").wait_for()
         page.get_by_role("tab", name="Data").click()
         link = page.locator("#export-link")
         link.wait_for()

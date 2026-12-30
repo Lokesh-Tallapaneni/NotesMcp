@@ -2787,6 +2787,7 @@ async def test_a_stopped_first_answer_of_a_copy_keeps_the_copys_own_session(
     env: Env, reported: bool, saved: tuple[str, bool]
 ) -> None:
     script = Script()
+    answering = threading.Event()
 
     class Copying(InterruptibleRuntime):
         def run_turn(
@@ -2794,6 +2795,7 @@ async def test_a_stopped_first_answer_of_a_copy_keeps_the_copys_own_session(
         ) -> TurnResult:
             if reported:
                 self._ref = "copy-1"
+            answering.set()
             script.interrupted.wait(20)
             raise TurnError("stopped", "stopped by you")
 
@@ -2807,7 +2809,8 @@ async def test_a_stopped_first_answer_of_a_copy_keeps_the_copys_own_session(
     )
     await sup.start()
     await _to(env, "nmcp_writer", "direct:nmcp_writer", "hello")
-    await until(lambda: _working(env, agent))
+    # The turn reads "working" a moment before the runtime begins it.
+    await until(answering.is_set)
     await sup.stop_answer(agent)
     await until(lambda: _done(env, agent, 1))
     row = await env.cache.agents.get_chat_session(agent, "direct:nmcp_writer")

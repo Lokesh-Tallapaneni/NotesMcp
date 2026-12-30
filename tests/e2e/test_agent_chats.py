@@ -1897,6 +1897,57 @@ async def test_new_conversation_waits_while_another_page_loads(live: Live) -> No
     assert out["clickable"] is False and out["dialog"] == 0
 
 
+async def test_a_chat_that_draws_late_leaves_the_cursor_in_the_search_box(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        held: list[Any] = []
+        released: list[bool] = []
+        page.route(
+            "**/agent-chats/direct*/view*",
+            lambda route: route.continue_() if released else held.append(route),
+        )
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(1)
+        search = page.locator(".ac-list [data-ac-search]")
+        search.press_sequentially("Pl")
+        released.append(True)
+        for route in held:
+            route.continue_()
+        composer = page.locator(".ac-chat .ac-box")
+        expect(composer).to_be_visible()
+        page.keyboard.type("ann")
+        return {"search": search.input_value(), "message": composer.input_value()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["search"], out["message"]) == ("Plann", "")
+
+
+async def test_a_search_is_run_again_after_a_refresh_that_failed(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(1)
+        search = page.locator(".ac-list [data-ac-search]")
+        search.fill("Plann")
+        hit = page.locator(".ac-list nav[aria-label='Search results'] [data-dir-agent]")
+        expect(hit).to_have_count(1)
+        page.route(
+            "**/api/ui/agent-chats/list",
+            lambda r: r.fulfill(status=503, content_type="application/json", body="{}"),
+        )
+        _agent(page, live, "Builder")
+        expect(page.locator(".ac-list")).to_contain_text("did not load")
+        page.unroute("**/api/ui/agent-chats/list")
+        _agent(page, live, "Writer")
+        expect(hit).to_have_count(1)
+        return {"search": search.input_value()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["search"] == "Plann"
+
+
 async def test_an_agent_found_by_its_name_opens_its_page(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")
