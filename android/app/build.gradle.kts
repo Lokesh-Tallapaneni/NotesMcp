@@ -16,8 +16,9 @@ android {
         applicationId = "app.notesmcp.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
         versionName = "0.1.0"
+        // Every release needs a higher code than the last: 0.1.0 is 100, 1.2.3 is 10203.
+        versionCode = versionName!!.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
