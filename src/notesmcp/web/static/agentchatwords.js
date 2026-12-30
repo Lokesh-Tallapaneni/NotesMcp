@@ -211,12 +211,20 @@
       '<button type="button" class="btn primary" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="true" data-ac-label="' + NM.esc(a.label) + '">Allow</button></div></div>';
   }
 
+  /* A message the search found: its conversation, who wrote it, and the words around the match. */
+  function hitHtml(h, q) {
+    return '<button type="button" class="ac-row" data-ac-hit="' + NM.esc(h.post_id) + '" data-ac-hit-chat="' + NM.esc(h.chat_id) + '"><span class="ac-row-text">' +
+      '<span class="ac-row-top"><span class="ac-row-title">' + NM.esc(h.chat_title) + "</span>" + (h.archived ? '<span class="meta"> · archived</span>' : "") +
+      '<span class="meta ac-row-when">' + NM.esc(when(h.created_at)) + "</span></span>" +
+      '<span class="ac-row-bottom"><span class="meta ac-hit-text"><b>' + NM.esc(h.author) + ":</b> " + markMatches(h.snippet, q) + "</span></span></span></button>";
+  }
+
   NM.agentChatWords = {
     MARK: MARK, HOP_LIMIT: HOP_LIMIT, MODE_WORDS: MODE_WORDS, hasTag: hasTag, statusLine: statusLine, noAnswer: noAnswer,
     worstStatus: worstStatus, folderName: folderName, previewText: previewText, switchQuestion: switchQuestion,
     waitingText: waitingText, clock: clock, when: when, chipColours: chipColours, nameChip: nameChip, between: between,
     bodyHtml: bodyHtml, roleHtml: roleHtml, stepHtml: stepHtml, stepsHtml: stepsHtml, stepCount: stepCount, stepsLine: stepsLine,
     usageText: usageText, conversationsLine: conversationsLine, WAITS_FOR_ROOM: WAITS_FOR_ROOM, NEW_CONVERSATION: NEW_CONVERSATION,
-    keepEarlier: keepEarlier, markMatches: markMatches, askHtml: askHtml
+    keepEarlier: keepEarlier, markMatches: markMatches, hitHtml: hitHtml, askHtml: askHtml
   };
 })();

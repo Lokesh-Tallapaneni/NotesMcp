@@ -158,7 +158,7 @@
         if (mine !== search.seq || !searching()) return;
         // Names that match come first (the agents, groups or conversations of where you search), then messages.
         var names = search.chat ? "" : directory.matchesHtml(search.q);
-        var hits = d.items.length ? '<p class="meta ac-dir-label">Messages · ' + d.items.length + "</p>" + d.items.map(hitHtml).join("") : "";
+        var hits = d.items.length ? '<p class="meta ac-dir-label">Messages · ' + d.items.length + "</p>" + d.items.map(function (h) { return W.hitHtml(h, search.q); }).join("") : "";
         body.innerHTML = names || hits
           ? '<nav class="ac-rows" aria-label="Search results">' + names + hits + "</nav>"
           : '<p class="empty">Nothing matches “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
@@ -166,12 +166,6 @@
         if (mine !== search.seq) return;
         body.innerHTML = '<p class="status-chip" role="status"><span>Search did not run: ' + NM.esc(err.message) + "</span></p>";
       });
-    }
-    function hitHtml(h) {
-      return '<button type="button" class="ac-row" data-ac-hit="' + NM.esc(h.post_id) + '" data-ac-hit-chat="' + NM.esc(h.chat_id) + '"><span class="ac-row-text">' +
-        '<span class="ac-row-top"><span class="ac-row-title">' + NM.esc(h.chat_title) + "</span>" + (h.archived ? '<span class="meta"> · archived</span>' : "") +
-        '<span class="meta ac-row-when">' + NM.esc(when(h.created_at)) + "</span></span>" +
-        '<span class="ac-row-bottom"><span class="meta ac-hit-text"><b>' + NM.esc(h.author) + ":</b> " + W.markMatches(h.snippet, search.q) + "</span></span></span></button>";
     }
     function setScope(chat) {
       search.chat = chat;
