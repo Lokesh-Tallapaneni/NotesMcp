@@ -199,12 +199,16 @@ async def test_bulk_snooze_respects_source_filter(svc) -> None:
 
 
 @pytest.mark.asyncio
-async def test_bulk_archive_does_not_silently_truncate_at_default_limit(svc) -> None:
+async def test_bulk_archive_does_not_silently_truncate_at_default_limit(
+    svc, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A bulk op with the default `ItemQuery.limit=100` must not silently truncate.
 
     Regression for Bug 4 — `_run_bulk` previously honored the caller's limit
     and reported `matched=100, applied=100` even when 800 rows matched.
     """
+    # A slow machine needs longer than the time limit for this many; only the row limit is tested.
+    monkeypatch.setattr("notesmcp.aggregator.bulk.BULK_TIME_BUDGET", timedelta(minutes=5))
     for i in range(800):
         await _seed_item(svc, item_id=f"L{i:04d}", source="local")
 

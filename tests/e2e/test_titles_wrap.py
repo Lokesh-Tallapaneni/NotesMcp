@@ -32,7 +32,9 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         out["title_fits"] = box[0] <= box[1] + 1
         out["title_lines"] = round(box[2] / 36)
         page.locator("#title").fill(LONG + " and sign it")
-        page.locator("#title").press("Enter")
+        # The next page is opened once the new title is saved.
+        with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
+            page.locator("#title").press("Enter")
         expect(page.locator("#title")).not_to_be_focused()
         out["enter_kept_one_line_break"] = "\n" not in page.locator("#title").input_value()
         page.goto(f"{seeded.base_url}/upcoming")
