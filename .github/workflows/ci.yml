@@ -15,15 +15,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12"]
-        # The suite in three parts that run beside each other; the last takes whatever is left.
+        # The suite in parts that run beside each other; on each system "rest" takes whatever is
+        # left. Windows is slower, so its two longest parts are halved.
         part:
-          - {name: e2e, paths: tests/e2e}
-          - {name: web, paths: tests/web tests/mcp_server}
-          - {name: rest, paths: --ignore=tests/e2e --ignore=tests/web --ignore=tests/mcp_server}
-    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.part.name }})
-    runs-on: ${{ matrix.os }}
+          - {os: ubuntu-latest, name: e2e, paths: tests/e2e}
+          - {os: ubuntu-latest, name: web, paths: tests/web tests/mcp_server}
+          - {os: ubuntu-latest, name: rest, paths: --ignore=tests/e2e --ignore=tests/web --ignore=tests/mcp_server}
+          - {os: windows-latest, name: e2e a-o, paths: "tests/e2e/test_[a-o]*.py"}
+          - {os: windows-latest, name: e2e p-z, paths: "tests/e2e/test_[!a-o]*.py"}
+          - {os: windows-latest, name: web, paths: tests/web tests/mcp_server}
+          - {os: windows-latest, name: data, paths: tests/services tests/aggregator tests/cache tests/storage}
+          - {os: windows-latest, name: rest, paths: --ignore=tests/e2e --ignore=tests/web --ignore=tests/mcp_server --ignore=tests/services --ignore=tests/aggregator --ignore=tests/cache --ignore=tests/storage}
+    name: test (${{ matrix.part.os }}, ${{ matrix.python }}, ${{ matrix.part.name }})
+    runs-on: ${{ matrix.part.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
@@ -35,11 +40,12 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - name: Install Chromium for the UI smoke tests
-        run: uv run playwright install ${{ matrix.os == 'ubuntu-latest' && '--with-deps ' || '' }}chromium
+        run: uv run playwright install ${{ matrix.part.os == 'ubuntu-latest' && '--with-deps ' || '' }}chromium
       - name: Run pytest
         env:
-          NOTESMCP_SKIP_POSTGRES: ${{ matrix.os == 'windows-latest' && '1' || '' }}
+          NOTESMCP_SKIP_POSTGRES: ${{ matrix.part.os == 'windows-latest' && '1' || '' }}
           TESTCONTAINERS_RYUK_DISABLED: 'true'
+        shell: bash  # PowerShell would not expand the file patterns
         run: uv run pytest -n auto ${{ matrix.part.paths }}
 
   docker-smoke:
