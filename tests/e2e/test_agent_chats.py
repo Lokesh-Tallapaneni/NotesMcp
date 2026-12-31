@@ -62,10 +62,10 @@ class Live:
     sup: Any = None
     loop: asyncio.AbstractEventLoop | None = None
 
-    def call(self, coro: Any) -> Any:
+    def call(self, coro: Any, timeout: float = 10) -> Any:
         """Run ``coro`` on the server's loop from the browser thread."""
         assert self.loop is not None
-        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(10)
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
 
 
 @pytest.fixture
@@ -760,7 +760,7 @@ async def test_a_signed_in_person_elsewhere_is_warned_before_full_access(live: L
         dialog.locator("[name=name]").fill("Elsewhere")
         dialog.locator("[name=workdir]").fill("/srv/work")
         create.click()
-        page.wait_for_function("document.getElementById('as-form-err').textContent")
+        page.wait_for_function("() => document.getElementById('as-form-err').textContent")
         return {"before": before, "note": note, "after": after, "sent": sent}
 
     out = await _browse(live, WIDE, run)
@@ -1539,7 +1539,7 @@ async def test_a_search_hit_far_back_in_a_long_chat_still_opens_at_it(live: Live
             )  # fmt: skip
 
     def run(page: Any) -> dict[str, Any]:
-        live.call(fill(_agent(page, live, "Planner")["key_prefix"]))
+        live.call(fill(_agent(page, live, "Planner")["key_prefix"]), timeout=60)
         page.goto(f"{live.base_url}/agents")
         page.locator(".ac-list [data-ac-search]").fill("lighthouse")
         hits = page.get_by_role("navigation", name="Search results").locator("[data-ac-hit]")

@@ -156,7 +156,7 @@ def _limits_that_are_gone(base: str, asked: str) -> dict[str, object]:
             rows.nth(i).locator("option:checked").inner_text() for i in range(rows.count())
         ]
         page.get_by_role("button", name="Allow").click()
-        page.wait_for_function("document.querySelector('[data-form-err]').textContent")
+        page.wait_for_function("() => document.querySelector('[data-form-err]').textContent")
         out["error"] = page.locator("[data-form-err]").inner_text()
         browser.close()
     return out

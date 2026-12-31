@@ -1548,7 +1548,7 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/today")
         page.locator("#act").wait_for()
         page.wait_for_function(
-            "!document.getElementById('getstarted').hidden"
+            "() => !document.getElementById('getstarted').hidden"
             " || !!document.querySelector('#act .row, #act .empty')"
         )
         out["empty_hidden"] = page.locator("#pin-sec").is_hidden()
@@ -2686,7 +2686,7 @@ def _palette_groups(seeded: Seeded) -> dict[str, object]:
         box.fill(">keyboard")
         page.locator("#palette-list .pal-row", has_text="keyboard shortcuts").wait_for()
         page.wait_for_function(
-            "document.querySelectorAll('#palette-list .pal-row').length === 1"
+            "() => document.querySelectorAll('#palette-list .pal-row').length === 1"
         ) if False else None
         page.locator("#palette-list .pal-row").nth(1).wait_for(state="detached")
         page.keyboard.press("Enter")

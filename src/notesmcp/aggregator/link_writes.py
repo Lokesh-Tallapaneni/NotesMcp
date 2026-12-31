@@ -51,8 +51,12 @@ class LinkWrites(CallerCache):
         Kept only while ``body`` is still the item's: hooks run after the commit and outside the
         writer, so an earlier edit's slow parse can finish after a later one's, and the later
         edit's hook stores the links of the body that stands.
+
+        A fenced caller matches only what it can see, so a stored link to an item hidden from it
+        stays while ``body`` still names that item's title.
         """
         matches = await self._wikilink_matches(body)
+        hidden = await self._hidden_wikilink_ids(body, matches)
         targets = frozenset(
             (ids[0], LinkType.REFERENCES)
             for ids in matches.values()
@@ -63,8 +67,21 @@ class LinkWrites(CallerCache):
             if row is None or str(row["body"] or "") != body:
                 return
             await self._cache.replace_origin_links(
-                from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
+                from_item_id=item_id,
+                links=targets,
+                origin=WIKILINK_ORIGIN,
+                now=self._clock(),
+                keep=hidden,
             )
+
+    async def _hidden_wikilink_ids(self, body: str, seen: dict[str, list[str]]) -> frozenset[str]:
+        """Items ``body`` names that the caller's fence hides; never told to the caller."""
+        if self._cache is self._base_cache:
+            return frozenset()
+        titles = await self._wikilink_titles(body)
+        everything = await self._base_cache.find_item_ids_by_title(titles) if titles else {}
+        visible = {item for ids in seen.values() for item in ids}
+        return frozenset(item for ids in everything.values() for item in ids) - visible
 
     async def wikilink_warnings(self, body: str) -> list[str]:
         """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""

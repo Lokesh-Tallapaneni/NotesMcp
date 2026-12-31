@@ -274,12 +274,17 @@ class RelationshipsMixin(CacheHost):
         links: frozenset[tuple[str, LinkType]],
         origin: str,
         now: datetime,
+        keep: frozenset[str] = frozenset(),
     ) -> None:
-        """Replace the outgoing links of ``from_item_id`` that ``origin`` owns."""
+        """Replace the outgoing links of ``from_item_id`` that ``origin`` owns.
+
+        Links to a target in ``keep`` stay as they are.
+        """
+        kept = f" AND to_item_id NOT IN ({','.join('?' * len(keep))})" if keep else ""
         async with self.transaction() as db:
             await db.execute(
-                "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?",
-                (origin, from_item_id),
+                f"DELETE FROM item_links WHERE origin = ? AND from_item_id = ?{kept}",
+                (origin, from_item_id, *keep),
             )
             for to_id, link_type in links:
                 if to_id != from_item_id:

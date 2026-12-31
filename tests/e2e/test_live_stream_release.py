@@ -36,7 +36,7 @@ def _leave_and_return(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context().new_page()
         page.add_init_script(SPY)
         page.goto(f"{seeded.base_url}/today")
-        page.wait_for_function("window.__streams.length === 1")
+        page.wait_for_function("() => window.__streams.length === 1")
         out: dict[str, Any] = {
             "before": page.evaluate(STATE),
             "leader_before": page.evaluate(LEADER_HELD),
@@ -50,7 +50,7 @@ def _leave_and_return(seeded: Seeded) -> dict[str, Any]:
         page.evaluate(
             "window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))"
         )
-        page.wait_for_function("window.__streams.length === 2")
+        page.wait_for_function("() => window.__streams.length === 2")
         out["back"] = page.evaluate(STATE)
         out["leader_back"] = page.evaluate(LEADER_HELD)
         browser.close()
@@ -74,7 +74,7 @@ def _left_while_waiting(seeded: Seeded) -> dict[str, Any]:
         for p in (first, second):
             p.add_init_script(SPY)
         first.goto(f"{seeded.base_url}/today")
-        first.wait_for_function("window.__streams.length === 1")
+        first.wait_for_function("() => window.__streams.length === 1")
         second.goto(f"{seeded.base_url}/inbox")
         second.wait_for_timeout(300)
         waiting = second.evaluate(STATE)

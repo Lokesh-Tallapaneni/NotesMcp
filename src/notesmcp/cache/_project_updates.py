@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
@@ -25,10 +25,16 @@ class ProjectUpdatesMixin(CacheHost):
         if not starred:
             await db.execute("DELETE FROM project_stars WHERE project_id = ?", (project_id,))
             return
+        async with db.query("SELECT MAX(starred_at) AS last FROM project_stars") as cur:
+            row = await cur.fetchone()
+        now = datetime.now(UTC)
+        # A clock can read the same for two stars in a row, which would lose their order.
+        if row is not None and row["last"] is not None:
+            now = max(now, datetime.fromisoformat(str(row["last"])) + timedelta(microseconds=1))
         await db.execute(
             "INSERT INTO project_stars (project_id, starred_at) VALUES (?, ?) "
             "ON CONFLICT(project_id) DO NOTHING",
-            (project_id, datetime.now(UTC).isoformat()),
+            (project_id, now.isoformat(timespec="microseconds")),
         )
 
     async def list_starred_project_ids(self) -> list[str]:

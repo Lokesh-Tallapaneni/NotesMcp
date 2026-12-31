@@ -46,18 +46,25 @@ def postgres_container():
         return
     from testcontainers.postgres import PostgresContainer
 
-    with PostgresContainer("postgres:16-alpine") as pg:
+    # Throwaway data: waiting for the disk on every commit only makes the suite slower.
+    server = PostgresContainer("postgres:16-alpine").with_command(
+        "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    )
+    with server as pg:
         yield pg
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _postgres_suite(request: pytest.FixtureRequest) -> None:
+def _postgres_suite(request: pytest.FixtureRequest) -> Iterator[None]:
     """On NOTESMCP_TEST_DATABASE=postgres, every ``make_cache`` uses the session's server."""
-    from tests.databases import ON_POSTGRES, use_postgres_server
+    from tests.databases import ON_POSTGRES, drop_template, use_postgres_server
 
     if ON_POSTGRES:
         container = request.getfixturevalue("postgres_container")
         use_postgres_server(container.get_connection_url(driver=None))
+    yield
+    if ON_POSTGRES:
+        drop_template()
 
 
 @pytest.fixture(scope="module", autouse=True)

@@ -187,13 +187,15 @@ async def test_settings_slides_a_vertical_ink(
 
 def _item_motion(seeded: Seeded, item_id: str) -> dict[str, Any]:
     def run(page: Any) -> dict[str, Any]:
+        # The class that fades the page in is dropped right after, so note the animation as it starts.
+        page.add_init_script(
+            "document.addEventListener('animationstart', e => {"
+            " if (e.target.id === 'page') window.__pageAnim = e.animationName; }, true)"
+        )
         page.goto(f"{seeded.base_url}/item/{item_id}")
         page.wait_for_selector("#page:not([hidden])")
-        out: dict[str, Any] = {
-            "page_anim": page.evaluate(
-                "() => getComputedStyle(document.getElementById('page')).animationName"
-            )
-        }
+        page.wait_for_function("() => window.__pageAnim")
+        out: dict[str, Any] = {"page_anim": page.evaluate("() => window.__pageAnim")}
         page.wait_for_selector("#hist-tabs .tab-ink", state="attached")
         page.locator("#hist-tabs").scroll_into_view_if_needed()
         page.wait_for_timeout(300)

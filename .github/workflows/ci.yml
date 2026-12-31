@@ -59,7 +59,8 @@ jobs:
       matrix:
         part:
           - {name: web, paths: tests/web tests/mcp_server}
-          - {name: rest, paths: --ignore=tests/web --ignore=tests/mcp_server}
+          - {name: data, paths: tests/services tests/aggregator tests/cache tests/storage}
+          - {name: rest, paths: --ignore=tests/web --ignore=tests/mcp_server --ignore=tests/services --ignore=tests/aggregator --ignore=tests/cache --ignore=tests/storage}
     name: unit-postgres (${{ matrix.part.name }})
     runs-on: ubuntu-latest
     steps:
