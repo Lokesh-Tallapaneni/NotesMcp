@@ -183,7 +183,9 @@ def _new_record_form(world: World) -> dict[str, Any]:
               return r.bottom <= Math.min(d.bottom, innerHeight) + 1 && r.top >= d.top; }"""
         )
         save.click()
-        page.wait_for_function("document.activeElement && document.activeElement.name === 'title'")
+        page.wait_for_function(
+            "() => document.activeElement && document.activeElement.name === 'title'"
+        )
         out["focused"] = page.evaluate("document.activeElement.name")
         out["invalid"] = form.locator('[name="title"]').get_attribute("aria-invalid")
         # After the errors are shown, the example under the datetime field is still tied to it.

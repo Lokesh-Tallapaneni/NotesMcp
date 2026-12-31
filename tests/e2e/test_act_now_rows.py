@@ -72,6 +72,8 @@ def _keys(seeded: Seeded) -> dict[str, Any]:
         toast = page.locator(".toast.show").last
         expect(toast).to_be_visible()
         out["toast"] = toast.inner_text()
+        # The completed row fades out first; the cursor belongs on the one Undo brings back.
+        expect(page.locator("#act .row", has_text="Key one")).to_have_count(0)
         toast.get_by_role("button", name="Undo").click()
         expect(page.locator("#act .row", has_text="Key one")).to_have_count(1)
         page.locator("body").press("j")

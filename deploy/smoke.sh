@@ -161,7 +161,8 @@ if [ "${WITH_PROXY:-0}" = "1" ]; then
     cd deploy
     printf 'DOMAIN=localhost\nNOTESMCP_SOURCES=local\nNOTESMCP_MASTER_KEY=%s\n' "$KEY" > .env
     PTOKEN="$(docker compose run --rm notesmcp notesmcp --mint-key proxy --scope write 2>/dev/null | tail -1)"
-    docker compose up -d >/dev/null 2>&1
+    # Pulling the proxy image can fail for a moment; a stack that never starts says why.
+    for try in 1 2 3; do UP="$(docker compose up -d 2>&1)" && break; echo "compose up, try $try: $UP"; sleep 5; done
     # -f: a 502 from Caddy while the app is still starting must not count as ready.
     for _ in $(seq 1 60); do curl -skf -o /dev/null https://localhost/healthz && break; sleep 2; done
     expect_code "via Caddy: healthz" 200 https://localhost/healthz

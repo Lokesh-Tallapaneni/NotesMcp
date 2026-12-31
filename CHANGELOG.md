@@ -7,6 +7,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Fixed
 
 - An agent key limited to some projects no longer removes a note's links to notes it cannot see. Editing the note through such a key deleted those stored links for everyone.
+- Two projects starred in the same instant keep the order they were starred in.
 
 ## [0.1.0] - 2026-12-30
 

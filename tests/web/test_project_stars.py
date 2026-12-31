@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, tzinfo
+
+import pytest
 from veloce import TestClient
 
 from notesmcp.services._shared import PATH_SEPARATOR
@@ -80,3 +83,20 @@ def test_a_star_must_say_true_or_false(client: TestClient) -> None:  # noqa: F81
     for body in ({"starred": None}, {}, {"starred": "yes"}):
         r = client.put(f"{P}/projects/{pid}/star", json=body, headers=H)
         assert r.status_code == 422, (body, r.status_code)
+
+
+def test_stars_given_in_the_same_clock_tick_keep_their_order(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Stopped:
+            return cls(2026, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr("notesmcp.cache._project_updates.datetime", Stopped)
+    names = ["Ada", "Bea", "Cid"]
+    ids = [_project(client, name) for name in names]
+    for pid in reversed(ids):
+        _star(client, pid, True)
+    assert _nav(client) == [("Cid", True), ("Bea", True), ("Ada", True)]

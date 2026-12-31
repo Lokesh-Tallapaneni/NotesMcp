@@ -2,13 +2,16 @@
 
 On a Postgres run every ``make_cache`` path gets a database of its own on the session's test
 server, so a test that opens the same path twice (a restart) sees its own rows again, and no two
-tests share one. ``:memory:`` is a new database each time, as it is on SQLite.
+tests share one. ``:memory:`` is a new database each time, as it is on SQLite. Each is a copy of one
+migrated database, made once per test process: running every migration again took most of the run.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +55,8 @@ SQLITE_FILE_BACKUP = pytest.mark.sqlite_only(
 
 # Set once per test process by the session fixture in tests/conftest.py.
 _postgres_admin_url: str | None = None
+# The migrated database ``make_cache`` copies; it stays until the server goes.
+_template: str | None = None
 # This test's databases: by make_cache path, and every one created (dropped when it ends).
 _databases_by_path: dict[str, str] = {}
 _created: list[str] = []
@@ -75,7 +80,7 @@ def postgres_database_for(path: str | Path) -> str:
     key = str(Path(path)) if str(path) != ":memory:" else ":memory:"
     dsn = _databases_by_path.get(key) if key != ":memory:" else None
     if dsn is None:
-        dsn = create_test_database()
+        dsn = create_test_database(template=_migrated_template())
         if key != ":memory:":
             _databases_by_path[key] = dsn
     return dsn
@@ -97,15 +102,46 @@ def _database_name() -> str:
     return f"t_{uuid.uuid4().hex[:16]}"
 
 
-def create_test_database() -> str:
-    """A new, empty database on the session's server, dropped when the test ends."""
+def _migrated_template() -> str:
+    """The name of the database every ``make_cache`` database starts as a copy of."""
+    global _template
+    if _template is None:
+        dsn = create_test_database()
+
+        async def migrate() -> None:
+            cache = make_postgres_cache(dsn)
+            await cache.open()
+            await cache.migrate()
+            await cache.close()
+
+        # The caller may already run an event loop, so this one gets a thread of its own.
+        with ThreadPoolExecutor(max_workers=1) as thread:
+            thread.submit(asyncio.run, migrate()).result()
+        name = dsn.rsplit("/", 1)[1]
+        _created.remove(name)
+        _template = name
+    return _template
+
+
+def drop_template() -> None:
+    """Drop the migrated database, so a hosted test server keeps nothing."""
+    global _template
+    if _template is not None:
+        _created.append(_template)
+        _template = None
+        drop_test_databases()
+
+
+def create_test_database(template: str | None = None) -> str:
+    """A new database on the session's server, dropped when the test ends: empty, or a copy."""
     import psycopg
 
     if _postgres_admin_url is None:
         raise RuntimeError("NOTESMCP_TEST_DATABASE=postgres but no test server was started")
     name = _database_name()
     with psycopg.connect(_postgres_admin_url, autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{name}"')
+        copied = f' TEMPLATE "{template}"' if template else ""
+        conn.execute(f'CREATE DATABASE "{name}"{copied}')
     _created.append(name)
     return _postgres_admin_url.rsplit("/", 1)[0] + f"/{name}"
 
@@ -198,6 +234,7 @@ __all__ = [
     "add_trigger",
     "assert_connections_closed",
     "create_test_database",
+    "drop_template",
     "drop_test_databases",
     "forget_test_paths",
     "fresh_postgres_dsn",
