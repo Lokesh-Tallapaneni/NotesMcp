@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
@@ -46,7 +46,7 @@ class AppSettingsMixin(CacheHost):
 
     @writes
     async def set_app_setting(self, key: str, value: str) -> None:
-        await self._db.execute(_UPSERT, (key, value, _now()))
+        await self._db.execute(_UPSERT, (key, value, await self._next_stamp(key)))
 
     @writes
     async def set_app_setting_if_unchanged(
@@ -64,7 +64,7 @@ class AppSettingsMixin(CacheHost):
             changed = await self._db.execute(
                 "UPDATE app_settings SET value = ?, updated_at = ? "
                 "WHERE key = ? AND value = ? AND updated_at = ?",
-                (value, _now(), key, *expected),
+                (value, await self._next_stamp(key), key, *expected),
             )
         return changed == 1
 
@@ -73,9 +73,20 @@ class AppSettingsMixin(CacheHost):
         """Mark ``key`` written now if it still holds ``value``; whether it did."""
         changed = await self._db.execute(
             "UPDATE app_settings SET updated_at = ? WHERE key = ? AND value = ?",
-            (_now(), key, value),
+            (await self._next_stamp(key), key, value),
         )
         return changed == 1
+
+    async def _next_stamp(self, key: str) -> str:
+        """Now, and never the time ``key`` already carries: a clock can read the same for two
+        writes in a row, and a reader tells a renewed row from the one it saw by its time."""
+        now, row = datetime.now(UTC), await self.get_app_setting_row(key)
+        if row is not None:
+            last = datetime.fromisoformat(row[1])
+            # Further ahead than this the clock was set back: the new time is the right one.
+            if now <= last < now + timedelta(seconds=1):
+                now = last + timedelta(microseconds=1)
+        return now.isoformat()
 
     @writes
     async def delete_app_setting(self, key: str) -> None:

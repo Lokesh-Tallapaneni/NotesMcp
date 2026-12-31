@@ -4,6 +4,7 @@ only if the row is still what the writer last saw."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import datetime, tzinfo
 from pathlib import Path
 
 import pytest
@@ -39,3 +40,19 @@ async def test_a_stamp_fails_once_the_value_changed(cache: UnifiedCache) -> None
     await cache.set_app_setting("claim", "B")
     assert not await cache.stamp_app_setting("claim", "A")
     assert await cache.get_app_setting_row("missing") is None
+
+
+async def test_renewals_in_one_clock_tick_still_change_the_row(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Stopped:
+            return cls(2026, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr("notesmcp.cache._app_settings.datetime", Stopped)
+    await cache.set_app_setting("claim", "A")
+    seen = await cache.get_app_setting_row("claim")
+    for _ in range(3):
+        assert await cache.stamp_app_setting("claim", "A")
+        assert not await cache.set_app_setting_if_unchanged("claim", "B", expected=seen)
