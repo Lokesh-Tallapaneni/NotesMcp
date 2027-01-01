@@ -267,6 +267,21 @@ async def test_each_comment_event_says_its_own_comment(
     assert _texts(receiver) == ["First comment", "Second comment"]
 
 
+async def test_comments_made_in_one_clock_tick_are_still_told_apart(
+    svc: AggregatorService, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await _channel(svc)
+    await _automation(svc, channel.id, events=["comment.created"], message="{{ comment.body }}")
+    item = await svc.add_item(title="Pay rent", is_task=True)
+    tick = svc.clock()
+    monkeypatch.setattr(svc._writes, "_clock", lambda: tick)
+    bodies = ["First comment", "Second comment", "Third comment"]
+    for body in bodies:
+        await svc.add_comment(ItemId(item.id), body)
+    await delivery.deliver_due(svc, svc.clock())
+    assert _texts(receiver) == bodies
+
+
 @pytest.mark.parametrize("header", ["Transfer-Encoding", "Connection", "User-Agent"])
 async def test_a_channel_cannot_set_a_header_that_changes_how_the_request_travels(
     svc: AggregatorService, header: str

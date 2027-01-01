@@ -94,6 +94,8 @@ def _agent_limits(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
+        # A click before settings.js runs does nothing.
+        expect(page.locator("#pane").get_by_role("heading", name="Your name")).to_be_visible()
         page.get_by_role("tab", name="Agents").click()
         form = page.locator("#pane #agent-limits-form")
         expect(form).to_be_visible()

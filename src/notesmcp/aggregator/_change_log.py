@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from notesmcp.aggregator.agent_rules import accepts_agent_changes
+from notesmcp.cache import StoredComment
 from notesmcp.core.sync_changes import DIFF_FIELDS
 from notesmcp.security.scope import (
     ScopeError,
@@ -256,6 +257,8 @@ async def _record_change(
         diff=diff,
         # The owner's rule keeps an agent's change as made: logged as accepted, never queued.
         accepted=by_agent and diff is not None and await accepts_agent_changes(self._cache),
+        # A kept comment's own time, which is how an event finds the comment it is about.
+        at=result.created_at if isinstance(result, StoredComment) else None,
     )
 
 
