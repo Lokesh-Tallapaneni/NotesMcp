@@ -211,16 +211,15 @@
       if (openedFor) heading.textContent = KIND_TITLE[e.target.value];
     });
     /* Closed without saving (Esc or Cancel) while a title or notes are typed, the dialog keeps them for its next
-       open, as the phone's sheet does; a save or an empty close starts the next one fresh. */
-    var saved = false, keepDraft = false;
-    dlg.addEventListener("close", function () {
-      keepDraft = !saved && !!(form.elements.title.value.trim() || form.elements.body.value.trim());
-      saved = false;
-    });
+       open, as the phone's sheet does; a save or an empty close starts the next one fresh. Decided on opening:
+       the close event comes after the dialog is gone, so a quick C would still see the one before. */
+    var saved = true;
     // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
     function open(kind) {
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
+      var keepDraft = !saved && !!(form.elements.title.value.trim() || form.elements.body.value.trim());
+      saved = false;
       if (keepDraft) {
         err.textContent = "";
         dlg.showModal();
