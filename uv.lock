@@ -1258,11 +1258,13 @@ dependencies = [
     { name = "linkify-it-py" },
     { name = "markdown-it-py" },
     { name = "mdit-py-plugins" },
+    { name = "pillow" },
     { name = "platformdirs" },
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pygments" },
+    { name = "pypdf" },
     { name = "segno" },
     { name = "tomlkit" },
     { name = "tzdata" },
@@ -1274,14 +1276,12 @@ dependencies = [
 
 [package.optional-dependencies]
 build = [
-    { name = "pillow" },
     { name = "pyinstaller" },
     { name = "pystray" },
     { name = "pywebview" },
     { name = "velopack" },
 ]
 desktop = [
-    { name = "pillow" },
     { name = "pystray" },
     { name = "pywebview" },
     { name = "velopack" },
@@ -1290,7 +1290,6 @@ dev = [
     { name = "httpx" },
     { name = "mkdocs-material" },
     { name = "mypy" },
-    { name = "pillow" },
     { name = "playwright" },
     { name = "pre-commit" },
     { name = "psycopg", extra = ["binary"] },
@@ -1332,7 +1331,7 @@ requires-dist = [
     { name = "notesmcp", extras = ["desktop"], marker = "extra == 'dev'" },
     { name = "notesmcp", extras = ["docs"], marker = "extra == 'dev'" },
     { name = "notesmcp", extras = ["postgres"], marker = "extra == 'dev'" },
-    { name = "pillow", marker = "extra == 'desktop'", specifier = ">=10.0" },
+    { name = "pillow", specifier = ">=10.0" },
     { name = "platformdirs", specifier = ">=4.2" },
     { name = "playwright", marker = "extra == 'dev'", specifier = ">=1.45" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.7" },
@@ -1342,6 +1341,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.2" },
     { name = "pygments", specifier = ">=2.17" },
     { name = "pyinstaller", marker = "extra == 'build'", specifier = ">=6.10" },
+    { name = "pypdf", specifier = ">=7.0" },
     { name = "pystray", marker = "extra == 'desktop'", specifier = ">=0.19" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
@@ -2052,6 +2052,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/e5/bb4c10214da3cff2140a32a3cd06a5ff32af487308a1d8a72c9d3387c614/pyobjc_framework_webkit-13.1-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:000cac3b8dab85d7b134b3934713b8ad9e0e2a34ba935449fd88d5de31e55574", size = 51757, upload-time = "2026-11-24T20:24:37.346Z" },
     { url = "https://files.pythonhosted.org/packages/5e/83/aa6da5b12bfe3eb20b512ab896cf5d5b93aaafe4fa997d2e9265cf428ab4/pyobjc_framework_webkit-13.1-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:b91564aab899665ea70556bb9fe83c97df6cf3c7d85fb76600e67678bbca534b", size = 51287, upload-time = "2026-11-24T20:24:38.512Z" },
     { url = "https://files.pythonhosted.org/packages/f2/30/0a3b56e40d5774a640e8fb7b3aeeaccf847b1ce3df648b63f8032817d59e/pyobjc_framework_webkit-13.1-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:fbdfabc8309a232640bf59bde4cd924eb6153cf25e1bf188512fc6176c69eef2", size = 51758, upload-time = "2026-11-24T20:24:39.318Z" },
+]
+
+[[package]]
+name = "pypdf"
+version = "7.4.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
 [[package]]

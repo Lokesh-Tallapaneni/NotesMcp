@@ -158,6 +158,25 @@ class SectionResponse(WireModel):
     chars: int
 
 
+class RemoteAttachmentResponse(WireModel):
+    """A file the source says is attached; `from` names that source."""
+
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    name: str
+    # Azure gives a byte size; Notion files have none.
+    size: int | None
+    href: str
+    source: str = Field(alias="from")
+
+
+class SourceFileResponse(WireModel):
+    # Its source is the item's own.
+    name: str
+    size: int | None
+    href: str
+
+
 class ItemDetailResponse(WireModel):
     """One item with its project, tags, relationships and links."""
 
@@ -167,6 +186,8 @@ class ItemDetailResponse(WireModel):
     relationships: RelationshipsResponse | None = None
     last_changed: LastChangeResponse | None = None
     links: ItemLinksResponse
+    # A synced item's own files; left out when it has none.
+    remote_attachments: list[SourceFileResponse] | None = omit_none()
     # Only with view=outline: the headings to ask for as ``section``.
     outline: list[SectionResponse] | None = omit_none()
 
@@ -202,18 +223,6 @@ class MentionResponse(WireModel):
     title: str
     is_task: bool
     done: bool = False
-
-
-class RemoteAttachmentResponse(WireModel):
-    """A file the source says is attached; `from` names that source."""
-
-    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
-
-    name: str
-    # Azure gives a byte size; Notion files have none.
-    size: int | None
-    href: str
-    source: str = Field(alias="from")
 
 
 class ItemCanResponse(WireModel):

@@ -519,6 +519,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `not_found` | 404 | no such item, project or message |
 | `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
 | `record_invalid` | 422 | a record or record type broke its rules; `details.errors` lists every problem as `{path, rule, expected, received, options}` |
+| `unreadable_file` | 422 | `read_attachment` cannot show this file (a zip, a damaged or locked PDF, too large); `details.file` has its name, type, size and URL |
 | `page_too_large` | 422 | a `find_records` page is over the response cap; `details.total` and `details.cap`, and the message names the filter or limit to add |
 | `stale_write` | 409 | the item, project or record changed since you read it (`expected_updated_at`); `details.current_updated_at` is the value to re-read against, then retry |
 | `precondition_failed` | 412 | a write sent `If-Match` with an ETag the resource no longer has (items, projects, records, the access-control settings); `details.current_updated_at` is the new value. Reads and writes of those answer with `ETag` |

@@ -47,8 +47,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # find_automations, write_automation, try_automation), and to 118,500 when an automation could ask
 # an agent, not only send a message (118,144 measured), and down to 112,500 when answer schemas
 # lost their defaults and wrote a nullable value as a list of types, with edit_body and get_item's
-# outline, section and links added (111,861 measured).
-LISTING_MAX_CHARS = 112_500
+# outline, section and links added (111,861 measured), and to 113,500 when read_attachment and a
+# synced item's own files were added (112,959 measured).
+LISTING_MAX_CHARS = 113_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -113,7 +114,7 @@ TOOL_MAX_CHARS = {
     "find_records": 2_500,
     "get_agent_context": 7_250,  # its source cards carry the rate-limit fields (6,873)
     "get_current_agent": 900,
-    "get_item": 6_300,  # view, section and links
+    "get_item": 6_600,  # view, section, links and the source's files
     "get_record_type": 1_650,
     "get_review": 3_800,
     "import_item": 2_650,

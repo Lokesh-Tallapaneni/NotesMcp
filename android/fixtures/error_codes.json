@@ -51,6 +51,7 @@
     "too_many_subscribers": 503,
     "unauthorized": 401,
     "unknown_source": 404,
+    "unreadable_file": 422,
     "update_not_trusted": 409,
     "validation": 422,
     "webhook_rejected": 400,

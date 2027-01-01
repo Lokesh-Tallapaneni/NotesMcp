@@ -63,6 +63,7 @@ GET /api/v1/api-keys
 GET /api/v1/api-keys/ai
 GET /api/v1/api-keys/connected
 GET /api/v1/api-keys/phone
+GET /api/v1/attachments/{attachment_id}/content
 GET /api/v1/attachments/{attachment_id}/file
 GET /api/v1/automations
 GET /api/v1/automations/catalog

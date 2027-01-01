@@ -180,6 +180,7 @@ from notesmcp.web.schemas.items import (
     RemoteAttachmentResponse,
     RepeatResponse,
     SectionResponse,
+    SourceFileResponse,
 )
 from notesmcp.web.schemas.links import (
     LinkedItemResponse,
@@ -582,6 +583,7 @@ __all__ = [
     "SettingsSourcesResponse",
     "SlippedEntryResponse",
     "SourceCardResponse",
+    "SourceFileResponse",
     "SourceStatusResponse",
     "SourcesListResponse",
     "StartAtSignInResponse",

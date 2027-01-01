@@ -30,6 +30,9 @@ dependencies = [
     # Talks to a Codex app-server over its WebSocket (agent_sessions); uvicorn[standard] has it too.
     "websockets>=13",
     "psutil>=6",
+    # Attachments an agent reads: PDF text, and pictures scaled down.
+    "pypdf>=7.0",
+    "Pillow>=10.0",
 ]
 
 [project.urls]
@@ -41,7 +44,7 @@ Changelog = "https://github.com/Lokesh-Tallapaneni/NotesMcp/blob/main/CHANGELOG.
 # The legacy Postgres store, used only by `notesmcp --doctor`'s schema check (until WP9).
 postgres = ["psycopg[binary]>=3.2"]
 # The packaged desktop app: window, tray icon and self-updates (notesmcp.desktop).
-desktop = ["pywebview>=6.0", "pystray>=0.19", "Pillow>=10.0", "velopack>=0.0.1"]
+desktop = ["pywebview>=6.0", "pystray>=0.19", "velopack>=0.0.1"]
 # Freezing the desktop app (scripts/release.py build).
 build = ["notesmcp[desktop]", "pyinstaller>=6.10"]
 # The documentation site (mkdocs.yml, documentation/): `uv run --extra docs mkdocs serve`.

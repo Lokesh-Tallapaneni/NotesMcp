@@ -157,6 +157,19 @@ class PageTooLargeError(ValidationError):
         return {**super().details(), "total": self.total, "cap": self.cap}
 
 
+class UnreadableFileError(ValidationError):
+    """An attachment whose content cannot be shown; ``details.file`` says what it is and its URL."""
+
+    code: ClassVar[str] = "unreadable_file"
+
+    def __init__(self, *, reason: str, file: Mapping[str, Any]) -> None:
+        self.file = dict(file)
+        super().__init__(field="attachment_id", reason=reason)
+
+    def details(self) -> dict[str, Any]:
+        return {**super().details(), "file": self.file}
+
+
 class RecordValidationError(ValidationError):
     """A record or record type broke its rules; ``errors`` holds every problem found."""
 
@@ -607,6 +620,7 @@ __all__ = [
     "StaleWriteError",
     "TooManySubscribersError",
     "UnknownSourceError",
+    "UnreadableFileError",
     "ValidationError",
     "WebhookRefused",
     "WebhookSecretRequired",

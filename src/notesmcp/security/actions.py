@@ -181,6 +181,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "list_comments",
             "list_record_comments",
             "list_item_attachments",
+            "read_attachment",
             "list_links",
             "list_project_people",
             "list_projects",

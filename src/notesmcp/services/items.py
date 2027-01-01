@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -99,6 +99,25 @@ async def item_detail(svc: AggregatorService, item_id: str) -> ItemDetail:
     )
 
 
+def _source_record(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """The source's own record of an item.
+
+    It stays on the server, as in an export: only what is read from it (a repeat rule,
+    attachments) is answered.
+    """
+    try:
+        parsed = json.loads(str(raw.get("raw_payload") or "{}"))
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+async def source_files(svc: AggregatorService, item_id: str) -> list[dict[str, Any]]:
+    """The files a synced item's source says are attached to it."""
+    raw = await svc.cache.get_item_row(item_id) or {}
+    return remote_attachments(str(raw.get("source") or "local"), _source_record(raw))
+
+
 _LINKS_SHOWN = 20
 
 
@@ -190,15 +209,7 @@ async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
     wikilinks = await svc.resolve_wikilinks(
         item_id, await asyncio.to_thread(extract_wikilink_titles, item.body)
     )
-    # The source's own record stays on the server, as in an export: only what is read from it
-    # (a repeat rule, attachments) is answered.
-    provider: dict[str, Any] = {}
-    if raw.get("raw_payload"):
-        try:
-            parsed = json.loads(str(raw["raw_payload"]))
-            provider = parsed if isinstance(parsed, dict) else {}
-        except json.JSONDecodeError:
-            provider = {}
+    provider = _source_record(raw)
     relationships = detail.relationships
     source = str(raw.get("source") or "local")
     placeholder = bool(raw.get("is_placeholder"))
