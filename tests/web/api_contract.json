@@ -855,12 +855,16 @@
   },
   "GET /api/v1/items/{item_id}": {
    "params": [
-    "path:item_id*"
+    "path:item_id*",
+    "query:section",
+    "query:view"
    ],
    "body": [],
    "response": [
     "item",
     "last_changed",
+    "links",
+    "outline",
     "project_name",
     "relationships",
     "tag_names"
@@ -2924,6 +2928,51 @@
     "url"
    ]
   },
+  "POST /api/v1/items/{item_id}/body/edit": {
+   "params": [
+    "path:item_id*"
+   ],
+   "body": [
+    "action*",
+    "expected_updated_at",
+    "find",
+    "replace_all",
+    "section",
+    "text*"
+   ],
+   "response": [
+    "archived",
+    "archived_at",
+    "assignee",
+    "assignee_id",
+    "body",
+    "body_truncated",
+    "created_at",
+    "done",
+    "done_at",
+    "due_at",
+    "id",
+    "is_task",
+    "number",
+    "parent_id",
+    "pinned",
+    "pinned_at",
+    "plan",
+    "plan_evening",
+    "priority",
+    "project_id",
+    "ref",
+    "repeat",
+    "snippet",
+    "snoozed_until",
+    "source",
+    "tag_ids",
+    "tag_names",
+    "title",
+    "updated_at",
+    "warnings"
+   ]
+  },
   "POST /api/v1/items/{item_id}/body/task": {
    "params": [
     "path:item_id*"
@@ -3604,6 +3653,7 @@
   "delete_link",
   "delete_tag",
   "duplicate_item",
+  "edit_body",
   "find_automations",
   "find_items",
   "find_records",

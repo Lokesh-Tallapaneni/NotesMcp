@@ -18,7 +18,7 @@ class RepeatResponse(WireModel):
 
 
 class ItemResponse(WireModel):
-    """Wire shape for a single Item (matches the retired serialize_item dict)."""
+    """One note or task."""
 
     id: str
     title: str
@@ -131,14 +131,44 @@ class LastChangeResponse(WireModel):
     at: str
 
 
+class LinkedItemResponse(WireModel):
+    """The other end of a link, short."""
+
+    id: str
+    title: str
+    link_type: str
+
+
+class ItemLinksResponse(WireModel):
+    """Up to 20 links each way (``*_total`` counts all); ``unresolved`` are ``[[Title]]`` links
+    that name no item yet, or several."""
+
+    outgoing: list[LinkedItemResponse]
+    outgoing_total: int
+    incoming: list[LinkedItemResponse]
+    incoming_total: int
+    unresolved: list[str]
+
+
+class SectionResponse(WireModel):
+    """One heading of a note; ``chars`` counts its smaller headings too."""
+
+    heading: str
+    level: int
+    chars: int
+
+
 class ItemDetailResponse(WireModel):
-    """GET /api/v1/items/{id}: the item, its project and tag names, and its relationships."""
+    """One item with its project, tags, relationships and links."""
 
     item: ItemResponse
     project_name: str | None
     tag_names: list[str]
     relationships: RelationshipsResponse | None = None
     last_changed: LastChangeResponse | None = None
+    links: ItemLinksResponse
+    # Only with view=outline: the headings to ask for as ``section``.
+    outline: list[SectionResponse] | None = omit_none()
 
 
 class ItemLinkResponse(WireModel):
