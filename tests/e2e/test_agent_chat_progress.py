@@ -45,6 +45,8 @@ def _streaming(live: Live, progress: list[Progress], hold_turn: int = 1) -> thre
 
 
 def _rows(locator: Any) -> list[str]:
+    # Just unfolded rows are not laid out yet, and read without the spaces between their parts.
+    expect(locator.first).to_be_visible()
     return [" ".join(t.split()) for t in locator.all_inner_texts()]
 
 
