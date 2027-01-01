@@ -88,3 +88,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: WITH_POSTGRES=1 bash deploy/smoke.sh
+
+  ci-passed:
+    # The one check main requires, so a job can be added, split or renamed without touching the
+    # branch settings. Runs even when a job failed: GitHub counts a skipped check as passed.
+    name: CI passed
+    needs: [test, docker-smoke, unit-postgres, smoke-postgres]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
