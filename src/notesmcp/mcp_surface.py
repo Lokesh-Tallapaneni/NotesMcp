@@ -63,6 +63,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
     {
         "create_item",
         "update_item",
+        "edit_body",
         "get_item",
         "find_items",
         "search_items",

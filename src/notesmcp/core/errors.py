@@ -76,13 +76,20 @@ class StaleWriteError(ConflictError):
     """The resource changed since the caller read it (``expected_updated_at`` no longer matches).
 
     ``kind`` names the resource (item, project, record); ``details`` carries ``<kind>_id``.
+    ``current`` is what the caller needs of the version that stands, added to ``details``.
     """
 
     code: ClassVar[str] = "stale_write"
 
     def __init__(
-        self, *, resource_id: str, current_updated_at: str | None, kind: str = "item"
+        self,
+        *,
+        resource_id: str,
+        current_updated_at: str | None,
+        kind: str = "item",
+        current: Mapping[str, Any] | None = None,
     ) -> None:
+        self.current = dict(current or {})
         self.resource_id = resource_id
         self.kind = kind
         self.current_updated_at = current_updated_at
@@ -92,12 +99,19 @@ class StaleWriteError(ConflictError):
         )
 
     def details(self) -> dict[str, Any]:
-        return {f"{self.kind}_id": self.resource_id, "current_updated_at": self.current_updated_at}
+        return {
+            f"{self.kind}_id": self.resource_id,
+            "current_updated_at": self.current_updated_at,
+            **self.current,
+        }
 
     def as_precondition(self) -> "PreconditionFailedError":
         """The same refusal for a caller that sent ``If-Match`` (a 412, not a 409)."""
         return PreconditionFailedError(
-            resource_id=self.resource_id, current_updated_at=self.current_updated_at, kind=self.kind
+            resource_id=self.resource_id,
+            current_updated_at=self.current_updated_at,
+            kind=self.kind,
+            current=self.current,
         )
 
 

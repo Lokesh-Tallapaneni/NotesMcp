@@ -16,7 +16,7 @@ from notesmcp.core.models import Item, validate_assignee
 from notesmcp.core.recurrence import parse_rule
 from notesmcp.core.relationships import ItemRelationships
 from notesmcp.core.views import ItemView
-from notesmcp.core.wikilinks import extract_wikilink_titles
+from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
@@ -97,6 +97,49 @@ async def item_detail(svc: AggregatorService, item_id: str) -> ItemDetail:
         relationships=await svc.item_relationships(view.item.id),
         last_changed=last_changed,
     )
+
+
+_LINKS_SHOWN = 20
+
+
+class LinkedItem(TypedDict):
+    id: str
+    title: str
+    link_type: str
+
+
+class ItemLinks(TypedDict):
+    outgoing: list[LinkedItem]
+    outgoing_total: int
+    incoming: list[LinkedItem]
+    incoming_total: int
+    unresolved: list[str]
+
+
+async def item_links(svc: AggregatorService, item: Item) -> ItemLinks:
+    """An item's links as short rows, and the ``[[Title]]`` links that open nothing yet."""
+    links = await svc.list_links(str(item.id))
+    titles = await asyncio.to_thread(extract_wikilink_titles, item.body)
+    resolved = await svc.resolve_wikilinks(str(item.id), titles)
+    unresolved = [t for t in titles if len(resolved[normalize_title(t)]) != 1]
+
+    def rows(side: str) -> list[LinkedItem]:
+        return [
+            {
+                "id": str(row["item_id"]),
+                "title": str(row["item_title"] or ""),
+                "link_type": str(row["link_type"]),
+            }
+            for row in links[side][:_LINKS_SHOWN]
+        ]
+
+    return {
+        "outgoing": rows("outgoing"),
+        "outgoing_total": len(links["outgoing"]),
+        "incoming": rows("incoming"),
+        "incoming_total": len(links["incoming"]),
+        "unresolved": unresolved[:_LINKS_SHOWN],
+    }
 
 
 class MentionedIn(TypedDict):

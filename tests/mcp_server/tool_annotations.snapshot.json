@@ -83,6 +83,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "edit_body": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
   "find_automations": {
     "readOnlyHint": true,
     "destructiveHint": false,

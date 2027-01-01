@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
@@ -33,10 +33,35 @@ def drop_generated_titles(schema: dict[str, Any]) -> None:
             prop.pop("title", None)
 
 
+_NULL: Final = {"type": "null"}
+
+
+def shorten_answer_schema(schema: dict[str, Any], model: type[BaseModel]) -> None:
+    """An answer's schema in fewer characters: every agent session pays for each tool's.
+
+    A default tells a reader of answers nothing, a field left out when it is None is never null,
+    and a nullable scalar is a list of types.
+    """
+    drop_generated_titles(schema)
+    for name, prop in schema.get("properties", {}).items():
+        if not isinstance(prop, dict):
+            continue
+        prop.pop("default", None)
+        field = model.model_fields.get(name)
+        left_out = field is not None and field.exclude_if is not None
+        match prop.get("anyOf"):
+            case [dict(only), null] if left_out and null == _NULL:
+                del prop["anyOf"]
+                prop.update(only)
+            case [{"type": str(kind), **rest}, null] if not rest and null == _NULL:
+                del prop["anyOf"]
+                prop["type"] = [kind, "null"]
+
+
 class WireModel(BaseModel):
     """Base of the typed answers: an unknown field is an error, never silently dropped."""
 
-    model_config = ConfigDict(extra="forbid", json_schema_extra=drop_generated_titles)
+    model_config = ConfigDict(extra="forbid", json_schema_extra=shorten_answer_schema)
 
 
 class LooseModel(WireModel):

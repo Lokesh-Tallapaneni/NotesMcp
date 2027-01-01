@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
@@ -11,17 +12,19 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.models import Item, PriorityLevel
+from notesmcp.core.models import Item, PriorityLevel, optional_text, require_text
 from notesmcp.core.paths import item_url
+from notesmcp.core.sections import BodyAction, outline, read_sections
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
+from notesmcp.services.item_updates import edit_body as edit_body_part
 from notesmcp.services.item_updates import (
     fields_to_clear,
     parse_expected,
     update_item_fields,
 )
 from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
-from notesmcp.services.items import item_detail, item_view
+from notesmcp.services.items import item_detail, item_links, item_view
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -34,9 +37,11 @@ from notesmcp.web.api._responses import (
 from notesmcp.web.deps import Agg, Flag, RequiredFlag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemDetailResponse,
+    ItemLinksResponse,
     ItemResponse,
     ItemViewResponse,
     LastChangeResponse,
+    SectionResponse,
 )
 from notesmcp.web.serialization import serialize_relationships, serialize_rows
 
@@ -54,6 +59,7 @@ async def _written(
     body: str | None,
     notes: list[str] | None = None,
     *,
+    preview: bool,
     titled: bool = False,
 ) -> ItemResponse:
     """The written item, with what to know of the ``[[Title]]`` links in ``body`` and, when the
@@ -63,7 +69,8 @@ async def _written(
     if titled:
         warnings += await svc.title_warnings(key, item.title)
     warnings += notes or []
-    [row] = await serialize_rows(svc, [item])
+    # An agent just sent the body, so its answer carries only a preview (body_truncated).
+    [row] = await serialize_rows(svc, [item], compact=preview)
     return row.model_copy(update={"warnings": warnings})
 
 
@@ -84,27 +91,44 @@ _EXPECTED_HELP = (
     mcp_description=(
         "One item with its project name, tag names, last change and relationships: parent "
         "chain, children with progress, waits_on (open blockers it waits for), holds_up (items "
-        "waiting for it) and root blockers. Answers 'what is holding up X?'."
+        "waiting for it) and root blockers. Answers 'what is holding up X?'. links: up to 20 "
+        "each way and the [[Title]] links that open nothing yet. For a long note, view=outline "
+        "answers its headings and no body; then section=[heading, ...] answers only those parts "
+        "(body_truncated=true: never send that body back whole, use edit_body)."
     ),
 )
 async def get_item(
     svc: Agg,
     item_id: str,
+    view: Literal["full", "outline"] = "full",
+    section: list[str] | None = None,
 ) -> ItemDetailResponse:
-    """Return an item plus its project name, tag names, relationships and last change."""
+    """Return an item plus its project name, tag names, relationships, links and last change."""
+    if view == "outline" and section:
+        raise ValidationError(field="section", reason="not with view=outline; ask one or the other")
     detail = await item_detail(svc, item_id)
-    view = detail.view
+    found = detail.view
     relationships = serialize_relationships(detail.relationships, now=svc.local_day.now())
-    [row] = await serialize_rows(svc, [view.item])
+    [row] = await serialize_rows(svc, [found.item])
     _send_etag(row)
+    sections: list[SectionResponse] | None = None
+    if view == "outline":
+        parts = await asyncio.to_thread(outline, found.item.body)
+        sections = [SectionResponse.model_validate(part.wire()) for part in parts]
+        row = row.model_copy(update={"body": "", "body_truncated": bool(found.item.body)})
+    elif section:
+        text = await asyncio.to_thread(read_sections, found.item.body, section)
+        row = row.model_copy(update={"body": text, "body_truncated": True})
     return ItemDetailResponse(
         last_changed=(
             LastChangeResponse.model_validate(detail.last_changed) if detail.last_changed else None
         ),
         item=row,
-        project_name=view.project_name,
-        tag_names=list(view.tag_names),
+        project_name=found.project_name,
+        tag_names=list(found.tag_names),
         relationships=relationships,
+        links=ItemLinksResponse.model_validate(await item_links(svc, found.item)),
+        outline=sections,
     )
 
 
@@ -174,7 +198,7 @@ async def create_item(
         repeat=repeat,
     )
     answer_created(item_url(str(item.id)))
-    return await _written(svc, item, body, titled=True)
+    return await _written(svc, item, body, preview=request.is_mcp, titled=True)
 
 
 @router.post(
@@ -199,7 +223,8 @@ async def duplicate_item(
 
     async def copy() -> ItemResponse:
         made = await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
-        [row] = await serialize_rows(svc, [made])
+        # An agent can read the copy's body, so its answer carries only a preview.
+        [row] = await serialize_rows(svc, [made], compact=request.is_mcp)
         return row
 
     row = await create_once(
@@ -213,6 +238,61 @@ async def duplicate_item(
     )
     answer_created(item_url(row.id))
     return row
+
+
+@router.post(
+    "/{item_id}/body/edit",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Edit body",
+    mcp_description=(
+        "Change one part of a local item's body without resending it. action: append or prepend "
+        "text, replace (the text under section, or the whole body), find_replace (find becomes "
+        "text; it must stand once, or replace_all=true). section limits any of them to one "
+        "heading and the smaller headings under it; the heading itself stays. "
+        "expected_updated_at is required, the updated_at you read: a 409 means the note changed, "
+        "and its details hold current_section and current_updated_at to retry with. Answers the "
+        "changed section as body."
+    ),
+)
+async def edit_body(
+    request: Request,
+    svc: Agg,
+    item_id: str,
+    action: Annotated[BodyAction, Body(embed=True)],
+    text: Annotated[str, Body(embed=True)],
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+    section: Annotated[
+        str | None, Body(None, embed=True, description="a heading's words, without the #")
+    ] = None,
+    find: Annotated[
+        str | None, Body(None, embed=True, description="the exact text to replace")
+    ] = None,
+    replace_all: Annotated[Flag, Body(False, embed=True)] = False,
+) -> ItemResponse:
+    """Append to, prepend to or replace a part of a local item's body, in the version read."""
+    version, from_header = expected_version(request, expected_updated_at)
+    expected = parse_expected(version)
+    if expected is None:
+        raise ValidationError(
+            field="expected_updated_at",
+            reason="required: the note's updated_at as read, or an If-Match header",
+        )
+    async with version_checked(from_header):
+        edit = await edit_body_part(
+            svc,
+            as_item_id(item_id),
+            action,
+            require_text(text, "text"),
+            expected=expected,
+            section=optional_text(section, "section"),
+            find=optional_text(find, "find"),
+            replace_all=read_flag(replace_all, "replace_all", False),
+        )
+    row = await _written(svc, edit.item, text, preview=True)
+    _send_etag(row)
+    cut = edit.changed != edit.item.body
+    return row.model_copy(update={"body": edit.changed, "body_truncated": cut})
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
@@ -348,7 +428,9 @@ async def update_item(
             remove_labels=remove_labels,
             warnings=notes,
         )
-    written = await _written(svc, item, body, notes, titled=title is not None)
+    written = await _written(
+        svc, item, body, notes, preview=request.is_mcp, titled=title is not None
+    )
     _send_etag(written)
     return written
 

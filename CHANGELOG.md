@@ -8,9 +8,13 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 - **Links that survive.** A `[[Title]]` written before its note exists connects by itself once an item with that title is created, renamed to it, restored or synced. Renaming an item no longer breaks the links to it: an old title keeps finding it until another item takes that title. A note already linked stays linked to the renamed item even then, and the write that takes the title says so. Links in notes you already have are connected once, when the server updates its database (migration 0095). The export has the old titles in `old_titles`.
 - `[[Title#Heading]]` links to a heading of a note and `[[Title|shown text]]` shows other words, on the web as on the phone. The item page view answers `wikilinks`, the item each link in the body opens.
+- **Read and change one part of a long note.** `get_item` takes `view=outline`, which answers the note's headings with their sizes and no body, and `section=[heading, ...]`, which answers only those parts. The new `edit_body` tool (`POST /api/v1/items/{id}/body/edit`) appends to, prepends to or replaces a local note's body or one section of it, or finds and replaces text, and refuses a note that changed since it was read, answering the section as it is now (`details.current_section`) so the edit can be redone without another read. An edit answers the section it changed (up to 4,000 characters), not the whole note.
+- `get_item` answers `links`: up to 20 links each way as short rows, the totals, and the `[[Title]]` links that open nothing yet.
 
 ### Changed
 
+- An agent's `create_item`, `update_item` and `duplicate_item` answers carry a short preview of a long body (`body_truncated`), not the whole body it just sent. The REST answers are unchanged.
+- Tool listings are shorter: answer schemas no longer repeat defaults, and write a nullable value as a list of types.
 - The warning for a `[[Title]]` no item has says it is not linked *yet*, since it connects later.
 
 ### Fixed

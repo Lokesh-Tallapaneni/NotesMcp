@@ -167,6 +167,7 @@ from notesmcp.web.schemas.items import (
     ItemCanResponse,
     ItemDetailResponse,
     ItemLinkResponse,
+    ItemLinksResponse,
     ItemResponse,
     ItemViewLinksResponse,
     ItemViewResponse,
@@ -178,6 +179,7 @@ from notesmcp.web.schemas.items import (
     RelationshipsResponse,
     RemoteAttachmentResponse,
     RepeatResponse,
+    SectionResponse,
 )
 from notesmcp.web.schemas.links import (
     LinkedItemResponse,
@@ -469,6 +471,7 @@ __all__ = [
     "ItemCanResponse",
     "ItemDetailResponse",
     "ItemLinkResponse",
+    "ItemLinksResponse",
     "ItemQueryRequest",
     "ItemResponse",
     "ItemViewLinksResponse",
@@ -572,6 +575,7 @@ __all__ = [
     "SavedViewResponse",
     "SavedViewsResponse",
     "SearchedSourceResponse",
+    "SectionResponse",
     "SecuritySettingsResponse",
     "SettingsSourceCardResponse",
     "SettingsSourceFieldResponse",
