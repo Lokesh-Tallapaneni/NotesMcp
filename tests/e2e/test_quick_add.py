@@ -428,6 +428,42 @@ async def test_closing_the_dialog_keeps_what_was_typed_until_it_is_saved(seeded:
     assert out == {"after_escape": "Half typed", "after_save": "", "after_empty_close": ""}
 
 
+# Presses C as the dialog goes, before the browser sends its close event.
+_REOPEN_AT_ONCE = """() => {
+  const dlg = document.getElementById("new-item");
+  new MutationObserver((_, seen) => {
+    if (dlg.open) return;
+    seen.disconnect();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+    document.body.dataset.reopened = dlg.querySelector("input[name=title]").value;
+  }).observe(dlg, { attributes: true, attributeFilter: ["open"] });
+}"""
+
+
+def _reopened_at_once(seeded: Seeded, button: str) -> str | None:
+    pw, browser, page = _open_today(seeded)
+    try:
+        dlg = page.locator("#new-item")
+        page.keyboard.press("c")
+        dlg.locator("input[name=title]").fill("Typed once")
+        page.evaluate(_REOPEN_AT_ONCE)
+        dlg.get_by_role("button", name=button, exact=True).click()
+        page.wait_for_selector("body[data-reopened]")
+        title: str | None = page.get_attribute("body", "data-reopened")
+    finally:
+        browser.close()
+        pw.stop()
+    return title
+
+
+@pytest.mark.parametrize(("button", "title"), [("Cancel", "Typed once"), ("Create", "")])
+async def test_a_dialog_reopened_at_once_keeps_only_unsaved_text(
+    seeded: Seeded, button: str, title: str
+) -> None:
+    seen = await asyncio.to_thread(_in_browser_thread, lambda: _reopened_at_once(seeded, button))
+    assert seen == title
+
+
 def _undo_capture(seeded: Seeded) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
