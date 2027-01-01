@@ -282,6 +282,7 @@ def _schema_editor(world: World) -> dict[str, Any]:
         expect(page.locator("#schema-msg")).to_contain_text("already uses")
         out["reserved"] = page.locator("#schema-msg").inner_text()
         page.reload()
+        expect(page.locator("#schema-form")).to_be_visible()
         out["rows_after"] = page.locator("[data-field-row]").count()
         return out
 
