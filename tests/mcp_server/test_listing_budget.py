@@ -48,8 +48,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # an agent, not only send a message (118,144 measured), and down to 112,500 when answer schemas
 # lost their defaults and wrote a nullable value as a list of types, with edit_body and get_item's
 # outline, section and links added (111,861 measured), and to 113,500 when read_attachment and a
-# synced item's own files were added (112,959 measured).
-LISTING_MAX_CHARS = 113_500
+# synced item's own files were added (112,959 measured), and to 116,000 for
+# gather_context (115,295 measured).
+LISTING_MAX_CHARS = 116_000
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",

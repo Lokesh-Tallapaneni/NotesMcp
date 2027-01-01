@@ -107,6 +107,12 @@
     "idempotentHint": true,
     "openWorldHint": null
   },
+  "gather_context": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "get_agent_context": {
     "readOnlyHint": true,
     "destructiveHint": false,

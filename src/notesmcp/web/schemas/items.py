@@ -192,6 +192,34 @@ class ItemDetailResponse(WireModel):
     outline: list[SectionResponse] | None = omit_none()
 
 
+class PassageResponse(WireModel):
+    """Part of one item; ``truncated`` when it is not the whole body."""
+
+    id: str
+    ref: str | None
+    title: str
+    source: str
+    updated_at: str
+    why: str
+    text: str
+    truncated: bool
+    headings: list[str] | None = omit_none()
+    synced_at: str | None = omit_none()
+    record_type: str | None = omit_none()
+
+
+class LeftOutResponse(WireModel):
+    id: str
+    title: str
+    why: str
+
+
+class ContextPackResponse(WireModel):
+    passages: list[PassageResponse]
+    left_out: list[LeftOutResponse]
+    chars: int
+
+
 class ItemLinkResponse(WireModel):
     """One link on the item page; the other item's title and source are empty when it is gone."""
 

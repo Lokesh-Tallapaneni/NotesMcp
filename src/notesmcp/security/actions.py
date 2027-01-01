@@ -169,6 +169,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "api_events",
             "find_items",
             "find_records",
+            "gather_context",
             "get_agent_context",
             "get_item",
             "get_project",

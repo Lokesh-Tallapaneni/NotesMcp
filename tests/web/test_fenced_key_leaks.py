@@ -33,7 +33,7 @@ SKIP: dict[str, str] = {
 # Agent messaging is a deliberate channel outside the fence (owner's decision, 2026-12-09).
 SKIP_PREFIXES = ("/api/v1/agents/",)
 # A word in both projects, so a search has B hits to leave out (a marker would be echoed back).
-QUERY_VALUES = {"q": "task", "query": "task", "text": "task"}
+QUERY_VALUES = {"q": "task", "query": "task", "text": "task", "question": "task"}
 
 
 @pytest.fixture
@@ -103,6 +103,17 @@ def test_foreign_ids_look_missing(seed: FenceSeed) -> None:
         if rb.status_code != rx.status_code or body_b != rx.text:
             wrong.append(f"{path}: B {rb.status_code} {rb.text[:120]} vs unknown {rx.status_code}")
     assert not wrong, "\n".join(wrong)
+
+
+def test_gathering_hides_the_other_project(seed: FenceSeed) -> None:
+    mine, theirs = (
+        seed.fenced.get("/api/v1/queries/gather", params={"item_id": side.ids["item_id"]})
+        for side in (seed.a, seed.b)
+    )
+    assert (mine.status_code, theirs.status_code) == (200, 404), mine.text
+    assert not seed.leaks(mine.text)
+    found = seed.fenced.get("/api/v1/queries/gather", params={"question": "task"})
+    assert found.json()["passages"] and not seed.leaks(found.text)
 
 
 def _total(seed: FenceSeed, url: str, **params: str) -> Any:

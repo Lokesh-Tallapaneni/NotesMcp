@@ -68,6 +68,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "find_items",
         "search_items",
         "get_agent_context",
+        "gather_context",
         "create_link",
         "list_projects",
         "list_tags",
