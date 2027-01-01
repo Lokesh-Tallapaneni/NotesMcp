@@ -18,6 +18,7 @@ from notesmcp.services.automation_templates import (
     fill_secrets,
     mask_secrets,
     new_mark,
+    secret_marker,
 )
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
