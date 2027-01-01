@@ -101,12 +101,12 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
 @router.get("/mcp")
 async def settings_mcp(request: Request, svc: Agg) -> McpSettingsResponse:
     """The published tool profile and ready-to-paste client configs (read-only: set at startup)."""
-    from notesmcp.mcp_surface import CORE_TOOLS
+    from notesmcp.mcp_surface import core_tools
 
     base = str(request.base_url).rstrip("/")
     return McpSettingsResponse(
         toolset=svc.settings.mcp_toolset,
-        core_tools=len(CORE_TOOLS),
+        core_tools=len(core_tools(svc.settings)),
         http_config={
             "mcpServers": {
                 "notesmcp": {

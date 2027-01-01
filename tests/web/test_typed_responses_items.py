@@ -109,7 +109,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         "outgoing": [],
         "incoming": [],
     }
-    found = client.get(f"/api/v1/queries/find-items?ids={made}&with_made_by=true", headers=H)
+    found = client.get("/api/v1/queries/find-items?with_made_by=true", headers=H)
     assert found.json()["made_by"] == {}
     body = {"file_name": "a.txt", "content_base64": base64.b64encode(b"hello").decode()}
     up = client.post(f"/api/v1/items/{made}/attachments", json=body, headers=H).json()

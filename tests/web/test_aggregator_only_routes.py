@@ -11,8 +11,8 @@ H = {"X-Requested-With": "NotesMCP"}
 ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 CALLS: list[tuple[str, str, dict[str, object] | None]] = [
-    ("GET", f"/api/v1/queries/find-items?ids={ID}", None),
-    ("GET", "/api/v1/queries/find-items?source=github&external_id=a%2Fb%231", None),
+    ("GET", f"/api/v1/items?ids={ID}", None),
+    ("GET", "/api/v1/items?source=github&external_id=a%2Fb%231", None),
     ("GET", "/api/v1/queries/summarize?group_by=source", None),
     ("GET", "/api/v1/queries/stats", None),
     ("DELETE", "/api/v1/tags/01NOSUCHTAG0000000000000000", None),

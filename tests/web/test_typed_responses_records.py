@@ -87,6 +87,7 @@ def test_record_types_publish_their_list_and_one_type(spec: dict[str, Any]) -> N
         "next_cursor",
         "limit",
         "total",
+        "type",
     }
     one = response_schema(spec, f"{API}/projects/{{project_id}}/record-types/{{type_name}}", "get")
     assert {

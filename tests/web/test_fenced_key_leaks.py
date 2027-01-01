@@ -105,13 +105,19 @@ def test_foreign_ids_look_missing(seed: FenceSeed) -> None:
     assert not wrong, "\n".join(wrong)
 
 
-def test_gathering_hides_the_other_project(seed: FenceSeed) -> None:
-    mine, theirs = (
-        seed.fenced.get("/api/v1/queries/gather", params={"item_id": side.ids["item_id"]})
-        for side in (seed.a, seed.b)
-    )
-    assert (mine.status_code, theirs.status_code) == (200, 404), mine.text
-    assert not seed.leaks(mine.text)
+def test_reads_that_take_an_id_in_the_query_hide_the_other_project(seed: FenceSeed) -> None:
+    # One id at a time: these refuse both together, so the walk above only sees their 422.
+    for path, name in (
+        ("comments", "item_id"),
+        ("comments", "record_id"),
+        ("queries/gather", "item_id"),
+    ):
+        mine, theirs = (
+            seed.fenced.get(f"/api/v1/{path}", params={name: side.ids[name]})
+            for side in (seed.a, seed.b)
+        )
+        assert (mine.status_code, theirs.status_code) == (200, 404), (path, name, mine.text)
+        assert not seed.leaks(mine.text), (path, name)
     found = seed.fenced.get("/api/v1/queries/gather", params={"question": "task"})
     assert found.json()["passages"] and not seed.leaks(found.text)
 

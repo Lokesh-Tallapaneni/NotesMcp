@@ -83,6 +83,12 @@ class TaskStatusResponse(WireModel):
     waiting_on: int
 
 
+class TaskStatusesResponse(WireModel):
+    """The statuses of the tasks a page asked about, by id."""
+
+    statuses: dict[str, TaskStatusResponse]
+
+
 class PlanResponse(WireModel):
     """The day a task is planned for, and whether it is an evening plan."""
 

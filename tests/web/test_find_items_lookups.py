@@ -1,8 +1,7 @@
-"""``find_items`` also reads by ids and by provider id; ``search_items`` reads by words.
+"""``get_item`` reads by ids and by provider id; ``search_items`` reads by words.
 
-``POST /queries/get-items`` and ``POST /queries/find-by-external`` are the ``ids`` and
-``source`` + ``external_id`` parameters of ``GET /queries/find-items``. Text search is its own
-route, ``GET /queries/search``, so the list filters and the search options never share a schema.
+Lists, lookups and text search are separate routes (``GET /queries/find-items``, ``GET /items``,
+``GET /queries/search``), so none of their parameters share a schema.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
 FIND = "/api/v1/queries/find-items"
+ITEMS = "/api/v1/items"
 SEARCH = "/api/v1/queries/search"
 
 
@@ -27,6 +27,10 @@ def _add(client: TestClient, title: str, **extra: object) -> str:  # noqa: F811
 
 def _find(client: TestClient, **params: object):  # noqa: F811
     return client.get(f"{FIND}?{urlencode(params, doseq=True)}", headers=H)
+
+
+def _get(client: TestClient, **params: object):  # noqa: F811
+    return client.get(f"{ITEMS}?{urlencode(params, doseq=True)}", headers=H)
 
 
 def _search(client: TestClient, **params: object):  # noqa: F811
@@ -49,21 +53,20 @@ def test_the_two_lookup_routes_are_gone(client: TestClient, method: str, url: st
 
 def test_ids_come_back_in_the_order_given_and_unknown_ids_are_skipped(client: TestClient) -> None:  # noqa: F811
     a, b = _add(client, "A"), _add(client, "B")
-    body = _find(client, ids=[b, "01NOSUCHITEM000000000000", a]).json()
+    body = _get(client, ids=[b, "01NOSUCHITEM000000000000", a]).json()
     assert [i["title"] for i in body["items"]] == ["B", "A"]
-    assert body["next_cursor"] is None and body["total"] == 2
-    assert all("snippet" not in i for i in body["items"])
+    assert set(body) == {"items"} and all("snippet" not in i for i in body["items"])
 
 
 def test_ids_carry_pinned_and_honour_compact(client: TestClient) -> None:  # noqa: F811
     a = _add(client, "A", body="x" * 600)
     client.patch(f"/api/v1/items/{a}", json={"pinned": True}, headers=H)
-    item = _find(client, ids=[a], compact="true").json()["items"][0]
+    item = _get(client, ids=[a], compact="true").json()["items"][0]
     assert item["pinned"] is True and item["body_truncated"] is True
 
 
 def test_more_than_100_ids_are_refused(client: TestClient) -> None:  # noqa: F811
-    r = _find(client, ids=[f"id{i}" for i in range(101)])
+    r = _get(client, ids=[f"id{i}" for i in range(101)])
     assert r.status_code == 422 and r.json()["details"]["field"] == "ids"
 
 
@@ -71,23 +74,25 @@ def test_more_than_100_ids_are_refused(client: TestClient) -> None:  # noqa: F81
     ("params", "fields"),
     [
         ({"ids": ["x"], "external_id": "1", "source": "local"}, ["ids", "external_id"]),
-        ({"ids": ["x"], "project_id": "p"}, ["ids", "project_id"]),
-        ({"external_id": "1", "done": "false", "source": "local"}, ["external_id", "done"]),
+        ({"ids": ["x"], "item_id": "x"}, ["ids", "item_id"]),
+        ({"ids": ["x"], "view": "outline"}, ["ids", "view"]),
         ({"external_id": "1"}, ["external_id", "source"]),
+        ({"item_id": "x", "source": "local"}, ["external_id", "source"]),
+        ({}, ["item_id", "external_id", "ids"]),
     ],
     ids=lambda v: str(v)[:40],
 )
-def test_parameters_that_do_not_go_together_are_refused_by_name(
+def test_get_item_refuses_parameters_that_do_not_go_together_by_name(
     client: TestClient,  # noqa: F811
     params: dict[str, object],
     fields: list[str],
 ) -> None:
-    r = _find(client, **params)
+    r = _get(client, **params)
     assert r.status_code == 422, r.text
     assert all(f in r.json()["message"] for f in fields), r.json()
 
 
-@pytest.mark.parametrize("name", ["q", "remote", "sort"])
+@pytest.mark.parametrize("name", ["q", "remote", "sort", "ids", "external_id"])
 def test_find_items_takes_no_search_options(client: TestClient, name: str) -> None:  # noqa: F811
     r = _find(client, **{name: "a"})
     assert r.status_code == 422 and r.json()["details"]["field"] == name
@@ -98,17 +103,18 @@ def test_search_takes_no_list_filters(client: TestClient) -> None:  # noqa: F811
     assert r.status_code == 422 and r.json()["details"]["field"] == "is_task"
 
 
-def test_external_id_resolves_a_synced_item_and_matches_nothing_quietly(client: TestClient) -> None:  # noqa: F811
+def test_external_id_reads_a_synced_item_and_says_when_there_is_none(client: TestClient) -> None:  # noqa: F811
     asyncio.run(
         client.app.state.service.cache.upsert_item(
             id="01GHITEM00000000000000000", source="local", external_id="local-1", title="Mirrored"
         )
     )
-    hit = _find(client, source="local", external_id="local-1").json()
-    assert [i["title"] for i in hit["items"]] == ["Mirrored"]
-    miss = _find(client, source="local", external_id="nope")
-    assert miss.status_code == 200 and miss.json()["items"] == []
-    unknown = _find(client, source="nosuchsource", external_id="1")
+    hit = _get(client, source="local", external_id="local-1").json()
+    assert hit["item"]["title"] == "Mirrored"
+    assert hit["item"] == _get(client, item_id=hit["item"]["id"]).json()["item"]
+    miss = _get(client, source="local", external_id="nope")
+    assert miss.status_code == 404 and miss.json()["code"] == "not_found"
+    unknown = _get(client, source="nosuchsource", external_id="1")
     assert unknown.status_code == 404 and unknown.json()["code"] == "unknown_source"
 
 
@@ -135,9 +141,9 @@ def test_every_way_of_reading_returns_the_same_row(client: TestClient) -> None: 
     client.patch(f"/api/v1/items/{item_id}", json={"pinned": True}, headers=H)
     rows = {
         "list": _find(client).json()["items"],
-        "ids": _find(client, ids=[item_id]).json()["items"],
+        "ids": _get(client, ids=[item_id]).json()["items"],
         # A local item's provider id is its own id.
-        "external": _find(client, source="local", external_id=item_id).json()["items"],
+        "external": [_get(client, source="local", external_id=item_id).json()["item"]],
         "text": _search(client, q="needle").json()["items"],
     }
     shapes = {
@@ -162,10 +168,10 @@ def test_text_pages_with_limit_and_cursor_and_filters_by_source(client: TestClie
 
 def test_ids_sent_as_one_comma_list_are_refused_not_matched_to_nothing(client: TestClient) -> None:  # noqa: F811
     first, second = _add(client, "First"), _add(client, "Second")
-    joined = _find(client, ids=f"{first},{second}")
+    joined = _get(client, ids=f"{first},{second}")
     assert joined.status_code == 422, joined.text[:200]
     assert joined.json()["details"]["field"] == "ids"
-    repeated = _find(client, ids=[first, second])
+    repeated = _get(client, ids=[first, second])
     assert [i["id"] for i in repeated.json()["items"]] == [first, second]
 
 

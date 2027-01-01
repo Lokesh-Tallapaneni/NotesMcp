@@ -114,14 +114,13 @@ Agents work with records through these MCP tools:
 
 | Tool | What it does |
 |---|---|
-| `list_record_types` | The record types of a project |
-| `get_record_type` | One type's full definition and version |
+| `list_record_types` | The record types of a project; with `type_name`, that type's full definition and version |
 | `create_record_type` | Define a type in a project: a `definition` with `name`, `purpose`, `fields`, `key_fields`, `summary_fields` and `mode` |
 | `update_record_type` | Replace a type's definition (send the version you read as `expected_version`), or change its mode or archive it |
 | `find_records` | Read records in small pages, with `filters`, `q`, `order_by`, `include` and a `cursor` |
 | `write_record` | Create or change one record. `upsert: true` creates or updates by the type's identifying fields; `idempotency_key` makes a retry safe |
 | `bulk_records` | Set a field on, archive, restore or delete up to 1,000 records, by ids or by filters |
-| `write_comment` with `record_id` | Comment on a record |
+| `write_comment` / `list_comments` with `record_id` | Comment on a record, and read its comments |
 | `create_link` / `delete_link` with `from_record_id` | Link a record to an item |
 
 A single read returns at most 20,000 characters (`NOTESMCP_RECORDS_MAX_RESPONSE_CHARS`); a larger answer comes back empty with a hint naming the filter or limit to add, or, with `fit: true`, as many rows as fit.

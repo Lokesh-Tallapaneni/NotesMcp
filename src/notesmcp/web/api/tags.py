@@ -62,13 +62,8 @@ async def _with_change(
     return TagChangedResponse(**counted.model_dump(), change_id=change_id)
 
 
-@router.post(
-    "",
-    expose_as_mcp_tool=True,
-    summary="Create tag",
-    mcp_description="Create an unused tag (201); an existing name answers that tag (200).",
-    dependencies=[needs_scope("write")],
-)
+# HTTP only: an agent's create_item and update_item(add_tags=...) make a new tag as they use it.
+@router.post("", dependencies=[needs_scope("write")])
 async def create_tag(
     svc: Agg,
     name: Annotated[str, Body(embed=True)],

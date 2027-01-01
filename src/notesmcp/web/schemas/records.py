@@ -24,10 +24,6 @@ class RecordTypeBriefResponse(WireModel):
     violations: int | None = omit_none()
 
 
-class RecordTypesResponse(PageFields):
-    items: list[RecordTypeBriefResponse]
-
-
 class RecordTypeDetailResponse(WireModel):
     """One record type with its fields, rules, unique key and summary fields."""
 
@@ -47,6 +43,12 @@ class RecordTypeDetailResponse(WireModel):
     sortable: list[str]
     records: int
     violations: int | None = omit_none()
+
+
+class RecordTypesResponse(PageFields):
+    items: list[RecordTypeBriefResponse]
+    # Only when one type was asked for by name.
+    type: RecordTypeDetailResponse | None = omit_none()
 
 
 class RecordTypeRowResponse(LooseModel):

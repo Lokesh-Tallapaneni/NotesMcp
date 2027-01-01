@@ -1,4 +1,4 @@
-"""Task statuses for icon rows (find_items by ids with_status), and plain-text search snippets."""
+"""Task statuses for icon rows (/api/ui/tasks/statuses), and plain-text search snippets."""
 
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ def _due(client: TestClient, item: str, delta: timedelta) -> None:  # noqa: F811
 
 
 def _by_ids(client: TestClient, ids: list[str]):  # noqa: F811
-    query = urlencode({"ids": ids, "with_status": "true"}, doseq=True)
-    return client.get(f"/api/v1/queries/find-items?{query}", headers=H)
+    query = urlencode({"ids": ids}, doseq=True)
+    return client.get(f"/api/ui/tasks/statuses?{query}", headers=H)
 
 
 def _statuses(client: TestClient, *ids: str) -> dict[str, dict[str, object]]:  # noqa: F811

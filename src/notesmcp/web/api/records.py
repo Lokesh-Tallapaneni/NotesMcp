@@ -88,24 +88,24 @@ def _filters(raw: list[Any] | None) -> list[record_reads.RecordFilter]:
     summary="List record types",
     mcp_description=(
         "Start here for structured records: the project's record types (name, purpose, record "
-        "count, types they point to). Read one with get_record_type before write_record."
+        "count, types they point to). With type_name, that type alone plus `type`: its fields, "
+        "rules, unique key and summary fields; read it before write_record."
     ),
 )
-async def list_record_types(agg: Agg, project_id: str) -> RecordTypesResponse:
-    """A project's record types in the short form."""
+async def list_record_types(
+    agg: Agg, project_id: str, type_name: str | None = None
+) -> RecordTypesResponse:
+    """A project's record types in the short form, or one of them in full."""
     types = (await type_service.describe_types(agg, project_id))["types"]
-    return RecordTypesResponse.whole(types)
+    if type_name is None:
+        return RecordTypesResponse.whole(types)
+    full = await get_record_type(agg, project_id, type_name)
+    page = RecordTypesResponse.whole([t for t in types if t["name"] == full.name])
+    return page.model_copy(update={"type": full})
 
 
-@project_types_router.get(
-    "/{project_id}/record-types/{type_name}",
-    expose_as_mcp_tool=True,
-    summary="Get a record type",
-    mcp_description=(
-        "One record type in full: its fields, rules, unique key and summary fields. Read it "
-        "before write_record."
-    ),
-)
+# HTTP only, for the web and Android: agents read it with list_record_types(type_name=...).
+@project_types_router.get("/{project_id}/record-types/{type_name}")
 async def get_record_type(agg: Agg, project_id: str, type_name: str) -> RecordTypeDetailResponse:
     """One record type's full definition, by name."""
     described = await type_service.describe_type(agg, project_id, type_name)
@@ -193,7 +193,7 @@ async def create_record_type(
     summary="Update a record type",
     mcp_description=(
         "Change a record type. Send definition alone: it replaces the type whole, mode "
-        "included (none means report; read get_record_type first, send its version as "
+        "included (none means report; read it with list_record_types first, send its version as "
         "expected_version); an edit that breaks records needs confirm_breaking. renames "
         "{old: new} moves a renamed field's values; removing a field that holds values needs "
         "removed_values: keep (hidden) or delete. Or send mode (report/enforce) and/or "

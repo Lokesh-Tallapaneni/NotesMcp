@@ -205,7 +205,7 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
     assert client.get(f"/api/ui/items/{plain}/view").json()["remote_attachments"] == []
     # An agent reading the item is told of them too, as list_item_attachments says.
-    read = client.get("/api/v1/items/01AZURE00000000000000000A").json()
+    read = client.get("/api/v1/items", params={"item_id": "01AZURE00000000000000000A"}).json()
     [file] = view["remote_attachments"]
     assert read["remote_attachments"] == [{k: file[k] for k in ("name", "size", "href")}]
     assert "AttachedFile" not in json.dumps(read)

@@ -376,7 +376,12 @@ _SETTING_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "MCP and records",
         "What agents see over MCP, and the limits on record reads.",
-        ("mcp_toolset", "records_max_response_chars", "records_failure_retention_days"),
+        (
+            "mcp_toolset",
+            "mcp_core_messaging",
+            "records_max_response_chars",
+            "records_failure_retention_days",
+        ),
     ),
     ("Hooks", "Turning sync hooks and scheduled jobs on or off.", ("hooks", "hooks_disabled")),
     (
@@ -1041,7 +1046,7 @@ def _tag_title(tag: str) -> str:
 
 def mcp_tools_page() -> str:
     """reference/mcp-tools.md"""
-    from notesmcp.mcp_surface import CORE_TOOLS
+    from notesmcp.mcp_surface import CORE_TOOLS, MESSAGING_TOOLS
 
     snapshot = app_snapshot()
     by_handler: dict[str, RouteInfo] = {}
@@ -1057,9 +1062,11 @@ def mcp_tools_page() -> str:
     names = {t["name"] for t in snapshot.tools}
     if "find_items" not in names:
         raise GenerationError("the tool list has no find_items: the app was not built right")
-    unknown_core = sorted(CORE_TOOLS - names)
+    unknown_core = sorted((CORE_TOOLS | MESSAGING_TOOLS) - names)
     if unknown_core:
-        raise GenerationError(f"CORE_TOOLS names tools the server does not publish: {unknown_core}")
+        raise GenerationError(
+            f"mcp_surface names tools the server does not publish: {unknown_core}"
+        )
 
     index_rows = []
     sections = []
@@ -1086,7 +1093,13 @@ def mcp_tools_page() -> str:
                 f"**{md_text(tool.get('title') or name)}**. "
                 f"HTTP: {md_code(route.method + ' ' + route.path)}. "
                 + f"Hints: {', '.join(hints)}. "
-                + ("In the `core` toolset." if core else "Not in the `core` toolset."),
+                + (
+                    "In the `core` toolset."
+                    if core
+                    else "In the `core` toolset with `NOTESMCP_MCP_CORE_MESSAGING=1`."
+                    if name in MESSAGING_TOOLS
+                    else "Not in the `core` toolset."
+                ),
                 md_block(tool.get("description") or ""),
             ]
             rows = _argument_rows(tool.get("inputSchema") or {})
@@ -1105,7 +1118,11 @@ agent. The server publishes {len(snapshot.tools)} tools in the full toolset.
         ["Toolset", "What agents see"],
         [
             ["`full`", "Every tool on this page (the default)."],
-            ["`core`", f'Only the {len(CORE_TOOLS)} tools marked "core" below.'],
+            [
+                "`core`",
+                f'Only the {len(CORE_TOOLS)} tools marked "core" below, and with '
+                f"`NOTESMCP_MCP_CORE_MESSAGING=1` the {len(MESSAGING_TOOLS)} messaging tools too.",
+            ],
             [
                 "`search`",
                 "Three discovery tools (`search_tools`, `describe_tools`, `run_tools`) that look "

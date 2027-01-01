@@ -14,7 +14,12 @@ from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
-from notesmcp.web.schemas import CommentResponse, CommentsResponse, RecordCommentsResponse
+from notesmcp.web.schemas import (
+    CommentResponse,
+    CommentsResponse,
+    RecordCommentsResponse,
+    ThreadResponse,
+)
 
 router = APIRouter(prefix="/items", tags=["comments"])
 record_router = APIRouter(prefix="/records", tags=["comments"])
@@ -37,16 +42,43 @@ def _response(view: comments.CommentView) -> CommentResponse:
     )
 
 
-@router.get(
-    "/{item_id}/comments",
+@comment_router.get(
+    "",
     expose_as_mcp_tool=True,
     summary="List comments",
     mcp_description=(
-        "An item's newest comments, oldest first; pass next_cursor as cursor for older ones "
-        "(a synced item's thread is its newest 100)."
+        "The newest comments on an item (item_id) or a record (record_id), exactly one of them, "
+        "oldest first; pass next_cursor as cursor for older ones (a synced item's thread is its "
+        "newest 100)."
     ),
 )
 async def list_comments(
+    agg: Agg,
+    item_id: str | None = None,
+    record_id: str | None = None,
+    limit: int = _DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> ThreadResponse:
+    """One page of an item's or a record's comments, oldest first."""
+    if (item_id is None) == (record_id is None):
+        raise ValidationError(field="item_id", reason="send exactly one of item_id and record_id")
+    found: CommentsResponse | RecordCommentsResponse
+    if item_id is not None:
+        found = await list_item_comments(agg, item_id, limit, cursor)
+    else:
+        found = await list_record_comments(agg, record_id or "", limit, cursor)
+    return ThreadResponse(
+        next_cursor=found.next_cursor,
+        limit=found.limit,
+        total=found.total,
+        items=found.items,
+        kept=found.kept if isinstance(found, CommentsResponse) else True,
+    )
+
+
+# HTTP only, for the web and Android: agents read both kinds with list_comments.
+@router.get("/{item_id}/comments")
+async def list_item_comments(
     agg: Agg, item_id: str, limit: int = _DEFAULT_LIMIT, cursor: str | None = None
 ) -> CommentsResponse:
     """One page of an item's comments, oldest first; ``next_cursor`` leads to older ones."""
@@ -181,15 +213,7 @@ async def restore_comment(agg: Agg, item_id: str, comment_id: str) -> CommentRes
     return _response(await comments.restore_comment(agg, "item", item_id, comment_id))
 
 
-@record_router.get(
-    "/{record_id}/comments",
-    expose_as_mcp_tool=True,
-    summary="List record comments",
-    mcp_description=(
-        "A record's newest comments, oldest first; pass next_cursor as cursor for older ones. "
-        "write_comment with record_id adds, edits, deletes or restores one."
-    ),
-)
+@record_router.get("/{record_id}/comments")
 async def list_record_comments(
     agg: Agg, record_id: str, limit: int = _DEFAULT_LIMIT, cursor: str | None = None
 ) -> RecordCommentsResponse:

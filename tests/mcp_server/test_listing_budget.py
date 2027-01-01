@@ -45,15 +45,15 @@ from tests.mcp_server._helpers import make_server, make_service
 # took renames, removed_values and expected_version, so an edit loses no record's values (106,427),
 # and to 116,000 for the four automation tools agents draft with (automation_catalog,
 # find_automations, write_automation, try_automation), and to 118,500 when an automation could ask
-# an agent, not only send a message (118,144 measured), and down to 112,500 when answer schemas
-# lost their defaults and wrote a nullable value as a list of types, with edit_body and get_item's
-# outline, section and links added (111,861 measured), and to 113,500 when read_attachment and a
-# synced item's own files were added (112,959 measured), and to 116,000 for
-# gather_context (115,295 measured).
-LISTING_MAX_CHARS = 116_000
+# an agent, not only send a message (118,144 measured), and down to 114,500 when answer schemas
+# lost their defaults and wrote a nullable value as a list of types (118,152 to 108,860), with
+# edit_body, read_attachment, gather_context and get_item's outline, section and links added, and
+# create_tag, get_record_type and list_record_comments folded into others (114,034 measured),
+# and to 115,000 when gather_context took steps and named headings, sync times and record types,
+# and get_item took the lookups by ids and external_id from find_items (114,873 measured).
+LISTING_MAX_CHARS = 115_000
 RECORD_TOOLS = {
     "list_record_types",
-    "get_record_type",
     "create_record_type",
     "update_record_type",
     "find_records",
@@ -105,18 +105,16 @@ TOOL_MAX_CHARS = {
     "create_item": 3_550,  # repeat joined the create (XL-002): 3,507
     "create_link": 1_850,  # link_type=blocks, the dependency, with expected_updated_at
     "create_project": 1_300,
-    "create_tag": 700,
     "delete_link": 950,  # link_type is an enum; blocks removes a dependency
     "delete_tag": 700,
     "duplicate_item": 2_950,
-    "find_items": 7_550,
+    "find_items": 6_600,
     "search_items": 6_050,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
     "get_agent_context": 7_250,  # its source cards carry the rate-limit fields (6,873)
     "get_current_agent": 900,
-    "get_item": 6_600,  # view, section, links and the source's files
-    "get_record_type": 1_650,
+    "get_item": 7_000,  # with the lookups by ids and external_id (6,932 measured)
     "get_review": 3_800,
     "import_item": 2_650,
     "list_activity": 3_050,  # the change log with item, review, day, who and op filters
@@ -125,7 +123,7 @@ TOOL_MAX_CHARS = {
     "list_links": 1_850,
     "list_messages": 1_650,
     "list_projects": 1_850,  # ids: projects by id, which get_project did
-    "list_record_types": 1_500,  # the page envelope
+    "list_record_types": 2_600,  # with type_name one type in full, which get_record_type did
     "list_sources": 3_000,  # the page, database, instance_id, rate limits; source and live
     "list_tags": 1_250,
     "receive_messages": 2_000,  # max_messages and truncated, from drain_messages

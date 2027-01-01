@@ -210,7 +210,7 @@ async def test_framing_names_the_sender(env: Env, monkeypatch: pytest.MonkeyPatc
         "Message from Nmcp_Writer (nmcp_writer):\n"
         "<<msg-k3 from Nmcp_Writer (nmcp_writer)>>\nhi\n<<end msg-k3>>\n\n"
         "Your answer is delivered to Nmcp_Writer automatically, so just answer here. "
-        "Use NotesMCP's send_message only to write to a different agent. "
+        "Use NotesMCP's send_message, if you have it, only to write to a different agent. "
         "If it needs no answer, such as thanks or an acknowledgement, answer only NO_REPLY "
         "and nothing is sent."
     ]
@@ -244,7 +244,7 @@ async def test_framing_from_a_person_says_the_answer_goes_back_to_them(env: Env)
         .texts[0]
         .endswith(
             "Your answer is delivered to them automatically, so just answer here. "
-            "Use NotesMCP's send_message only to write to a different agent."
+            "Use NotesMCP's send_message, if you have it, only to write to a different agent."
         )
     )
 

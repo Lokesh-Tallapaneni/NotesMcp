@@ -6,8 +6,9 @@ only need to read and write notes. The
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the 20 tools an agent uses day to day, including every tool the server
-             instructions name (so the primer never points at an unpublished tool).
+* ``core``   the tools an agent uses day to day, and the agent messaging tools when
+             ``NOTESMCP_MCP_CORE_MESSAGING`` is on. The server instructions name no tool
+             that is left out.
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
 """
@@ -25,6 +26,7 @@ from veloce import Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
+from notesmcp.agents.mcp_instructions import INSTRUCTIONS, NOTES_INSTRUCTIONS
 from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.paths import UI_PREFIX
@@ -53,9 +55,12 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CORE_TOOLS",
     "ERROR_CODES",
+    "MESSAGING_TOOLS",
+    "core_tools",
     "http_mcp_options",
     "install_argument_check",
     "mcp_mount_options",
+    "server_instructions",
     "stdio_identity",
 ]
 
@@ -70,11 +75,21 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "get_agent_context",
         "gather_context",
         "create_link",
+        "list_links",
+        "list_comments",
+        "write_comment",
+        "list_item_attachments",
+        "read_attachment",
         "list_projects",
         "list_tags",
         "list_sources",
-        "register_agent",
         "get_current_agent",
+    }
+)
+# Published with ``core`` only when ``mcp_core_messaging`` is on.
+MESSAGING_TOOLS: Final[frozenset[str]] = frozenset(
+    {
+        "register_agent",
         "list_agents",
         "send_message",
         "broadcast_message",
@@ -83,6 +98,17 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "list_messages",
     }
 )
+
+
+def core_tools(settings: Settings) -> frozenset[str]:
+    """What the ``core`` toolset publishes under these settings."""
+    return CORE_TOOLS | MESSAGING_TOOLS if settings.mcp_core_messaging else CORE_TOOLS
+
+
+def server_instructions(settings: Settings) -> str:
+    """The primer every session starts with; it names no tool the toolset leaves out."""
+    hidden = settings.mcp_toolset == "core" and not settings.mcp_core_messaging
+    return NOTES_INSTRUCTIONS if hidden else INSTRUCTIONS
 
 
 def _domain_error_codes() -> dict[str, int]:
@@ -254,9 +280,9 @@ def _require_route_action(action: str, arguments: dict[str, Any]) -> None:
             require_action(needed)
 
 
-async def _tool_allowed(tool: Any, _principal: Any, *, core_only: bool) -> bool:
+async def _tool_allowed(tool: Any, _principal: Any, *, published: frozenset[str] | None) -> bool:
     """Whether the current caller may see and call ``tool`` (Veloce's principal is not used)."""
-    if core_only and tool.name not in CORE_TOOLS:
+    if published is not None and tool.name not in published:
         return False
     actor = current_actor()
     if actor is None:
@@ -316,10 +342,10 @@ async def stdio_identity(
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:
     """Keyword arguments for ``app.mount_mcp`` implementing the configured toolset."""
-    core_only = settings.mcp_toolset == "core"
+    published = core_tools(settings) if settings.mcp_toolset == "core" else None
 
     async def tool_filter(tool: Any, principal: Any) -> bool:
-        return await _tool_allowed(tool, principal, core_only=core_only)
+        return await _tool_allowed(tool, principal, published=published)
 
     options: dict[str, Any] = {"tool_filter": tool_filter}
     if settings.mcp_toolset == "search":

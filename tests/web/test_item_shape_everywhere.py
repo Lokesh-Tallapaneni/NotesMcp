@@ -36,7 +36,7 @@ def test_today_review_and_find_items_agree_on_pins_and_tags(client: TestClient) 
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     today = client.get("/api/v1/queries/agent-context", headers=H).json()
     review = client.get("/api/v1/queries/review", params={"since": since}, headers=H).json()
-    found = client.get("/api/v1/queries/find-items", params={"ids": item_id}, headers=H).json()
+    found = client.get("/api/v1/items", params={"ids": item_id}, headers=H).json()
     reads = [
         next(i for bucket in ("overdue", "due_today") for i in today[bucket] if i["id"] == item_id),
         next(i for i in review["created"] if i["id"] == item_id),
@@ -57,5 +57,5 @@ def test_a_list_reads_only_its_own_items_tags_and_pins(
 
     monkeypatch.setattr(cache, "get_pinned_times", everything)
     monkeypatch.setattr(cache, "list_tag_rows", everything)
-    found = client.get("/api/v1/queries/find-items", params={"ids": item_id}, headers=H)
+    found = client.get("/api/v1/items", params={"ids": item_id}, headers=H)
     assert _shape(found.json()["items"][0]) == (True, ["bills", "home"])

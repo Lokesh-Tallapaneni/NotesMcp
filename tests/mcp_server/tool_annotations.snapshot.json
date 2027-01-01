@@ -53,12 +53,6 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
-  "create_tag": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
   "delete_attachment": {
     "readOnlyHint": false,
     "destructiveHint": true,
@@ -131,12 +125,6 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
-  "get_record_type": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "get_review": {
     "readOnlyHint": true,
     "destructiveHint": false,
@@ -198,12 +186,6 @@
     "openWorldHint": false
   },
   "list_projects": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
-  "list_record_comments": {
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,

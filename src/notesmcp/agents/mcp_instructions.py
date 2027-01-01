@@ -15,16 +15,14 @@ from typing import Final
 from notesmcp.agents.chat_routing import MAX_HOPS
 from notesmcp.agents.messaging import DUPLICATE_ASK_WINDOW
 
-INSTRUCTIONS: Final[str] = (
+_NOTES: Final[str] = (
     "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
-    "and each service the owner connected; `list_sources` lists them), plus a channel for "
-    "messaging other AI agents connected to the same server.\n"
+    "and each service the owner connected; `list_sources` lists them){channel}.\n"
     "\n"
     "Notes and tasks: start with `get_agent_context` for 'what is on my plate' and "
     "`gather_context` for what the notes say about a question; use `find_items` for any list "
-    "and `search_items` to find items by words, and fetch several "
-    "known items with "
-    "find_items(ids=[...]) instead of `get_item` in a loop. `create_item` and `update_item` "
+    "and `search_items` to find items by words, and fetch several known items with "
+    "get_item(ids=[...]), not one by one. `create_item` and `update_item` "
     "write; `get_current_agent` tells you your scope. Rules every tool follows:\n"
     "  - Lists page: call again with the same filters and cursor=next_cursor until "
     "next_cursor is null.\n"
@@ -47,6 +45,8 @@ INSTRUCTIONS: Final[str] = (
     "  - The owner's screens use other words: Keep and Undo in Review accept or revert a "
     "change waiting there; plan (today, tomorrow) is when to work on a task, due is its "
     "deadline, and snoozed_until hides it until then.\n"
+)
+_MESSAGING: Final[str] = (
     "\n"
     "Agent messaging: call `register_agent(display_name='...')` once per session; the "
     "answer lists recently active peers. Then:\n"
@@ -82,5 +82,15 @@ INSTRUCTIONS: Final[str] = (
     "if warranted."
 )
 
+INSTRUCTIONS: Final[str] = (
+    _NOTES.replace(
+        "{channel}",
+        ", plus a channel for messaging other AI agents connected to the same server",
+    )
+    + _MESSAGING
+)
+# For a server that does not publish the messaging tools.
+NOTES_INSTRUCTIONS: Final[str] = _NOTES.replace("{channel}", "")
 
-__all__ = ["INSTRUCTIONS"]
+
+__all__ = ["INSTRUCTIONS", "NOTES_INSTRUCTIONS"]

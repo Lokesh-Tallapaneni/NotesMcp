@@ -12,7 +12,7 @@ CALLS: list[tuple[str, dict[str, Any]]] = [
     ("find_items", {"source": "nope"}),
     ("search_items", {"q": "x", "source": "nope"}),
     ("summarize_items", {"group_by": ["source"], "source": "nope"}),
-    ("find_items", {"source": "nope", "external_id": "1"}),
+    ("get_item", {"source": "nope", "external_id": "1"}),
     ("import_item", {"source": "nope", "external_id": "1"}),
     ("bulk_update_items", {"action": "archive", "query": {"source": "nope"}}),
 ]
@@ -35,7 +35,7 @@ async def test_a_known_but_disabled_source_still_filters_the_cache() -> None:
 async def test_a_provider_lookup_on_a_disabled_source_is_not_configured() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "find_items", source="github", external_id="1")
+        await mcp_call(server, "get_item", source="github", external_id="1")
     assert ctx.value.code == "source_not_configured"
 
 

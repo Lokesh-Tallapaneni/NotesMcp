@@ -124,7 +124,7 @@
       // Connect an AI tool is the same panel as in the first-run steps (reach.js), fed by the server's list of tools.
       '<div id="connect-ai"></div>' +
       '<section class="panel set-card" id="toolset">' + row("Tools agents can see", sets[d.toolset]) +
-      '<details class="set-more"><summary>How to change this</summary><p class="meta">Set <span class="mono">NOTESMCP_MCP_TOOLSET</span> to <span class="mono">full</span>, <span class="mono">core</span> (' + d.core_tools + ' tools: read, search, create, edit) or <span class="mono">search</span> (agents look tools up), then restart. Each agent key can also be limited to some projects and actions.</p></details></section>' +
+      '<details class="set-more"><summary>How to change this</summary><p class="meta">Set <span class="mono">NOTESMCP_MCP_TOOLSET</span> to <span class="mono">full</span>, <span class="mono">core</span> (' + d.core_tools + ' tools: read, search, create, edit; agents message each other through it only with <span class="mono">NOTESMCP_MCP_CORE_MESSAGING=1</span>) or <span class="mono">search</span> (agents look tools up), then restart. Each agent key can also be limited to some projects and actions.</p></details></section>' +
       // Writing the client's config by hand, with a key made under API keys, is the advanced path.
       '<details id="mcp-advanced"><summary>Write the config by hand</summary>' +
       '<div class="s-5c9f90e"><b>The MCP config</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="true">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="false">Local (stdio)</button></div></div>' +
