@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Final, TypedDict
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
@@ -18,10 +20,14 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
-from notesmcp.core.models import Item, normalize_tag_names, require_text
+from notesmcp.core.models import LOCAL_SOURCE, Item, normalize_tag_names, require_text
+from notesmcp.core.sections import BodyAction, changed_part, edit_text, read_sections
 from notesmcp.services import pins, plans, priorities, recurrence
 from notesmcp.services._shared import require_item
 from notesmcp.services.markdown import toggle_task_line
+
+# What an edit, done or refused, shows of its section; a longer one is read with get_item.
+_SECTION_CHARS: Final = 4_000
 
 
 def parse_expected(value: str | None) -> datetime | None:
@@ -400,6 +406,76 @@ async def update_item_fields(
         )
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item
+
+
+@dataclass(frozen=True, slots=True)
+class BodyEdit:
+    """The edited item, and the section of its body that changed."""
+
+    item: Item
+    changed: str
+
+
+async def edit_body(
+    svc: AggregatorService,
+    item_id: ItemId,
+    action: BodyAction,
+    text: str,
+    *,
+    expected: datetime,
+    section: str | None = None,
+    find: str | None = None,
+    replace_all: bool = False,
+) -> BodyEdit:
+    """Change one part of a local item's body as the caller read it, and keep the rest."""
+    current = (await svc.get_item(item_id)).item
+    if current.source != LOCAL_SOURCE:
+        raise ValidationError(
+            field="item_id",
+            reason=f"only local items take edit_body; send a {current.source} item's whole body "
+            "with update_item",
+        )
+    if current.updated_at != expected:
+        raise await _stale_edit(current, section)
+    body = await asyncio.to_thread(
+        partial(
+            edit_text,
+            current.body,
+            action,
+            text,
+            section=section,
+            find=find,
+            replace_all=replace_all,
+        )
+    )
+    try:
+        item = await svc.update_item(item_id, body=body, expected_updated_at=expected)
+    except StaleWriteError as stale:
+        raise await _stale_edit((await svc.get_item(item_id)).item, section) from stale
+    changed = await asyncio.to_thread(
+        changed_part, current.body, item.body, section, _SECTION_CHARS
+    )
+    return BodyEdit(item, changed)
+
+
+async def _stale_edit(current: Item, section: str | None) -> StaleWriteError:
+    """The refusal of an edit to an older version, with the section as it stands now so the
+    caller can retry without another read."""
+    shown: dict[str, Any] = {}
+    if section is not None:
+        try:
+            text = await asyncio.to_thread(read_sections, current.body, [section])
+        except ValidationError:
+            shown = {"current_section": None}
+        else:
+            shown = {"current_section": text[:_SECTION_CHARS]}
+            if len(text) > _SECTION_CHARS:
+                shown["current_section_truncated"] = True
+    return StaleWriteError(
+        resource_id=str(current.id),
+        current_updated_at=current.updated_at.isoformat(),
+        current=shown,
+    )
 
 
 async def toggle_body_task(

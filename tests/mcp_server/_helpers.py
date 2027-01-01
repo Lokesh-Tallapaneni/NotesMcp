@@ -61,10 +61,11 @@ async def make_server(svc: AggregatorService) -> MCPServer:
 class McpToolError(Exception):
     """Raised by `mcp_call` when a tool returns `isError: true`."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details or {}
 
 
 _call_id = 0
@@ -95,8 +96,24 @@ async def mcp_call(server: MCPServer, tool: str, **arguments: Any) -> Any:
     text = content[0]["text"] if content else "{}"
     payload = json.loads(text)
     if result.get("isError"):
-        raise McpToolError(payload.get("code", "unknown"), payload.get("message", ""))
+        raise McpToolError(
+            payload.get("code", "unknown"), payload.get("message", ""), payload.get("details")
+        )
     return payload
+
+
+async def mcp_raw(server: MCPServer, tool: str, **arguments: Any) -> dict[str, Any]:
+    """The tool's result as sent, for an answer that is not JSON text."""
+    resp = await server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        }
+    )
+    result: dict[str, Any] = resp["result"] if "result" in resp else resp["error"]
+    return result
 
 
 async def list_tool_names(server: MCPServer) -> set[str]:
