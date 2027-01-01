@@ -4,7 +4,7 @@ This page lists the checks every change must pass, how to run them on your machi
 
 ## The CI gates
 
-`.github/workflows/ci.yml` runs four jobs on every pull request and on pushes to `main` (or `master`):
+`.github/workflows/ci.yml` runs these jobs on every pull request and on pushes to `main` (or `master`):
 
 | Job | Runs on | What it does |
 |---|---|---|
@@ -12,6 +12,8 @@ This page lists the checks every change must pass, how to run them on your machi
 | `unit-postgres` | Ubuntu, Python 3.12 | The whole suite again with every cache on Postgres 16 in Docker, without the browser tests. |
 | `docker-smoke` | Ubuntu | `WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 bash deploy/smoke.sh`: builds the deployment image and exercises it. |
 | `smoke-postgres` | Ubuntu | `WITH_POSTGRES=1 bash deploy/smoke.sh`: the image against a Postgres container. |
+
+A last job, `CI passed`, succeeds only when all of them did. It is the one check to require on `main`. A new job goes in its `needs` list (`tests/test_ci_summary_check.py` checks that).
 
 Run the same gates locally, from the repository root:
 
