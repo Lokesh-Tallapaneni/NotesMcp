@@ -235,10 +235,11 @@ object Markdown {
         groups[ANGLE_LINK_GROUP].isNotEmpty() -> MarkdownSpan(groups[ANGLE_LINK_GROUP], link = groups[ANGLE_LINK_GROUP])
         groups[BARE_URL_GROUP].isNotEmpty() -> MarkdownSpan(groups[BARE_URL_GROUP], link = groups[BARE_URL_GROUP])
         // [[Title]] and [[Title|shown text]] name a note by its title.
-        groups[WIKI_TARGET_GROUP].isNotEmpty() -> MarkdownSpan(
-            groups[WIKI_LABEL_GROUP].ifBlank { groups[WIKI_TARGET_GROUP] }.trim(),
-            wiki = groups[WIKI_TARGET_GROUP].trim()
-        )
+        groups[WIKI_TARGET_GROUP].isNotEmpty() -> {
+            val (title, heading) = WikiLinks.parts(groups[WIKI_TARGET_GROUP])
+            val named = if (heading == null) title else "$title \u203a $heading"
+            MarkdownSpan(groups[WIKI_LABEL_GROUP].ifBlank { named }.trim(), wiki = title)
+        }
         groups[NOTE_GROUP].isNotEmpty() -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
         groups[MENTION_ID_GROUP].isNotEmpty() ->
             MarkdownSpan("@" + groups[MENTION_NAME_GROUP], mention = groups[MENTION_ID_GROUP])

@@ -43,6 +43,23 @@ class MarkdownTablesTest {
     }
 
     @Test
+    fun `a wiki link may name a heading, and a hash inside a title stays in it`() {
+        val heading = MarkdownSpan("Plan \u203a The scope", wiki = "Plan")
+        assertEquals(heading, Markdown.spans("[[Plan#The scope]]")[0])
+        assertEquals(MarkdownSpan("see", wiki = "Plan"), Markdown.spans("[[Plan#2. Scope|see]]")[0])
+        listOf("C# notes", "Fix #12", "o/r#42 crash", "a#42").forEach {
+            assertEquals(MarkdownSpan(it, wiki = it), Markdown.spans("[[$it]]")[0])
+        }
+    }
+
+    @Test
+    fun `a link opens the item the server found for its title, however it is spaced or cased`() {
+        val linked = mapOf("old name" to "n9")
+        assertEquals("n9", WikiLinks.linkedItem(" Old  Name", linked))
+        assertNull(WikiLinks.linkedItem("Other", linked))
+    }
+
+    @Test
     fun `a wiki link resolves to the note of that plain title, exact case first`() {
         val notes = listOf(note("n1", "release plan"), note("n2", "**Release plan**"), note("n3", "Other"))
         assertEquals("n2", WikiLinks.resolve("Release plan", notes))

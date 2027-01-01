@@ -99,9 +99,10 @@ class ReadMapperTest {
     @Test
     fun `the numbers a body quotes reach the item page only as the server named them`() {
         val json = Fixtures.load("item_view_note").trimEnd().removeSuffix("}") +
-            ""","item_refs": {"#8": "01ITEM8"}}"""
+            ""","item_refs": {"#8": "01ITEM8"}, "wikilinks": {"old name": "01ITEM9"}}"""
         val detail = ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), json).toDetail()
         assertEquals(mapOf("#8" to "01ITEM8"), detail.itemRefs)
+        assertEquals(mapOf("old name" to "01ITEM9"), detail.wikiLinks)
         assertEquals(emptyMap<String, String>(), parse("item_view_note", ItemViewDto.serializer()).toDetail().itemRefs)
     }
 
