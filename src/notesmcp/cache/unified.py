@@ -9,6 +9,7 @@ import re
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -28,7 +29,7 @@ from notesmcp.cache._item_rows import ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
-from notesmcp.cache._project_people import ProjectPeopleMixin
+from notesmcp.cache._project_people import ProjectPeopleMixin, index_stored_mentions
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._provider_store import SourceStore
@@ -42,6 +43,7 @@ from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
+from notesmcp.cache._wikilinks import index_stored_wikilinks
 from notesmcp.cache.agents import AgentStore
 from notesmcp.cache.automation_agents import AutomationAgentStore
 from notesmcp.cache.automations import AutomationStore
@@ -49,7 +51,6 @@ from notesmcp.cache.oauth import OAuthStore
 from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
-from notesmcp.core.mentions import mentioned_ids
 from notesmcp.storage.contract import Backend, Database
 from notesmcp.storage.sqlite.driver import SqliteDatabase
 from notesmcp.storage.url import DatabaseUrl
@@ -58,6 +59,7 @@ logger = logging.getLogger(__name__)
 
 # The migration after which the bodies already cached are indexed for mention: searches.
 _MENTION_BACKFILL_VERSION = 47
+_WIKILINK_BACKFILL_VERSION = 95
 _FENCED_COPIES_KEPT = 8
 
 _MIGRATIONS_DIR = Path(__file__).parents[1] / "storage" / "sqlite" / "migrations"
@@ -213,17 +215,9 @@ class UnifiedCache(
         else:
             await super()._run_migration_sql(version, sql)
         if version == _MENTION_BACKFILL_VERSION:
-            await self._index_cached_mentions()
-
-    async def _index_cached_mentions(self) -> None:
-        """Index who every cached body mentions; later writes keep the index current."""
-        db = self._db
-        async with db.query("SELECT id, body FROM items WHERE body LIKE '%@%'") as cur:
-            rows = [(str(r[0]), str(r[1] or "")) async for r in cur]
-        await db.executemany(
-            "INSERT INTO item_mentions (item_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            [(item_id, pid) for item_id, body in rows for pid in sorted(mentioned_ids(body))],
-        )
+            await index_stored_mentions(self._db)
+        if version == _WIKILINK_BACKFILL_VERSION:
+            await index_stored_wikilinks(self._db, datetime.now(UTC))
 
     async def _align_legacy_unified_columns(self) -> None:
         """Add unified-schema columns to legacy items/projects tables in-place.

@@ -28,6 +28,7 @@ SCOPED_TABLES = (
     "record_changes", "record_events", "record_violations", "record_failures", "record_refs",
     "record_item_links",
     "record_type_versions", "item_archived_at", "item_remote_keys",
+    "item_wikilinks", "item_title_aliases",
 )  # fmt: skip
 _SCOPED_SQL = re.compile(r"\b(?:FROM|JOIN)\s+(?:" + "|".join(SCOPED_TABLES) + r")\b")
 # A function is fenced when its code names one of these, or calls a function that is.
@@ -64,9 +65,14 @@ UNFENCED_READS = {
     "_webhooks.count_changes_after": "webhooks: person admin key only, server-wide",
     "_webhooks.list_changes_after": "webhooks: person admin key only, server-wide",
     "_record_events.get_log_ends": "the logs' last ids, no row: where a delivery pass stops",
+    "_wikilinks._connect": _WRITE_STEP,
+    "_wikilinks.connect_wikilinks": _WRITE_STEP,
+    "_wikilinks.index_stored_wikilinks": _SYNC,
+    "_wikilinks.index_wikilinks": _WRITE_STEP,
+    "_wikilinks.keep_old_title": _WRITE_STEP,
     "automation_agents.count_changes_in_runs": "agent runs: person admin key only, server-wide",
     "automations._start_records": _WRITE_STEP,
-    "unified._index_cached_mentions": _SYNC,
+    "_project_people.index_stored_mentions": _SYNC,
     "unified.get_item_by_external": "sync maps a source's item to its row",
     "unified.get_items_by_external_ids": "sync maps a source's items to their rows",
 }

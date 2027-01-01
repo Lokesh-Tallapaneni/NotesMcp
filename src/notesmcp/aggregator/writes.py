@@ -49,7 +49,7 @@ async def _whole_write(self: Any) -> AsyncIterator[None]:
 
 @guard_methods(
     needed="write",
-    read_only=frozenset({"list_links", "get_project", "wikilink_warnings"}),
+    read_only=frozenset({"list_links", "get_project", "title_warnings", "wikilink_warnings"}),
     skip=frozenset({"refresh_wikilinks"}),
     after=_record_change,
     before=_snapshot_before,

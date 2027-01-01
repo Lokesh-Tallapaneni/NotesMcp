@@ -49,10 +49,20 @@ ui_routers = (ui_router,)
 
 
 async def _written(
-    svc: AggregatorService, item: Item, body: str | None, notes: list[str] | None = None
+    svc: AggregatorService,
+    item: Item,
+    body: str | None,
+    notes: list[str] | None = None,
+    *,
+    titled: bool = False,
 ) -> ItemResponse:
-    """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
-    warnings = (await svc.wikilink_warnings(body) if body else []) + (notes or [])
+    """The written item, with what to know of the ``[[Title]]`` links in ``body`` and, when the
+    write set its title, of the links that stay on an item that had it before."""
+    key = str(item.id)
+    warnings = await svc.wikilink_warnings(key, body) if body else []
+    if titled:
+        warnings += await svc.title_warnings(key, item.title)
+    warnings += notes or []
     [row] = await serialize_rows(svc, [item])
     return row.model_copy(update={"warnings": warnings})
 
@@ -164,7 +174,7 @@ async def create_item(
         repeat=repeat,
     )
     answer_created(item_url(str(item.id)))
-    return await _written(svc, item, body)
+    return await _written(svc, item, body, titled=True)
 
 
 @router.post(
@@ -338,7 +348,7 @@ async def update_item(
             remove_labels=remove_labels,
             warnings=notes,
         )
-    written = await _written(svc, item, body, notes)
+    written = await _written(svc, item, body, notes, titled=title is not None)
     _send_etag(written)
     return written
 

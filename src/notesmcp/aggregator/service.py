@@ -547,6 +547,7 @@ class AggregatorService:
     run_once_at_least = Delegate("_writes", WritesCollaborator.run_once_at_least)
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
+    title_warnings = Delegate("_writes", WritesCollaborator.title_warnings)
     wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)
 
     archive_item = Delegate("_writes", WritesCollaborator.archive_item)
@@ -622,6 +623,7 @@ class AggregatorService:
     has_remote_search = Delegate("_remote", RemoteReads.has_remote_search)
     import_remote = Delegate("_writes", WritesCollaborator.import_remote)
 
+    resolve_wikilinks = Delegate("_views", ViewsCollaborator.resolve_wikilinks)
     resolve_titles = Delegate("_views", ViewsCollaborator.resolve_titles)
 
     set_parent = Delegate("_writes", WritesCollaborator.set_parent)

@@ -129,6 +129,8 @@ class ItemPage(Planning):
     rendered_body: str
     # Quoted numbers ("#12") that are real items, to their ids: the phone renders the body itself.
     item_refs: dict[str, str]
+    # Each [[Title]] in the body that names one item, by lower-cased title, to its id.
+    wikilinks: dict[str, str]
 
 
 async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
@@ -142,8 +144,8 @@ async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
     now = svc.local_day.now()
     row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
     raw = await svc.cache.get_item_row(item_id) or {}
-    wikilinks = await svc.resolve_titles(
-        await asyncio.to_thread(extract_wikilink_titles, item.body)
+    wikilinks = await svc.resolve_wikilinks(
+        item_id, await asyncio.to_thread(extract_wikilink_titles, item.body)
     )
     # The source's own record stays on the server, as in an export: only what is read from it
     # (a repeat rule, attachments) is answered.
@@ -188,8 +190,11 @@ async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
         "repeat": planning["repeat"] or remote_repeat(source, provider),
         "plan": planning["plan"],
         "remote_attachments": remote_attachments(source, provider),
-        "rendered_body": await render_markdown_off_loop(item.body, wikilinks, numbers=numbers),
+        "rendered_body": await render_markdown_off_loop(
+            item.body, wikilinks, numbers=numbers, heading_ids=True
+        ),
         "item_refs": {f"#{n}": quoted for n, quoted in numbers.items()},
+        "wikilinks": {title: ids[0] for title, ids in wikilinks.items() if len(ids) == 1},
     }
 
 

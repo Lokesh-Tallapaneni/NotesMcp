@@ -26,6 +26,7 @@ SECTIONS = (
     "tags",
     "dependencies",
     "links",
+    "old_titles",
     "pinned",
     "priorities",
     "assignees",
@@ -131,6 +132,7 @@ async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
         "tags": [_clean(t) for t in await cache.list_tag_rows()],
         "dependencies": [list(edge) for edge in edges],
         "links": await cache.list_all_links(),
+        "old_titles": await cache.list_all_old_titles(),
         "pinned": await cache.list_pinned_ids(),
         "priorities": await cache.get_priorities(),
         "assignees": [

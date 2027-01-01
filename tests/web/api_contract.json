@@ -103,6 +103,13 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/settings/connected-apps/{connection_id}": {
+   "params": [
+    "path:connection_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/settings/sessions": {
    "params": [],
    "body": [],
@@ -359,7 +366,8 @@
     "repeat",
     "source",
     "status",
-    "tag_names"
+    "tag_names",
+    "wikilinks"
    ]
   },
   "GET /api/ui/map": {
@@ -1303,6 +1311,30 @@
    "body": [],
    "response": [
     "palette"
+   ]
+  },
+  "GET /api/v1/settings/connected-apps": {
+   "params": [],
+   "body": [],
+   "response": [
+    "address",
+    "allowlist_note",
+    "items",
+    "limit",
+    "next_cursor",
+    "off_reason",
+    "total"
+   ]
+  },
+  "GET /api/v1/settings/connected-apps/requests/{form}": {
+   "params": [
+    "path:form*"
+   ],
+   "body": [],
+   "response": [
+    "group_choices",
+    "may_write",
+    "previous"
    ]
   },
   "GET /api/v1/settings/database": {
@@ -3241,6 +3273,20 @@
     "name",
     "scope",
     "state"
+   ]
+  },
+  "POST /api/v1/settings/connected-apps/approve": {
+   "params": [],
+   "body": [
+    "action_groups",
+    "allow*",
+    "form*",
+    "label",
+    "projects",
+    "scope"
+   ],
+   "response": [
+    "location"
    ]
   },
   "POST /api/v1/settings/master-key": {

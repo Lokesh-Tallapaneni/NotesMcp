@@ -227,5 +227,7 @@ class ItemViewResponse(WireModel):
     rendered_body: str
     # Each #123 the body quotes that names an item this key can see, to that item's id.
     item_refs: dict[str, str]
+    # Each [[Title]] in the body that names one item (by an old title too), to that item's id.
+    wikilinks: dict[str, str]
     status: str
     can: ItemCanResponse
