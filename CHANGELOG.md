@@ -16,6 +16,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Fixed
 
 - Creating a second item with the same title no longer lets the next edit of a note remove its stored link to the first.
+- On the phone, Back from the search opened by a link whose note does not exist yet returns to the note you were reading, where you left it, instead of Today.
 - An agent key limited to some projects no longer removes a note's links to notes it cannot see. Editing the note through such a key deleted those stored links for everyone.
 - Two projects starred in the same instant keep the order they were starred in.
 - A server's renewed claim on running agents always counts as renewed, even when the clock reads the same twice, so a second server cannot take it over.

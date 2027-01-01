@@ -43,11 +43,15 @@ internal class RouteStates(private val holder: SaveableStateHolder, private val 
     }
 
     /**
-     * Drops the saved state and view models of pages no longer in [stack]: popped, or replaced beside a list. An item
-     * page's half a dozen view models would otherwise stay for the whole sign-in.
+     * Drops the saved state and view models of pages in neither [stack] nor [waiting], the pages Back from Search
+     * returns to: popped, or replaced beside a list. An item page's half a dozen view models would otherwise stay for
+     * the whole sign-in.
      */
-    fun keepOnly(stack: List<DetailRoute>) {
-        val kept = stack.mapIndexedTo(HashSet()) { index, route -> keyOf(index + 1, route) }
+    fun keepOnly(stack: List<DetailRoute>, waiting: List<DetailRoute> = emptyList()) {
+        val kept = HashSet<String>()
+        listOf(stack, waiting).forEach { pages ->
+            pages.mapIndexedTo(kept) { index, route -> keyOf(index + 1, route) }
+        }
         depths.keys.filter { it !in kept }.forEach {
             depths.remove(it)
             holder.removeState(it)

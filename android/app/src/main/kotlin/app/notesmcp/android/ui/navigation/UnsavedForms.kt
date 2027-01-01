@@ -16,7 +16,36 @@ internal data class PageMove(
     val destination: Destination? = null,
     val opened: String? = null,
     val text: String? = null
-)
+) {
+    /**
+     * Where Back on Search goes once this move is made from [here]: [here] when a link opened the search, nowhere
+     * in particular after a move to another main screen, and still [before] while the main screen stays.
+     */
+    fun backFromSearch(here: PageMove, before: PageMove?): PageMove? = when {
+        destination == null -> before
+        destination == Destination.SEARCH && text != null -> here
+        else -> null
+    }
+
+    companion object {
+        val Saver: Saver<PageMove?, Any> = listSaver(
+            save = { move -> move?.let(::saved).orEmpty() },
+            restore = ::restored
+        )
+
+        fun saved(move: PageMove): List<String?> =
+            arrayListOf(BackStack.encode(move.pages), move.destination?.name, move.opened, move.text)
+
+        fun restored(saved: List<String?>) = PageMove(
+            pages = BackStack.decode(saved[0].orEmpty()),
+            destination = saved[1]?.let(Destination::valueOf),
+            opened = saved[2],
+            text = saved[SAVED_TEXT]
+        )
+
+        private const val SAVED_TEXT = 3
+    }
+}
 
 /**
  * The open record forms holding typed values nobody saved, so a move that would drop one (a tab, Menu, another row, a
@@ -58,22 +87,12 @@ internal class UnsavedForms(saved: List<String> = emptyList(), asked: PageMove? 
 
     companion object {
         val Saver: Saver<UnsavedForms, Any> = listSaver(
-            save = { listOf(ArrayList(it.forms), it.waiting?.let(::saved)) },
-            restore = { (forms, asked) -> UnsavedForms(texts(forms).filterNotNull(), asked?.let { move(texts(it)) }) }
+            save = { listOf(ArrayList(it.forms), it.waiting?.let(PageMove::saved)) },
+            restore = { (forms, asked) ->
+                UnsavedForms(texts(forms).filterNotNull(), asked?.let { PageMove.restored(texts(it)) })
+            }
         )
 
         private fun texts(saved: Any?): List<String?> = (saved as List<*>).map { it as String? }
-
-        private fun saved(move: PageMove): List<String?> =
-            arrayListOf(BackStack.encode(move.pages), move.destination?.name, move.opened, move.text)
-
-        private fun move(saved: List<String?>) = PageMove(
-            pages = BackStack.decode(saved[0].orEmpty()),
-            destination = saved[1]?.let(Destination::valueOf),
-            opened = saved[2],
-            text = saved[SAVED_TEXT]
-        )
-
-        private const val SAVED_TEXT = 3
     }
 }

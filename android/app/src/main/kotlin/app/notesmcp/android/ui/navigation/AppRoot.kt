@@ -191,8 +191,12 @@ private fun Shell(
     val unsaved = rememberSaveable(saver = UnsavedForms.Saver) { UnsavedForms() }
 
     var pendingText by remember { mutableStateOf<String?>(null) }
+    // The page whose [[Title]] link opened Search, so Back returns to it.
+    var beforeSearch by rememberSaveable(stateSaver = PageMove.Saver) { mutableStateOf(null) }
 
     fun make(move: PageMove) {
+        val here = PageMove(BackStack.decode(stackText), destination, openedText)
+        beforeSearch = move.backFromSearch(here, beforeSearch)
         stackText = BackStack.encode(move.pages)
         move.destination?.let { destination = it }
         move.opened?.let { openedText = it }
@@ -309,7 +313,7 @@ private fun Shell(
     // With no page open, Back on any screen but Today goes to Today; a screen's own Back (a selection, an open
     // filter) is registered later and so runs first.
     val backTo = Destination.backFrom(destination).takeIf { stack.isEmpty() }
-    BackHandler(enabled = backTo != null) { backTo?.let { select(it) } }
+    BackHandler(enabled = backTo != null) { beforeSearch?.let(::go) ?: backTo?.let { select(it) } }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = stack.isNotEmpty()) { gesture ->
         try {
@@ -365,9 +369,9 @@ private fun Shell(
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
             val routes = rememberRouteStates(saveable, pages)
-            LaunchedEffect(stackText) {
+            LaunchedEffect(stackText, beforeSearch) {
                 delay(PURGE_STATE_DELAY_MS)
-                routes.keepOnly(BackStack.decode(stackText))
+                routes.keepOnly(BackStack.decode(stackText), beforeSearch?.pages.orEmpty())
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
