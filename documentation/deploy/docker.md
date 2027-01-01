@@ -93,6 +93,7 @@ Put any setting in `deploy/.env` as `NOTESMCP_<NAME>=value`; the full list is in
 | `NOTESMCP_TIMEZONE` | this computer's zone, else UTC | The calendar day for Today, overdue and due dates. |
 | `NOTESMCP_SOURCES` | every registered source | Which sources are offered, as a comma list such as `local,github,todoist`. |
 | `NOTESMCP_MCP_TOOLSET` | `full` | `core` publishes the everyday tools, `search` three discovery tools. |
+| `NOTESMCP_MCP_CORE_MESSAGING` | `false` | With `core`, also publish the tools agents message each other with. |
 | `NOTESMCP_DATABASE_URL` | the SQLite file | `postgresql://...` to keep the data in Postgres; see [Database](database.md). |
 | `NOTESMCP_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `NOTESMCP_LOG_FORMAT` | `text` | `json` for a log collector. |

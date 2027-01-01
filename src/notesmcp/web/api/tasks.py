@@ -5,9 +5,11 @@ from __future__ import annotations
 from veloce import APIRouter
 
 from notesmcp.services import tasks as tasks_service
+from notesmcp.services.item_queries import check_batch
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     TasksByProjectResponse,
+    TaskStatusesResponse,
     TasksViewResponse,
 )
 
@@ -20,6 +22,13 @@ ui_routers = (ui_router,)
 async def api_tasks_by_project(agg: Agg) -> TasksByProjectResponse:
     """Open, overdue, waiting and dated task counts and the next due task, per project."""
     return TasksByProjectResponse.model_validate(await tasks_service.tasks_by_project(agg))
+
+
+@ui_router.get("/statuses")
+async def get_task_statuses(agg: Agg, ids: list[str]) -> TaskStatusesResponse:
+    """The status of each task among up to 100 ids; notes and unknown ids are left out."""
+    found = await tasks_service.statuses_for(agg, check_batch(ids))
+    return TaskStatusesResponse.model_validate({"statuses": found})
 
 
 @ui_router.get("/view")

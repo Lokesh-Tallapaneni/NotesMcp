@@ -27,22 +27,22 @@ async def test_new_tools_are_published() -> None:
     assert not names & {"get_project", "get_item_relationships"}
 
 
-# --- find_items ids ------------------------------------------------------------------------------
+# --- get_item ids --------------------------------------------------------------------------------
 
 
-async def test_find_items_by_ids_returns_items_in_the_order_given_and_skips_unknown_ids() -> None:
+async def test_get_item_by_ids_returns_items_in_the_order_given_and_skips_unknown_ids() -> None:
     svc = await make_service()
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="A")
     b = await add_item_via_service(svc, title="B")
-    out = await mcp_call(server, "find_items", ids=[b["id"], "01NOSUCHITEM000000000000", a["id"]])
+    out = await mcp_call(server, "get_item", ids=[b["id"], "01NOSUCHITEM000000000000", a["id"]])
     assert [i["title"] for i in out["items"]] == ["B", "A"]
 
 
-async def test_find_items_by_ids_rejects_more_than_100_ids() -> None:
+async def test_get_item_by_ids_rejects_more_than_100_ids() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError):
-        await mcp_call(server, "find_items", ids=[f"id{i}" for i in range(101)])
+        await mcp_call(server, "get_item", ids=[f"id{i}" for i in range(101)])
 
 
 # --- item_history ---------------------------------------------------------------------------
@@ -140,12 +140,10 @@ async def test_restore_item_404s_for_unknown_item() -> None:
     assert err.value.code == "not_found"
 
 
-# --- find_items external_id -----------------------------------------------------------------------
+# --- get_item external_id -------------------------------------------------------------------------
 
 
-async def test_find_items_by_external_id_resolves_a_synced_item_and_matches_nothing_otherwise() -> (
-    None
-):
+async def test_get_item_by_external_id_reads_a_synced_item_in_full() -> None:
     svc = await make_service()
     server = await make_server(svc)
     await svc.cache.upsert_item(
@@ -154,12 +152,11 @@ async def test_find_items_by_external_id_resolves_a_synced_item_and_matches_noth
         external_id="local-1",
         title="Mirrored",
     )
-    hit = await mcp_call(server, "find_items", source="local", external_id="local-1")
-    assert [i["title"] for i in hit["items"]] == ["Mirrored"]
-    miss = await mcp_call(server, "find_items", source="local", external_id="nope")
-    assert miss["items"] == []
-    with pytest.raises(McpToolError):
-        await mcp_call(server, "find_items", source="nosuchsource", external_id="x")
+    hit = await mcp_call(server, "get_item", source="local", external_id="local-1")
+    assert hit["item"]["title"] == "Mirrored" and "relationships" in hit and "items" not in hit
+    with pytest.raises(McpToolError, match="not synced yet") as missing:
+        await mcp_call(server, "get_item", source="local", external_id="nope")
+    assert missing.value.code == "not_found"
 
 
 # --- tag tools -------------------------------------------------------------------------------
@@ -310,8 +307,6 @@ async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
     item = await add_item_via_service(svc, title="note")
     out = await mcp_call(server, "list_comments", item_id=item["id"])
     assert out == {
-        "item_id": item["id"],
-        "source": "local",
         "kept": True,
         "items": [],
         "next_cursor": None,
@@ -321,3 +316,7 @@ async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "list_comments", item_id="01NOSUCHITEM000000000000")
     assert err.value.code == "not_found"
+    for both_or_neither in ({}, {"item_id": item["id"], "record_id": "r"}):
+        with pytest.raises(McpToolError) as err:
+            await mcp_call(server, "list_comments", **both_or_neither)
+        assert err.value.code == "validation"

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from veloce import APIRouter
+from typing import Annotated
+
+from veloce import APIRouter, Query
 
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
@@ -83,11 +85,8 @@ async def get_review(
         "The Inbox is no_project=true&has_due=false; "
         "tag_ids are ids from list_tags, tags are names. "
         "compact=false: full bodies; with_total: `total`; with_status: task statuses; "
-        "with_made_by: `made_by`, the agent behind each item an agent made.\n"
-        "Two lookups, each alone (filters with them are a 422; with_ flags apply):\n"
-        "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
-        "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
-        "empty when not synced"
+        "with_made_by: `made_by`, the agent behind each item an agent made. "
+        "Items whose ids you know: get_item(ids=[...])."
     ),
 )
 async def find_items(
@@ -96,33 +95,38 @@ async def find_items(
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
     done: bool | None = None,
-    due_before: str | None = None,
+    due_before: Annotated[
+        str | None,
+        Query(None, description="ISO 8601 or words; overdue is due_before=now with done=false"),
+    ] = None,
     due_after: str | None = None,
     include_snoozed: bool = False,
     include_archived: bool = False,
-    ready_only: bool = False,
+    ready_only: Annotated[bool, Query(False, description="tasks no open blocker holds up")] = False,
     limit: int = 100,
     order_by: OrderBy = "updated",
     order: Order = "desc",
-    source: str | None = None,
+    source: Annotated[str | None, Query(None, description="a name from list_sources")] = None,
     cursor: str | None = None,
     compact: bool = True,
-    no_project: bool = False,
-    assigned_to_me: bool | None = None,
+    no_project: Annotated[bool, Query(False, description="only items in no project")] = False,
+    assigned_to_me: Annotated[bool | None, Query(None, description="across every source")] = None,
     updated_before: str | None = None,
     created_after: str | None = None,
-    done_after: str | None = None,
-    has_due: bool | None = None,
-    tags: list[str] | None = None,
+    done_after: Annotated[str | None, Query(None, description="completed since")] = None,
+    has_due: Annotated[
+        bool | None, Query(None, description="false: only items without a due date")
+    ] = None,
+    tags: Annotated[
+        list[str] | None, Query(None, description="items with every one of these names")
+    ] = None,
     archived_only: bool | None = None,
     with_total: bool = False,
     with_status: bool = False,
     with_made_by: bool = False,
     pinned: bool | None = None,
-    ids: list[str] | None = None,
-    external_id: str | None = None,
 ) -> ItemsListResponse:
-    """Filter items by the provided dimensions, or read them by ids or provider id."""
+    """Filter items by the provided dimensions."""
     params = {k: v for k, v in locals().items() if k != "svc"}
     return await serialize_item_rows(svc, await read_items(svc, params), compact)
 

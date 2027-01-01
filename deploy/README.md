@@ -31,7 +31,7 @@ and `/api/v1/events` must not be buffered.
 > **Checked automatically** by `deploy/smoke.sh`, which CI runs as the `docker-smoke` job (locally:
 > `WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 deploy/smoke.sh`). It builds the image and checks: refusal of a
 > public bind until a key exists, probes open and `/api`, `/mcp`, `/metrics` closed, key scopes, the
-> 19-tool `core` set, the healthcheck, a 2 s stop with an open stream, the compose stack behind
+> `core` tool set, the healthcheck, a 2 s stop with an open stream, the compose stack behind
 > **Caddy** and `nginx.conf.example` behind **nginx** (keyless and spoofed `X-Forwarded-For` requests get
 > 401, unbuffered SSE), and a full 60 s `agent_recv` long-poll through each proxy (200, no 504).
 > **Not verified:** real TLS issuance for a public domain (needs public DNS; the proxies were tested

@@ -7,12 +7,17 @@ from typing import Any
 
 import pytest
 
-from notesmcp.agents.mcp_instructions import INSTRUCTIONS
-from notesmcp.mcp_surface import CORE_TOOLS
+from notesmcp.agents.mcp_instructions import INSTRUCTIONS, NOTES_INSTRUCTIONS
+from notesmcp.mcp_surface import CORE_TOOLS, MESSAGING_TOOLS
 from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 MUST_MENTION: dict[str, tuple[str, ...]] = {
-    "find_items": ("cursor=next_cursor", "next_cursor is null", "archived and snoozed", "422"),
+    "find_items": (
+        "cursor=next_cursor",
+        "next_cursor is null",
+        "archived and snoozed",
+        "get_item(ids",
+    ),
     "update_item": ("null to clear", "force=true", "409"),
     "create_item": ("idempotency_key", "409"),
     "write_comment": ("idempotency_key", "409", "local one is kept here", "comment_id"),
@@ -114,13 +119,17 @@ def test_instructions_keep_the_shared_rules() -> None:
     assert not missing, f"serverInfo.instructions lost {missing}"
 
 
-def test_every_tool_the_instructions_name_is_in_every_toolset() -> None:
-    """The instructions go to every toolset, so each tool they name must be a core tool (D25)."""
+@pytest.mark.parametrize(
+    ("text", "published"),
+    [(NOTES_INSTRUCTIONS, CORE_TOOLS), (INSTRUCTIONS, CORE_TOOLS | MESSAGING_TOOLS)],
+    ids=["core", "core with messaging"],
+)
+def test_the_instructions_name_only_published_tools(text: str, published: frozenset[str]) -> None:
     named = {
         re.match(r"[a-z_]+", token).group(0)  # type: ignore[union-attr]
-        for token in re.findall(r"`([a-z_][^`]*)`", INSTRUCTIONS)
+        for token in re.findall(r"`([a-z_][^`]*)`", text)
     }
-    assert sorted(named - CORE_TOOLS) == []
+    assert sorted(named - published) == []
 
 
 async def test_a_core_description_marks_a_tool_core_lacks() -> None:

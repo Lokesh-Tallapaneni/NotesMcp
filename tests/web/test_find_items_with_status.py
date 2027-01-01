@@ -38,8 +38,8 @@ def test_the_statuses_match_what_the_statuses_endpoint_answers(client: TestClien
     )
     page = _find(client, with_status="true", is_task="true")
     ids = [i["id"] for i in page["items"]]
-    query = urlencode({"ids": ids, "with_status": "true"}, doseq=True)
-    by_ids = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()
+    query = urlencode({"ids": ids}, doseq=True)
+    by_ids = client.get(f"/api/ui/tasks/statuses?{query}", headers=H).json()
     assert page["statuses"] == by_ids["statuses"]
     assert page["statuses"][late]["status"] == "overdue"
     assert page["statuses"][blocked]["status"] == "waiting"

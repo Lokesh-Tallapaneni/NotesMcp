@@ -77,11 +77,10 @@ def test_the_readme_names_the_record_tools_and_their_response_cap() -> None:
         "create_record_type",
         "update_record_type",
         "list_record_types",
-        "get_record_type",
         "find_records",
         "write_record",
         "bulk_records",
-        "list_record_comments",
+        "list_comments",
     )
     for tool in record_tools:
         assert f"`{tool}`" in README, f"the README does not name {tool}"

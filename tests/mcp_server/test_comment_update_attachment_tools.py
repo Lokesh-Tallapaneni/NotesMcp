@@ -21,7 +21,7 @@ from tests.records_shapes import job_types
 pytestmark = pytest.mark.asyncio
 
 NEW_TOOLS = {
-    "list_record_comments",
+    "list_comments",
     "list_project_updates",
     "post_project_update",
     "list_item_attachments",
@@ -32,7 +32,13 @@ NEW_TOOLS = {
 async def test_the_new_tools_are_listed() -> None:
     names = await list_tool_names(await make_server(await make_service()))
     assert names >= NEW_TOOLS
-    assert not names & {"delete_comment", "restore_comment", "list_updates", "post_update"}
+    assert not names & {
+        "list_record_comments",
+        "delete_comment",
+        "restore_comment",
+        "list_updates",
+        "post_update",
+    }
 
 
 async def _record(svc: object) -> tuple[str, str]:
@@ -54,18 +60,18 @@ async def test_a_record_thread_is_read_edited_deleted_and_restored_over_mcp() ->
         server, "write_comment", record_id=record_id, comment_id=posted["id"], body="second call"
     )
     assert edited["body"] == "second call" and edited["edited"] is True
-    thread = await mcp_call(server, "list_record_comments", record_id=record_id)
+    thread = await mcp_call(server, "list_comments", record_id=record_id)
     assert [c["body"] for c in thread["items"]] == ["second call"]
     gone = await mcp_call(
         server, "write_comment", record_id=record_id, comment_id=posted["id"], deleted=True
     )
     assert gone["deleted"] is True
-    assert (await mcp_call(server, "list_record_comments", record_id=record_id))["items"] == []
+    assert (await mcp_call(server, "list_comments", record_id=record_id))["items"] == []
     back = await mcp_call(
         server, "write_comment", record_id=record_id, comment_id=posted["id"], deleted=False
     )
     assert "deleted" not in back and back["body"] == "second call"
-    thread = await mcp_call(server, "list_record_comments", record_id=record_id)
+    thread = await mcp_call(server, "list_comments", record_id=record_id)
     assert [c["id"] for c in thread["items"]] == [posted["id"]]
 
 

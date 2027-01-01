@@ -119,4 +119,4 @@ Agents link items with the `create_link`, `delete_link` and `list_links` MCP too
 
 ## For AI agents
 
-Projects and tags have MCP tools too: `list_projects`, `create_project`, `update_project` (name, parent, target, archived), `list_project_people`, `list_project_updates`, `post_project_update`, `list_tags`, `create_tag`, `update_tag` and `delete_tag`. A change an agent makes is listed on the [Review](review.md) page, and the "Hold deletes and archives by agents" rule can refuse its project archives.
+Projects and tags have MCP tools too: `list_projects`, `create_project`, `update_project` (name, parent, target, archived), `list_project_people`, `list_project_updates`, `post_project_update`, `list_tags`, `update_tag` and `delete_tag`; giving an item a new tag name creates the tag. A change an agent makes is listed on the [Review](review.md) page, and the "Hold deletes and archives by agents" rule can refuse its project archives.

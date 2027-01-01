@@ -15,6 +15,7 @@ PAGE_MODELS = [
     "/today/view",
     "/today/close",
     "/tasks/view",
+    "/tasks/statuses?ids=a",
     "/nav/counts",
     "/nav/about",
     "/palette?q=a",

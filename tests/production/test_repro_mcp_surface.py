@@ -9,15 +9,15 @@ from pathlib import Path
 from veloce import TestClient
 
 from notesmcp.config import Settings
-from notesmcp.mcp_surface import CORE_TOOLS, ERROR_CODES, mcp_mount_options
+from notesmcp.mcp_surface import CORE_TOOLS, ERROR_CODES, MESSAGING_TOOLS, mcp_mount_options
 
 HEADERS = {"X-Requested-With": "NotesMCP", "Accept": "application/json, text/event-stream"}
 README = Path(__file__).resolve().parents[2] / "README.md"
 
 
-def _list_tools(client: TestClient, toolset: str) -> list[dict]:
-    options = mcp_mount_options(Settings(mcp_toolset=toolset))  # type: ignore[arg-type]
-    client.app.mount_mcp(transport="http", path="/mcp", **options)
+def _list_tools(client: TestClient, toolset: str, *, messaging: bool = False) -> list[dict]:
+    settings = Settings(mcp_toolset=toolset, mcp_core_messaging=messaging)  # type: ignore[arg-type]
+    client.app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
     r = client.post("/mcp", json=body, headers=HEADERS)
     assert r.status_code == 200, r.text
@@ -58,13 +58,28 @@ def test_p7_core_listing_is_much_smaller_than_full(client: TestClient) -> None:
     assert _size(core_tools) < full_size * 0.75  # measured: about two thirds of full
 
 
+def test_core_publishes_agent_messaging_only_when_asked(client: TestClient) -> None:
+    import asyncio
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    names = {t["name"] for t in _list_tools(client, "core", messaging=True)}
+    assert names == CORE_TOOLS | MESSAGING_TOOLS and not CORE_TOOLS & MESSAGING_TOOLS
+    svc = asyncio.run(_build_aggregator())
+    for messaging in (False, True):
+        settings = Settings(mcp_toolset="core", mcp_core_messaging=messaging)
+        text = str(create_app(service=svc, settings=settings).description)
+        assert ("send_message" in text) is messaging and "`find_items`" in text
+
+
 def test_core_instructions_and_descriptions_name_only_published_tools(
     client: TestClient,
 ) -> None:
-    from notesmcp.agents.mcp_instructions import INSTRUCTIONS
+    from notesmcp.agents.mcp_instructions import NOTES_INSTRUCTIONS
 
     full = {t["name"] for t in _list_tools(client, "full")}
-    texts = {"instructions": INSTRUCTIONS}
+    texts = {"instructions": NOTES_INSTRUCTIONS}
     texts.update({n: d for n, d in _descriptions(client).items() if n in CORE_TOOLS})
     for where, text in texts.items():
         named = {m for m in re.findall(r"`([a-z_]+)", text) if m in full}

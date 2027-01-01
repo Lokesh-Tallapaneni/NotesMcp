@@ -34,8 +34,8 @@ CAPPED = {
     "/api/v1/settings/sources",
     "/api/v1/settings/connected-apps",
 }
-# A ranked handful of matches for the command palette, not a list to page through.
-NOT_A_LIST = {"/api/ui/palette"}
+# A ranked handful of matches for the command palette, and items asked for by id: no pages.
+NOT_A_LIST = {"/api/ui/palette", "/api/v1/items"}
 # Views made of capped groups; each group says ``truncated`` (R3).
 GROUPED = {"/api/v1/queries/agent-context", "/api/v1/queries/review"}
 

@@ -704,9 +704,10 @@ def create_app(
     # `description` flows into `MCPServer.server_instructions` and out as
     # `serverInfo.instructions` on MCP initialize — clients like Claude Code
     # and Gemini CLI auto-inject that text into the model's system prompt.
-    from notesmcp.agents.mcp_instructions import INSTRUCTIONS as _MCP_INSTRUCTIONS
+    from notesmcp.mcp_surface import server_instructions
 
-    app = Veloce(title="NotesMCP", description=_MCP_INSTRUCTIONS, lifespan=_lifespan)
+    settings = settings or Settings()
+    app = Veloce(title="NotesMCP", description=server_instructions(settings), lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
     # whole body during dispatch, so per-handler size checks fire too late.
     # 8 MiB is generous for /api/v1/items (screenshot data-URIs in note bodies)
@@ -718,7 +719,7 @@ def create_app(
     # is refused (install_argument_check refuses it, and REST body keys and query parameters too).
     app.config["MCP_CLOSED_INPUT_SCHEMAS"] = True
     app.state.service = service
-    app.state.settings = settings or Settings()
+    app.state.settings = settings
     # Who is trusted, decided once from Settings; every request and WebSocket reads it from here.
     app.state.trust_policy = TrustPolicy.from_settings(app.state.settings)
     if app.state.settings.event_loop_watchdog:

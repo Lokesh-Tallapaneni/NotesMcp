@@ -45,6 +45,7 @@ GET /api/ui/projects/{project_id}/view
 GET /api/ui/record-search
 GET /api/ui/record-types/overview
 GET /api/ui/tasks/by-project
+GET /api/ui/tasks/statuses
 GET /api/ui/tasks/view
 GET /api/ui/today/close
 GET /api/ui/today/view
@@ -70,9 +71,11 @@ GET /api/v1/automations/catalog
 GET /api/v1/automations/channels
 GET /api/v1/automations/{automation_id}/runs
 GET /api/v1/changes
+GET /api/v1/comments
 GET /api/v1/events
 GET /api/v1/export
 GET /api/v1/health
+GET /api/v1/items
 GET /api/v1/items/{item_id}
 GET /api/v1/items/{item_id}/attachments
 GET /api/v1/items/{item_id}/comments

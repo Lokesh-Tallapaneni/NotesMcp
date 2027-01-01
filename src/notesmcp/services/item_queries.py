@@ -123,57 +123,6 @@ def rows_after(
     return [i for i in ordered if item_sort_key(i, order_by) < mark]
 
 
-LookupMode = Literal["list", "ids", "external"]
-
-# What each way of reading may be combined with; everything else must be left at its default.
-_LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
-    "list": frozenset(),
-    "ids": frozenset({"ids", "compact", "with_status", "with_made_by"}),
-    "external": frozenset({"source", "external_id", "compact"}),
-}
-_DEFAULTS: dict[str, object] = {"limit": 100, "order_by": "updated", "order": "desc"}
-
-
-_TRI_STATE = frozenset({"is_task", "done", "assigned_to_me", "has_due", "archived_only", "pinned"})
-
-
-def _is_set(name: str, value: object) -> bool:
-    """Whether the caller passed ``name`` (a false flag is only 'passed' for a tri-state filter)."""
-    if name in _DEFAULTS:
-        return value != _DEFAULTS[name]
-    if value is None or value == [] or value == "":
-        return False
-    return value is not False or name in _TRI_STATE
-
-
-def lookup_mode(params: dict[str, Any]) -> LookupMode:
-    """How ``find_items`` reads: a filtered list, by ids or by provider id.
-
-    ``params`` holds every find_items argument by name. Two ways of reading at once, or an
-    argument the chosen way does not use, is refused naming both fields.
-    """
-    chosen = [
-        (mode, name)
-        for mode, name in (("ids", "ids"), ("external", "external_id"))
-        if params.get(name) is not None
-    ]
-    if len(chosen) > 1:
-        raise ValidationError(
-            field=chosen[1][1], reason=f"cannot be combined with {chosen[0][1]}; pick one"
-        )
-    mode: LookupMode = cast(LookupMode, chosen[0][0]) if chosen else "list"
-    if mode == "external" and params.get("source") is None:
-        raise ValidationError(field="source", reason="is required with external_id")
-    if mode == "list":
-        return mode
-    given = {name for name, value in params.items() if _is_set(name, value)}
-    anchor = chosen[0][1]
-    extra = sorted(given - _LOOKUP_ALLOWS[mode])
-    if extra:
-        raise ValidationError(field=extra[0], reason=f"cannot be combined with {anchor}")
-    return mode
-
-
 async def resolve_tag_ids(
     svc: AggregatorService,
     tag_ids: list[str] | None,
@@ -348,7 +297,7 @@ async def find_items_page(
 MAX_BATCH_IDS = 100
 
 # find_items arguments that pick a way of reading or shape rows, not list filters.
-_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "with_made_by", "ids", "external_id"})
+_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "with_made_by"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,22 +320,14 @@ class ItemRows:
 
 
 async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows:
-    """Run ``find_items``: a filtered list, or a read by ids or by provider id.
-
-    ``params`` holds every find_items argument by name.
-    """
-    mode = lookup_mode(params)
-    if mode == "ids":
-        rows = await _read_by_ids(svc, params["ids"])
-    elif mode == "external":
-        return await _read_by_external(svc, params["source"], params["external_id"])
-    else:
-        require_source(svc, params["source"])
-        filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
-        page = await find_items_page(svc, **filters)
-        rows = ItemRows(
-            items=page.items, limit=page.limit, next_cursor=page.next_cursor, total=page.total
-        )
+    """Run ``find_items``; ``params`` holds every one of its arguments by name."""
+    require_source(svc, params["source"])
+    page = await find_items_page(
+        svc, **{k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
+    )
+    rows = ItemRows(
+        items=page.items, limit=page.limit, next_cursor=page.next_cursor, total=page.total
+    )
     return await _with_row_facts(
         svc, rows, status=params["with_status"], made_by=params["with_made_by"]
     )
@@ -409,20 +350,25 @@ async def _agent_creators(svc: AggregatorService, items: list[Item]) -> dict[str
     return {item_id: c["actor"] for item_id, c in creators.items() if c["is_agent"]}
 
 
-async def _read_by_ids(svc: AggregatorService, ids: list[str]) -> ItemRows:
+async def read_items_by_ids(svc: AggregatorService, ids: list[str]) -> list[Item]:
     """Items in the order given; unknown ids are skipped."""
+    return await svc.items_by_ids(check_batch(ids))
+
+
+def check_batch(ids: list[str]) -> list[str]:
+    """Ids a caller sent in one request, at most ``MAX_BATCH_IDS`` of them."""
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    items = await svc.items_by_ids([str(i) for i in as_item_ids(ids)])
-    return ItemRows(items=items, limit=MAX_BATCH_IDS, total=len(items))
+    return [str(i) for i in as_item_ids(ids)]
 
 
-async def _read_by_external(svc: AggregatorService, source: str, external_id: str) -> ItemRows:
-    """The local item for a ``(source, external_id)`` pair; no items when it is not synced."""
+async def read_item_by_external(svc: AggregatorService, source: str, external_id: str) -> Item:
+    """The local item for a provider's id."""
     require_source(svc, source, enabled=True)
     item = await svc.find_item_by_external(source, external_id)
-    items = [] if item is None else [item]
-    return ItemRows(items=items, limit=1, total=len(items))
+    if item is None:
+        raise NotFoundError(f"no item here for {source} {external_id!r}: not synced yet")
+    return item
 
 
 async def search_items(

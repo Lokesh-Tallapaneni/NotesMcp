@@ -100,5 +100,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     figures = next(iter(by_project["projects"].values()))
     assert figures["open"] == 2 and figures["next_due"]["title"].startswith("T")
     ids = "&".join(f"ids={t['id']}" for t in view["items"])
-    found = client.get(f"/api/v1/queries/find-items?{ids}&with_status=true", headers=H).json()
+    found = client.get(f"/api/ui/tasks/statuses?{ids}", headers=H).json()
     assert {s["status"] for s in found["statuses"].values()} == {"overdue"}

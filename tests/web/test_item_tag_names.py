@@ -53,6 +53,6 @@ def test_a_write_returns_the_same_row_as_a_list() -> None:
         json={"pinned": True},
         headers={"X-Requested-With": "NotesMCP"},
     ).json()
-    listed = client.get(f"/api/v1/queries/find-items?ids={tagged_id}").json()["items"][0]
+    listed = client.get(f"/api/v1/items?ids={tagged_id}").json()["items"][0]
     assert written["tag_names"] == ["alpha", "zeta"] and written["pinned"] is True
     assert {k: v for k, v in written.items() if k != "warnings"} == listed

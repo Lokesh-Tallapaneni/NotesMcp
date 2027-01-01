@@ -83,6 +83,11 @@ class CommentsResponse(PageFields):
     kept: bool = False  # true when this server keeps the thread (a local item's)
 
 
+class ThreadResponse(PageFields):
+    items: list[CommentResponse]
+    kept: bool  # false: a synced item's comments, which live at its provider
+
+
 class RecordCommentsResponse(PageFields):
     record_id: str
     items: list[CommentResponse]
@@ -190,6 +195,20 @@ class ItemDetailResponse(WireModel):
     remote_attachments: list[SourceFileResponse] | None = omit_none()
     # Only with view=outline: the headings to ask for as ``section``.
     outline: list[SectionResponse] | None = omit_none()
+
+
+class ItemReadResponse(WireModel):
+    """``get_item``: the fields of ``ItemDetailResponse`` for one item, or ``items`` for ids."""
+
+    item: ItemResponse | None = omit_none()
+    project_name: str | None = omit_none()
+    tag_names: list[str] | None = omit_none()
+    relationships: RelationshipsResponse | None = omit_none()
+    last_changed: LastChangeResponse | None = omit_none()
+    links: ItemLinksResponse | None = omit_none()
+    remote_attachments: list[SourceFileResponse] | None = omit_none()
+    outline: list[SectionResponse] | None = omit_none()
+    items: list[ItemResponse] | None = omit_none()
 
 
 class PassageResponse(WireModel):

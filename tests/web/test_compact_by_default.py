@@ -23,7 +23,7 @@ def long_note(client: TestClient) -> str:  # noqa: F811
     "path",
     [
         "/api/v1/queries/find-items?is_task=false",
-        "/api/v1/queries/find-items?ids={id}",
+        "/api/v1/items?ids={id}",
         "/api/v1/queries/search?q=quarterly",
     ],
 )

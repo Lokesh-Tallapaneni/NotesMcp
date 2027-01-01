@@ -322,7 +322,7 @@
       remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }
     },
     tasks: {
-      statuses: function (ids) { return withQuery("/queries/find-items", { ids: ids, with_status: true, compact: true }).then(function (d) { return d.statuses || {}; }); },
+      statuses: function (ids) { return uiQuery("/tasks/statuses", { ids: ids }).then(function (d) { return d.statuses || {}; }); },
       byProject: function () { return ui("/tasks/by-project"); },
       view: function (params) { return uiQuery("/tasks/view", params); }
     },

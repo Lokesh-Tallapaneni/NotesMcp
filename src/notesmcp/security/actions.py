@@ -180,6 +180,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "get_stats",
             "list_activity",
             "list_comments",
+            "list_item_comments",
             "list_record_comments",
             "list_item_attachments",
             "read_attachment",
@@ -193,6 +194,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "record_versions",
             "record_violations",
             "remote_image",
+            "read_item",
             "search_items",
             "serve_attachment",
             # Always on with read: every key, fenced or limited, may end itself.

@@ -169,6 +169,7 @@ from notesmcp.web.schemas.items import (
     ItemDetailResponse,
     ItemLinkResponse,
     ItemLinksResponse,
+    ItemReadResponse,
     ItemResponse,
     ItemViewLinksResponse,
     ItemViewResponse,
@@ -182,6 +183,7 @@ from notesmcp.web.schemas.items import (
     RepeatResponse,
     SectionResponse,
     SourceFileResponse,
+    ThreadResponse,
 )
 from notesmcp.web.schemas.links import (
     LinkedItemResponse,
@@ -315,6 +317,7 @@ from notesmcp.web.schemas.tasks import (
     TabCountsResponse,
     TaskRowResponse,
     TasksByProjectResponse,
+    TaskStatusesResponse,
     TaskStatusResponse,
     TasksViewResponse,
 )
@@ -476,6 +479,7 @@ __all__ = [
     "ItemLinkResponse",
     "ItemLinksResponse",
     "ItemQueryRequest",
+    "ItemReadResponse",
     "ItemResponse",
     "ItemViewLinksResponse",
     "ItemViewResponse",
@@ -602,8 +606,10 @@ __all__ = [
     "TagsListResponse",
     "TaskRowResponse",
     "TaskStatusResponse",
+    "TaskStatusesResponse",
     "TasksByProjectResponse",
     "TasksViewResponse",
+    "ThreadResponse",
     "TodayViewResponse",
     "TodayWeekResponse",
     "TreeBriefResponse",

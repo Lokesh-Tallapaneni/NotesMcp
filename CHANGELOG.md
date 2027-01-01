@@ -17,7 +17,10 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Changed
 
 - An agent's `create_item`, `update_item` and `duplicate_item` answers carry a short preview of a long body (`body_truncated`), not the whole body it just sent. The REST answers are unchanged.
-- Tool listings are shorter: answer schemas no longer repeat defaults, and write a nullable value as a list of types.
+- **Three fewer MCP tools to choose from.** `list_comments` reads a record's comments too (`record_id`; the tool's answer no longer repeats the item's id and source), `list_record_types` answers one type in full (`type_name`), and `create_tag` is gone: a new tag name on an item creates the tag. `list_record_comments` and `get_record_type` are no longer tools; the REST routes stay.
+- **`find_items` only lists.** Its `ids` and `external_id` lookups moved to `get_item`: `ids=[...]` answers several items as rows, and `source` with `external_id` answers one in full (`GET /api/v1/items`; an external id not synced yet is now a 404). The pages read task statuses from `GET /api/ui/tasks/statuses`.
+- The `core` toolset gains `edit_body`, `gather_context`, `list_links`, `list_comments`, `write_comment`, `list_item_attachments` and `read_attachment`, and leaves out the seven tools agents message each other with (18 tools). **If your agents message each other through a `core` server, set `NOTESMCP_MCP_CORE_MESSAGING=1`.** The server's instructions describe messaging only when its tools are published.
+- Tool listings are about 9,000 characters shorter: answer schemas no longer repeat defaults, and write a nullable value as a list of types.
 - The warning for a `[[Title]]` no item has says it is not linked *yet*, since it connects later.
 
 ### Fixed

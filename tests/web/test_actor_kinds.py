@@ -116,11 +116,7 @@ def test_the_item_page_labels_a_person_as_you_not_by_key_name() -> None:
 def test_find_items_names_the_agent_behind_each_item_only_an_agent_made(setup) -> None:
     client, _svc, tokens = setup
     theirs = _write(client, tokens["agent"], "Theirs")
-    mine = _write(client, tokens["person"], "Mine")
-    by_ids = client.get(
-        f"/api/v1/queries/find-items?ids={theirs}&ids={mine}&with_made_by=true", headers=H
-    ).json()
-    assert by_ids["made_by"] == {theirs: "claude-laptop"}
+    _write(client, tokens["person"], "Mine")
     listed = client.get("/api/v1/queries/find-items?with_made_by=true", headers=H).json()
     assert listed["made_by"] == {theirs: "claude-laptop"}
     assert "made_by" not in client.get("/api/v1/queries/find-items", headers=H).json()

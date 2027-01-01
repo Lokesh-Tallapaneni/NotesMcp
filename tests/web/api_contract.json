@@ -477,6 +477,15 @@
     "projects"
    ]
   },
+  "GET /api/ui/tasks/statuses": {
+   "params": [
+    "query:ids*"
+   ],
+   "body": [],
+   "response": [
+    "statuses"
+   ]
+  },
   "GET /api/ui/tasks/view": {
    "params": [
     "query:assignee",
@@ -839,6 +848,22 @@
     "total"
    ]
   },
+  "GET /api/v1/comments": {
+   "params": [
+    "query:cursor",
+    "query:item_id",
+    "query:limit",
+    "query:record_id"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "kept",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
   "GET /api/v1/events": {
    "params": [],
    "body": [],
@@ -859,6 +884,29 @@
     "not_configured",
     "sources",
     "status"
+   ]
+  },
+  "GET /api/v1/items": {
+   "params": [
+    "query:compact",
+    "query:external_id",
+    "query:ids",
+    "query:item_id",
+    "query:section",
+    "query:source",
+    "query:view"
+   ],
+   "body": [],
+   "response": [
+    "item",
+    "items",
+    "last_changed",
+    "links",
+    "outline",
+    "project_name",
+    "relationships",
+    "remote_attachments",
+    "tag_names"
    ]
   },
   "GET /api/v1/items/{item_id}": {
@@ -1090,9 +1138,7 @@
     "query:done_after",
     "query:due_after",
     "query:due_before",
-    "query:external_id",
     "query:has_due",
-    "query:ids",
     "query:include_archived",
     "query:include_snoozed",
     "query:is_task",
@@ -1264,14 +1310,16 @@
   },
   "GET /api/v1/record-types": {
    "params": [
-    "query:project_id*"
+    "query:project_id*",
+    "query:type_name"
    ],
    "body": [],
    "response": [
     "items",
     "limit",
     "next_cursor",
-    "total"
+    "total",
+    "type"
    ]
   },
   "GET /api/v1/records/{record_id}": {
@@ -3671,7 +3719,6 @@
   "create_link",
   "create_project",
   "create_record_type",
-  "create_tag",
   "delete_attachment",
   "delete_link",
   "delete_tag",
@@ -3684,7 +3731,6 @@
   "get_agent_context",
   "get_current_agent",
   "get_item",
-  "get_record_type",
   "get_review",
   "import_item",
   "list_activity",
@@ -3696,7 +3742,6 @@
   "list_project_people",
   "list_project_updates",
   "list_projects",
-  "list_record_comments",
   "list_record_types",
   "list_sources",
   "list_tags",

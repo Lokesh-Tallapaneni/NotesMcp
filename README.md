@@ -471,10 +471,10 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 47 tools is about 106 KB,
+Every tool schema is loaded into each agent session (the full set of 51 tools is about 114 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
-every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools;
+`NOTESMCP_MCP_CORE_MESSAGING=1` adds the seven tools agents message each other with) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
@@ -482,14 +482,14 @@ Structured records (record types a project defines, such as Company, Job and Con
 fields, references between records and a unique key) add these tools to the `full` set:
 `create_record_type` and `update_record_type` (an agent designs the types itself: fields,
 references to other types in the project, the unique key, report or enforce; an edit that would
-break existing records needs `confirm_breaking`), `list_record_types` and `get_record_type` (what
-types exist, then one type's fields), `find_records` (small pages of
+break existing records needs `confirm_breaking`), `list_record_types` (what
+types exist, and with `type_name` one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key)
 and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
 replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
-record to a note or task, `write_comment` with `record_id` comments on one (with `comment_id` it edits, or with `deleted` deletes or restores, a comment on an item or record) and `list_record_comments` reads a record's thread. `list_project_updates` and `post_project_update` read and post a project's status updates; `list_item_attachments` and `delete_attachment` list and remove an item's files. A rule break is a `record_invalid` error whose
+record to a note or task, `write_comment` with `record_id` comments on one (with `comment_id` it edits, or with `deleted` deletes or restores, a comment on an item or record) and `list_comments` with `record_id` reads a record's thread. `list_project_updates` and `post_project_update` read and post a project's status updates; `list_item_attachments`, `read_attachment` and `delete_attachment` list, read (a picture, or the text of a PDF or text file) and remove an item's files. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -497,7 +497,7 @@ written without an offset, or in words such as `fri 3pm`, is read in `NOTESMCP_T
 address must be http or https; money is `{"amount": "12.50", "currency": "EUR"}` (a field may fix
 its `currency`, and only such a field can be filtered or sorted); a percent is a fraction (0.25 is
 25%) shown with the field's `precision` decimals. datetime, url and email can be key fields.
-`get_record_type` lists what each field can be filtered by (`filterable`) and sorted by
+`list_record_types` with `type_name` lists what each field can be filtered by (`filterable`) and sorted by
 (`sortable`); a filter with `ne` also matches records where the field is empty. The web table
 sorts by a header, filters through a popover, picks its columns and keeps all of it in the URL;
 Android sorts and filters the list from the same lists. The table's choices can be saved as a

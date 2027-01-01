@@ -58,7 +58,9 @@ async def test_a_read_key_cannot_write_by_asking_for_progress(
 ) -> None:
     client, svc = asgi
     key = await ak.mint(svc.cache, label="reader", scope="read")
-    result = await _streamed_call(client, key.token, "create_tag", {"name": "sneaky"})
+    result = await _streamed_call(
+        client, key.token, "create_item", {"title": "x", "tags": ["sneaky"]}
+    )
     assert result.get("isError") is True
     assert "insufficient_scope" in str(result)
     assert [t.name for t in await svc.list_tags()] == []
@@ -95,7 +97,7 @@ async def _native_streamed_call(
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
-        ("create_tag", {"name": "sneaky"}),
+        ("create_item", {"title": "x", "tags": ["sneaky"]}),
         ("sync_sources", {}),
         ("create_link", {"from_item_id": "a", "to_item_id": "b", "link_type": "related"}),
     ],

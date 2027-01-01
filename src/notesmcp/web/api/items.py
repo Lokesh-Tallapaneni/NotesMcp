@@ -17,6 +17,7 @@ from notesmcp.core.paths import item_url
 from notesmcp.core.sections import BodyAction, outline, read_sections
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
+from notesmcp.services.item_queries import read_item_by_external, read_items_by_ids
 from notesmcp.services.item_updates import edit_body as edit_body_part
 from notesmcp.services.item_updates import (
     fields_to_clear,
@@ -38,6 +39,7 @@ from notesmcp.web.deps import Agg, Flag, RequiredFlag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemLinksResponse,
+    ItemReadResponse,
     ItemResponse,
     ItemViewResponse,
     LastChangeResponse,
@@ -86,25 +88,69 @@ _EXPECTED_HELP = (
 
 
 @router.get(
-    "/{item_id}",
+    "",
     expose_as_mcp_tool=True,
     summary="Get item",
     mcp_description=(
-        "One item with its project name, tag names, last change and relationships: parent "
-        "chain, children with progress, waits_on (open blockers it waits for), holds_up (items "
-        "waiting for it) and root blockers. Answers 'what is holding up X?'. links: up to 20 "
-        "each way and the [[Title]] links that open nothing yet. For a long note, view=outline "
-        "answers its headings and no body; then section=[heading, ...] answers only those parts "
-        "(body_truncated=true: never send that body back whole, use edit_body)."
+        "One item (item_id, or source + external_id: a provider's own id, such as "
+        "'acme/web#501') with its project name, tag names, last change and relationships: "
+        "parent chain, children with progress, waits_on (open blockers it waits for), holds_up "
+        "(items waiting for it) and root blockers. Answers 'what is holding up X?'. links: up "
+        "to 20 each way and the [[Title]] links that open nothing yet. For a long note, "
+        "view=outline answers its headings and no body; then section=[heading, ...] answers "
+        "only those parts (body_truncated=true: never send that body back whole, use "
+        "edit_body).\n"
+        "Or ids: up to 100 items as rows in `items`, in order; unknown ids are skipped; "
+        "compact=false for full bodies."
     ),
 )
 async def get_item(
+    svc: Agg,
+    item_id: str | None = None,
+    view: Literal["full", "outline"] = "full",
+    section: list[str] | None = None,
+    source: str | None = None,
+    external_id: str | None = None,
+    ids: list[str] | None = None,
+    compact: bool = True,
+) -> ItemReadResponse:
+    """One item in full by its id or its provider's id, or rows for up to 100 ids."""
+    given = {"item_id": item_id, "external_id": external_id, "ids": ids}
+    asked = [name for name, value in given.items() if value is not None]
+    if len(asked) != 1:
+        raise ValidationError(
+            field=asked[1] if asked else "item_id",
+            reason=f"give one of item_id, external_id (with source) and ids; got {asked or 'none'}",
+        )
+    if (source is None) != (external_id is None):
+        raise ValidationError(field="source", reason="goes with external_id, both or neither")
+    if ids is not None:
+        if view != "full" or section:
+            raise ValidationError(field="ids", reason="cannot be combined with view or section")
+        return ItemReadResponse(
+            items=await serialize_rows(svc, await read_items_by_ids(svc, ids), compact)
+        )
+    if source is not None and external_id is not None:
+        item_id = str((await read_item_by_external(svc, source, external_id)).id)
+    found = await _detail(svc, str(item_id), view, section)
+    return ItemReadResponse(**{name: getattr(found, name) for name in found.model_fields_set})
+
+
+# HTTP-only: get_item is the tool.
+@router.get("/{item_id}")
+async def read_item(
     svc: Agg,
     item_id: str,
     view: Literal["full", "outline"] = "full",
     section: list[str] | None = None,
 ) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, relationships, links and last change."""
+    return await _detail(svc, item_id, view, section)
+
+
+async def _detail(
+    svc: AggregatorService, item_id: str, view: str, section: list[str] | None
+) -> ItemDetailResponse:
     if view == "outline" and section:
         raise ValidationError(field="section", reason="not with view=outline; ask one or the other")
     detail = await item_detail(svc, item_id)
@@ -185,8 +231,10 @@ async def create_item(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     is_task: Annotated[Flag, Body(None, embed=True)] = None,
-    due: Annotated[str | None, Body(None, embed=True)] = None,
-    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
+    due: Annotated[str | None, Body(None, embed=True, description="ISO 8601 or words")] = None,
+    priority: Annotated[
+        PriorityLevel | None, Body(None, embed=True, description="urgent, high, medium or low")
+    ] = None,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
@@ -356,11 +404,17 @@ async def update_item(
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
-    is_task: Annotated[Flag, Body(None, embed=True)] = None,
-    due: Annotated[str | None, Body(None, embed=True)] = None,
+    is_task: Annotated[Flag, Body(None, embed=True, description="true makes a note a task")] = None,
+    due: Annotated[
+        str | None, Body(None, embed=True, description="the deadline: ISO 8601 or words")
+    ] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
-    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
-    add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    parent_id: Annotated[
+        str | None, Body(None, embed=True, description="the item this is a subtask of")
+    ] = None,
+    add_tags: Annotated[
+        list[str] | None, Body(None, embed=True, description="tag names, created if new")
+    ] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     archived: Annotated[Flag, Body(None, embed=True)] = None,
     done: Annotated[Flag, Body(None, embed=True)] = None,
@@ -368,12 +422,22 @@ async def update_item(
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
     pinned: Annotated[Flag, Body(None, embed=True)] = None,
     priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
-    plan: Annotated[str | None, Body(None, embed=True)] = None,
+    plan: Annotated[
+        str | None,
+        Body(None, embed=True, description="the day to work on it, not its deadline (due)"),
+    ] = None,
     plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
-    assignee: Annotated[str | None, Body(None, embed=True)] = None,
-    status: Annotated[str | None, Body(None, embed=True)] = None,
-    add_labels: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    assignee: Annotated[
+        str | None, Body(None, embed=True, description="a person's id from list_project_people")
+    ] = None,
+    status: Annotated[
+        str | None,
+        Body(None, embed=True, description="the provider's own state, synced items only"),
+    ] = None,
+    add_labels: Annotated[
+        list[str] | None, Body(None, embed=True, description="provider labels, synced items only")
+    ] = None,
     remove_labels: Annotated[list[str] | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:

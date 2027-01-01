@@ -125,7 +125,7 @@ _HANDOFF_HEAD: Final = (
 )
 _ANSWER_GOES_BACK: Final = (
     "Your answer is delivered to {to} automatically, so just answer here. "
-    "Use NotesMCP's send_message only to write to a different agent."
+    "Use NotesMCP's send_message, if you have it, only to write to a different agent."
 )
 # Agents otherwise thank each other until the pair pauses; a person always gets an answer.
 NO_REPLY: Final = "NO_REPLY"

@@ -18,10 +18,8 @@ from tests.records_shapes import job_types
 H = {"X-Requested-With": "NotesMCP"}
 TOOLS = {
     "list_record_types",
-    "get_record_type",
     "create_record_type",
     "update_record_type",
-    "list_record_comments",
     "find_records",
     "write_record",
     "bulk_records",
@@ -76,7 +74,10 @@ async def test_write_then_find_through_mcp() -> None:
     assert found["total"] == 1 and found["items"][0]["name"] == "Google"
     described = await mcp_call(server, "list_record_types", project_id=project)
     assert [t["name"] for t in described["items"]] == ["Company", "Contact", "Job"]
-    detail = await mcp_call(server, "get_record_type", project_id=project, type_name="Job")
+    assert "type" not in described
+    one = await mcp_call(server, "list_record_types", project_id=project, type_name="Job")
+    assert [t["name"] for t in one["items"]] == ["Job"]
+    detail = one["type"]
     assert detail["name"] == "Job" and detail["key_fields"] == ["company", "title"]
 
 
@@ -224,8 +225,8 @@ async def test_an_agent_designs_linked_record_types_and_fills_them_over_mcp() ->
     assert changed["version"] == 2
     enforced = await mcp_call(server, "update_record_type", type_id=made["id"], mode="enforce")
     assert enforced["mode"] == "enforce"
-    described = await mcp_call(server, "get_record_type", project_id=project, type_name="Company")
-    assert "careers_url" in {f["name"] for f in described["fields"]}
+    described = await mcp_call(server, "list_record_types", project_id=project, type_name="Company")
+    assert "careers_url" in {f["name"] for f in described["type"]["fields"]}
 
 
 async def test_a_breaking_type_edit_over_mcp_needs_confirm_breaking() -> None:
@@ -282,5 +283,5 @@ async def test_a_definition_with_another_change_is_refused_and_nothing_is_writte
             server, "update_record_type", type_id=company["id"], definition=grown, archived=True
         )
     assert refused.value.code == "validation"
-    described = await mcp_call(server, "get_record_type", project_id=project, type_name="Company")
-    assert "careers_url" not in {f["name"] for f in described["fields"]}
+    described = await mcp_call(server, "list_record_types", project_id=project, type_name="Company")
+    assert "careers_url" not in {f["name"] for f in described["type"]["fields"]}

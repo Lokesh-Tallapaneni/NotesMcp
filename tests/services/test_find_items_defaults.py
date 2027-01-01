@@ -1,18 +1,8 @@
-"""find_items decides which arguments were passed against the route's real defaults."""
+"""A page of find_items is followed by its cursor."""
 
 from __future__ import annotations
 
-import inspect
-
-from notesmcp.services import item_queries
-from notesmcp.web.api.queries import find_items
 from tests.web.conftest import client  # noqa: F401
-
-
-def test_the_services_defaults_match_the_route_signature() -> None:
-    signature = inspect.signature(find_items).parameters
-    for name, default in item_queries._DEFAULTS.items():
-        assert signature[name].default == default, name
 
 
 def test_a_cursor_page_offers_the_cursor_not_an_offset(client) -> None:  # type: ignore[no-untyped-def]  # noqa: F811

@@ -21,7 +21,7 @@ FOCUSED = "() => document.activeElement && document.activeElement.getAttribute('
 
 def _is_status_read(url: str) -> bool:
     """The statuses read of the rows shown, by ids."""
-    return "/queries/find-items" in url and "with_status=true" in url and "ids=" in url
+    return "/tasks/statuses?ids=" in url
 
 
 def _focus_through_statuses(seeded: Seeded) -> dict[str, Any]:

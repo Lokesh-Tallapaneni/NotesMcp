@@ -436,9 +436,11 @@ class Settings(BaseSettings):
     sync_deadline_secs: int = 120
     # With a central server, stdio sessions should not each run their own background sync.
     stdio_background_sync: bool = True
-    # How many MCP tools to publish: "full" (all), "core" (~20 daily-driver tools) or "search"
+    # How many MCP tools to publish: "full" (all), "core" (18 daily-driver tools) or "search"
     # (three discovery tools). Smaller sets cost agents far less context per session.
     mcp_toolset: Literal["full", "core", "search"] = "full"
+    # Whether "core" also publishes the seven tools agents message each other with.
+    mcp_core_messaging: bool = False
     # The most characters one record read may return; a larger one comes back empty with a hint
     # naming the filter or limit to add.
     records_max_response_chars: int = 20_000
