@@ -180,6 +180,7 @@ def _wizard(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "sources")
         page.goto(f"{server.base_url}/settings/connect")
+        expect(page.locator("[data-pick]")).not_to_have_count(0)
         out["before"] = page.locator("[data-pick]").all_inner_texts()
         page.evaluate(
             "NM.server.settings.connectSource('todoist', { token: 'test-token', user_id: '12345' })"
