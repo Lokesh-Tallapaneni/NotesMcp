@@ -18,6 +18,7 @@ from notesmcp.services.automation_templates import (
     fill_secrets,
     mask_secrets,
     new_mark,
+    secret_marker,
 )
 
 NOW = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
@@ -94,7 +95,7 @@ def test_secrets_render_as_markers_and_are_filled_only_at_send_time() -> None:
         secrets=["chat_id"],
         mark=mark,
     )
-    assert "123" not in body and mark in body
+    assert json.loads(body) == {"chat": secret_marker(mark, "chat_id"), "t": "Pay *rent*"}
     assert mask_secrets(body, mark=mark).startswith('{"chat": "{{ secrets.chat_id }}"')
     filled = fill_secrets(body, {"chat_id": 'a"b'}, mark=mark, json_string=True)
     assert json.loads(filled) == {"chat": 'a"b', "t": "Pay *rent*"}

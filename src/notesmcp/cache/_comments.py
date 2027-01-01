@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from notesmcp.cache._protocols import writes
@@ -71,8 +72,20 @@ class CommentsMixin(CacheHost):
         at: str,
         mentions: Collection[str],
     ) -> StoredComment:
-        """Store a comment by ``author`` (key prefix, label, kind) and index whom it mentions."""
+        """Store a comment by ``author`` (key prefix, label, kind) and index whom it mentions.
+
+        Its time is always later than the thread's other comments, even within one clock tick:
+        the change log names the comment it is about by that time.
+        """
         db = self._db
+        async with db.query(
+            "SELECT MAX(created_at) FROM comments WHERE target_kind = ? AND target_id = ?",
+            (target_kind, target_id),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is not None and row[0] is not None:
+            after = datetime.fromisoformat(str(row[0])) + timedelta(microseconds=1)
+            at = max(datetime.fromisoformat(at), after).isoformat()
         comment_id = new_ulid()
         prefix, label, kind = author
         await db.execute(

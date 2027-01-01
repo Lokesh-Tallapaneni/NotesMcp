@@ -50,9 +50,9 @@ class ChangesMixin(CacheHost):
         by_agent: bool,
         diff: dict[str, Any] | None = None,
         accepted: bool = False,
+        at: str | None = None,
     ) -> int:
-        """Append one row to the change log and answer its id (the ``prune_change_log`` job drops
-        old ones).
+        """Append one row to the change log, at ``at`` or now, and answer its id.
 
         A reviewable change folds into the item's newest row when that one is still pending and
         from the same request and key (one ``update_item``, one entry to review). ``accepted``
@@ -90,7 +90,7 @@ class ChangesMixin(CacheHost):
                 actor_prefix,
                 actor_label,
                 request_id,
-                now.isoformat(),
+                at or now.isoformat(),
                 json.dumps(diff) if diff else None,
                 int(by_agent),
                 now.isoformat() if accepted else None,
