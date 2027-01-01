@@ -136,6 +136,7 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     source = source,
     ref = item.ref,
     itemRefs = itemRefs,
+    wikiLinks = wikilinks,
     externalUrl = externalUrl,
     createdAt = item.createdAt,
     updatedAt = item.updatedAt,

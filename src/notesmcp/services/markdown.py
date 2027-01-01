@@ -8,6 +8,7 @@ import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
+from itertools import pairwise
 from urllib.parse import quote
 
 from markdown_it import MarkdownIt
@@ -24,7 +25,7 @@ from pygments.util import ClassNotFound
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.mentions import Mention, replace_mentions
 from notesmcp.core.paths import attachment_file_url, item_page_url, media_proxy_url
-from notesmcp.core.wikilinks import WIKILINK, normalize_title
+from notesmcp.core.wikilinks import WIKILINK, Wikilink, normalize_title, parse_wikilink
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
 # nowrap: markdown-it supplies the <pre>; the formatter's own <div><pre> would nest inside it.
@@ -243,7 +244,6 @@ def _link_matches(
         block.children = rebuilt
 
 
-_INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
 _TASK_LINE = re.compile(r"^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
 
 
@@ -270,12 +270,16 @@ def _enable_task_checkboxes(tokens: list[Token]) -> None:
                 break
 
 
-def _wikilink_html(title: str, ids: Sequence[str], *, create_missing: bool = True) -> str:
-    label = escape(title)
-    if not ids and not create_missing:
-        return escape(f"[[{title}]]")
+def heading_anchor(heading: str) -> str:
+    """The id a heading gets on the item page, which ``[[Title#Heading]]`` links to."""
+    return "h-" + re.sub(r"[\W_]+", "-", normalize_title(heading)).strip("-")
+
+
+def _wikilink_html(link: Wikilink, ids: Sequence[str]) -> str:
+    title, label = link.title, escape(link.shown)
     if len(ids) == 1:
-        return f'<a class="wikilink" href="{escape(item_page_url(ids[0]))}">{label}</a>'
+        url = item_page_url(ids[0]) + (f"#{heading_anchor(link.heading)}" if link.heading else "")
+        return f'<a class="wikilink" href="{escape(url)}">{label}</a>'
     if ids:
         return (
             f'<a class="wikilink ambiguous" href="/console?q={quote(title)}" '
@@ -295,11 +299,13 @@ def _expand_wikilinks(
     """Turn ``[[Title]]`` in text into links; code, link text and internal refs are left alone."""
 
     def html_for(match: re.Match[str]) -> str | None:
-        title = " ".join(match.group(1).split())
-        if _INTERNAL_REF.match(title):
+        link = parse_wikilink(match)
+        if link is None:
             return None
-        ids = resolved.get(normalize_title(title), ())
-        return _wikilink_html(title, ids, create_missing=create_missing)
+        ids = resolved.get(normalize_title(link.title), ())
+        if not ids and not create_missing:
+            return escape(match.group(0))
+        return _wikilink_html(link, ids)
 
     _link_matches(tokens, WIKILINK, html_for)
 
@@ -309,6 +315,19 @@ def _demote_headings(tokens: list[Token]) -> None:
     for token in tokens:
         if token.type in ("heading_open", "heading_close") and token.tag in _HEADING_TAGS:
             token.tag = f"h{min(int(token.tag[1]) + 1, 6)}"
+
+
+def _name_headings(tokens: list[Token]) -> None:
+    """Give each heading the id a link to it uses; the first of two equal headings keeps it."""
+    used: set[str] = set()
+    for token, inline in pairwise(tokens):
+        if token.type != "heading_open":
+            continue
+        words = (c.content for c in inline.children or [] if c.type in {"text", "code_inline"})
+        anchor = heading_anchor("".join(words))
+        if anchor != "h-" and anchor not in used:
+            used.add(anchor)
+            token.attrSet("id", anchor)
 
 
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
@@ -375,6 +394,7 @@ def render_markdown(
     *,
     create_missing: bool = True,
     numbers: Mapping[int, str] | None = None,
+    heading_ids: bool = False,
 ) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
@@ -383,6 +403,7 @@ def render_markdown(
     ``create_missing=False`` leaves an unmatched one as text, for a page with no way to create it.
     ``numbers`` maps the item numbers the text quotes (``item_numbers_in``) to item ids; each
     ``#123`` found there links to its item.
+    ``heading_ids`` gives headings the ids ``[[Title#Heading]]`` links to, for a page with one body.
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
     marked, marks = _mark_mentions(text)
@@ -390,6 +411,8 @@ def render_markdown(
     _show_mentions(tokens, marks)
     _link_internal_refs(tokens)
     _demote_headings(tokens)
+    if heading_ids:
+        _name_headings(tokens)
     # Boxes are named from their line's text, and a [[Title #12]] is one link, before #12 is.
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
@@ -405,12 +428,24 @@ async def render_markdown_off_loop(
     *,
     create_missing: bool = True,
     numbers: Mapping[int, str] | None = None,
+    heading_ids: bool = False,
 ) -> str:
     """:func:`render_markdown`, on a worker thread when ``text`` is long (it is CPU-bound)."""
     if len(text) <= _INLINE_RENDER_MAX_CHARS:
-        return render_markdown(text, wikilinks, create_missing=create_missing, numbers=numbers)
+        return render_markdown(
+            text,
+            wikilinks,
+            create_missing=create_missing,
+            numbers=numbers,
+            heading_ids=heading_ids,
+        )
     return await asyncio.to_thread(
-        render_markdown, text, wikilinks, create_missing=create_missing, numbers=numbers
+        render_markdown,
+        text,
+        wikilinks,
+        create_missing=create_missing,
+        numbers=numbers,
+        heading_ids=heading_ids,
     )
 
 

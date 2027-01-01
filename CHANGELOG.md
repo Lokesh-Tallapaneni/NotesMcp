@@ -4,8 +4,19 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- **Links that survive.** A `[[Title]]` written before its note exists connects by itself once an item with that title is created, renamed to it, restored or synced. Renaming an item no longer breaks the links to it: an old title keeps finding it until another item takes that title. A note already linked stays linked to the renamed item even then, and the write that takes the title says so. Links in notes you already have are connected once, when the server updates its database (migration 0095). The export has the old titles in `old_titles`.
+- `[[Title#Heading]]` links to a heading of a note and `[[Title|shown text]]` shows other words, on the web as on the phone. The item page view answers `wikilinks`, the item each link in the body opens.
+
+### Changed
+
+- The warning for a `[[Title]]` no item has says it is not linked *yet*, since it connects later.
+
 ### Fixed
 
+- Creating a second item with the same title no longer lets the next edit of a note remove its stored link to the first.
+- On the phone, Back from the search opened by a link whose note does not exist yet returns to the note you were reading, where you left it, instead of Today.
 - Reopening the New item dialog the moment it closes no longer brings back text just saved, or loses text not saved.
 - An automation about new comments sends each comment's own text, even when two are added to an item at the same moment.
 - An agent key limited to some projects no longer removes a note's links to notes it cannot see. Editing the note through such a key deleted those stored links for everyone.

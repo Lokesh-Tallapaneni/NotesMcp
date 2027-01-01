@@ -19,11 +19,13 @@ from notesmcp.cache._types import (
     utc_iso,
     visible_items_sql,
 )
+from notesmcp.cache._wikilinks import index_wikilinks, keep_old_title, relink_title
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.storage.contract import Database
 else:
     CacheHost = object
 
@@ -101,6 +103,27 @@ class ItemUpsert:
     written: bool
     before: dict[str, Any] | None
     after: dict[str, Any] | None
+
+
+async def _follow_title(
+    db: Database,
+    item_id: str,
+    title: str,
+    archived: bool,
+    before: dict[str, Any] | None,
+    now: datetime,
+) -> None:
+    """Keep ``[[Title]]`` links right when an item appears, is renamed, archived or restored."""
+    old = title
+    if before is not None:
+        placeholder = bool(before["is_placeholder"])
+        old = title if placeholder else str(before["title"])
+        if old == title and not placeholder and bool(before["archived"]) == archived:
+            return
+    if old != title:
+        await keep_old_title(db, item_id, old, title)
+    for changed in dict.fromkeys((title, old)):
+        await relink_title(db, changed, now)
 
 
 class ItemRowsMixin(CacheHost):
@@ -211,10 +234,8 @@ class ItemRowsMixin(CacheHost):
         )
 
         db = self._db
-        before = None
-        if external_id is not None:
-            found = await db.fetch_one(_ITEM_BY_KEY, key)
-            before = dict(found) if found is not None else None
+        found = await db.fetch_one(_ITEM_BY_KEY, key)
+        before = dict(found) if found is not None else None
         written = await db.execute(_UPSERT_ITEM, values) > 0
         row = await db.fetch_one("SELECT id FROM items WHERE source = ? AND external_id = ?", key)
         if row is None:
@@ -224,8 +245,10 @@ class ItemRowsMixin(CacheHost):
             await number_item(db, item_id)
         if written and (before is None or before.get("body") != body):
             await index_mentions(db, item_id, body)
+            await index_wikilinks(db, item_id, body)
         if written:
             await mark_archiving(db, item_id, archived, utc_iso(updated_at or now))
+            await _follow_title(db, item_id, title, archived, before, now)
         after = None
         if written and before is not None:
             sql = f"SELECT *, {ROW_EXTRAS} FROM items WHERE id = ?"

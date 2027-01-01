@@ -11,11 +11,9 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
-from notesmcp.core.wikilinks import extract_wikilink_titles
+from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 
 logger = logging.getLogger(__name__)
-
-WIKILINK_ORIGIN = "wikilink"
 
 
 def _coerce_link_type(value: LinkType | str) -> LinkType:
@@ -42,61 +40,65 @@ class LinkWrites(CallerCache):
         return await asyncio.to_thread(extract_wikilink_titles, body)
 
     async def _wikilink_matches(self, body: str) -> dict[str, list[str]]:
+        """Each title ``body`` names, as its key, to the items the caller sees under it."""
         titles = await self._wikilink_titles(body)
-        return await self._cache.find_item_ids_by_title(titles) if titles else {}
+        found = await self._cache.find_item_ids_by_title(titles) if titles else {}
+        return {normalize_title(t): found.get(t.casefold(), []) for t in titles}
 
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
-        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin.
+        """Connect the ``[[Title]]`` links of ``body`` and drop those it no longer names.
 
         Kept only while ``body`` is still the item's: hooks run after the commit and outside the
         writer, so an earlier edit's slow parse can finish after a later one's, and the later
         edit's hook stores the links of the body that stands.
 
-        A fenced caller matches only what it can see, so a stored link to an item hidden from it
-        stays while ``body`` still names that item's title.
+        A caller connects only to items it can see. A link already connected stays as it is, so a
+        title another item took, or one hidden from the caller, never moves it.
         """
-        matches = await self._wikilink_matches(body)
-        hidden = await self._hidden_wikilink_ids(body, matches)
-        targets = frozenset(
-            (ids[0], LinkType.REFERENCES)
-            for ids in matches.values()
-            if len(ids) == 1 and ids[0] != item_id
-        )
+        matches = {
+            title: ids[0]
+            for title, ids in (await self._wikilink_matches(body)).items()
+            if len(ids) == 1
+        }
         async with self._cache.transaction():
             row = await self._cache.get_item_row(item_id)
             if row is None or str(row["body"] or "") != body:
                 return
-            await self._cache.replace_origin_links(
-                from_item_id=item_id,
-                links=targets,
-                origin=WIKILINK_ORIGIN,
-                now=self._clock(),
-                keep=hidden,
-            )
+            await self._cache.connect_item_wikilinks(item_id, matches, self._clock())
 
-    async def _hidden_wikilink_ids(self, body: str, seen: dict[str, list[str]]) -> frozenset[str]:
-        """Items ``body`` names that the caller's fence hides; never told to the caller."""
-        if self._cache is self._base_cache:
-            return frozenset()
+    async def wikilink_warnings(self, item_id: str, body: str) -> list[str]:
+        """What to know of the ``[[Title]]`` links in an item's ``body``: one that opens nothing
+        yet, one several items could mean, and one that stays on an item renamed since."""
         titles = await self._wikilink_titles(body)
-        everything = await self._base_cache.find_item_ids_by_title(titles) if titles else {}
-        visible = {item for ids in seen.values() for item in ids}
-        return frozenset(item for ids in everything.values() for item in ids) - visible
-
-    async def wikilink_warnings(self, body: str) -> list[str]:
-        """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""
+        if not titles:
+            return []
         matches = await self._wikilink_matches(body)
+        connected = await self._cache.list_wikilink_targets(item_id)
         warnings: list[str] = []
-        for title in await self._wikilink_titles(body):
-            found = matches.get(title.casefold(), [])
-            if not found:
-                warnings.append(f"[[{title}]] was not linked: no item has that title")
+        for title in titles:
+            found = matches.get(normalize_title(title), [])
+            target = connected.get(normalize_title(title))
+            if target is not None:
+                if found and target["id"] not in found:
+                    warnings.append(
+                        f"[[{title}]] stays on {target['title']!r}, which had that title; to "
+                        "open the item that has it now, link by id with create_link"
+                    )
+            elif not found:
+                warnings.append(f"[[{title}]] is not linked yet: no item has that title")
             elif len(found) > 1:
                 warnings.append(
                     f"[[{title}]] was not linked: {len(found)} items have that title "
                     "(rename one, or link by id with create_link)"
                 )
         return warnings
+
+    async def title_warnings(self, item_id: str, title: str) -> list[str]:
+        """The items that links written as ``[[title]]`` stay on though this item has it now."""
+        return [
+            f"links already written as [[{title}]] stay on {other!r}"
+            for other in await self._cache.list_titles_linked_as(title, besides=item_id)
+        ]
 
     async def link_items(
         self,

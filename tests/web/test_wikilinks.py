@@ -85,3 +85,33 @@ def test_ambiguous_title_is_not_recorded_as_backlink(client: TestClient) -> None
     twin2 = _add(client, "Twin")
     _add(client, "Source", "[[Twin]]")
     assert client.get(f"/api/ui/items/{twin2}/view").json()["links"]["incoming"] == []
+
+
+def test_a_heading_and_shown_text_are_read_apart_from_the_title() -> None:
+    text = "[[Plan#Scope]] [[Plan|the plan]] [[C# notes]] [[Fix #12]] [[o/r#42 crash]] [[a#42]]"
+    assert extract_wikilink_titles(text) == [
+        "Plan", "C# notes", "Fix #12", "o/r#42 crash", "a#42",
+    ]  # fmt: skip
+
+
+def test_render_a_heading_link_and_shown_text() -> None:
+    html = render_markdown("[[Plan#The Scope]] [[plan|<our> plan]]", {"plan": ["id1"]})
+    assert '<a class="wikilink" href="/item/id1#h-the-scope">Plan \u203a The Scope</a>' in html
+    assert '<a class="wikilink" href="/item/id1">&lt;our&gt; plan</a>' in html
+
+
+def test_headings_get_ids_only_where_asked() -> None:
+    body = "## The `Scope`\n\n## the scope\n"
+    html = render_markdown(body, heading_ids=True)
+    assert html.count("<h3 id=") == 1 and '<h3 id="h-the-scope">' in html
+    assert "id=" not in render_markdown(body)
+
+
+def test_a_renamed_note_still_opens_from_its_old_title(client: TestClient) -> None:
+    target = _add(client, "First name")
+    source = _add(client, "Source", "[[First name]] [[Nope]]")
+    r = client.patch(f"/api/v1/items/{target}", json={"title": "Second name"}, headers=HEADERS)
+    assert r.status_code == 200, r.text
+    view = client.get(f"/api/ui/items/{source}/view").json()
+    assert f'href="/item/{target}">First name</a>' in view["rendered_body"]
+    assert view["wikilinks"] == {"first name": target}

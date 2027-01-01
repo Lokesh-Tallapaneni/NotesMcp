@@ -29,7 +29,9 @@ data class ItemViewDto(
     /** The day the task is planned for, and whether for that evening; null when it is not planned. */
     val plan: PlanDto? = null,
     /** Each "#123" the body quotes that names an item, to its id; other numbers are not links. */
-    @SerialName("item_refs") val itemRefs: Map<String, String> = emptyMap()
+    @SerialName("item_refs") val itemRefs: Map<String, String> = emptyMap(),
+    /** Each `[[Title]]` in the body that names one item, by lower-cased title, to its id. */
+    val wikilinks: Map<String, String> = emptyMap()
 )
 
 @Serializable

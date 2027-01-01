@@ -22,6 +22,8 @@ _DEPENDENT_TABLES = (
     ("dependencies", "blocked_id"),
     ("item_links", "from_item_id"),
     ("item_links", "to_item_id"),
+    ("item_wikilinks", "from_item_id"),
+    ("item_title_aliases", "item_id"),
     ("attachments", "item_id"),
     ("pinned_items", "item_id"),
     ("item_priorities", "item_id"),

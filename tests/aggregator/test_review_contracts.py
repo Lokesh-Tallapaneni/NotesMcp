@@ -102,7 +102,7 @@ _NOT_ITEM_CHANGES = frozenset(
         "delete_tag",
         "duplicate_item",
         "refresh_wikilinks", "check_parent", "check_provider_writes", "get_project", "list_links",
-        "wikilink_warnings", "run_once", "run_once_at_least", "next_copy_due",
+        "wikilink_warnings", "title_warnings", "run_once", "run_once_at_least", "next_copy_due",
     }
 )  # fmt: skip
 

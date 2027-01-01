@@ -221,6 +221,12 @@ class ViewsCollaborator(CallerCache):
         by_stored = await self._cache.find_item_ids_by_title(wanted)
         return {normalize_title(t): by_stored.get(t.casefold(), []) for t in wanted}
 
+    async def resolve_wikilinks(self, item_id: str, titles: Iterable[str]) -> dict[str, list[str]]:
+        """``resolve_titles`` for the links of one item: one already connected opens its item."""
+        connected = await self._cache.list_wikilink_targets(item_id)
+        found = await self.resolve_titles(titles)
+        return {key: [connected[key]["id"]] if key in connected else found[key] for key in found}
+
     async def relationship_graph(self) -> Graph:
         return (await self.relationship_snapshot())[2]
 

@@ -35,6 +35,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.format.WikiLinks
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -53,6 +54,7 @@ import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.ItemRefLinks
 import app.notesmcp.android.ui.common.LocalItemRefs
 import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.LocalWikiLinks
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ProjectPicker
@@ -300,7 +302,18 @@ private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras, onOpenIt
                 } else {
                     top
                 }
-                CompositionLocalProvider(LocalItemRefs provides ItemRefLinks(detail.itemRefs, onOpenItem)) {
+                // The server knows links by old titles and to items not saved here; the phone finds the rest.
+                val otherLinks = LocalWikiLinks.current
+                val wikiLinks = remember(detail.wikiLinks, otherLinks, onOpenItem) {
+                    { title: String ->
+                        WikiLinks.linkedItem(title, detail.wikiLinks)?.let(onOpenItem) ?: otherLinks?.invoke(title)
+                        Unit
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalItemRefs provides ItemRefLinks(detail.itemRefs, onOpenItem),
+                    LocalWikiLinks provides wikiLinks
+                ) {
                     MarkdownBlockView(detail.blocks[index], extras.checklist, tapped)
                 }
             }

@@ -13,7 +13,7 @@ def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
     assert page.status_code == 200
     assert "/static/item.js?v=" in page.text and "secret-body-text" not in page.text
     view = c.get(f"/api/ui/items/{item.id}/view").json()
-    assert "<h2>heading</h2>" in view["rendered_body"]
+    assert '<h2 id="h-heading">heading</h2>' in view["rendered_body"]
     assert view["item"]["title"] == "title"
 
 

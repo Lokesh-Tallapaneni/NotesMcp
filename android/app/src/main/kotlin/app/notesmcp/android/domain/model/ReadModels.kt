@@ -127,6 +127,8 @@ data class ItemDetail(
     val ref: String? = null,
     /** The "#123"s the body quotes that are items, to their ids (from the server, which knows them all). */
     val itemRefs: Map<String, String> = emptyMap(),
+    /** The items the body's `[[Title]]` links open, by lower-cased title (the server also knows old titles). */
+    val wikiLinks: Map<String, String> = emptyMap(),
     val externalUrl: String,
     val createdAt: String,
     val updatedAt: String,

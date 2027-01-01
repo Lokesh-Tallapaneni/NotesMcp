@@ -21,6 +21,16 @@ else:
 PersonOrigin = Literal["source", "local"]
 
 
+async def index_stored_mentions(db: Database) -> None:
+    """Index who every cached body mentions; later writes keep the index current."""
+    async with db.query("SELECT id, body FROM items WHERE body LIKE '%@%'") as cur:
+        rows = [(str(r[0]), str(r[1] or "")) async for r in cur]
+    await db.executemany(
+        "INSERT INTO item_mentions (item_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        [(item_id, pid) for item_id, body in rows for pid in sorted(mentioned_ids(body))],
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class StoredPerson:
     """One person of a project: the id an assignee write takes, and how to show them."""

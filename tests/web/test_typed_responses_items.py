@@ -36,6 +36,7 @@ VIEW = {
     "created_by",
     "rendered_body",
     "item_refs",
+    "wikilinks",
     "status",
     "can",
 }

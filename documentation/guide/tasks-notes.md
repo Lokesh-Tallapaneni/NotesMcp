@@ -59,7 +59,9 @@ A Markdown checklist line (`- [ ] buy milk`) shows as a checkbox. Click it to ti
 
 ### Links between items
 
-- Write `[[Note title]]` to link to the note with that title (case does not matter). An unknown title offers to create the note; a title several notes share links to a search.
+- Write `[[Note title]]` to link to the note with that title (case does not matter). An unknown title offers to create the note, and the link connects by itself as soon as an item has that title. A title several notes share links to a search.
+- Renaming a note keeps the links to it: its old title still finds it, until another item takes that title. Links already made stay on the renamed note even then.
+- `[[Note title#Heading]]` opens the note at a heading, and `[[Note title|other words]]` shows other words. A `#` starts a heading only right between two words, so `C# notes` and `Fix #12` stay whole titles.
 - Write `#123` to link to the item with that number, when it exists.
 - The item page shows "Mentioned in" for items that link to it.
 

@@ -42,6 +42,7 @@ ITEM_ID_COLUMNS = frozenset(
 _ITEM_ID_SUFFIX = re.compile(r"(^|_)item_id$")
 
 EXCLUDED_FROM_PURGE: dict[tuple[str, str], str] = {
+    ("item_wikilinks", "to_item_id"): "cleared by ON DELETE SET NULL; the note still names it",
     ("automation_agent_runs", "item_id"): "forget_items: a started run stays, blanked",
     ("item_changes", "item_id"): "change history is kept on purpose after a purge",
     ("record_item_links", "item_id"): "removed by ON DELETE CASCADE from items",
@@ -62,6 +63,7 @@ EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
     "tags": ("tags",),
     "dependencies": ("dependencies",),
     "links": ("item_links",),
+    "old_titles": ("item_title_aliases",),
     "pinned": ("pinned_items",),
     "priorities": ("item_priorities",),
     "assignees": ("item_assignees",),
@@ -130,6 +132,7 @@ NOT_EXPORTED: dict[str, str] = {
     "item_archived_at": "when an item was archived; an imported archived item starts again",
     "item_numbers": "an item's #number; an imported item is numbered again as it is stored",
     "item_number_next": "the counter numbers come from, kept by this server",
+    "item_wikilinks": "derived from item bodies whenever one is stored",
     "item_mentions": "derived from item bodies whenever one is stored",
     "comment_mentions": "derived from comment bodies whenever one is stored",
     "webhooks": "where this server sends its changes, signed with a secret kept here",

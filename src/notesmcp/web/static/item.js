@@ -145,6 +145,16 @@
     if (!btn) return;
     NM.menu(btn, { id: "add-prop-menu", label: "Add property", items: addable, restoreFocus: false, onPick: addProperty });
   });
+  // A [[Title#Heading]] link lands on its heading; the body arrives after the browser looked for it.
+  var headingShown = false;
+  function showLinkedHeading() {
+    if (headingShown) return;
+    headingShown = true;
+    var name = "";
+    try { name = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
+    var heading = name.indexOf("h-") === 0 && document.getElementById(name);
+    if (heading) heading.scrollIntoView();
+  }
   function render() {
     var it = v.item, r = v.relationships, can = v.can;
     document.title = NM.plainTitle(it.title) + " · NotesMCP";
@@ -173,6 +183,7 @@
     var writable = bodyEditable();
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">' + (writable ? "Add notes…" : "No notes yet.") + "</p>";
     $("body-view").classList.toggle("editable", writable);
+    showLinkedHeading();
     if (writable) $("body-view").setAttribute("tabindex", "0"); else $("body-view").removeAttribute("tabindex");
     $("body-hint").textContent = writable ? "Click the notes or press Enter to edit them. They save as you type." : "";
     NM.codeCopy($("body-view"));

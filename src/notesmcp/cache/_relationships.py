@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._item_numbers import NUMBER, number_item
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import fenced_items_sql
+from notesmcp.cache._wikilinks import connect_wikilinks, title_keys
 from notesmcp.core.errors import CycleError, ValidationError
 from notesmcp.core.models import LinkType
 
@@ -274,17 +276,12 @@ class RelationshipsMixin(CacheHost):
         links: frozenset[tuple[str, LinkType]],
         origin: str,
         now: datetime,
-        keep: frozenset[str] = frozenset(),
     ) -> None:
-        """Replace the outgoing links of ``from_item_id`` that ``origin`` owns.
-
-        Links to a target in ``keep`` stay as they are.
-        """
-        kept = f" AND to_item_id NOT IN ({','.join('?' * len(keep))})" if keep else ""
+        """Replace the outgoing links of ``from_item_id`` that ``origin`` owns."""
         async with self.transaction() as db:
             await db.execute(
-                f"DELETE FROM item_links WHERE origin = ? AND from_item_id = ?{kept}",
-                (origin, from_item_id, *keep),
+                "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?",
+                (origin, from_item_id),
             )
             for to_id, link_type in links:
                 if to_id != from_item_id:
@@ -296,6 +293,41 @@ class RelationshipsMixin(CacheHost):
                         origin=origin,
                     )
 
+    @writes
+    async def connect_item_wikilinks(
+        self, item_id: str, matches: Mapping[str, str], now: datetime
+    ) -> None:
+        """Connect an item's ``[[Title]]`` links; ``matches`` is title key to item id."""
+        async with self.transaction() as db:
+            await connect_wikilinks(db, item_id, matches, now)
+
+    async def list_wikilink_targets(self, item_id: str) -> dict[str, dict[str, str]]:
+        """The live item each ``[[Title]]`` link of ``item_id`` is connected to, by title key."""
+        fence, fence_params = fenced_items_sql(self._fence, "w.from_item_id", "w.to_item_id")
+        async with self._db.query(
+            "SELECT w.title_key, i.id, i.title FROM item_wikilinks w JOIN items i "
+            f"ON i.id = w.to_item_id WHERE w.from_item_id = ? AND i.archived = 0{fence}",
+            (item_id, *fence_params),
+        ) as cur:
+            return {
+                str(r["title_key"]): {"id": str(r["id"]), "title": str(r["title"])}
+                async for r in cur
+            }
+
+    async def list_titles_linked_as(self, title: str, *, besides: str) -> list[str]:
+        """Titles of the other live items that links written as ``[[title]]`` are connected to."""
+        keys = sorted(title_keys(title))
+        if not keys:
+            return []
+        fence, fence_params = fenced_items_sql(self._fence, "w.from_item_id", "w.to_item_id")
+        async with self._db.query(
+            "SELECT DISTINCT i.title FROM item_wikilinks w JOIN items i ON i.id = w.to_item_id "
+            f"WHERE w.title_key IN ({','.join('?' * len(keys))}) AND i.id <> ? "
+            f"AND i.archived = 0{fence} ORDER BY i.title",
+            (*keys, besides, *fence_params),
+        ) as cur:
+            return [str(r["title"]) async for r in cur]
+
     async def list_all_links(self) -> list[dict[str, Any]]:
         """Every cross-link with its type, origin and time (for the export)."""
         db = self._db
@@ -303,6 +335,16 @@ class RelationshipsMixin(CacheHost):
         async with db.query(
             "SELECT from_item_id, to_item_id, link_type, origin, created_at FROM item_links "
             f"WHERE TRUE{fence} ORDER BY created_at, from_item_id, to_item_id",
+            fence_params,
+        ) as cur:
+            return [dict(r) async for r in cur]
+
+    async def list_all_old_titles(self) -> list[dict[str, Any]]:
+        """Every title an item had before it was renamed (for the export)."""
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        async with self._db.query(
+            f"SELECT DISTINCT item_id, title FROM item_title_aliases WHERE TRUE{fence} "
+            "ORDER BY item_id, title",
             fence_params,
         ) as cur:
             return [dict(r) async for r in cur]
