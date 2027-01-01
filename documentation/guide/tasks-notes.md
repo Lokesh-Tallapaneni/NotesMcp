@@ -167,4 +167,4 @@ The [phone app](../getting-started/phone.md) works on the same items with the sa
 
 ## For AI agents
 
-Agents create and change items through MCP tools: `create_item`, `update_item` (every field above, `null` clears one), `edit_body` (append to, or change one part of, a note), `get_item` (with `view=outline` and `section` for a long note), `duplicate_item`, `bulk_update_items`, `list_comments`, `write_comment`, `list_item_attachments` and `delete_attachment`. What an agent changes is listed on the [Review](review.md) page. See [MCP tools](../reference/mcp-tools.md) for the full list.
+Agents create and change items through MCP tools: `create_item`, `update_item` (every field above, `null` clears one), `edit_body` (append to, or change one part of, a note), `get_item` (with `view=outline` and `section` for a long note), `gather_context` (what the notes say about a question), `duplicate_item`, `bulk_update_items`, `list_comments`, `write_comment`, `list_item_attachments` and `delete_attachment`. What an agent changes is listed on the [Review](review.md) page. See [MCP tools](../reference/mcp-tools.md) for the full list.

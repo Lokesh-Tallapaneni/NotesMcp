@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import fence_sql, fenced_items_sql
+from notesmcp.cache._types import chunks, fence_sql, fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -113,6 +113,22 @@ class RecordLinksMixin(CacheHost):
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with self._db.query(sql.format(fence=fence), (record_id, *fence_params)) as cur:
             return [dict(row) async for row in cur]
+
+    async def list_records_linked_to(self, item_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The live records linked to any of these items, as ``{item_id, record_id}``."""
+        fence, fence_params = fence_sql(self._fence, "x.project_id")
+        items, item_params = fenced_items_sql(self._fence, "l.item_id")
+        found: list[dict[str, Any]] = []
+        for chunk in chunks(list(item_ids)):
+            sql = (
+                "SELECT l.item_id, l.record_id FROM record_item_links l "
+                "JOIN records x ON x.id = l.record_id "
+                f"WHERE x.archived = 0 AND l.item_id IN ({','.join('?' * len(chunk))})"
+                f"{''.join(f' AND {c}' for c in fence)}{items} ORDER BY l.created_at, l.record_id"
+            )
+            async with self._db.query(sql, (*chunk, *fence_params, *item_params)) as cur:
+                found.extend([dict(row) async for row in cur])
+        return found
 
     async def list_all_record_item_links(self) -> list[dict[str, Any]]:
         """Every record-to-item link, oldest first (for the export)."""

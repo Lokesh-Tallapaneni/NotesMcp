@@ -163,6 +163,7 @@ from notesmcp.web.schemas.inbox import (
 from notesmcp.web.schemas.items import (
     CommentResponse,
     CommentsResponse,
+    ContextPackResponse,
     CreatedByResponse,
     ItemCanResponse,
     ItemDetailResponse,
@@ -455,6 +456,7 @@ __all__ = [
     "ConnectedAppsResponse",
     "ConnectedKeyResponse",
     "ConnectedKeysResponse",
+    "ContextPackResponse",
     "CreatedByResponse",
     "DatabaseInfoResponse",
     "DateParseResponse",

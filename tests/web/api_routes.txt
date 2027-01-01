@@ -88,6 +88,7 @@ GET /api/v1/projects/{project_id}/record-types/{type_name}
 GET /api/v1/projects/{project_id}/updates
 GET /api/v1/queries/agent-context
 GET /api/v1/queries/find-items
+GET /api/v1/queries/gather
 GET /api/v1/queries/review
 GET /api/v1/queries/search
 GET /api/v1/queries/stats

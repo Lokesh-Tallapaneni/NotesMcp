@@ -1127,6 +1127,20 @@
     "total"
    ]
   },
+  "GET /api/v1/queries/gather": {
+   "params": [
+    "query:item_id",
+    "query:max_chars",
+    "query:question",
+    "query:steps"
+   ],
+   "body": [],
+   "response": [
+    "chars",
+    "left_out",
+    "passages"
+   ]
+  },
   "GET /api/v1/queries/review": {
    "params": [
     "query:bucket",
@@ -3666,6 +3680,7 @@
   "find_automations",
   "find_items",
   "find_records",
+  "gather_context",
   "get_agent_context",
   "get_current_agent",
   "get_item",
