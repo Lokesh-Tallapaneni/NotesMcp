@@ -227,6 +227,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "read_attachment": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
   "receive_messages": {
     "readOnlyHint": false,
     "destructiveHint": false,

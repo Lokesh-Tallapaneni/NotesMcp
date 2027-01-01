@@ -20,7 +20,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import acting_as
 from tests._sign_in_kinds import KINDS, SignInKind, key_of, sign_in_token
-from tests.mcp_server._helpers import McpToolError, mcp_call
+from tests.mcp_server._helpers import mcp_raw
 from tests.web._fence_seed import FenceSeed, H, build_seed, fill
 
 # Routes the walk leaves out, each with the reason.
@@ -222,10 +222,7 @@ async def test_mcp_tools_leak_nothing(seed: FenceSeed, kind: SignInKind) -> None
             args.update({n: QUERY_VALUES[n] for n in props if n in QUERY_VALUES})
             if any(n not in args for n in required):
                 continue
-            try:
-                answer = await mcp_call(server, tool["name"], **args)
-            except McpToolError as err:
-                answer = {"error": str(err)}
+            answer = await mcp_raw(server, tool["name"], **args)
             found = seed.leaks(json.dumps(answer, default=str))
             if found:
                 leaks.append(f"{tool['name']}: {found}")

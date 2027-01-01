@@ -38,6 +38,8 @@ OUTSIDE_BY_DESIGN = frozenset(
         "notesmcp.agent_sessions.managed.ClaimLostError",
         # Rolls back a post when one recipient's backlog is full; insert_post answers False.
         "notesmcp.cache._agent_chat_posts._BacklogFull",
+        # Why a file cannot be shown; read_content answers it as UnreadableFileError.
+        "notesmcp.services.attachment_content._Unreadable",
     }
 )
 

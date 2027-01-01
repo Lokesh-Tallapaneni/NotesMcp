@@ -367,6 +367,20 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.UnreadableFileError": {
+    "status": 422,
+    "body": {
+      "code": "unreadable_file",
+      "message": "attachment_id: only images",
+      "details": {
+        "field": "attachment_id",
+        "reason": "only images",
+        "file": {
+          "file_name": "a.zip"
+        }
+      }
+    }
+  },
   "notesmcp.core.errors.ValidationError": {
     "status": 422,
     "body": {

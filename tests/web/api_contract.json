@@ -751,6 +751,14 @@
     "reachable"
    ]
   },
+  "GET /api/v1/attachments/{attachment_id}/content": {
+   "params": [
+    "path:attachment_id*",
+    "query:page"
+   ],
+   "body": [],
+   "response": []
+  },
   "GET /api/v1/attachments/{attachment_id}/file": {
    "params": [
     "path:attachment_id*"
@@ -867,6 +875,7 @@
     "outline",
     "project_name",
     "relationships",
+    "remote_attachments",
     "tag_names"
    ]
   },
@@ -3677,6 +3686,7 @@
   "list_sources",
   "list_tags",
   "post_project_update",
+  "read_attachment",
   "receive_messages",
   "register_agent",
   "search_items",

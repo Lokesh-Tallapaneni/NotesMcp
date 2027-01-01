@@ -102,6 +102,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),
+        "notesmcp.core.errors.UnreadableFileError": lambda: e.UnreadableFileError(
+            reason="only images", file={"file_name": "a.zip"}
+        ),
         "notesmcp.core.errors.ValidationError": lambda: e.ValidationError(
             field="due", reason="bad"
         ),

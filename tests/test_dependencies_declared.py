@@ -19,7 +19,6 @@ PYINSTALLER_HOOKS = ROOT / "src" / "notesmcp" / "_pyinstaller"
 # The packaged desktop app; its window, tray and updater come from the "desktop" extra.
 DESKTOP = ROOT / "src" / "notesmcp" / "desktop"
 DESKTOP_EXTRA = {
-    "PIL": "pillow",
     "pystray": "pystray",
     "velopack": "velopack",
     "webview": "pywebview",
@@ -27,6 +26,7 @@ DESKTOP_EXTRA = {
 
 # import name -> distribution that provides it
 DISTRIBUTION = {
+    "PIL": "pillow",
     "aiosqlite": "aiosqlite",
     "cryptography": "cryptography",
     "dateparser": "dateparser",
@@ -42,6 +42,7 @@ DISTRIBUTION = {
     "pydantic": "pydantic",
     "pydantic_settings": "pydantic-settings",
     "pygments": "pygments",
+    "pypdf": "pypdf",
     "tzlocal": "tzlocal",
     "uvicorn": "uvicorn",
     "veloce": "veloceframework",

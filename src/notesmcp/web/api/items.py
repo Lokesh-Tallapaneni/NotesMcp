@@ -24,7 +24,7 @@ from notesmcp.services.item_updates import (
     update_item_fields,
 )
 from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
-from notesmcp.services.items import item_detail, item_links, item_view
+from notesmcp.services.items import item_detail, item_links, item_view, source_files
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -42,6 +42,7 @@ from notesmcp.web.schemas import (
     ItemViewResponse,
     LastChangeResponse,
     SectionResponse,
+    SourceFileResponse,
 )
 from notesmcp.web.serialization import serialize_relationships, serialize_rows
 
@@ -128,6 +129,11 @@ async def get_item(
         tag_names=list(found.tag_names),
         relationships=relationships,
         links=ItemLinksResponse.model_validate(await item_links(svc, found.item)),
+        remote_attachments=[
+            SourceFileResponse(name=file["name"], size=file["size"], href=file["href"])
+            for file in await source_files(svc, str(found.item.id))
+        ]
+        or None,
         outline=sections,
     )
 
